@@ -1,8 +1,12 @@
 # Production Dockerfile for StickForStats Backend
 # Multi-stage build for optimized production image
 
+# The base image is pinned by digest: the multi-platform index that the tag python:3.11-slim-bookworm
+# pointed to on 17 Nov 2026. The Python patch release and the system libraries therefore do not
+# change between builds. To move to a newer base image, replace the digest in both FROM lines.
+
 # Stage 1: Build stage with compilation dependencies
-FROM python:3.11-slim-bookworm AS builder
+FROM python:3.11-slim-bookworm@sha256:a83ba18aef0f865b1a4a611c2cf460fe446f2795673bbb9fe43be570439e3b39 AS builder
 
 # Set environment variables
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -26,13 +30,15 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 RUN python -m venv /opt/venv
 ENV PATH="/opt/venv/bin:$PATH"
 
-# Install Python dependencies
+# Install Python dependencies from the lock file: every package is pinned to one version and
+# every download is checked against its hash. (requirements.in is the loose list it is compiled from.)
+# pip is the one that ships in the pinned base image. It is not upgraded here: an upgrade would
+# install whichever pip, setuptools and wheel are newest on the day of the build.
 COPY requirements.txt .
-RUN pip install --upgrade pip setuptools wheel && \
-    pip install -r requirements.txt
+RUN pip install --require-hashes -r requirements.txt
 
 # Stage 2: Production image
-FROM python:3.11-slim-bookworm AS production
+FROM python:3.11-slim-bookworm@sha256:a83ba18aef0f865b1a4a611c2cf460fe446f2795673bbb9fe43be570439e3b39 AS production
 
 # Set environment variables
 ENV PYTHONDONTWRITEBYTECODE=1 \

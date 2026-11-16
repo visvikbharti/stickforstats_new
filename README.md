@@ -3,7 +3,7 @@
 **The Comprehensive Statistical Analysis Platform -- From Data Upload to Journal Submission**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
+[![Python 3.11](https://img.shields.io/badge/python-3.11-blue.svg)](https://www.python.org/downloads/)
 [![Django 4.2](https://img.shields.io/badge/django-4.2-green.svg)](https://www.djangoproject.com/)
 [![React 18](https://img.shields.io/badge/react-18-61dafb.svg)](https://reactjs.org/)
 [![API Endpoints](https://img.shields.io/badge/API_endpoints-195-brightgreen.svg)](#api-endpoints)
@@ -241,7 +241,7 @@ Optional 50-decimal-place precision using mpmath for all core statistical calcul
 
 ### Prerequisites
 
-- Python 3.10+
+- Python 3.11
 - Node.js 18+
 - PostgreSQL (production) or SQLite (development)
 

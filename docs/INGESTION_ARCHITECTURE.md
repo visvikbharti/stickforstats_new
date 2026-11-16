@@ -183,5 +183,5 @@ born-digital text extraction is unaffected. Check availability via
 `core.manuscript.image_ocr.ocr_capabilities()`.
 
 Python deps: `pdfplumber`, `PyPDF2`, `python-docx`, `openpyxl`, `xlrd`, `pandas`, `lxml`,
-`pyreadstat`, `Pillow`, `pytesseract`, `pdf2image` (see `backend/requirements.txt` and
-`requirements-pinned.txt`).
+`pyreadstat`, `Pillow`, `pytesseract`, `pdf2image` (see `backend/requirements.in`;
+`backend/requirements.txt` is the lock file compiled from it).

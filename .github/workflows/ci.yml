@@ -59,7 +59,7 @@ jobs:
         with:
           python-version: "3.11"
           cache: pip
-          cache-dependency-path: backend/requirements-pinned.txt
+          cache-dependency-path: backend/requirements.txt
 
       - name: Install lint tools
         run: pip install flake8==6.1.0 black==23.11.0
@@ -140,10 +140,11 @@ jobs:
           cache: pip
           cache-dependency-path: backend/requirements.txt
 
+      # requirements.txt is the lock file: exact versions, each download checked against its hash.
       - name: Install dependencies
         run: |
           pip install --upgrade pip
-          pip install -r requirements.txt
+          pip install --require-hashes -r requirements.txt
 
       - name: Run migrations
         run: python manage.py migrate --run-syncdb
@@ -219,7 +220,7 @@ jobs:
             e2e/package-lock.json
 
       - name: Install backend deps
-        run: pip install -r backend/requirements.txt || pip install django djangorestframework django-cors-headers scipy numpy mpmath pandas
+        run: pip install --require-hashes -r backend/requirements.txt
 
       - name: Install frontend deps
         working-directory: frontend
