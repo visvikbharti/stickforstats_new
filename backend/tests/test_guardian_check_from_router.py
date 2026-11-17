@@ -198,6 +198,25 @@ class WhereADeclarationCameFromTest(SimpleTestCase):
         report = self.guardian.check([self.before, self.after], "t_test", design="paired", unit_ids=ids)
         self.assertEqual(self._basis(report), ["identifiers"])
 
+    def test_identifiers_given_with_a_paired_design_decide_the_pairing(self):
+        # The same subjects, listed in another order in the second column. The identifiers pair
+        # them. The name of the design is not read as a second statement that the rows line up,
+        # which would stop this request.
+        ids = [f"s{i}" for i in range(20)]
+        report = self.guardian.check([self.before, self.after], "t_test", design="paired", unit_ids=[ids, ids[::-1]])
+        self.assertEqual(self._basis(report), ["identifiers"])
+        self.assertNotEqual(report.status, "blocked")
+        self.assertEqual(report.selected, "paired_t")
+        self.assertIn("20 complete units", report.design[0]["message"])
+
+    def test_identifiers_of_other_subjects_stop_a_paired_request_on_their_own_evidence(self):
+        ids = [f"s{i}" for i in range(20)]
+        others = [f"t{i}" for i in range(20)]
+        report = self.guardian.check([self.before, self.after], "t_test", design="paired", unit_ids=[ids, others])
+        self.assertEqual(report.status, "blocked")
+        self.assertEqual(self._basis(report), ["identifiers"])
+        self.assertIn("no unit appears in more than one group", report.design[0]["message"])
+
     def test_a_manuscript_check_says_that_it_read_the_design_from_the_reported_test(self):
         expected = stats.ttest_rel(self.before, self.after)
         claim = StatisticalClaim(location="Results", claim_id="C1", claim_type="t_statistic",
@@ -208,6 +227,14 @@ class WhereADeclarationCameFromTest(SimpleTestCase):
         self.assertEqual(verdict.recomputed_test, "paired_t")
         self.assertIn("design, matching complete: declared, read from the reported test, not verified", verdict.notes)
         self.assertFalse(any("identifiers" in note for note in verdict.notes))
+
+    def test_the_policy_of_the_engine_reaches_the_router(self):
+        # Two groups, nothing declared about the unit of analysis: stopped under the strict
+        # policy, reported as not assessed under the scoped one.
+        groups = [self.before, self.after]
+        strict = AutonomousCascadeEngine(policy=R.DEFAULT_POLICY).execute_with_cascade(groups, "welch_t").guardian_report
+        scoped = AutonomousCascadeEngine().execute_with_cascade(groups, "welch_t").guardian_report
+        self.assertEqual((strict["status"], scoped["status"]), ("blocked", "unverified"))
 
     def test_the_engine_passes_the_source_on(self):
         report = AutonomousCascadeEngine().execute_with_cascade(
