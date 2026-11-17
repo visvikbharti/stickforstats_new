@@ -96,19 +96,27 @@ SEED_SWEEP = list(range(SEED, SEED + 10))   # 10 consecutive seeds
 
 
 # =============================================================================
+# The scenarios are constructed: every draw is a different unit and the outcome
+# is continuous. Since v1.3.0 that is declared with the request; without it the
+# report says that the design was not assessed, and carries no score.
+DECLARED = {"declared_independent": True, "outcome_type": "continuous"}
+
 # Scenario constructors -- each returns (payload dict, test_type, description)
 # =============================================================================
+
+
 def scenario_normality(seed: int) -> Tuple[Dict, str, str]:
     """Exponential data, which is right-skewed and therefore non-normal.
 
-    A single sample is used so exactly one Shapiro-Wilk statistic is produced
-    (Guardian resolves a one-array t_test payload to a one-sample design).
+    A single sample is used so exactly one Shapiro-Wilk statistic is produced.
+    The one-sample t-test is requested by its name: since v1.3.0 a name is one
+    test, and one column sent as "t_test" (Welch's t-test) is stopped.
     """
     rng = np.random.default_rng(seed)
     x = rng.exponential(scale=EXP_SCALE, size=N_PER_GROUP)
     return (
         {"data": x.tolist()},
-        "t_test",
+        "one_sample_t",
         f"Exponential(scale={EXP_SCALE}), n={N_PER_GROUP}, one-sample t-test",
     )
 
@@ -118,12 +126,15 @@ def scenario_variance(seed: int) -> Tuple[Dict, str, str]:
     rng = np.random.default_rng(seed)
     g1 = rng.normal(loc=0.0, scale=SD_A, size=N_PER_GROUP)
     g2 = rng.normal(loc=0.0, scale=SD_B, size=N_PER_GROUP)
+    # Student's t-test, by name: equal variances is an assumption of it. Since
+    # v1.3.0 "t_test" is Welch's t-test, for which the variance check is
+    # reported for information and is not an assumption.
     return (
         {"group1": g1.tolist(), "group2": g2.tolist()},
-        "t_test",
+        "student_t",
         f"Normal(0, sd={SD_A}) vs Normal(0, sd={SD_B}) "
         f"(population variance ratio {SD_B**2 / SD_A**2:.0f}:1), "
-        f"n={N_PER_GROUP} per group, independent t-test",
+        f"n={N_PER_GROUP} per group, Student's t-test (equal variances assumed)",
     )
 
 
@@ -211,7 +222,7 @@ def run_scenarios() -> None:
     for label, assumption, builder in SCENARIOS:
         payload, test_type, description = builder(SEED)
         t0 = time.perf_counter()
-        report = guardian.check(data=payload, test_type=test_type)
+        report = guardian.check(data=payload, test_type=test_type, **DECLARED)
         elapsed = time.perf_counter() - t0
 
         viol = _find_violation(report, assumption)
@@ -245,7 +256,7 @@ def run_scenarios() -> None:
             "statistic": None if viol is None else float(viol.statistic) if viol.statistic is not None else None,
             "p_value": None if viol is None else (float(viol.p_value) if viol.p_value is not None else None),
             "severity": "none" if viol is None else viol.severity,
-            "confidence": float(report.confidence_score),
+            "confidence": None if report.confidence_score is None else float(report.confidence_score),
         })
 
     # ---- the linearity R-squared improvement, recomputed independently ------
@@ -284,7 +295,7 @@ def run_scenarios() -> None:
     for r in rows:
         print(f"{r['label']:<22}{r['validator']:<34}"
               f"{_fmt(r['statistic']):>12}{_fmt(r['p_value']):>12}"
-              f"{r['severity']:>10}{r['confidence']:>12}")
+              f"{r['severity']:>10}{str(r['confidence']):>12}")
 
 
 def _ols_r2(X: np.ndarray, y: np.ndarray) -> float:
@@ -311,7 +322,7 @@ def run_passthrough_check() -> None:
 
     payload, test_type, _ = scenario_normality(SEED)
     arr = np.asarray(payload["data"])
-    g_report = guardian.check(data=payload, test_type=test_type)
+    g_report = guardian.check(data=payload, test_type=test_type, **DECLARED)
     g_viol = _find_violation(g_report, "normality")
     s_stat, s_p = stats.shapiro(arr)
     print("\nShapiro-Wilk")
@@ -325,7 +336,7 @@ def run_passthrough_check() -> None:
     payload, test_type, _ = scenario_variance(SEED)
     g1 = np.asarray(payload["group1"])
     g2 = np.asarray(payload["group2"])
-    g_report = guardian.check(data=payload, test_type=test_type)
+    g_report = guardian.check(data=payload, test_type=test_type, **DECLARED)
     g_viol = _find_violation(g_report, "variance_homogeneity")
     l_stat, l_p = stats.levene(g1, g2, center="median")
     print("\nLevene (center='median')")
@@ -360,7 +371,7 @@ def run_seed_sweep() -> None:
         severities: List[str] = []
         for s in SEED_SWEEP:
             payload, test_type, _ = builder(s)
-            report = guardian.check(data=payload, test_type=test_type)
+            report = guardian.check(data=payload, test_type=test_type, **DECLARED)
             viol = _find_violation(report, assumption)
             entry = _audit_entry(report, assumption)
             if viol is not None:
@@ -420,7 +431,7 @@ def _edge_case(name: str, payload, test_type: str = "t_test") -> Dict:
     with warnings.catch_warnings(record=True) as wlist:
         warnings.simplefilter("always")
         try:
-            report = guardian.check(data=payload, test_type=test_type)
+            report = guardian.check(data=payload, test_type=test_type, **DECLARED)
             elapsed = time.perf_counter() - t0
             audit = [(e.assumption, e.test_performed, e.result) for e in report.audit_trail]
             out = {
