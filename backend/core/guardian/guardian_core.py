@@ -7,7 +7,7 @@ Validates assumptions before analysis and provides actionable recommendations.
 
 import numpy as np
 from scipy import stats
-from typing import Dict, List, Optional, Any
+from typing import Dict, List, Optional, Any, Tuple
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from decimal import getcontext
@@ -21,6 +21,26 @@ from .effect_size_calculator import EffectSizeCalculator
 
 # Set precision for high-accuracy calculations
 getcontext().prec = 50
+
+# Input guards for the assumption checks. The guard is on the INPUT, not on what SciPy returns
+# for degenerate data: `shapiro` on a constant sample gives (1.0, 1.0) on SciPy 1.17 and
+# (nan, nan) on 1.18, and W = 0.75 with p = 0 for a triplicate that contains one tie.
+MIN_N_NORMALITY = 3          # Shapiro-Wilk is undefined below 3
+MIN_DISTINCT_NORMALITY = 3   # below this, W reflects the tie pattern and not the shape
+MIN_N_VARIANCE = 3           # the median-centred Levene test is degenerate at n = 2
+
+
+def _normality_guard(values) -> Optional[Tuple[Reason, str]]:
+    """Why normality cannot be assessed on this sample, or None when it can."""
+    x = np.asarray(values, dtype=float).ravel()
+    if x.size < MIN_N_NORMALITY:
+        return Reason.TOO_FEW_OBSERVATIONS, f"n = {x.size} is below {MIN_N_NORMALITY}"
+    if np.ptp(x) == 0:
+        return Reason.ZERO_VARIANCE, "all values are identical"
+    distinct = int(np.unique(x).size)
+    if distinct < MIN_DISTINCT_NORMALITY:
+        return Reason.HEAVILY_TIED, f"only {distinct} distinct values"
+    return None
 
 
 class GuardianInputError(ValueError):
@@ -735,9 +755,10 @@ class GuardianCore:
     # statistics every validator depends on are defined at all: ddof=1 variance
     # (Levene), the IQR (outliers) and the z-score (outliers) are undefined or
     # 0/0 at n=1, and np.percentile raises IndexError at n=0. At n=2 they are
-    # defined, and the normality check itself reports n=2 as a critical
-    # violation, so the platform still fails loudly there without refusing to
-    # answer.
+    # defined. Shapiro-Wilk and the median-centred Levene test are not, so at
+    # n=2 the normality and variance checks are reported as "not evaluable"
+    # (see _normality_guard and MIN_N_VARIANCE): the report names them and
+    # carries no score, without refusing to answer.
     _MIN_OBSERVATIONS = 2
 
     def _require_checkable_data(
@@ -782,6 +803,22 @@ class GuardianCore:
                     "uncomputable result as 'satisfied'. No report is "
                     "produced: refusing to answer is the only honest outcome."
                 )
+
+        # No variation anywhere: no test statistic is defined and no assumption can be
+        # assessed. (All 5s against all 7s used to return can_proceed = True with a full
+        # confidence score.) Category labels are not measurements and are left alone.
+        try:
+            numeric = [np.asarray(arr, dtype=float).ravel() for arr in data_arrays]
+        except (TypeError, ValueError):
+            return
+        finite = [a[np.isfinite(a)] for a in numeric]
+        if all(a.size > 0 and np.ptp(a) == 0 for a in finite):
+            every = "every group is constant" if len(finite) > 1 else "every value is the same"
+            raise GuardianInputError(
+                f"Guardian cannot validate {what}: {every}, so there is no variation to "
+                "test. No test statistic is defined on such data and no assumption can "
+                "be assessed. No report is produced."
+            )
 
     def check(
         self,
@@ -932,6 +969,11 @@ class GuardianCore:
         if design == "paired" and len(data_arrays) >= 2:
             n = min(len(data_arrays[0]), len(data_arrays[1]))
             analysis_arrays = [np.asarray(data_arrays[0][:n]) - np.asarray(data_arrays[1][:n])]
+            if np.ptp(np.asarray(analysis_arrays[0], dtype=float)) == 0:
+                raise GuardianInputError(
+                    "Guardian cannot validate data: every within-pair difference is identical, "
+                    "so there is no variation to test. No report is produced."
+                )
 
         information = []
         if welch and len(analysis_arrays) >= 2:
@@ -1213,6 +1255,13 @@ class GuardianCore:
         severity) is a failed check, not a pass and not a crash: it is reported as not
         evaluable, with the validator's name.
         """
+        if result.get("not_evaluable"):
+            # A guard in the validator found that the check cannot be computed on this input.
+            return CheckOutcome(
+                assumption, str(result.get("test_name") or assumption), Status.NOT_EVALUABLE,
+                reason=Reason(result["reason"]), message=str(result.get("message") or ""),
+                recommendation=str(result.get("recommendation") or ""),
+            )
         try:
             return outcome_from_legacy(assumption, result)
         except ValueError as exc:
@@ -1601,18 +1650,21 @@ class NormalityValidator:
     """Validates normality assumption using multiple tests"""
 
     def validate(self, data_arrays: List[np.ndarray], alpha: float = 0.05) -> Dict:
-        """Check normality using Shapiro-Wilk and Anderson-Darling tests"""
-        results = []
+        """Check normality using Shapiro-Wilk and Anderson-Darling tests.
 
-        for arr in data_arrays:
-            if len(arr) < 3:
-                return {
-                    "violated": True,
-                    "test_name": "Sample Size Check",
-                    "severity": "critical",
-                    "message": "Sample size too small for normality testing",
-                    "recommendation": "Collect more data (n ≥ 30) or use non-parametric tests",
-                }
+        The input is guarded before SciPy is called (`_normality_guard`): a group that is too
+        small, constant or heavily tied is "not evaluable", whatever SciPy would return for it.
+        Across groups the order of precedence is: a critical violation, then "not evaluable",
+        then a lesser violation, then satisfied.
+        """
+        results = []
+        not_assessed = []  # (reason, why, group number)
+
+        for index, arr in enumerate(data_arrays, start=1):
+            guard = _normality_guard(arr)
+            if guard is not None:
+                not_assessed.append((guard[0], guard[1], index))
+                continue
 
             # Shapiro-Wilk test (best for small samples)
             if len(arr) <= 5000:
@@ -1635,10 +1687,26 @@ class NormalityValidator:
                 p_value = anderson_pvalue_continuous(stat, len(arr))
                 test_name = "Anderson-Darling"
 
+            if not (np.isfinite(stat) and np.isfinite(p_value)):
+                not_assessed.append((Reason.NON_FINITE_RESULT, f"{test_name} returned a non-finite value", index))
+                continue
             results.append({"p_value": p_value, "statistic": stat, "test_name": test_name})
 
         # Check if any group violates normality
         violations = [r for r in results if r["p_value"] < alpha]
+
+        critical = any(r["p_value"] < alpha / 10 for r in violations)
+        if not_assessed and not critical:
+            reason, why, index = not_assessed[0]
+            label = f"group {index}" if len(data_arrays) > 1 else "the sample"
+            return {
+                "violated": False,
+                "not_evaluable": True,
+                "reason": reason.value,
+                "test_name": results[0]["test_name"] if results else "Shapiro-Wilk",
+                "message": f"Normality was not assessed for {label}: {why}.",
+                "recommendation": "",
+            }
 
         if violations:
             # Severity keys off the VIOLATING groups, not every group. Using
@@ -1693,7 +1761,27 @@ class VarianceHomogeneityValidator:
         """Check variance homogeneity using Levene's test"""
 
         if len(data_arrays) < 2:
-            return {"violated": False}  # Cannot check with single group
+            # One group: equality of variances between groups does not apply. (This used to be a
+            # bare {"violated": False}, which the audit trail recorded as a passed check.)
+            return {
+                "violated": False,
+                "not_applicable": True,
+                "test_name": "Levene's Test",
+                "message": "Fewer than two groups.",
+            }
+
+        smallest = min(len(arr) for arr in data_arrays)
+        if smallest < MIN_N_VARIANCE:
+            # At n = 2 the absolute deviations from the median are equal within a group, so the
+            # statistic is infinite and p = 0 whenever the two spreads differ at all.
+            return {
+                "violated": False,
+                "not_evaluable": True,
+                "reason": Reason.TOO_FEW_OBSERVATIONS.value,
+                "test_name": "Levene's Test",
+                "message": f"Equality of variances was not assessed: the smallest group has n = {smallest}.",
+                "recommendation": "",
+            }
 
         # Levene's test (robust to non-normality)
         stat, p_value = stats.levene(*data_arrays, center="median")

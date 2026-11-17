@@ -1,0 +1,226 @@
+"""
+The assumption checks guard their input, and data with no variation is refused.
+
+Three defects of one kind, all reachable before v1.3.0:
+
+* Two constant groups (all 5s against all 7s) returned ``can_proceed = True`` with a full
+  confidence score. No test statistic is defined on such data.
+* What the normality check said about a constant group depended on the SciPy version:
+  ``shapiro`` returns (1.0, 1.0) on SciPy 1.17 and (nan, nan) on 1.18. A triplicate with
+  one tie gives W = 0.75 and p = 0.
+* At n = 2 the median-centred Levene statistic is infinite whenever the two spreads differ
+  at all, and a single group returned a bare ``{"violated": False}``, which the audit trail
+  recorded as a passed variance check.
+
+The guard is on the input, so the answer no longer depends on what SciPy returns for
+degenerate data. A group that is too small, constant or heavily tied is "not evaluable";
+data with no variation anywhere is refused before any validator runs.
+
+Every test runs the real engine. SciPy is replaced only to prove that it is not called.
+"""
+from unittest import mock
+
+import numpy as np
+from django.test import Client, SimpleTestCase
+from scipy import stats
+
+from core.guardian import guardian_core
+from core.guardian.guardian_core import (
+    GuardianCore,
+    GuardianInputError,
+    NormalityValidator,
+    VarianceHomogeneityValidator,
+)
+from core.guardian.outcomes import Reason
+
+
+def _scores(n, shift=0.0, roll=0):
+    """As normal as n points can be; deterministic."""
+    return (np.roll(stats.norm.ppf((np.arange(1, n + 1) - 0.5) / n), roll) + shift).tolist()
+
+
+class NoVariationIsRefusedTest(SimpleTestCase):
+    def setUp(self):
+        self.guardian = GuardianCore()
+
+    def test_two_constant_groups_are_refused_not_certified(self):
+        with self.assertRaises(GuardianInputError) as caught:
+            self.guardian.check({"a": [5.0] * 8, "b": [7.0] * 8}, "t_test")
+        self.assertIn("constant", str(caught.exception))
+
+    def test_one_constant_sample_is_refused(self):
+        with self.assertRaises(GuardianInputError):
+            self.guardian.check({"a": [3.0] * 10}, "t_test", design="one_sample")
+
+    def test_identical_paired_differences_are_refused(self):
+        before = _scores(10)
+        after = [x + 1.5 for x in before]
+        with self.assertRaises(GuardianInputError) as caught:
+            self.guardian.check({"before": before, "after": after}, "t_test", design="paired")
+        self.assertIn("difference", str(caught.exception))
+
+    def test_one_constant_group_among_others_is_not_refused(self):
+        report = self.guardian.check({"a": [5.0] * 8, "b": _scores(8)}, "t_test")
+        self.assertEqual(
+            [(x["assumption"], x["reason"]) for x in report.not_evaluable if x["assumption"] == "normality"],
+            [("normality", "zero_variance")],
+        )
+        self.assertIsNone(report.confidence_score)
+
+    def test_the_check_endpoint_answers_400_for_constant_groups(self):
+        response = Client().post("/api/guardian/check/", {"data": {"a": [5] * 8, "b": [7] * 8}, "test_type": "t_test"},
+                                 content_type="application/json")
+        self.assertEqual(response.status_code, 400, response.content[:300])
+
+    def test_data_with_variation_is_unaffected(self):
+        report = self.guardian.check({"a": _scores(20), "b": _scores(20, shift=0.3, roll=5)}, "t_test")
+        self.assertEqual(report.not_evaluable, [])
+        self.assertEqual(report.confidence_score, 1.0)
+
+
+class NormalityGuardTest(SimpleTestCase):
+    def test_the_guard_names_the_reason(self):
+        self.assertEqual(guardian_core._normality_guard([1.0, 2.0])[0], Reason.TOO_FEW_OBSERVATIONS)
+        self.assertEqual(guardian_core._normality_guard([4.0] * 6)[0], Reason.ZERO_VARIANCE)
+        self.assertEqual(guardian_core._normality_guard([21.3, 21.3, 21.5])[0], Reason.HEAVILY_TIED)
+        self.assertIsNone(guardian_core._normality_guard(_scores(8)))
+
+    def test_the_guard_is_on_the_input_not_on_scipy(self):
+        # Whatever SciPy would return for a constant sample, it is not asked.
+        for scipy_answer in ((1.0, 1.0), (float("nan"), float("nan"))):
+            with mock.patch.object(guardian_core.stats, "shapiro", return_value=scipy_answer) as shapiro:
+                result = NormalityValidator().validate([np.array([4.0] * 6)])
+            shapiro.assert_not_called()
+            self.assertTrue(result["not_evaluable"])
+            self.assertEqual(result["reason"], "zero_variance")
+            self.assertFalse(result["violated"])
+
+    def test_too_few_observations_is_not_a_critical_violation(self):
+        result = NormalityValidator().validate([np.array([1.0, 2.0]), np.array(_scores(12))])
+        self.assertTrue(result["not_evaluable"])
+        self.assertEqual(result["reason"], "too_few_observations")
+        self.assertIn("group 1", result["message"])
+
+    def test_a_triplicate_with_a_tie_is_not_assessed(self):
+        result = NormalityValidator().validate([np.array([21.3, 21.3, 21.5]), np.array([22.9, 23.1, 23.4])])
+        self.assertTrue(result["not_evaluable"])
+        self.assertEqual(result["reason"], "heavily_tied")
+
+    def test_a_non_finite_test_result_is_not_a_pass(self):
+        with mock.patch.object(guardian_core.stats, "shapiro", return_value=(float("nan"), float("nan"))):
+            result = NormalityValidator().validate([np.array(_scores(12))])
+        self.assertTrue(result["not_evaluable"])
+        self.assertEqual(result["reason"], "non_finite_result")
+
+    def test_a_critical_violation_outranks_a_group_that_could_not_be_assessed(self):
+        skewed = np.random.default_rng(3).lognormal(0.0, 2.0, 40)
+        result = NormalityValidator().validate([skewed, np.array([4.0] * 6)])
+        self.assertTrue(result["violated"])
+        self.assertEqual(result["severity"], "critical")
+        self.assertNotIn("not_evaluable", result)
+
+    def test_a_group_that_could_not_be_assessed_outranks_a_lesser_violation(self):
+        # One group rejected at the warning level (alpha / 10 <= p < alpha), one constant group.
+        rng = np.random.default_rng(0)
+        mild = None
+        for _ in range(4000):
+            candidate = rng.gamma(6.0, 1.0, 20)
+            p = stats.shapiro(candidate).pvalue
+            if 0.005 < p < 0.05:
+                mild = candidate
+                break
+        self.assertIsNotNone(mild, "no mildly non-normal sample was drawn")
+        result = NormalityValidator().validate([mild, np.array([4.0] * 6)])
+        self.assertFalse(result["violated"])
+        self.assertTrue(result["not_evaluable"])
+        self.assertIn("group 2", result["message"])
+
+    def test_normal_data_still_passes_with_its_statistics(self):
+        result = NormalityValidator().validate([np.array(_scores(20))])
+        self.assertFalse(result["violated"])
+        self.assertNotIn("not_evaluable", result)
+        self.assertGreater(result["p_value"], 0.05)
+
+
+class VarianceGuardTest(SimpleTestCase):
+    def test_levene_is_not_run_at_n_equals_2(self):
+        with mock.patch.object(guardian_core.stats, "levene", side_effect=AssertionError("Levene must not be called")):
+            result = VarianceHomogeneityValidator().validate([np.array([1.0, 2.0]), np.array([3.0, 5.0])])
+        self.assertTrue(result["not_evaluable"])
+        self.assertEqual(result["reason"], "too_few_observations")
+        self.assertIn("n = 2", result["message"])
+
+    def test_the_smallest_group_decides(self):
+        # Ten observations against two: the guard reads the smallest group, not the largest.
+        with mock.patch.object(guardian_core.stats, "levene", side_effect=AssertionError("Levene must not be called")):
+            result = VarianceHomogeneityValidator().validate([np.array(_scores(10)), np.array([3.0, 5.0])])
+        self.assertTrue(result["not_evaluable"])
+        self.assertEqual(result["reason"], "too_few_observations")
+        self.assertIn("n = 2", result["message"])
+
+    def test_a_single_group_is_not_applicable_not_a_pass(self):
+        result = VarianceHomogeneityValidator().validate([np.array(_scores(10))])
+        self.assertTrue(result["not_applicable"])
+        self.assertFalse(result["violated"])
+
+    def test_three_per_group_is_still_tested(self):
+        result = VarianceHomogeneityValidator().validate([np.array([1.0, 2.0, 4.0]), np.array([3.0, 5.0, 6.5])])
+        self.assertNotIn("not_evaluable", result)
+        self.assertIn("p_value", result)
+
+
+class EngineWithGuardsTest(SimpleTestCase):
+    def setUp(self):
+        self.guardian = GuardianCore()
+
+    def test_two_observations_per_group_are_reported_as_not_verified(self):
+        report = self.guardian.check({"a": [1.0, 2.0], "b": [3.0, 5.0]}, "t_test")
+        reasons = {x["assumption"]: x["reason"] for x in report.not_evaluable}
+        self.assertEqual(reasons, {"normality": "too_few_observations", "variance_homogeneity": "too_few_observations"})
+        self.assertIsNone(report.confidence_score)
+        self.assertEqual([v.assumption for v in report.violations], [])
+        results = {e.assumption: e.result for e in report.audit_trail}
+        self.assertEqual(results["normality"], "not_evaluable")
+        self.assertEqual(results["variance_homogeneity"], "not_evaluable")
+
+    def test_triplicates_with_a_tie_are_not_called_non_normal(self):
+        report = self.guardian.check({"a": [21.3, 21.3, 21.5], "b": [22.9, 23.1, 23.4]}, "t_test")
+        self.assertNotIn("normality", [v.assumption for v in report.violations])
+        self.assertIn(("normality", "heavily_tied"), [(x["assumption"], x["reason"]) for x in report.not_evaluable])
+
+    def test_the_answer_for_a_constant_group_does_not_depend_on_scipy(self):
+        data = {"a": [5.0] * 8, "b": _scores(8)}
+        answers = []
+        for scipy_answer in ((1.0, 1.0), (float("nan"), float("nan"))):
+            real = stats.shapiro
+
+            def shapiro(x, _answer=scipy_answer, _real=real):
+                return _answer if np.ptp(np.asarray(x, dtype=float)) == 0 else _real(x)
+
+            with mock.patch.object(guardian_core.stats, "shapiro", side_effect=shapiro):
+                report = self.guardian.check(data, "t_test")
+            answers.append(([(x["assumption"], x["reason"]) for x in report.not_evaluable], report.confidence_score,
+                            [v.assumption for v in report.violations]))
+        self.assertEqual(answers[0], answers[1])
+
+    def test_a_one_sample_check_records_the_variance_check_as_not_applicable_or_absent(self):
+        report = self.guardian.check({"a": _scores(15)}, "t_test", design="one_sample")
+        results = {e.assumption: e.result for e in report.audit_trail}
+        self.assertNotEqual(results.get("variance_homogeneity"), "pass")
+
+
+class NormalityEndpointTest(SimpleTestCase):
+    URL = "/api/guardian/validate/normality/"
+
+    def _post(self, data):
+        return Client().post(self.URL, {"data": data}, content_type="application/json")
+
+    def test_a_constant_sample_is_neither_normal_nor_not(self):
+        body = self._post([4.0] * 8).json()
+        self.assertIsNone(body["is_normal"])
+        self.assertFalse(body["assessed"])
+
+    def test_a_normal_sample_is_still_normal(self):
+        body = self._post(_scores(20)).json()
+        self.assertIs(body["is_normal"], True)
+        self.assertTrue(body["assessed"])

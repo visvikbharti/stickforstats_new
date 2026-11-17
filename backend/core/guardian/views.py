@@ -188,7 +188,13 @@ class GuardianValidateNormalityView(APIView):
             validator = NormalityValidator()
             result = validator.validate([arr], alpha)
 
-            return Response({"is_normal": not result["violated"], "details": result}, status=status.HTTP_200_OK)
+            # Three answers, not two: a sample on which the test cannot be computed (too small,
+            # constant, heavily tied) is neither normal nor non-normal.
+            assessed = not result.get("not_evaluable")
+            is_normal = (not result["violated"]) if assessed else None
+            return Response(
+                {"is_normal": is_normal, "assessed": assessed, "details": result}, status=status.HTTP_200_OK
+            )
 
         except Exception as e:
             return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)

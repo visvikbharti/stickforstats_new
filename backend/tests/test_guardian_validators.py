@@ -42,12 +42,16 @@ class NormalityValidatorTests(TestCase):
         self.assertTrue(result["violated"])
         self.assertIn("Normality", result["message"])
 
-    def test_small_sample_critical(self):
-        """Samples with n < 3 should be flagged as critical."""
+    def test_small_sample_is_not_evaluable(self):
+        """n < 3: Shapiro-Wilk is undefined, so normality is not assessed. That is not a violation.
+
+        Until v1.3.0 this was reported as a critical violation named "Sample Size Check".
+        """
         data = [np.array([1.0, 2.0])]
         result = self.validator.validate(data)
-        self.assertTrue(result["violated"])
-        self.assertEqual(result["severity"], "critical")
+        self.assertFalse(result["violated"])
+        self.assertTrue(result["not_evaluable"])
+        self.assertEqual(result["reason"], "too_few_observations")
 
     def test_multiple_groups(self):
         """If one group is non-normal, the result should be violated."""

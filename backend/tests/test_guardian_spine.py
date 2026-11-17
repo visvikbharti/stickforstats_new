@@ -90,10 +90,26 @@ class DesignAwareAssumptions(SimpleTestCase):
         self.assertTrue(any(v.assumption == "outliers" for v in rep.violations))
 
     def test_one_severely_nonnormal_group_is_critical(self):  # [9]
-        g1 = np.array([0.0] * 14 + [500.0])  # point mass + spike, Shapiro ~ 0
+        # 14 small distinct values and one spike, Shapiro ~ 0. (Until v1.3.0 this used 14 zeros
+        # and the spike; a sample with two distinct values is no longer given to Shapiro-Wilk,
+        # see the next test.)
+        g1 = np.concatenate([np.linspace(0.0, 0.13, 14), [500.0]])
         g2 = self.rng.normal(0, 1, 15)
         rep = self.g.check([g1, g2], "anova")
         normality = [v for v in rep.violations if v.assumption == "normality"]
         self.assertTrue(normality)
         self.assertEqual(normality[0].severity, "critical")
         self.assertFalse(rep.can_proceed)
+
+    def test_a_point_mass_and_a_spike_is_not_assessed_for_normality(self):
+        # Two distinct values: W reflects the tie pattern, so normality is "not evaluable"
+        # (heavily tied). Until v1.3.0 this was a critical normality violation that blocked.
+        # The outlier check still reports the spike; nothing blocks; there is no score.
+        g1 = np.array([0.0] * 14 + [500.0])
+        g2 = self.rng.normal(0, 1, 15)
+        rep = self.g.check([g1, g2], "anova")
+        self.assertNotIn("normality", [v.assumption for v in rep.violations])
+        self.assertIn(("normality", "heavily_tied"), [(x["assumption"], x["reason"]) for x in rep.not_evaluable])
+        self.assertIn("outliers", [v.assumption for v in rep.violations])
+        self.assertIsNone(rep.confidence_score)
+        self.assertTrue(rep.can_proceed)
