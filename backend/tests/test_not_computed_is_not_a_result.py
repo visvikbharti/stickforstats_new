@@ -8,11 +8,13 @@ convergence that nobody checked, an interval of [1, 1] around a coefficient that
 import numpy as np
 import pandas as pd
 from django.test import SimpleTestCase, override_settings
+from lifelines.statistics import logrank_test
 from rest_framework.test import APIClient
 from scipy import stats
 
 from core.meta_analysis import MetaAnalysisEngine, StudyData, run_meta_analysis
 from core.missing_data_handler import MissingDataHandler
+from core.services.analytics.survival.survival_service import SurvivalService
 from core.services.causal.propensity import _calculate_balance, estimate_propensity_scores
 
 
@@ -220,3 +222,74 @@ class ImputationConvergenceTest(SimpleTestCase):
         results = response.json()["results"]
         self.assertIsNone(results["converged"])
         self.assertIn("not evaluated", results["convergence"])
+
+
+QUIET = pd.DataFrame({"time": [5, 6, 7, 8, 5, 6, 7, 9], "event": [0] * 8, "arm": ["a"] * 4 + ["b"] * 4})
+BUSY = QUIET.assign(time=[5, 6, 7, 8, 1, 2, 3, 9], event=[1, 1, 0, 1, 1, 1, 1, 0])
+
+
+@override_settings(SECURE_SSL_REDIRECT=False, RATE_LIMIT_ENABLED=False)
+class LogRankWithoutEventsTest(SimpleTestCase):
+    """The log-rank test that compares the survival curves of two groups."""
+
+    def setUp(self):
+        self.service = SurvivalService()
+
+    def test_no_event_in_either_group_is_no_test(self):
+        result = self.service._perform_logrank_test_two_groups(QUIET, "time", "event", "arm")
+
+        # It was statistic 0, p = 1, "is_significant": false, "not significantly different".
+        for field in ("test_statistic", "p_value", "is_significant"):
+            self.assertIsNone(result[field], field)
+        self.assertEqual(result["not_evaluated"], "not evaluated: no events")
+        self.assertNotIn("significantly", result["interpretation"])
+        self.assertIn("between groups", result["interpretation"])
+        self.assertEqual(result["groups_compared"], ["a", "b"])
+
+    def test_a_test_with_events_is_the_library_s_own(self):
+        first, second = BUSY[BUSY.arm == "a"], BUSY[BUSY.arm == "b"]
+        expected = logrank_test(first.time, second.time, first.event, second.event)
+
+        result = self.service._perform_logrank_test_two_groups(BUSY, "time", "event", "arm")
+
+        self.assertEqual(result["test_statistic"], float(expected.test_statistic))
+        self.assertEqual(result["p_value"], float(expected.p_value))
+        self.assertIs(result["is_significant"], bool(expected.p_value < 0.05))
+        self.assertNotIn("not_evaluated", result)
+        self.assertIn(f"(p = {expected.p_value:.4f})", result["interpretation"])
+
+    def test_a_significant_difference_is_still_reported(self):
+        apart = pd.DataFrame({"time": list(range(1, 11)) + list(range(30, 40)), "event": [1] * 20, "arm": ["a"] * 10 + ["b"] * 10})
+        result = self.service._perform_logrank_test_two_groups(apart, "time", "event", "arm")
+        self.assertIs(result["is_significant"], True)
+        self.assertIn("are significantly different between groups", result["interpretation"])
+
+    def test_events_in_one_group_only_are_enough_for_a_test(self):
+        one_sided = QUIET.assign(event=[1, 1, 1, 1, 0, 0, 0, 0])
+        result = self.service._perform_logrank_test_two_groups(one_sided, "time", "event", "arm")
+        self.assertIsInstance(result["p_value"], float)
+        self.assertNotIn("not_evaluated", result)
+
+    def test_a_statistic_that_is_not_a_number_is_no_verdict(self):
+        class NotANumber:
+            test_statistic, p_value = float("nan"), float("nan")
+
+        result = SurvivalService._logrank_result("Log-Rank Test", ["a", "b"], NotANumber(), 1, n_events=3, where="between groups")
+        self.assertIsNone(result["is_significant"])
+        self.assertIsNone(result["p_value"])
+        self.assertEqual(result["not_evaluated"], "not evaluated: the test statistic is not a finite number")
+
+    def test_the_whole_analysis_says_that_the_curves_were_not_compared(self):
+        whole = self.service.kaplan_meier_analysis(QUIET, "time", "event", group_col="arm")
+        self.assertIsNone(whole["logrank_test"]["is_significant"])
+        self.assertIn("the log-rank test was not evaluated (no events)", whole["interpretation"])
+        self.assertNotIn("significantly different", whole["interpretation"])
+
+    def test_the_endpoint_answers_with_nulls(self):
+        body = {"data": QUIET.values.tolist(), "column_names": ["time", "event", "arm"],
+                "duration_col": "time", "event_col": "event", "group_col": "arm"}
+        response = APIClient().post("/api/v1/survival/kaplan-meier/", body, format="json")
+        self.assertEqual(response.status_code, 200, response.content[:300])
+        test = response.json()["results"]["logrank_test"]
+        self.assertEqual((test["test_statistic"], test["p_value"], test["is_significant"]), (None, None, None))
+        self.assertEqual(test["not_evaluated"], "not evaluated: no events")
