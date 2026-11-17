@@ -234,6 +234,17 @@ class GuardianReportGenerator:
             if e.result in ("not_applicable", "skipped")
         }
         tested_count = sum(1 for a in report.assumptions_checked if a not in not_tested)
+        # No score when a check that applies could not be evaluated: say so instead of printing one.
+        not_evaluable_count = sum(
+            1 for e in (getattr(report, "audit_trail", None) or []) if e.result == "not_evaluable"
+        )
+        if report.confidence_score is None:
+            score_text = (
+                f"not given ({not_evaluable_count} check{'s' if not_evaluable_count != 1 else ''} "
+                "could not be computed on these data)"
+            )
+        else:
+            score_text = f"{report.confidence_score * 100:.1f}%"
 
         summary_text = f"""
         This report documents the automatic validation performed by the Guardian system
@@ -243,7 +254,7 @@ class GuardianReportGenerator:
         • Total assumptions checked: <b>{tested_count}</b><br/>
         • Critical violations: <b>{critical_count}</b><br/>
         • Warnings: <b>{warning_count}</b><br/>
-        • Confidence score: <b>{report.confidence_score * 100:.1f}%</b><br/>
+        • Confidence score: <b>{score_text}</b><br/>
         • Decision: <b>{'PROCEED' if report.can_proceed else 'BLOCKED'}</b>
         """
 
@@ -370,6 +381,11 @@ class GuardianReportGenerator:
                 stat = f"{violation.statistic:.4f}" if violation.statistic else "N/A"
                 pval = format_p(violation.p_value) if violation.p_value is not None else "N/A"
                 severity = violation.severity.upper()
+            elif outcome == "not_evaluable":
+                status = "❔ Not verified"
+                stat = "N/A"
+                pval = "N/A"
+                severity = "COULD NOT BE COMPUTED"
             elif outcome in ("not_applicable", "skipped"):
                 status = "➖ Not tested"
                 stat = "N/A"

@@ -124,11 +124,22 @@ class GuardianCheckView(APIView):
             "confidence_score": report.confidence_score,
             "visual_evidence": report.visual_evidence,
             "information": report.information,
+            "not_evaluable": report.not_evaluable,
             "guardian_status": self._get_status_message(report),
         }
 
     def _get_status_message(self, report: GuardianReport) -> Dict[str, str]:
         """Generate user-friendly status message"""
+        if report.can_proceed and report.not_evaluable and not report.violations:
+            n = len(report.not_evaluable)
+            return {
+                "level": "info",
+                "message": (
+                    f"{n} assumption check{'s' if n != 1 else ''} could not be computed on these data, so "
+                    "the assumptions are not verified. No violation was found in the checks that ran."
+                ),
+                "emoji": "🔍",
+            }
         if report.can_proceed:
             if not report.violations:
                 return {

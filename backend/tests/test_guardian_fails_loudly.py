@@ -132,7 +132,12 @@ class EmptyAndSingletonInputFailsLoudly(SimpleTestCase):
         # ... and n = 2 must not be certified as fine either: Shapiro-Wilk
         # cannot run on n = 2, which the normality check reports as critical.
         self.assertFalse(report.can_proceed)
-        self.assertLess(report.confidence_score, 1.0)
+        # ... and there is no score at all. At n = 2 Levene's statistic is not finite; until
+        # v1.3.0 that was recorded as a passed variance check and the score was computed from
+        # the normality violation alone. It is now "not evaluable", and a report with a check
+        # that could not be evaluated carries no score.
+        self.assertIsNone(report.confidence_score)
+        self.assertEqual([x["assumption"] for x in report.not_evaluable], ["variance_homogeneity"])
 
     def test_clean_data_is_unaffected_by_the_guard(self):
         report = self.guardian.check(

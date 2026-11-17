@@ -14,7 +14,7 @@ Author: StickForStats Development Team
 Date: 2025-01-26
 """
 
-from typing import Dict, Any, List, Callable
+from typing import Dict, Any, List, Callable, Optional
 from functools import wraps
 from dataclasses import dataclass
 
@@ -34,7 +34,7 @@ class GuardianEnrichedResult:
     guardian_report: Dict[str, Any]
     assumptions_checked: List[str]
     violations: List[Dict[str, Any]]
-    confidence_score: float
+    confidence_score: Optional[float]  # None when a check could not be evaluated
     can_proceed: bool
     alternative_tests: List[str]
     expert_mode_override: bool = False

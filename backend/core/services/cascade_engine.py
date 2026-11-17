@@ -58,10 +58,12 @@ class CascadeResult:
     final_test: str
     cascade_path: List[CascadeStep]
     n_cascades: int
-    assumptions_satisfied: bool
+    # None when no critical violation was found but a check that applies could not be evaluated:
+    # neither satisfied nor violated. confidence_score is None in the same case.
+    assumptions_satisfied: Optional[bool]
     guardian_report: Optional[Dict[str, Any]]
     result: Optional[TestResult]
-    confidence_score: float
+    confidence_score: Optional[float]
 
 
 class AutonomousCascadeEngine:
@@ -219,13 +221,15 @@ class AutonomousCascadeEngine:
                 # Execute the test
                 result = self._execute_test(data, current_test, alpha)
                 confidence = guardian_report.confidence_score if guardian_report else 0.5
+                # A check that could not be evaluated is not a satisfied assumption.
+                unverified = bool(guardian_report and guardian_report.not_evaluable)
 
                 return CascadeResult(
                     original_test=intended_test,
                     final_test=current_test,
                     cascade_path=cascade_path,
                     n_cascades=attempt,
-                    assumptions_satisfied=passed,
+                    assumptions_satisfied=None if (passed and unverified) else passed,
                     guardian_report=self._report_to_dict(guardian_report) if guardian_report else None,
                     result=result,
                     confidence_score=confidence,
@@ -637,6 +641,7 @@ class AutonomousCascadeEngine:
             "test_type": report.test_type,
             "can_proceed": report.can_proceed,
             "confidence_score": report.confidence_score,
+            "not_evaluable": report.not_evaluable,
             "assumptions_checked": report.assumptions_checked,
             "violations": [
                 {

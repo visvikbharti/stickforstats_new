@@ -15,6 +15,7 @@ import warnings
 
 # Import visualization and effect size modules
 from .visualization_generator import VisualizationGenerator
+from .outcomes import Reason, Status, CheckOutcome, outcome_from_legacy
 from .p_values import p_clause
 from .effect_size_calculator import EffectSizeCalculator
 
@@ -171,7 +172,9 @@ class GuardianAuditEntry:
     timestamp: str  # ISO 8601 format
     assumption: str
     test_performed: str
-    result: str  # "pass", "violation", "skipped"
+    # "pass", "violation", "not_evaluable" (the check applies but could not be computed on these
+    # data), "not_applicable", "skipped" (no validator), "not_performed"
+    result: str
     severity: str  # "critical", "warning", "minor", "none"
     p_value: Optional[float] = None
     context_adjustment: Optional[str] = None
@@ -202,13 +205,18 @@ class GuardianReport:
     violations: List[AssumptionViolation]
     can_proceed: bool
     alternative_tests: List[str]
-    confidence_score: float
+    # None when a check that applies could not be evaluated: a score over part of the checks would
+    # be unearned. `not_evaluable` lists those checks.
+    confidence_score: Optional[float]
     visual_evidence: Dict[str, Any]
     effect_size_report: Optional[Dict[str, Any]] = None
     audit_trail: List[GuardianAuditEntry] = field(default_factory=list)
     context_adjustments_applied: bool = False
     # Checks reported for information only, never as violations (Welch's variance check).
     information: List[Dict[str, Any]] = field(default_factory=list)
+    # Checks that apply to this analysis but could not be computed on these data (a non-finite
+    # p-value or statistic). Never counted as satisfied, never as a violation.
+    not_evaluable: List[Dict[str, Any]] = field(default_factory=list)
 
 
 class ContextualSeverityAdjuster:
@@ -951,6 +959,7 @@ class GuardianCore:
         )
 
         violations = []
+        not_evaluable = []
         visual_evidence = {}
         audit_trail = []
 
@@ -967,7 +976,12 @@ class GuardianCore:
                 else:
                     result = validator.validate(analysis_arrays, alpha)
 
-                if result["violated"]:
+                # One typed outcome per validator result. Until v1.3.0 this read
+                # `if result["violated"]`, so a validator that returned a NaN p-value
+                # (Levene's test on a constant group) was recorded as a pass:
+                # `nan < alpha` is False. A non-finite value is now "not evaluable".
+                outcome = self._outcome(req, result)
+                if outcome.status is Status.VIOLATED:
                     violations.append(
                         AssumptionViolation(
                             assumption=req,
@@ -992,6 +1006,25 @@ class GuardianCore:
                             citation=self._get_citation_for_assumption(req),
                         )
                     )
+                elif outcome.status is Status.NOT_EVALUABLE:
+                    # The check applies and could not be computed. Not a pass, not a violation.
+                    not_evaluable.append({
+                        "assumption": req,
+                        "test_name": outcome.diagnostic,
+                        "reason": outcome.reason.value,
+                        "message": outcome.message,
+                    })
+                    audit_trail.append(
+                        GuardianAuditEntry(
+                            timestamp=now_iso,
+                            assumption=req,
+                            test_performed=outcome.diagnostic,
+                            result="not_evaluable",
+                            severity="none",
+                            p_value=None,
+                            citation=self._get_citation_for_assumption(req),
+                        )
+                    )
                 else:
                     # Audit: record pass, or "not_applicable" when a
                     # validator (e.g. independence on non-sequential data)
@@ -1000,16 +1033,14 @@ class GuardianCore:
                         GuardianAuditEntry(
                             timestamp=now_iso,
                             assumption=req,
-                            test_performed=result.get(
-                                "test_name", req
-                            ),
+                            test_performed=outcome.diagnostic,
                             result=(
                                 "not_applicable"
-                                if result.get("not_applicable")
+                                if outcome.status is Status.NOT_APPLICABLE
                                 else "pass"
                             ),
                             severity="none",
-                            p_value=result.get("p_value"),
+                            p_value=outcome.p_value,
                             citation=self._get_citation_for_assumption(req),
                         )
                     )
@@ -1122,7 +1153,9 @@ class GuardianCore:
         )
 
         # Calculate confidence score (severity-weighted; see _calculate_confidence)
-        confidence = self._calculate_confidence(violations)
+        # No score when a check that applies could not be evaluated: the score would
+        # cover only part of the checks.
+        confidence = None if not_evaluable else self._calculate_confidence(violations)
 
         # Generate publication-ready visualizations
         try:
@@ -1169,7 +1202,25 @@ class GuardianCore:
             audit_trail=audit_trail,
             context_adjustments_applied=context_adjusted,
             information=information,
+            not_evaluable=not_evaluable,
         )
+
+    @staticmethod
+    def _outcome(assumption: str, result: Dict[str, Any]) -> CheckOutcome:
+        """The typed outcome of one validator result.
+
+        A result the outcome type refuses to hold (a p-value outside [0, 1], an unknown
+        severity) is a failed check, not a pass and not a crash: it is reported as not
+        evaluable, with the validator's name.
+        """
+        try:
+            return outcome_from_legacy(assumption, result)
+        except ValueError as exc:
+            name = str(result.get("test_name") or assumption)
+            return CheckOutcome(
+                assumption, name, Status.NOT_EVALUABLE, reason=Reason.DIAGNOSTIC_ERROR,
+                message=f"{name} returned a value that cannot be a result ({exc}), so {assumption} was not assessed.",
+            )
 
     def _prepare_data(self, data) -> List[np.ndarray]:
         """Convert various data formats to numpy arrays"""
