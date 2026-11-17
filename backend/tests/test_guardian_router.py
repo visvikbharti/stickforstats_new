@@ -585,6 +585,42 @@ class ContextTest(SimpleTestCase):
         self.assertEqual(ctx.sizes, (12, 12))
         self.assertEqual(ctx.notes, ("1 missing value(s) were removed from group 1",))
 
+    def test_input_that_cannot_be_read_is_refused_not_converted(self):
+        a, b = _scores(12), _scores(12, 0.4, 3)
+        ids = _ids(12)
+        refused = {
+            "a table sent as one group": dict(groups=[np.vstack([a, b]), b]),
+            "a group that is one number": dict(groups=[5.0, b]),
+            "a group of text": dict(groups=[["x", "y", "z"], b]),
+            "a ragged group": dict(groups=[[[1.0, 2.0], [3.0]], b]),
+            "alpha of 0": dict(groups=[a, b], alpha=0),
+            "alpha of 1": dict(groups=[a, b], alpha=1),
+            "alpha above 1": dict(groups=[a, b], alpha=1.5),
+            "alpha that is not a number": dict(groups=[a, b], alpha="0.05"),
+            "alpha that is true": dict(groups=[a, b], alpha=True),
+            "alpha that is NaN": dict(groups=[a, b], alpha=float("nan")),
+            "an outcome type in a list": dict(groups=[a, b], outcome_type=["continuous"]),
+            "identifiers that are one text": dict(groups=[a, b], unit_ids="u1"),
+            "identifiers that are a number": dict(groups=[a, b], unit_ids=7),
+            "identifiers that are numbers, not lists": dict(groups=[a, b], unit_ids=[7, 8]),
+            "identifiers by name": dict(groups=[a, b], unit_ids={"a": ids, "b": ids}),
+            "a text of the group's length for a group": dict(groups=[a, b], unit_ids=["abcdefghijkl", ids]),
+            "a missing identifier": dict(groups=[a, b], unit_ids=[[None] + ids[1:], ids]),
+            "an identifier that is NaN": dict(groups=[a, b], unit_ids=[[float("nan")] + ids[1:], ids]),
+            "an identifier that is a list": dict(groups=[a, b], unit_ids=[[[1]] + ids[1:], ids]),
+            "a table with text": dict(groups=(), table=[["a", 1], [2, 5]]),
+        }
+        for what, arguments in refused.items():
+            with self.subTest(what):
+                groups = arguments.pop("groups")
+                with self.assertRaises(GuardianInputError):
+                    R.make_context(groups, **arguments)
+        # A column or a row vector is one column of numbers, and numbers may be identifiers.
+        ctx = R.make_context([a.reshape(-1, 1), b.reshape(1, -1)], unit_ids=[list(range(12)), list(range(12, 24))])
+        self.assertEqual(ctx.sizes, (12, 12))
+        np.testing.assert_array_equal(ctx.groups[0], a)
+        self.assertEqual(R.make_context([a, b], alpha=0.01).alpha, 0.01)
+
     def test_a_matched_design_drops_the_whole_unit(self):
         a, b = _scores(12), _scores(12, 0.4, 3)
         a = a.copy()

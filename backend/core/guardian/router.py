@@ -25,6 +25,7 @@ this file. The tests themselves are run by the engine that calls `route()`.
 import hashlib
 import json
 import math
+import numbers
 import warnings
 from dataclasses import dataclass, replace
 from typing import Any, Callable, Dict, Hashable, List, Mapping, Optional, Sequence, Tuple
@@ -154,18 +155,46 @@ def make_context(groups: Sequence[Any] = (), *, alpha: float = 0.05, unit_ids=No
                  declared_independent: bool = False, outcome_type: Optional[str] = None,
                  sequential: bool = False, mu0: float = 0.0, table=None, check_assumptions: bool = True,
                  policy: SeverityPolicy = DEFAULT_POLICY) -> CheckContext:
-    """Clean the input once, loudly. Diagnostics never see NaN or infinity."""
+    """Clean the input once, loudly. Diagnostics never see NaN or infinity.
+
+    Whatever cannot be read as what it was declared to be is refused with GuardianInputError: it
+    is not converted, flattened or skipped, and it does not surface as some other exception.
+    """
     if outcome_type not in OUTCOME_TYPES:
         raise GuardianInputError(f"outcome_type must be one of {OUTCOME_TYPES[1:]}")
     if matched and declared_independent:
         raise GuardianInputError("declare the design as matched or the rows as independent, not both")
-    arrays = [np.asarray(g, dtype=float).ravel() for g in groups]
+    if not isinstance(alpha, numbers.Real) or not 0.0 < alpha < 1.0:
+        raise GuardianInputError("alpha must be a number between 0 and 1")
+    arrays = []
+    for i, g in enumerate(groups):
+        try:
+            a = np.asarray(g, dtype=float)
+        except (TypeError, ValueError):
+            raise GuardianInputError(f"group {i + 1} must be one column of numbers") from None
+        # A column or a row vector is one column of numbers. A table is not: flattening it would
+        # make one group of what the caller sent as several.
+        if a.size != max(a.shape, default=0):
+            raise GuardianInputError(f"group {i + 1} must be one column of numbers")
+        arrays.append(a.ravel())
     notes: List[str] = []
     ids = None
     if unit_ids is not None:
-        ids = [tuple(u) for u in unit_ids]
-        if len(ids) != len(arrays) or any(len(u) != a.size for u, a in zip(ids, arrays)):
-            raise GuardianInputError("unit_ids must give exactly one identifier per observation in every group")
+        problem = "unit_ids must give exactly one identifier per observation in every group"
+        try:
+            ids = [None if isinstance(u, (str, bytes, Mapping)) else tuple(u) for u in unit_ids]
+        except TypeError:
+            raise GuardianInputError(problem) from None
+        if len(ids) != len(arrays) or any(u is None or len(u) != a.size for u, a in zip(ids, arrays)):
+            raise GuardianInputError(problem)
+        for group_ids in ids:
+            for identifier in group_ids:
+                # An identifier says which unit a row is. One that is missing, or that cannot be
+                # compared with another, does not say it.
+                missing = identifier is None or (isinstance(identifier, numbers.Real) and identifier != identifier)
+                if missing or isinstance(identifier, (list, dict, set, np.ndarray)):
+                    raise GuardianInputError("every identifier in unit_ids must be a text or a number; "
+                                             "none may be missing")
     if any(np.isinf(a).any() for a in arrays):
         raise GuardianInputError("infinite values in the data; no assumption can be assessed")
     if matched:
@@ -198,7 +227,11 @@ def make_context(groups: Sequence[Any] = (), *, alpha: float = 0.05, unit_ids=No
         raise GuardianInputError("every group is constant; there is no within-group variation to test")
     tab = None
     if table is not None:
-        tab = np.asarray(table, dtype=float)
+        try:
+            tab = np.asarray(table, dtype=float)
+        except (TypeError, ValueError):
+            raise GuardianInputError("a contingency table must be 2-D, at least 2 x 2, finite and "
+                                     "non-negative") from None
         if tab.ndim != 2 or min(tab.shape) < 2 or not np.isfinite(tab).all() or (tab < 0).any():
             raise GuardianInputError("a contingency table must be 2-D, at least 2 x 2, finite and non-negative")
     if not arrays and tab is None:
