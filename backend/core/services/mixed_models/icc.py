@@ -89,18 +89,18 @@ class ICCResult:
     """Result of ICC calculation."""
 
     icc_type: str
-    icc_value: float
-    ci_lower: float
-    ci_upper: float
-    f_value: float
-    df_between: int
-    df_within: int
-    p_value: float
+    icc_value: Optional[float]
+    ci_lower: Optional[float]
+    ci_upper: Optional[float]
+    f_value: Optional[float]
+    df_between: Optional[int]
+    df_within: Optional[int]
+    p_value: Optional[float]
 
     # Variance components
-    variance_between: float
-    variance_within: float
-    variance_total: float
+    variance_between: Optional[float]
+    variance_within: Optional[float]
+    variance_total: Optional[float]
 
     # Interpretation
     interpretation: str
@@ -114,31 +114,61 @@ class ICCResult:
     n_subjects: int
     n_raters: int
 
+    # Why there is no coefficient, when there is none ("not evaluated: ..."); None otherwise.
+    not_evaluated: Optional[str] = None
+
     def to_dict(self) -> Dict[str, Any]:
         """Convert to dictionary for API response."""
+
+        def rounded(value, digits):
+            return None if value is None else round(value, digits)
+
         return {
             "icc_type": self.icc_type,
-            "icc_value": round(self.icc_value, 4),
-            "confidence_interval": {"lower": round(self.ci_lower, 4), "upper": round(self.ci_upper, 4), "level": 0.95},
+            "icc_value": rounded(self.icc_value, 4),
+            "confidence_interval": {"lower": rounded(self.ci_lower, 4), "upper": rounded(self.ci_upper, 4), "level": 0.95},
             "f_test": {
-                "f_value": round(self.f_value, 4),
+                "f_value": rounded(self.f_value, 4),
                 "df_between": self.df_between,
                 "df_within": self.df_within,
-                "p_value": float(self.p_value),
+                "p_value": None if self.p_value is None else float(self.p_value),
             },
             "variance_components": {
-                "between_groups": round(self.variance_between, 6),
-                "within_groups": round(self.variance_within, 6),
-                "total": round(self.variance_total, 6),
-                "proportion_between": round(self.icc_value, 4),
+                "between_groups": rounded(self.variance_between, 6),
+                "within_groups": rounded(self.variance_within, 6),
+                "total": rounded(self.variance_total, 6),
+                "proportion_between": rounded(self.icc_value, 4),
             },
             "interpretation": {"label": self.interpretation_label, "description": self.interpretation},
-            "design_effect": round(self.design_effect, 4) if self.design_effect is not None else None,
-            "effective_sample_size": (
-                round(self.effective_sample_size, 2) if self.effective_sample_size is not None else None
-            ),
+            "design_effect": rounded(self.design_effect, 4),
+            "effective_sample_size": rounded(self.effective_sample_size, 2),
             "sample_info": {"n_subjects": self.n_subjects, "n_raters": self.n_raters},
+            "not_evaluated": self.not_evaluated,
         }
+
+
+def _icc_not_evaluated(icc_type: str, n_subjects: int, n_raters: int, reason: str) -> ICCResult:
+    """The result for ratings on which the coefficient cannot be computed: no number anywhere."""
+    return ICCResult(
+        icc_type=icc_type,
+        icc_value=None,
+        ci_lower=None,
+        ci_upper=None,
+        f_value=None,
+        df_between=None,
+        df_within=None,
+        p_value=None,
+        variance_between=None,
+        variance_within=None,
+        variance_total=None,
+        interpretation=f"Not evaluated: {reason}",
+        interpretation_label="not_evaluated",
+        design_effect=None,
+        effective_sample_size=None,
+        n_subjects=int(n_subjects),
+        n_raters=int(n_raters),
+        not_evaluated=f"not evaluated: {reason}",
+    )
 
 
 def calculate_icc(
@@ -181,12 +211,25 @@ def calculate_icc(
     else:
         matrix = np.asarray(data)
 
-    # Handle missing values
-    if np.any(np.isnan(matrix)):
-        # Use pairwise complete observations
-        pass  # For now, we'll require complete data
-
+    # A rating that is absent, empty or not a number is a missing rating.
+    matrix = pd.DataFrame(matrix).apply(pd.to_numeric, errors="coerce").to_numpy(dtype=float)
     n, k = matrix.shape  # n subjects, k raters/measurements
+
+    # The mean squares below need every subject rated by every rater. With one rating missing
+    # they are NaN, and the coefficient was reported as NaN inside an interval of [1, 1].
+    missing = int(np.isnan(matrix).sum())
+    if missing:
+        return _icc_not_evaluated(
+            icc_type,
+            n,
+            k,
+            f"{missing} of the {matrix.size} ratings are missing or not numbers; "
+            "this coefficient needs every subject rated by every rater",
+        )
+    if n < 2 or k < 2:
+        return _icc_not_evaluated(
+            icc_type, n, k, f"the coefficient needs two or more subjects and two or more raters ({n} and {k} given)"
+        )
 
     # Calculate mean squares
     grand_mean = np.mean(matrix)
@@ -234,6 +277,9 @@ def calculate_icc(
         )
         df1, df2 = df_between, df_residual
 
+    if not np.isfinite(icc):
+        return _icc_not_evaluated(icc_type, n, k, "the coefficient is not defined on these ratings (they do not vary)")
+
     # Calculate p-value
     p_value = stats.f.sf(f_value, df1, df2)
 
@@ -251,8 +297,8 @@ def calculate_icc(
     return ICCResult(
         icc_type=icc_type,
         icc_value=float(icc),
-        ci_lower=float(ci_lower),
-        ci_upper=float(ci_upper),
+        ci_lower=ci_lower,
+        ci_upper=ci_upper,
         f_value=float(f_value),
         df_between=int(df1),
         df_within=int(df2),
@@ -336,7 +382,7 @@ def _icc_two_way_mixed(
 
 def _calculate_icc_ci(
     icc: float, f_value: float, n: int, k: int, df1: int, df2: int, confidence_level: float, icc_type: str
-) -> Tuple[float, float]:
+) -> Tuple[Optional[float], Optional[float]]:
     """Calculate confidence interval for ICC using F distribution."""
     alpha = 1 - confidence_level
 
@@ -355,11 +401,12 @@ def _calculate_icc_ci(
         ci_lower = (f_value / f_upper - 1) / (f_value / f_upper + k - 1)
         ci_upper = (f_value / f_lower - 1) / (f_value / f_lower + k - 1)
 
-    # Bound the CI
-    ci_lower = max(-1, min(1, ci_lower))
-    ci_upper = max(-1, min(1, ci_upper))
+    # Bound the CI. A bound that is not a number stays missing: `max(-1, min(1, nan))` is 1, so
+    # an interval that could not be computed used to come out as [1, 1].
+    def bounded(value):
+        return float(max(-1, min(1, value))) if np.isfinite(value) else None
 
-    return ci_lower, ci_upper
+    return bounded(ci_lower), bounded(ci_upper)
 
 
 def _interpret_icc(icc: float) -> Tuple[str, str]:

@@ -64,6 +64,7 @@ import mixedModelsService from '../services/MixedModelsService';
 import useGuardianReport from '../hooks/useGuardianReport';
 import { GuardianReportDisplay, GuardianBadge } from '../components/Guardian';
 import { significanceStars, isSignificant, formatPValue } from '../utils/formatStats';
+import { iccVerdict, iccInterval } from './iccPanel';
 
 // Styled components
 const StyledCard = styled(Card)(({ theme }) => ({
@@ -444,7 +445,7 @@ const MixedModelsModule = () => {
                   <Grid item xs={6} sm={3}>
                     <StatBox>
                       <Typography variant="h4" color="secondary">
-                        [{iccResults.ci_lower?.toFixed(2)}, {iccResults.ci_upper?.toFixed(2)}]
+                        {iccInterval(iccResults)}
                       </Typography>
                       <Typography variant="caption" color="text.secondary">
                         95% CI
@@ -473,18 +474,9 @@ const MixedModelsModule = () => {
                   </Grid>
                 </Grid>
 
-                <Alert
-                  severity={
-                    iccResults.icc_value >= 0.75 ? 'success' :
-                    iccResults.icc_value >= 0.5 ? 'info' :
-                    iccResults.icc_value >= 0.25 ? 'warning' : 'error'
-                  }
-                  sx={{ mt: 2 }}
-                >
-                  {iccResults.icc_value >= 0.75 ? 'Excellent reliability (ICC ≥ 0.75)' :
-                   iccResults.icc_value >= 0.5 ? 'Moderate to good reliability (0.5 ≤ ICC < 0.75)' :
-                   iccResults.icc_value >= 0.25 ? 'Poor to moderate reliability (0.25 ≤ ICC < 0.5)' :
-                   'Poor reliability (ICC < 0.25)'}
+                {/* A coefficient that was not computed has no reliability band: see iccPanel.js */}
+                <Alert severity={iccVerdict(iccResults).severity} sx={{ mt: 2 }}>
+                  {iccVerdict(iccResults).text}
                 </Alert>
               </ResultCard>
               </Box>

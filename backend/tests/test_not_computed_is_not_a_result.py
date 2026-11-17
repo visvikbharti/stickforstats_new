@@ -16,6 +16,7 @@ from core.meta_analysis import MetaAnalysisEngine, StudyData, run_meta_analysis
 from core.missing_data_handler import MissingDataHandler
 from core.services.analytics.survival.survival_service import SurvivalService
 from core.services.causal.propensity import _calculate_balance, estimate_propensity_scores
+from core.services.mixed_models.icc import calculate_icc
 
 
 def _trial(seed=7, n=40):
@@ -337,3 +338,113 @@ class LogRankForThreeOrMoreGroupsTest(SimpleTestCase):
         self.assertEqual(results["logrank_test"]["test_name"], "Multivariate Log-Rank Test")
         self.assertEqual(sorted(results["groups"]), ["a", "b", "c"])
         self.assertIsInstance(results["logrank_test"]["p_value"], float)
+
+
+def _ratings(seed=11, subjects=8, raters=3):
+    rng = np.random.default_rng(seed)
+    return rng.normal(5, 1, (subjects, 1)) + rng.normal(0, 0.4, (subjects, raters))
+
+
+@override_settings(SECURE_SSL_REDIRECT=False, RATE_LIMIT_ENABLED=False)
+class IccOnIncompleteRatingsTest(SimpleTestCase):
+    """The intraclass correlation coefficient of a subjects-by-raters table."""
+
+    NUMBERS = ("icc_value", "ci_lower", "ci_upper", "f_value", "p_value", "df_between", "df_within",
+               "variance_between", "variance_within", "variance_total", "design_effect", "effective_sample_size")
+
+    def assert_not_evaluated(self, result, reason):
+        for field in self.NUMBERS:
+            self.assertIsNone(getattr(result, field), field)
+        self.assertIn(reason, result.not_evaluated)
+        self.assertTrue(result.not_evaluated.startswith("not evaluated: "))
+        self.assertEqual(result.interpretation_label, "not_evaluated")
+        self.assertTrue(result.interpretation.startswith("Not evaluated: "))
+
+    def test_a_complete_table_is_computed_as_before(self):
+        table = _ratings()
+        n, k = table.shape
+        between = k * np.sum((table.mean(axis=1) - table.mean()) ** 2) / (n - 1)
+        within = np.sum((table - table.mean(axis=1, keepdims=True)) ** 2) / (n * (k - 1))
+
+        result = calculate_icc(table, icc_type="ICC(1,1)")
+
+        self.assertAlmostEqual(result.icc_value, (between - within) / (between + (k - 1) * within), places=12)
+        self.assertAlmostEqual(result.f_value, between / within, places=10)
+        self.assertAlmostEqual(result.p_value, stats.f.sf(between / within, n - 1, n * (k - 1)), places=14)
+        self.assertIsInstance(result.ci_lower, float)
+        self.assertIsInstance(result.ci_upper, float)
+        self.assertLess(result.ci_lower, result.ci_upper)
+        self.assertIsNone(result.not_evaluated)
+        self.assertEqual((result.n_subjects, result.n_raters), (8, 3))
+
+    def test_one_missing_rating_gives_no_coefficient_and_no_interval(self):
+        table = _ratings()
+        table[2, 1] = np.nan
+
+        for icc_type in ("ICC(1,1)", "ICC(2,1)", "ICC(3,1)", "ICC(1,k)", "ICC(2,k)", "ICC(3,k)"):
+            with self.subTest(icc_type=icc_type):
+                result = calculate_icc(table, icc_type=icc_type)
+                # It was a coefficient of NaN inside an interval of [1, 1].
+                self.assert_not_evaluated(result, "1 of the 24 ratings are missing or not numbers")
+                self.assertEqual((result.n_subjects, result.n_raters, result.icc_type), (8, 3, icc_type))
+
+    def test_an_empty_cell_or_a_word_is_a_missing_rating(self):
+        for gap in ("", "n/a", None):
+            with self.subTest(gap=gap):
+                table = _ratings().astype(object)
+                table[0, 0] = gap
+                table[5, 2] = gap
+                self.assert_not_evaluated(calculate_icc(table), "2 of the 24 ratings are missing or not numbers")
+
+    def test_ratings_that_do_not_vary_have_no_coefficient(self):
+        self.assert_not_evaluated(calculate_icc(np.full((6, 3), 4.0)), "they do not vary")
+
+    def test_one_rater_or_one_subject_is_not_enough(self):
+        self.assert_not_evaluated(calculate_icc(_ratings(raters=1)), "two or more subjects and two or more raters (8 and 1 given)")
+        self.assert_not_evaluated(calculate_icc(_ratings(subjects=1)), "two or more subjects and two or more raters (1 and 3 given)")
+
+    def test_perfect_agreement_has_a_coefficient_of_one_and_no_interval(self):
+        table = np.repeat(np.arange(1.0, 7.0)[:, None], 3, axis=1)
+
+        result = calculate_icc(table, icc_type="ICC(1,1)")
+
+        self.assertEqual(result.icc_value, 1.0)
+        # The F statistic is infinite, so the interval's formula gives no number. It was [1, 1].
+        self.assertIsNone(result.ci_lower)
+        self.assertIsNone(result.ci_upper)
+        self.assertIsNone(result.not_evaluated)
+
+    def test_the_dictionary_form_carries_the_nulls(self):
+        table = _ratings()
+        table[2, 1] = np.nan
+        as_dict = calculate_icc(table).to_dict()
+        self.assertIsNone(as_dict["icc_value"])
+        self.assertEqual(as_dict["confidence_interval"], {"lower": None, "upper": None, "level": 0.95})
+        self.assertIsNone(as_dict["f_test"]["p_value"])
+        self.assertTrue(as_dict["not_evaluated"].startswith("not evaluated: 1 of the 24"))
+        complete = calculate_icc(_ratings()).to_dict()
+        self.assertIsInstance(complete["icc_value"], float)
+        self.assertIsNone(complete["not_evaluated"])
+
+    def _post(self, columns):
+        return APIClient().post("/api/v1/core/mixed/icc/", {"data": columns, "icc_type": "ICC(2,1)"}, format="json")
+
+    def test_the_endpoint_answers_with_nulls_for_a_missing_rating(self):
+        table = _ratings()
+        for gap in (None, ""):
+            with self.subTest(gap=gap):
+                columns = {f"rater{j}": [float(v) for v in table[:, j]] for j in range(3)}
+                columns["rater1"][2] = gap
+                response = self._post(columns)
+                self.assertEqual(response.status_code, 200, response.content[:300])
+                results = response.json()["results"]
+                self.assertEqual([results[f] for f in ("icc_value", "ci_lower", "ci_upper", "p_value")], [None] * 4)
+                self.assertIn("1 of the 24 ratings are missing or not numbers", results["not_evaluated"])
+
+    def test_the_endpoint_answers_with_numbers_for_a_complete_table(self):
+        table = _ratings()
+        response = self._post({f"rater{j}": [float(v) for v in table[:, j]] for j in range(3)})
+        results = response.json()["results"]
+        self.assertAlmostEqual(results["icc_value"], calculate_icc(table, icc_type="ICC(2,1)").icc_value, places=12)
+        self.assertIsNone(results["not_evaluated"])
+        self.assertIsInstance(results["ci_lower"], float)

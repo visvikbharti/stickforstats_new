@@ -1,0 +1,96 @@
+/**
+ * The ICC panel of the Mixed Models page: a coefficient that was not computed is not "Poor
+ * reliability", and an interval without bounds is not printed as "[, ]".
+ */
+import React from 'react';
+import '@testing-library/jest-dom';
+import { render, screen, fireEvent } from '@testing-library/react';
+import MixedModelsModule from '../MixedModelsModule';
+import mixedModelsService from '../../services/MixedModelsService';
+import { iccVerdict, iccInterval } from '../iccPanel';
+
+jest.mock('../../services/MixedModelsService', () => ({
+  __esModule: true,
+  default: { calculateICC: jest.fn(), formatVarianceComponents: () => [], processCaterpillarData: () => [] },
+}));
+jest.mock('../../components/mixed_models/CaterpillarPlot', () => () => null);
+jest.mock('../../components/Guardian', () => ({ GuardianReportDisplay: () => null, GuardianBadge: () => null }));
+
+const NOT_EVALUATED = 'not evaluated: 1 of the 24 ratings are missing or not numbers; this coefficient needs every subject rated by every rater';
+const missing = {
+  success: true, method: 'icc', icc_type: 'ICC(2,1)', icc_value: null, ci_lower: null, ci_upper: null,
+  f_value: null, p_value: null, n_subjects: 8, n_raters: 3, not_evaluated: NOT_EVALUATED,
+};
+const computed = { success: true, method: 'icc', icc_type: 'ICC(2,1)', icc_value: 0.8123, ci_lower: 0.5512, ci_upper: 0.9534, f_value: 14.02, p_value: 0.00002, not_evaluated: null };
+
+const calculate = async (response) => {
+  mixedModelsService.calculateICC.mockResolvedValue(response);
+  render(<MixedModelsModule />);
+  fireEvent.change(screen.getByPlaceholderText(/Paste data here/), { target: { value: 'r1,r2,r3\n1,2,3\n2,3,\n4,5,6' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Parse Data' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Calculate ICC' }));
+  await screen.findByText('ICC Results');
+};
+
+test('a coefficient the server could not compute is shown as not evaluated, with the reason', async () => {
+  await calculate(missing);
+
+  expect(screen.getByText('Not evaluated: 1 of the 24 ratings are missing or not numbers; this coefficient needs every subject rated by every rater')).toBeInTheDocument();
+  // none of the four bands (the page's help text uses the word too, without a bracket)
+  expect(screen.queryByText(/reliability \((ICC|0)/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/\[.*,.*\]/)).not.toBeInTheDocument();
+});
+
+test('the missing rating of the pasted table is sent as a missing value', async () => {
+  await calculate(missing);
+  const [sent] = mixedModelsService.calculateICC.mock.calls[0];
+  expect(sent.r1).toEqual([1, 2, 4]);
+  expect(sent.r3[0]).toBe(3);
+  expect(['', undefined, null]).toContain(sent.r3[1]);
+});
+
+test('a computed coefficient keeps its numbers, its interval and its band', async () => {
+  await calculate(computed);
+
+  expect(screen.getByText('0.812')).toBeInTheDocument();
+  expect(screen.getByText('[0.55, 0.95]')).toBeInTheDocument();
+  expect(screen.getByText('Excellent reliability (ICC ≥ 0.75)')).toBeInTheDocument();
+  expect(screen.queryByText(/Not evaluated/)).not.toBeInTheDocument();
+});
+
+describe('iccVerdict', () => {
+  test.each([
+    [0.9, 'success', 'Excellent reliability (ICC ≥ 0.75)'],
+    [0.75, 'success', 'Excellent reliability (ICC ≥ 0.75)'],
+    [0.6, 'info', 'Moderate to good reliability (0.5 ≤ ICC < 0.75)'],
+    [0.3, 'warning', 'Poor to moderate reliability (0.25 ≤ ICC < 0.5)'],
+    [0.1, 'error', 'Poor reliability (ICC < 0.25)'],
+    [0, 'error', 'Poor reliability (ICC < 0.25)'],
+    [-0.2, 'error', 'Poor reliability (ICC < 0.25)'],
+  ])('a coefficient of %p is in the band "%s: %s"', (icc, severity, text) => {
+    expect(iccVerdict({ icc_value: icc })).toEqual({ evaluated: true, severity, text });
+  });
+
+  test.each([[null], [undefined], [NaN], ['0.9'], [Infinity]])('a coefficient of %p has no band', (icc) => {
+    const verdict = iccVerdict({ icc_value: icc, not_evaluated: NOT_EVALUATED });
+    expect(verdict.evaluated).toBe(false);
+    expect(verdict.severity).toBe('warning');
+    expect(verdict.text).toBe(`N${NOT_EVALUATED.slice(1)}`);
+  });
+
+  test('without a reason from the server it still says not evaluated', () => {
+    expect(iccVerdict({ icc_value: null }).text).toBe('Not evaluated');
+    expect(iccVerdict(null).text).toBe('Not evaluated');
+  });
+});
+
+describe('iccInterval', () => {
+  test('both bounds are needed', () => {
+    expect(iccInterval({ ci_lower: 0.5512, ci_upper: 0.9534 })).toBe('[0.55, 0.95]');
+    expect(iccInterval({ ci_lower: -0.1, ci_upper: 0 })).toBe('[-0.10, 0.00]');
+    expect(iccInterval({ ci_lower: null, ci_upper: 0.9 })).toBe('-');
+    expect(iccInterval({ ci_lower: 0.5, ci_upper: null })).toBe('-');
+    expect(iccInterval({})).toBe('-');
+    expect(iccInterval(null)).toBe('-');
+  });
+});
