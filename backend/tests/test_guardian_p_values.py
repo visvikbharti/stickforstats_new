@@ -70,11 +70,13 @@ class GuardianMessageTest(SimpleTestCase):
         self.assertIn(f"BP test {p_clause(v.p_value)},", v.message)
 
     def test_independence_message_writes_p_with_significant_figures(self):
+        # The lag-1 check is an assumption of linear regression only (serial_independence); until
+        # v1.3.0 it ran under "independence" for a t-test too, which is what this test used.
         walk = np.cumsum(np.random.default_rng(14).normal(0, 1, 200))
         report = GuardianCore().check(
-            {"a": walk.tolist(), "b": (walk + 5).tolist()}, "t_test", observation_order="time"
+            {"x": np.arange(200.0).tolist(), "y": walk.tolist()}, "linear_regression", observation_order="time"
         )
-        v = self.violation(report, "independence")
+        v = self.violation(report, "serial_independence")
         self.assertLess(v.p_value, 0.001)
         self.assertIn(f"{p_clause(v.p_value)}).", v.message)
 

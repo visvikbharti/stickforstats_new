@@ -64,8 +64,10 @@ class SimilarShapesIsActuallyCheckedTests(SimpleTestCase):
         silent skip, so the invariant is asserted over the whole table rather
         than over the one entry that happened to be wrong.
         """
+        # A requirement may be evaluated by the validator registered under another name
+        # (serial_independence is the lag-1 check, registered as "independence").
         declared = {
-            req
+            self.guardian._REQUIREMENT_VALIDATOR.get(req, req)
             for reqs in self.guardian.test_requirements.values()
             for req in reqs
         }

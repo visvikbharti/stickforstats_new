@@ -465,16 +465,17 @@ validate_registry(REGISTRY)
 # its reports after that validator. BOUND maps a diagnostic of the registry to the validator that
 # evaluates it. Three notes:
 #   * The three unit-of-analysis diagnostics are settled by a declaration, and the engine does not
-#     accept one yet. Until it does they are evaluated as v1.2.0 evaluated "independence": the
-#     lag-1 check when the caller says the rows are in sequence, and "not applicable, a matter of
-#     study design" otherwise.
+#     accept one yet. Until it does they are reported as "not applicable, a matter of study
+#     design" under the name "independence", and nothing is computed from the data for them. The
+#     lag-1 autocorrelation check is not part of the unit rule: it is serial_independence, which
+#     only linear regression lists, and it runs only when the rows are declared sequential.
 #   * residual_normality still runs on the raw variables, as in v1.2.0, not on the residuals.
 #   * expected_frequencies and table_is_2x2 are evaluated on the declared table, not by a validator.
 BOUND: Dict[str, str] = {
     "unit_independence": "independence",
     "row_independence": "independence",
     "matching_complete": "independence",
-    "serial_independence": "independence",
+    "serial_independence": "serial_independence",
     "normality_per_group": "normality",
     "normality_of_differences": "normality",
     "residual_normality": "normality",

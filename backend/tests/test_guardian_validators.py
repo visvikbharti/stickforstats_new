@@ -147,11 +147,16 @@ class IndependenceValidatorTests(TestCase):
         self.assertIsNotNone(result.get("p_value"))
         self.assertLess(result["p_value"], 0.05)
 
-    def test_small_sample_skipped(self):
-        """Samples < 10 should be skipped (not enough data for autocorrelation)."""
+    def test_small_sample_is_not_evaluable(self):
+        """Fewer than 10 observations: the lag-1 check is not made, and that is not a pass.
+
+        Until v1.3.0 it answered "No significant lag-1 autocorrelation detected".
+        """
         data = [np.array([1.0, 2.0, 3.0, 4.0, 5.0])]
         result = self.validator.validate(data)
         self.assertFalse(result["violated"])
+        self.assertTrue(result["not_evaluable"])
+        self.assertEqual(result["reason"], "too_few_observations")
 
     def test_critical_severity_for_strong_autocorrelation(self):
         """Autocorrelation > 0.5 should be critical."""
@@ -500,13 +505,18 @@ class GuardianCoreIntegrationTests(TestCase):
         self.assertTrue(indep)
         self.assertEqual(indep[0].result, "not_applicable")
 
-    def test_independence_checked_when_sequential_declared(self):
-        """Declaring observation_order='sequential' re-enables the lag-1 check,
-        which flags the autocorrelated data."""
+    def test_a_sequential_declaration_is_not_used_by_a_t_test(self):
+        """Independence of the units is a matter of the design: it is not tested from the row
+        order. Until v1.3.0 declaring observation_order='sequential' ran the lag-1 check under
+        "independence" for a t-test, which flagged these autocorrelated data. The declaration is
+        now reported as not used; the lag-1 check belongs to linear regression."""
         data = self._ar1_groups()
         report = self.guardian.check(data, "t_test", observation_order="sequential")
         violated = {v.assumption for v in report.violations}
-        self.assertIn("independence", violated)
+        self.assertNotIn("independence", violated)
+        self.assertEqual([i["assumption"] for i in report.information], ["serial_independence"])
+        indep = [e for e in report.audit_trail if e.assumption == "independence"]
+        self.assertEqual(indep[0].result, "not_applicable")
 
 
 class ConfidenceScoreTests(TestCase):

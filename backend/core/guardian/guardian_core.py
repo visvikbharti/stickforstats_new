@@ -31,6 +31,7 @@ MIN_DISTINCT_NORMALITY = 3   # below this, W reflects the tie pattern and not th
 MIN_N_VARIANCE = 3           # the median-centred Levene test is degenerate at n = 2
 MIN_N_LINEARITY = 3          # a line fits two points exactly
 MIN_N_HOMOSCEDASTICITY = 10  # the Breusch-Pagan test is not run below this
+MIN_N_LAG1 = 10              # the lag-1 autocorrelation is not computed on a shorter series
 
 
 def _normality_guard(values) -> Optional[Tuple[Reason, str]]:
@@ -461,6 +462,25 @@ class GuardianCore:
     # condition of Fisher's exact test.
     _SPECIALLY_DISPATCHED_REQUIREMENTS = frozenset({"expected_frequencies", "table_is_2x2"})
 
+    # A check that is reported under one name and evaluated by the validator registered under
+    # another. The lag-1 autocorrelation check is serial_independence, an assumption of linear
+    # regression only; it is the same validator object as "independence", so the validator
+    # table (whose length is the number of validators) does not list it twice.
+    _REQUIREMENT_VALIDATOR = {"serial_independence": "independence"}
+
+    # Reported under `information` when the row order was declared sequential for a test that has
+    # no check for serial dependence.
+    _SEQUENTIAL_NOT_USED = {
+        "assumption": "serial_independence",
+        "test_name": None,
+        "p_value": None,
+        "statistic": None,
+        "message": (
+            "The row order was declared sequential. This test has no check for serial dependence, "
+            "so that declaration was not used."
+        ),
+    }
+
     def _assert_every_requirement_is_implemented(self) -> None:
         """Fail at construction if a declared assumption has no implementation.
 
@@ -484,7 +504,8 @@ class GuardianCore:
             for req in requirements
         }
         missing = sorted(
-            declared - set(self.validators) - self._SPECIALLY_DISPATCHED_REQUIREMENTS
+            {self._REQUIREMENT_VALIDATOR.get(req, req) for req in declared}
+            - set(self.validators) - self._SPECIALLY_DISPATCHED_REQUIREMENTS
         )
         if missing:
             raise RuntimeError(
@@ -724,15 +745,15 @@ class GuardianCore:
         alpha : float
             Significance level for assumption tests
         observation_order : str, optional
-            Declares what the row order of the data means, which gates the
-            independence (lag-1 autocorrelation) check. Pass ``"sequential"``
-            (or ``"temporal"``/``"time_series"``/etc.) when the rows are a
-            genuine time series or repeated-measures sequence so that the
-            lag-1 check is run. For any other value -- including the default
-            ``None`` -- the order is treated as non-sequential (e.g.
-            cross-sectional or omics data) and independence is referred to
-            study design rather than tested by lag-1 autocorrelation, since
-            that statistic is otherwise an artifact of sample arrangement.
+            Declares what the row order of the data means. Pass
+            ``"sequential"`` (or ``"temporal"``/``"time_series"``/etc.) when
+            the rows are a genuine time series or sequence. The declaration is
+            used by linear regression only, where it runs the lag-1
+            autocorrelation check (``serial_independence``). Every other test
+            reports under ``information`` that the declaration was not used:
+            independence of the units is a matter of the design and is not
+            tested from the row order. (Until v1.3.0 the lag-1 check ran under
+            "independence" for every test type that listed it.)
         welch : bool
             Check a t-test that is run as Welch's: equal variances is not an
             assumption, so the variance check goes to ``information`` and is
@@ -748,6 +769,12 @@ class GuardianCore:
         # the requirement lookup, where `.get(test_type, [])` turned it into a
         # zero-check report with confidence 1.0.
         target = self._canonical_test_type(test_type)
+        # Whether the caller declared the rows to be in time or sequence order.
+        sequential_order = (
+            observation_order is not None
+            and str(observation_order).strip().lower()
+            in self._SEQUENTIAL_ORDER_VALUES
+        )
         # The collapsed name the plotting, effect-size and severity helpers key on
         # ("t_test", "anova", "pearson", ...). It no longer decides which assumptions are checked.
         canonical_test_type = procedures.engine_family(target)
@@ -766,7 +793,7 @@ class GuardianCore:
         if canonical_test_type == "chi_square":
             observed = self._extract_contingency(data)
             if observed is not None:
-                return self._check_contingency(observed, test_type, target)
+                return self._check_contingency(observed, test_type, target, sequential_declared=sequential_order)
             # No DECLARED table, so Cochran's rule cannot be evaluated. The
             # numeric path below is still the right destination -- the cascade
             # engine legitimately passes two raw 1-D code vectors here, and
@@ -853,14 +880,10 @@ class GuardianCore:
                 ),
             })
 
-        # Gate for the independence validator: only run the lag-1
-        # autocorrelation test when the caller declares the row order is
-        # temporal/sequential; otherwise refer independence to study design.
-        sequential_order = (
-            observation_order is not None
-            and str(observation_order).strip().lower()
-            in self._SEQUENTIAL_ORDER_VALUES
-        )
+        # A declaration that is not used is said to be not used. The lag-1 check is listed for
+        # linear regression only; no other test has a check for serial dependence.
+        if sequential_order and "serial_independence" not in requirements:
+            information.append(dict(self._SEQUENTIAL_NOT_USED))
 
         violations = []
         not_evaluable = []
@@ -870,14 +893,26 @@ class GuardianCore:
         # Check each assumption
         now_iso = datetime.now(timezone.utc).isoformat()
         for req in requirements:
-            if req in self.validators:
-                validator = self.validators[req]
+            if self._REQUIREMENT_VALIDATOR.get(req, req) in self.validators:
+                validator = self.validators[self._REQUIREMENT_VALIDATOR.get(req, req)]
                 try:
                     if req == "independence":
-                        result = validator.validate(
-                            analysis_arrays, alpha,
-                            sequential_order=sequential_order,
-                        )
+                        # The unit of analysis is a matter of the design. It is not tested from
+                        # the row order, whatever was declared about that order.
+                        result = validator.validate(analysis_arrays, alpha, sequential_order=False)
+                    elif req == "serial_independence":
+                        if sequential_order:
+                            result = validator.validate(analysis_arrays, alpha, sequential_order=True)
+                        else:
+                            result = {
+                                "violated": False,
+                                "not_applicable": True,
+                                "test_name": "Lag-1 Autocorrelation (Pearson)",
+                                "message": (
+                                    "The row order was not declared sequential, so the lag-1 "
+                                    "check does not apply."
+                                ),
+                            }
                     else:
                         result = validator.validate(analysis_arrays, alpha)
                 except GuardianInputError as exc:
@@ -1269,7 +1304,11 @@ class GuardianCore:
         return arr
 
     def _check_contingency(
-        self, observed: np.ndarray, test_type: str, procedure: str = "chi_square_independence"
+        self,
+        observed: np.ndarray,
+        test_type: str,
+        procedure: str = "chi_square_independence",
+        sequential_declared: bool = False,
     ) -> GuardianReport:
         """
         Guardian check for a chi-square test of independence.
@@ -1307,6 +1346,7 @@ class GuardianCore:
         pct_below_5 = (cells_below_5 / n_cells) if n_cells else 0.0
         is_2x2 = observed.shape == (2, 2)
 
+        information = [dict(self._SEQUENTIAL_NOT_USED)] if sequential_declared else []
         data_summary = {
             "table_shape": [int(d) for d in observed.shape],
             "n": int(n),
@@ -1360,6 +1400,7 @@ class GuardianCore:
                 effect_size_report=None,
                 audit_trail=audit_trail,
                 context_adjustments_applied=False,
+                information=information,
                 procedure=procedure,
             )
 
@@ -1426,6 +1467,7 @@ class GuardianCore:
             effect_size_report=None,
             audit_trail=audit_trail,
             context_adjustments_applied=False,
+            information=information,
             procedure=procedure,
         )
 
@@ -1547,6 +1589,7 @@ class GuardianCore:
             "levene": "levene_test",
             "homoscedasticity": "levene_test",
             "independence": "boneau_ttest_robust",
+            "serial_independence": "boneau_ttest_robust",
             "outliers": "bootstrap_ci",
             "sample_size": "normality_robust_large_n",
             "linearity": "boneau_ttest_robust",
@@ -2054,8 +2097,10 @@ class IndependenceValidator:
 
         max_autocorr = 0.0
         max_p = 1.0
+        tested = 0
+        failed = None
         for arr in data_arrays:
-            if len(arr) < 10:
+            if len(arr) < MIN_N_LAG1:
                 continue
 
             # Lag-1 Pearson autocorrelation with proper p-value.
@@ -2063,10 +2108,15 @@ class IndependenceValidator:
             # the t-distribution under H0: r = 0.
             try:
                 r, p = stats.pearsonr(arr[:-1], arr[1:])
-            except Exception:
+            except Exception as exc:
+                failed = exc
                 continue
             autocorr = float(r)
             p_value = float(p)
+            if not (np.isfinite(autocorr) and np.isfinite(p_value)):
+                failed = ValueError("the lag-1 correlation is not finite")
+                continue
+            tested += 1
 
             if abs(autocorr) > abs(max_autocorr):
                 max_autocorr = autocorr
@@ -2100,6 +2150,22 @@ class IndependenceValidator:
                         "proceed."
                     ),
                 }
+
+        if tested == 0:
+            # Nothing was tested: every array is too short, or the correlation could not be
+            # computed. That is not "no autocorrelation detected", which this used to report.
+            if failed is not None:
+                reason, why = Reason.DIAGNOSTIC_ERROR, f"it could not be computed ({failed})"
+            else:
+                reason, why = Reason.TOO_FEW_OBSERVATIONS, f"it needs at least {MIN_N_LAG1} observations in sequence"
+            return {
+                "violated": False,
+                "not_evaluable": True,
+                "reason": reason.value,
+                "test_name": "Lag-1 Autocorrelation (Pearson)",
+                "message": f"The lag-1 check was not made: {why}.",
+                "recommendation": "",
+            }
 
         return {
             "violated": False,

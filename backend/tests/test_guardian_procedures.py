@@ -197,8 +197,11 @@ class WiringTest(SimpleTestCase):
 
     def test_every_check_the_registry_asks_for_exists_in_the_engine(self):
         guardian = GuardianCore()
-        self.assertLessEqual(
-            set(P.BOUND.values()), set(guardian.validators) | guardian._SPECIALLY_DISPATCHED_REQUIREMENTS)
+        asked_for = {guardian._REQUIREMENT_VALIDATOR.get(name, name) for name in P.BOUND.values()}
+        self.assertLessEqual(asked_for, set(guardian.validators) | guardian._SPECIALLY_DISPATCHED_REQUIREMENTS)
+        # one validator, one entry: a second name for a check does not add a validator
+        self.assertLessEqual(set(guardian._REQUIREMENT_VALIDATOR.values()), set(guardian.validators))
+        self.assertEqual(set(guardian._REQUIREMENT_VALIDATOR) & set(guardian.validators), set())
 
     def test_the_engine_reads_its_requirements_from_the_registry(self):
         guardian = GuardianCore()
