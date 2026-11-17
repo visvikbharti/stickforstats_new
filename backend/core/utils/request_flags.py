@@ -12,11 +12,13 @@ from django.http import QueryDict
 _FORM_BOOLEANS = {"true": True, "false": False}
 
 
-def read_optional_boolean(request, field: str, default: bool = False) -> Tuple[Optional[bool], Optional[str]]:
+def read_optional_boolean(request, field: str,
+                          default: Optional[bool] = False) -> Tuple[Optional[bool], Optional[str]]:
     """The value of an optional yes/no field: (value, None), or (None, message) when it cannot be read.
 
-    A field that is absent has the default. A field that is present must be true or false: null, "",
-    "1", 0, "yes", "on", a list or a repeated field are refused.
+    A field that is absent has the default; pass None as the default to tell "not sent" from "no".
+    A field that is present must be true or false: null, "", "1", 0, "yes", "on", a list or a
+    repeated field are refused. Look at the message first: a value of None alone can be the default.
     """
     error = f'"{field}" must be true or false.'
     data = request.data

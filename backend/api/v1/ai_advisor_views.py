@@ -23,6 +23,7 @@ import os
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
 from ai_advisor.services import get_ai_advisor_service
+from core.utils.request_flags import read_optional_boolean
 from ai_advisor.services.nlp_enhanced import (
     get_query_parser,
     get_plan_generator,
@@ -231,10 +232,17 @@ def quick_recommendation(request):
         dv_type = request.data.get("dv_type", "continuous")
         iv_type = request.data.get("iv_type", "categorical")
         num_groups = request.data.get("num_groups", 2)
-        independent = request.data.get("independent", True)
         sample_size = request.data.get("sample_size")
-        normality_met = request.data.get("normality_met", True)
-        homogeneity_met = request.data.get("homogeneity_met", True)
+        # Three fields the caller may state. One that was not sent is "not stated" or "not assessed":
+        # it was written into the prompt as "Yes" and as "Met". One that cannot be read is refused.
+        stated = {}
+        for name in ("independent", "normality_met", "homogeneity_met"):
+            stated[name], unreadable = read_optional_boolean(request, name, default=None)
+            if unreadable:
+                return Response({"success": False, "error": unreadable}, status=status.HTTP_400_BAD_REQUEST)
+        independent = {True: "Yes", False: "No (paired/repeated)", None: "Not stated"}[stated["independent"]]
+        normality = {True: "Met", False: "Violated", None: "Not assessed"}[stated["normality_met"]]
+        homogeneity = {True: "Met", False: "Violated", None: "Not assessed"}[stated["homogeneity_met"]]
 
         # Build structured prompt
         prompt = f"""Based on the following research context, recommend the most appropriate statistical test:
@@ -243,10 +251,10 @@ def quick_recommendation(request):
 **Dependent Variable Type**: {dv_type}
 **Independent Variable Type**: {iv_type}
 **Number of Groups**: {num_groups}
-**Groups are Independent**: {'Yes' if independent else 'No (paired/repeated)'}
+**Groups are Independent**: {independent}
 **Sample Size**: {sample_size or 'Not specified'}
-**Normality Assumption**: {'Met' if normality_met else 'Violated'}
-**Homogeneity of Variance**: {'Met' if homogeneity_met else 'Violated'}
+**Normality Assumption**: {normality}
+**Homogeneity of Variance**: {homogeneity}
 
 Please provide:
 1. Primary recommended test with justification
