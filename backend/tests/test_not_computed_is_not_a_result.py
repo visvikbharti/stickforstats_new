@@ -8,7 +8,7 @@ convergence that nobody checked, an interval of [1, 1] around a coefficient that
 import numpy as np
 import pandas as pd
 from django.test import SimpleTestCase, override_settings
-from lifelines.statistics import logrank_test
+from lifelines.statistics import logrank_test, multivariate_logrank_test
 from rest_framework.test import APIClient
 from scipy import stats
 
@@ -293,3 +293,47 @@ class LogRankWithoutEventsTest(SimpleTestCase):
         test = response.json()["results"]["logrank_test"]
         self.assertEqual((test["test_statistic"], test["p_value"], test["is_significant"]), (None, None, None))
         self.assertEqual(test["not_evaluated"], "not evaluated: no events")
+
+
+THREE_ARMS = pd.DataFrame({
+    "time": [5, 6, 7, 8, 1, 2, 3, 9, 4, 6, 8, 9],
+    "event": [1, 1, 0, 1, 1, 1, 1, 0, 0, 1, 1, 1],
+    "arm": ["a"] * 4 + ["b"] * 4 + ["c"] * 4,
+})
+
+
+@override_settings(SECURE_SSL_REDIRECT=False, RATE_LIMIT_ENABLED=False)
+class LogRankForThreeOrMoreGroupsTest(SimpleTestCase):
+    """The log-rank test across three or more groups. Its call to the library named a parameter
+    the library does not have, so it raised on every request."""
+
+    def setUp(self):
+        self.service = SurvivalService()
+
+    def test_it_runs_and_is_the_library_s_own(self):
+        expected = multivariate_logrank_test(THREE_ARMS.time, THREE_ARMS.arm, THREE_ARMS.event)
+
+        result = self.service._perform_logrank_test_multi_groups(THREE_ARMS, "time", "event", "arm")
+
+        self.assertEqual(result["test_statistic"], float(expected.test_statistic))
+        self.assertEqual(result["p_value"], float(expected.p_value))
+        self.assertEqual(result["degrees_of_freedom"], 2)
+        self.assertEqual(result["groups_compared"], ["a", "b", "c"])
+        self.assertIs(result["is_significant"], bool(expected.p_value < 0.05))
+        self.assertIn("across the 3 groups", result["interpretation"])
+
+    def test_no_event_in_any_group_is_no_test(self):
+        result = self.service._perform_logrank_test_multi_groups(THREE_ARMS.assign(event=0), "time", "event", "arm")
+        self.assertEqual((result["test_statistic"], result["p_value"], result["is_significant"]), (None, None, None))
+        self.assertEqual(result["not_evaluated"], "not evaluated: no events")
+        self.assertNotIn("significantly", result["interpretation"])
+
+    def test_the_endpoint_answers_for_three_groups(self):
+        body = {"data": THREE_ARMS.values.tolist(), "column_names": ["time", "event", "arm"],
+                "duration_col": "time", "event_col": "event", "group_col": "arm"}
+        response = APIClient().post("/api/v1/survival/kaplan-meier/", body, format="json")
+        self.assertEqual(response.status_code, 200, response.content[:300])
+        results = response.json()["results"]
+        self.assertEqual(results["logrank_test"]["test_name"], "Multivariate Log-Rank Test")
+        self.assertEqual(sorted(results["groups"]), ["a", "b", "c"])
+        self.assertIsInstance(results["logrank_test"]["p_value"], float)

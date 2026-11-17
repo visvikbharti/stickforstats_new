@@ -383,24 +383,21 @@ class SurvivalService:
         Returns:
             Dictionary with test statistics and p-value
         """
-        result = multivariate_logrank_test(
-            durations=data[duration_col], groups=data[group_col], event_observed=data[event_col]
-        )
+        # The durations are passed by position: the library calls that parameter `event_durations`.
+        # They were passed as `durations=`, so the call raised a TypeError and every analysis of
+        # three or more groups failed.
+        result = multivariate_logrank_test(data[duration_col], data[group_col], event_observed=data[event_col])
 
         groups = data[group_col].unique()
 
-        return {
-            "test_name": "Multivariate Log-Rank Test",
-            "groups_compared": [str(g) for g in groups],
-            "test_statistic": float(result.test_statistic),
-            "p_value": float(result.p_value),
-            "degrees_of_freedom": len(groups) - 1,
-            "is_significant": result.p_value < 0.05,
-            "interpretation": (
-                f"The survival curves are {'significantly different' if result.p_value < 0.05 else 'not significantly different'} "
-                f"across the {len(groups)} groups (p = {result.p_value:.4f})."
-            ),
-        }
+        return self._logrank_result(
+            test_name="Multivariate Log-Rank Test",
+            groups_compared=[str(g) for g in groups],
+            result=result,
+            degrees_of_freedom=len(groups) - 1,
+            n_events=int(data[event_col].sum()),
+            where=f"across the {len(groups)} groups",
+        )
 
     @safe_operation
     def cox_proportional_hazards(
