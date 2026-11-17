@@ -448,3 +448,64 @@ class IccOnIncompleteRatingsTest(SimpleTestCase):
         self.assertAlmostEqual(results["icc_value"], calculate_icc(table, icc_type="ICC(2,1)").icc_value, places=12)
         self.assertIsNone(results["not_evaluated"])
         self.assertIsInstance(results["ci_lower"], float)
+
+
+def _clustered(seed=5, groups=12, per_group=6):
+    """Rows in groups, with a group-level intercept and a group-level slope of x."""
+    rng = np.random.default_rng(seed)
+    g = np.repeat(np.arange(groups), per_group)
+    x = rng.normal(size=groups * per_group)
+    slope = 0.6 + rng.normal(0, 0.7, groups)[g]
+    y = 1.0 + slope * x + rng.normal(0, 0.8, groups)[g] + rng.normal(0, 0.5, groups * per_group)
+    return pd.DataFrame({"y": y, "x": x, "z": rng.normal(size=groups * per_group), "g": g})
+
+
+def _columns(frame, *names):
+    return {name: frame[name].tolist() for name in names}
+
+
+@override_settings(SECURE_SSL_REDIRECT=False, RATE_LIMIT_ENABLED=False)
+class TheFitEndpointAnswersTest(SimpleTestCase):
+    """POST /api/v1/core/mixed/lmm/fit/ failed on every request: the response could not be
+    written as JSON, because it walked into the fitted model the result object keeps."""
+
+    URL = "/api/v1/core/mixed/lmm/fit/"
+
+    def setUp(self):
+        self.frame = _clustered()
+        self.body = {"data": _columns(self.frame, "y", "x", "g"), "outcome": "y", "fixed_effects": ["x"], "grouping_var": "g"}
+
+    def test_a_fit_is_returned(self):
+        from core.services.mixed_models import fit_linear_mixed_model
+
+        response = APIClient().post(self.URL, self.body, format="json")
+
+        self.assertEqual(response.status_code, 200, response.content[:300])
+        results = response.json()["results"]
+        direct = fit_linear_mixed_model(self.frame[["y", "x", "g"]], "y", ["x"], "g")
+        self.assertEqual(sorted(results["fixed_effects"]), ["Intercept", "x"])
+        self.assertAlmostEqual(results["fixed_effects"]["x"]["estimate"], direct.fixed_effects["x"]["estimate"], places=10)
+        self.assertAlmostEqual(results["random_effects_variance"]["Intercept"], direct.random_effects_variance["Intercept"], places=10)
+        self.assertAlmostEqual(results["residual_variance"], direct.residual_variance, places=10)
+        self.assertIs(results["converged"], True)
+        self.assertEqual((results["n_obs"], results["n_groups"]), (72, 12))
+
+    def test_no_private_field_of_the_result_is_sent(self):
+        results = APIClient().post(self.URL, self.body, format="json").json()["results"]
+        self.assertEqual([key for key in results if key.startswith("_")], [])
+
+    def test_the_sanitizer_keeps_public_fields_and_drops_private_ones_at_any_depth(self):
+        from api.v1.mixed_models_views import sanitize_for_json
+
+        class Inner:
+            def __init__(self):
+                self.kept = np.float64(2.5)
+                self._hidden = object()
+
+        class Outer:
+            def __init__(self):
+                self.inner = [Inner()]
+                self.nan = float("nan")
+                self._model_result = {object(): 1}      # a dictionary no JSON encoder can write
+
+        self.assertEqual(sanitize_for_json(Outer()), {"inner": [{"kept": 2.5}], "nan": None})

@@ -53,7 +53,10 @@ def sanitize_for_json(obj):
     elif isinstance(obj, np.bool_):
         return bool(obj)
     elif hasattr(obj, "__dict__"):
-        return sanitize_for_json(vars(obj))
+        # The fields of a result object, without its private ones. A fitted model keeps the
+        # library's own result under `_model_result`; walking into it produced dictionaries the
+        # JSON encoder cannot write, so the fit endpoint failed on every request.
+        return sanitize_for_json({k: v for k, v in vars(obj).items() if not k.startswith("_")})
     else:
         return obj
 
