@@ -43,6 +43,7 @@ from ..services.assumption_service import AssumptionCheckingService
 from ..interpretation_engine import InterpretationEngine
 from ..apa_formatter import APAFormatter
 from ..test_recommender import ResearchQuestion
+from core.utils.request_flags import read_optional_boolean
 
 logger = logging.getLogger(__name__)
 
@@ -370,6 +371,9 @@ class InterpretationViewSet(viewsets.ViewSet):
             "paired": false
         }
         """
+        paired, unreadable = read_optional_boolean(request, "paired")
+        if unreadable:
+            return Response({"error": unreadable}, status=status.HTTP_400_BAD_REQUEST)
         try:
             # Generate interpretation
             interpretation = self.interpretation_engine.interpret_t_test(
@@ -382,7 +386,7 @@ class InterpretationViewSet(viewsets.ViewSet):
                 group2_mean=request.data.get("group2_mean"),
                 group1_n=request.data.get("group1_n"),
                 group2_n=request.data.get("group2_n"),
-                paired=request.data.get("paired", False),
+                paired=paired,
             )
 
             # Serialize interpretation

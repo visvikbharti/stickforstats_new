@@ -17,6 +17,7 @@ from ..services.calculation_engine import ConfidenceIntervalCalculator
 from ..services.interpretation_engine import InterpretationEngine
 from ..services.error_handler import handle_api_exception, log_performance
 from ..services.logging_service import logging_service
+from core.utils.request_flags import read_optional_boolean
 
 
 class ConfidenceIntervalCalculationViewSet(viewsets.ViewSet):
@@ -219,8 +220,13 @@ class ConfidenceIntervalCalculationViewSet(viewsets.ViewSet):
         group1 = request.data.get("group1", [])
         group2 = request.data.get("group2", [])
         confidence_level = request.data.get("confidence_level", 0.95)
-        paired = request.data.get("paired", False)
-        equal_variance = request.data.get("equal_variance", False)
+        # Read strictly: the text "false" is not a yes. A loose reading computed the paired
+        # interval for a request that said "paired": "false".
+        paired, unreadable = read_optional_boolean(request, "paired")
+        if unreadable is None:
+            equal_variance, unreadable = read_optional_boolean(request, "equal_variance")
+        if unreadable:
+            return Response({"error": unreadable}, status=status.HTTP_400_BAD_REQUEST)
 
         if not group1 or not group2:
             return Response({"error": "Both group1 and group2 are required"}, status=status.HTTP_400_BAD_REQUEST)

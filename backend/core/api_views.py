@@ -28,6 +28,7 @@ from .effect_sizes import EffectSizeCalculator
 # Guardian integration for Design Contract compliance
 # "No statistical result may exist without an explicit, traceable assumption context."
 from .guardian import GuardianServiceWrapper, resolve_test_type
+from core.utils.request_flags import read_optional_boolean
 
 # Import serializers
 from .serializers import (
@@ -2166,7 +2167,9 @@ class MediationBaronKennyView(APIView):
         mediator = request.data.get("mediator")
         outcome = request.data.get("outcome")
         covariates = request.data.get("covariates")
-        bootstrap = request.data.get("bootstrap", True)
+        bootstrap, unreadable = read_optional_boolean(request, "bootstrap", default=True)
+        if unreadable:
+            return Response({"error": unreadable}, status=status.HTTP_400_BAD_REQUEST)
         n_bootstrap = request.data.get("n_bootstrap", 5000)
         expert_mode = request.data.get("expert_mode", False)
 
