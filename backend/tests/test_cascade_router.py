@@ -14,7 +14,7 @@ from unittest import mock
 
 import numpy as np
 import pandas as pd
-from django.test import Client, SimpleTestCase
+from django.test import Client, SimpleTestCase, override_settings
 from scipy import stats
 
 from core.guardian import procedures as P
@@ -450,6 +450,7 @@ class ExecutionTest(SimpleTestCase):
         self.assertIsNotNone(result.result)
 
 
+@override_settings(SECURE_SSL_REDIRECT=False)
 class CallersTest(SimpleTestCase):
     URL = "/api/v1/autonomous/cascade/"
 

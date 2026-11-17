@@ -145,8 +145,11 @@ class TestGuardianServiceWrapper(TestCase):
 
     def test_execute_with_guardian_returns_enriched_result(self):
         """Verify execute_with_guardian returns GuardianEnrichedResult."""
-        # Create mock data with ONLY numeric values (no group column with strings)
-        data = np.random.normal(100, 15, 30)
+        # Thirty values that are as normal as thirty values can be, in a fixed order: the report
+        # is asserted to be clear below, and a random draw is not clear every time.
+        from scipy import stats
+
+        data = 100 + 15 * np.roll(stats.norm.ppf((np.arange(1, 31) - 0.5) / 30), 7)
 
         # Mock compute function
         def mock_compute(d):

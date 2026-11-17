@@ -19,7 +19,7 @@ stubbed.
 from unittest import mock
 
 import numpy as np
-from django.test import Client, SimpleTestCase
+from django.test import Client, SimpleTestCase, override_settings
 from scipy import stats
 
 from core.guardian.guardian_core import GuardianCore, NormalityValidator, VarianceHomogeneityValidator
@@ -197,6 +197,7 @@ class TheOlderLoopReadsOutcomesTooTest(SimpleTestCase):
         self.assertEqual((report.not_evaluable, report.confidence_score), ([], 1.0))
 
 
+@override_settings(SECURE_SSL_REDIRECT=False)
 class CheckEndpointTest(SimpleTestCase):
     """What a client of /api/guardian/check/ is told."""
 
@@ -265,6 +266,7 @@ class CascadeTest(SimpleTestCase):
         self.assertEqual(result.guardian_report["not_evaluable"], [])
 
 
+@override_settings(SECURE_SSL_REDIRECT=False)
 class PdfReportTest(SimpleTestCase):
     """The PDF export must render a report that has no score."""
 

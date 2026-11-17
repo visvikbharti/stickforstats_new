@@ -21,7 +21,7 @@ Every test runs the real engine. SciPy is replaced only to prove that it is not 
 from unittest import mock
 
 import numpy as np
-from django.test import Client, SimpleTestCase
+from django.test import Client, SimpleTestCase, override_settings
 from scipy import stats
 
 from core.api_views import _create_guardian_enriched_response
@@ -42,6 +42,7 @@ def _scores(n, shift=0.0, roll=0):
     return (np.roll(stats.norm.ppf((np.arange(1, n + 1) - 0.5) / n), roll) + shift).tolist()
 
 
+@override_settings(SECURE_SSL_REDIRECT=False)
 class NoVariationIsRefusedTest(SimpleTestCase):
     def setUp(self):
         self.guardian = GuardianCore()
@@ -276,6 +277,7 @@ class EngineWithGuardsTest(SimpleTestCase):
         self.assertNotEqual(results.get("variance_homogeneity"), "pass")
 
 
+@override_settings(SECURE_SSL_REDIRECT=False)
 class NormalityEndpointTest(SimpleTestCase):
     URL = "/api/guardian/validate/normality/"
 

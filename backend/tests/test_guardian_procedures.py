@@ -19,7 +19,7 @@ from unittest import mock
 
 import numpy as np
 from django.contrib.auth import get_user_model
-from django.test import Client, SimpleTestCase
+from django.test import Client, SimpleTestCase, override_settings
 from rest_framework.test import APIRequestFactory, force_authenticate
 from scipy import stats
 
@@ -578,6 +578,7 @@ class EverySerialiserTest(SimpleTestCase):
         self.assertIsNone(exported["test_information"]["confidence_score"])
 
 
+@override_settings(SECURE_SSL_REDIRECT=False)
 class EndpointTest(SimpleTestCase):
     def test_the_check_endpoint_says_which_procedure_was_checked(self):
         response = Client().post(

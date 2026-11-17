@@ -12,7 +12,7 @@ significant autocorrelation detected".
 """
 
 import numpy as np
-from django.test import Client, SimpleTestCase
+from django.test import Client, SimpleTestCase, override_settings
 
 from core.guardian import procedures as P
 from core.guardian.guardian_core import GuardianCore, IndependenceValidator
@@ -27,6 +27,7 @@ def _audit(report):
     return {e.assumption: e.result for e in report.audit_trail}
 
 
+@override_settings(SECURE_SSL_REDIRECT=False)
 class UnitRuleComputesNothingTest(SimpleTestCase):
     def setUp(self):
         self.guardian = GuardianCore()

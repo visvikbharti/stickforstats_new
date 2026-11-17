@@ -386,6 +386,7 @@ class CascadeEngineMustNotFailOpenTests(SimpleTestCase):
         self.assertIn("validator blew up", result.guardian_report["not_evaluable"][0]["message"])
 
 
+@override_settings(SECURE_SSL_REDIRECT=False)
 class GuardianHttpStatusTests(SimpleTestCase):
     """A bad request must read as a bad request, not as a broken server.
 
