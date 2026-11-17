@@ -61,6 +61,42 @@ def sanitize_for_json(obj):
         return obj
 
 
+def random_slopes_for(random_effects, grouping_var, columns):
+    """
+    The fitter's `random_slopes` argument for the `random_effects` of a request.
+
+    A request names its random slope as {"intercept": true, "slopes": ["time"]} (what the Mixed
+    Models page sends) or as a plain list, ["time"]. The fitter looks the slope up under the
+    grouping variable: {"school": "time"}. The views built the mapping the other way round
+    ({"time": "school"}; for the page's object {"intercept": "school", "slopes": "school"}), the
+    fitter found no slope for its grouping variable, and a random-intercept model was fitted and
+    returned for a request that asked for a random slope.
+
+    Raises ValueError (HTTP 400 in the views) for a request that cannot be fitted as asked, so
+    that no part of it is dropped without a word.
+    """
+    intercept = True
+    slopes = random_effects
+    if isinstance(random_effects, dict):
+        intercept = random_effects.get("intercept", True)
+        slopes = random_effects.get("slopes")
+    if slopes is None:
+        slopes = []
+    if isinstance(slopes, str):
+        slopes = [slopes]
+    if not isinstance(slopes, (list, tuple)) or not all(isinstance(name, str) and name for name in slopes):
+        raise ValueError('random_effects must be a list of column names or {"intercept": true, "slopes": [...]}')
+    if intercept is not True:
+        raise ValueError("A model without a random intercept is not supported: the fitter always fits one.")
+    if not slopes:
+        return None
+    if len(slopes) > 1:
+        raise ValueError(f"One random slope is supported; {len(slopes)} were requested ({', '.join(slopes)}).")
+    if slopes[0] not in columns:
+        raise ValueError(f"Random slope variable '{slopes[0]}' is not a column of the data.")
+    return {grouping_var: slopes[0]}
+
+
 # ── ICC ─────────────────────────────────────────────────────────────────
 
 
@@ -136,10 +172,7 @@ def fit_lmm(request):
 
         df = pd.DataFrame(raw_data)
 
-        # Build random slopes dict if provided
-        random_slopes = None
-        if random_effects:
-            random_slopes = {re: grouping_var for re in random_effects}
+        random_slopes = random_slopes_for(random_effects, grouping_var, df.columns)
 
         result = fit_linear_mixed_model(
             data=df,
@@ -191,9 +224,7 @@ def random_effects_view(request):
         df = pd.DataFrame(raw_data)
 
         # Fit model first
-        random_slopes = None
-        if random_effects:
-            random_slopes = {re: grouping_var for re in random_effects}
+        random_slopes = random_slopes_for(random_effects, grouping_var, df.columns)
 
         lmm_result = fit_linear_mixed_model(
             data=df,
@@ -243,9 +274,7 @@ def compare_models_view(request):
         df = pd.DataFrame(raw_data)
 
         # Fit model 1
-        random_slopes_1 = None
-        if model1_spec.get("random_effects"):
-            random_slopes_1 = {re: model1_spec["grouping_var"] for re in model1_spec["random_effects"]}
+        random_slopes_1 = random_slopes_for(model1_spec.get("random_effects"), model1_spec["grouping_var"], df.columns)
 
         model1_result = fit_linear_mixed_model(
             data=df,
@@ -256,9 +285,7 @@ def compare_models_view(request):
         )
 
         # Fit model 2
-        random_slopes_2 = None
-        if model2_spec.get("random_effects"):
-            random_slopes_2 = {re: model2_spec["grouping_var"] for re in model2_spec["random_effects"]}
+        random_slopes_2 = random_slopes_for(model2_spec.get("random_effects"), model2_spec["grouping_var"], df.columns)
 
         model2_result = fit_linear_mixed_model(
             data=df,
@@ -316,9 +343,7 @@ def lmm_diagnostics(request):
         df = pd.DataFrame(raw_data)
 
         # Fit model first
-        random_slopes = None
-        if random_effects:
-            random_slopes = {re: grouping_var for re in random_effects}
+        random_slopes = random_slopes_for(random_effects, grouping_var, df.columns)
 
         lmm_result = fit_linear_mixed_model(
             data=df,

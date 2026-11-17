@@ -5,6 +5,8 @@ not computed: a standardized difference of 0 ("balanced"), a p-value of 1 ("no d
 convergence that nobody checked, an interval of [1, 1] around a coefficient that does not exist.
 """
 
+from unittest import mock
+
 import numpy as np
 import pandas as pd
 from django.test import SimpleTestCase, override_settings
@@ -16,6 +18,7 @@ from core.meta_analysis import MetaAnalysisEngine, StudyData, run_meta_analysis
 from core.missing_data_handler import MissingDataHandler
 from core.services.analytics.survival.survival_service import SurvivalService
 from core.services.causal.propensity import _calculate_balance, estimate_propensity_scores
+from core.services.mixed_models import fit_linear_mixed_model
 from core.services.mixed_models.icc import calculate_icc
 
 
@@ -476,8 +479,6 @@ class TheFitEndpointAnswersTest(SimpleTestCase):
         self.body = {"data": _columns(self.frame, "y", "x", "g"), "outcome": "y", "fixed_effects": ["x"], "grouping_var": "g"}
 
     def test_a_fit_is_returned(self):
-        from core.services.mixed_models import fit_linear_mixed_model
-
         response = APIClient().post(self.URL, self.body, format="json")
 
         self.assertEqual(response.status_code, 200, response.content[:300])
@@ -509,3 +510,85 @@ class TheFitEndpointAnswersTest(SimpleTestCase):
                 self._model_result = {object(): 1}      # a dictionary no JSON encoder can write
 
         self.assertEqual(sanitize_for_json(Outer()), {"inner": [{"kept": 2.5}], "nan": None})
+
+
+@override_settings(SECURE_SSL_REDIRECT=False, RATE_LIMIT_ENABLED=False)
+class ARequestedRandomSlopeIsFittedTest(SimpleTestCase):
+    """A request for a random slope was fitted as a random-intercept model: the four views handed
+    the fitter a mapping it does not read."""
+
+    FIT = "/api/v1/core/mixed/lmm/fit/"
+    RANDOM_EFFECTS = "/api/v1/core/mixed/lmm/random-effects/"
+    DIAGNOSTICS = "/api/v1/core/mixed/lmm/diagnostics/"
+    COMPARE = "/api/v1/core/mixed/lmm/compare/"
+    FROM_THE_PAGE = {"intercept": True, "slopes": ["x"]}
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.frame = _clustered()
+        cls.direct = fit_linear_mixed_model(cls.frame[["y", "x", "g"]], "y", ["x"], "g", random_slopes={"g": "x"})
+
+    def setUp(self):
+        self.body = {"data": _columns(self.frame, "y", "x", "g"), "outcome": "y", "fixed_effects": ["x"], "grouping_var": "g"}
+
+    def _post(self, url, **extra):
+        return APIClient().post(url, {**self.body, **extra}, format="json")
+
+    def test_the_slope_is_fitted_for_each_way_of_asking(self):
+        self.assertGreater(self.direct.random_effects_variance["Slope"], 0.05)       # the data have a slope to find
+        for asked in (self.FROM_THE_PAGE, ["x"], {"slopes": "x"}):
+            with self.subTest(asked=asked):
+                response = self._post(self.FIT, random_effects=asked)
+                self.assertEqual(response.status_code, 200, response.content[:300])
+                variance = response.json()["results"]["random_effects_variance"]
+                self.assertAlmostEqual(variance["Slope"], self.direct.random_effects_variance["Slope"], places=8)
+                self.assertAlmostEqual(variance["Intercept"], self.direct.random_effects_variance["Intercept"], places=8)
+
+    def test_no_slope_is_fitted_when_none_is_asked_for(self):
+        for extra in ({}, {"random_effects": []}, {"random_effects": {"intercept": True, "slopes": []}},
+                      {"random_effects": {"intercept": True}}, {"random_effects": None}):
+            with self.subTest(extra=extra):
+                variance = self._post(self.FIT, **extra).json()["results"]["random_effects_variance"]
+                self.assertEqual(sorted(variance), ["Intercept"])
+
+    def test_each_view_hands_the_slope_to_the_fitter_under_the_grouping_variable(self):
+        with mock.patch("api.v1.mixed_models_views.fit_linear_mixed_model", wraps=fit_linear_mixed_model) as fit:
+            for url in (self.FIT, self.RANDOM_EFFECTS, self.DIAGNOSTICS):
+                with self.subTest(url=url):
+                    fit.reset_mock()
+                    self.assertEqual(self._post(url, random_effects=self.FROM_THE_PAGE).status_code, 200)
+                    self.assertEqual(fit.call_args.kwargs["random_slopes"], {"g": "x"})
+
+            fit.reset_mock()
+            model = {"outcome": "y", "fixed_effects": ["x"], "grouping_var": "g"}
+            compared = APIClient().post(self.COMPARE, {"data": self.body["data"], "model1": {**model, "name": "intercept only"},
+                                                       "model2": {**model, "name": "with slope", "random_effects": self.FROM_THE_PAGE}},
+                                        format="json")
+            self.assertEqual(compared.status_code, 200, compared.content[:300])
+            self.assertEqual([call.kwargs["random_slopes"] for call in fit.call_args_list], [None, {"g": "x"}])
+            counted = compared.json()["results"]["n_parameters"]
+            self.assertNotEqual(counted[0], counted[1])          # they were equal: both models were intercept-only
+
+    def test_the_random_effects_view_reports_the_slope_s_variance(self):
+        results = self._post(self.RANDOM_EFFECTS, random_effects=self.FROM_THE_PAGE).json()["results"]
+        self.assertAlmostEqual(results["slope_variance"], self.direct.random_effects_variance["Slope"], places=8)
+        self.assertIsNone(self._post(self.RANDOM_EFFECTS).json()["results"]["slope_variance"])
+
+    def test_a_request_that_cannot_be_fitted_as_asked_is_refused(self):
+        refused = (
+            ({"intercept": True, "slopes": ["x", "z"]}, "One random slope is supported; 2 were requested (x, z)."),
+            ({"intercept": True, "slopes": ["dose"]}, "Random slope variable 'dose' is not a column of the data."),
+            ({"intercept": False, "slopes": ["x"]}, "A model without a random intercept is not supported"),
+            ({"intercept": True, "slopes": [3]}, "random_effects must be a list of column names"),
+            ({"intercept": True, "slopes": {"x": 1}}, "random_effects must be a list of column names"),
+            (7, "random_effects must be a list of column names"),
+        )
+        with mock.patch("api.v1.mixed_models_views.fit_linear_mixed_model") as fit:
+            for asked, message in refused:
+                for url in (self.FIT, self.RANDOM_EFFECTS, self.DIAGNOSTICS):
+                    with self.subTest(asked=asked, url=url):
+                        response = self._post(url, random_effects=asked)
+                        self.assertEqual(response.status_code, 400, response.content[:300])
+                        self.assertIn(message, response.json()["error"])
+            fit.assert_not_called()
