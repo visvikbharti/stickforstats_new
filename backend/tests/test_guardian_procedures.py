@@ -137,6 +137,20 @@ class RegistryRulesTest(SimpleTestCase):
                 with self.assertRaisesRegex(RuntimeError, message):
                     P.validate_registry(registry)
 
+    def test_a_form_for_another_number_of_groups_must_be_usable_and_of_the_same_kind(self):
+        self.assertEqual(P.ONE_SAMPLE_FORM, {"welch_t": "one_sample_t", "independent_t": "one_sample_t",
+                                             "mann_whitney_u": "wilcoxon_signed_rank"})
+        self.assertEqual(P.TWO_CONDITION_FORM, {"repeated_measures_anova": "paired_t", "friedman": "wilcoxon_signed_rank"})
+        broken = [(P.ONE_SAMPLE_FORM, {"welch_t": "wilcoxon_signed_rank"}),      # a test of means names a rank test
+                  (P.ONE_SAMPLE_FORM, {"mann_whitney_u": "kruskal_wallis"}),      # not a one-sample or matched test
+                  (P.ONE_SAMPLE_FORM, {"paired_t": "one_sample_t"}),              # paired_t is not a two-group test
+                  (P.TWO_CONDITION_FORM, {"friedman": "paired_t"}),               # a rank test names a test of means
+                  (P.TWO_CONDITION_FORM, {"repeated_measures_anova": "made_up"})]
+        for table, change in broken:
+            with mock.patch.dict(table, change):
+                with self.assertRaisesRegex(RuntimeError, "not a usable form|no usable two-condition form|compares"):
+                    P.validate_registry()
+
     def test_the_unit_of_analysis_is_listed_first_and_declared_assumptions_before_computed_ones(self):
         for order in ((2, 0, 1, 3, 4), (0, 2, 1, 3, 4)):
             moved = _with("welch_t", assumptions=tuple(P.REGISTRY["welch_t"].assumptions[i] for i in order))

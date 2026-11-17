@@ -35,6 +35,7 @@ from .outcomes import SEVERITY_CODE
 
 __all__ = [
     "AssumptionSpec", "ProcedureSpec", "REGISTRY", "resolve", "validate_registry", "active_diagnostics",
+    "TWO_CONDITION_FORM", "ONE_SAMPLE_FORM", "MATCHED_FAMILIES", "UNIT_OF_ANALYSIS", "FAMILIES", "APPROXIMATION_EXITS",
     "BOUND", "PENDING", "HELD_BACK", "UNREGISTERED", "COLLAPSED", "API_NAMES", "validate_wiring",
     "is_procedure", "engine_family", "implied_design", "procedure_for", "requirements", "informational",
     "without_diagnostic", "alternative", "api_name", "label",
@@ -328,6 +329,12 @@ MATCHED_FAMILIES = ("matched", "blocked")
 # A blocked test for three or more conditions, and the test that is named in its place when the
 # request has two groups.
 TWO_CONDITION_FORM: Dict[str, str] = {"repeated_measures_anova": "paired_t", "friedman": "wilcoxon_signed_rank"}
+# A two-group test, and the test that is named in its place when the request has one column.
+# One name means one procedure: a one-column request is not to be run as a one-sample test under
+# a two-sample name. (GuardianCore.check still does that for the collapsed name "t_test" and its
+# aliases; see COLLAPSED below.)
+ONE_SAMPLE_FORM: Dict[str, str] = {"welch_t": "one_sample_t", "independent_t": "one_sample_t",
+                                   "mann_whitney_u": "wilcoxon_signed_rank"}
 
 
 def resolve(key: str, registry: Mapping[str, ProcedureSpec] = REGISTRY) -> str:
@@ -389,6 +396,13 @@ def validate_registry(registry: Mapping[str, ProcedureSpec] = REGISTRY,
         if spec.rank_counterpart is not None and not (
                 spec.compares == "means" and registry[spec.rank_counterpart].compares == "ranks"):
             raise RuntimeError(f"{spec.key}.rank_counterpart: a test of means names a rank test")
+        for forms, family_from, accepts in ((TWO_CONDITION_FORM, ("blocked",), ("matched",)),
+                                            (ONE_SAMPLE_FORM, ("two_independent",), ("one_sample", "matched"))):
+            form = forms.get(spec.key)
+            if form is not None and (spec.family not in family_from or form not in registry
+                                     or not registry[form].executable or registry[form].family not in accepts
+                                     or registry[form].compares != spec.compares):
+                raise RuntimeError(f"{spec.key}: {form!r} is not a usable form for another number of groups")
         apart = spec.independent_counterpart
         if apart is not None:
             fits = ("k_independent",) if spec.family == "blocked" else ("two_independent", "k_independent")
