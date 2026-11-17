@@ -5,6 +5,7 @@ not computed: a standardized difference of 0 ("balanced"), a p-value of 1 ("no d
 convergence that nobody checked, an interval of [1, 1] around a coefficient that does not exist.
 """
 
+from types import SimpleNamespace
 from unittest import mock
 
 import numpy as np
@@ -20,6 +21,7 @@ from core.services.analytics.survival.survival_service import SurvivalService
 from core.services.causal.propensity import _calculate_balance, estimate_propensity_scores
 from core.services.mixed_models import fit_linear_mixed_model
 from core.services.mixed_models.icc import calculate_icc
+from core.services.mixed_models.model_comparison import compare_models
 
 
 def _trial(seed=7, n=40):
@@ -592,3 +594,62 @@ class ARequestedRandomSlopeIsFittedTest(SimpleTestCase):
                         self.assertEqual(response.status_code, 400, response.content[:300])
                         self.assertIn(message, response.json()["error"])
             fit.assert_not_called()
+
+
+def _fitted(log_likelihood, fixed, aic=200.0, bic=210.0):
+    """What the comparison reads from a fitted model."""
+    return SimpleNamespace(log_likelihood=log_likelihood, aic=aic, bic=bic, deviance=-2 * log_likelihood, n_obs=60,
+                           fixed_effects={name: {} for name in fixed}, random_effects_variance={"Intercept": 1.0})
+
+
+@override_settings(SECURE_SSL_REDIRECT=False, RATE_LIMIT_ENABLED=False)
+class TwoModelsOfTheSameSizeTest(SimpleTestCase):
+    """The likelihood ratio test compares a model with a larger one that contains it."""
+
+    def test_models_with_the_same_number_of_parameters_get_no_p_value(self):
+        result = compare_models(_fitted(-110.0, ["Intercept", "x"]), _fitted(-103.0, ["Intercept", "z"]), "with_x", "with_z")
+
+        # It was df = 0, p = 1.0 and "not significant ..., suggesting the simpler model is adequate".
+        self.assertIsNone(result.lrt_p_value)
+        self.assertEqual(result.lrt_df, 0)
+        self.assertEqual(result.lrt_not_evaluated, "not evaluated: the models have the same number of parameters")
+        self.assertTrue(result.interpretation.startswith(
+            "The likelihood ratio test was not evaluated: the models have the same number of parameters. "))
+        self.assertNotIn("significant", result.interpretation)
+        self.assertNotIn("adequate", result.interpretation)
+
+    def test_the_dictionary_form_carries_the_null(self):
+        result = compare_models(_fitted(-110.0, ["Intercept", "x"]), _fitted(-103.0, ["Intercept", "z"]))
+        test = result.to_dict()["likelihood_ratio_test"]
+        self.assertEqual((test["p_value"], test["significant"], test["df"]), (None, None, 0))
+        self.assertEqual(test["not_evaluated"], "not evaluated: the models have the same number of parameters")
+
+    def test_a_larger_model_is_tested_as_before(self):
+        result = compare_models(_fitted(-110.0, ["Intercept", "x"]), _fitted(-103.0, ["Intercept", "x", "z"]), "small", "large")
+
+        self.assertEqual((result.lrt_statistic, result.lrt_df), (14.0, 1))
+        self.assertEqual(result.lrt_p_value, stats.chi2.sf(14.0, 1))
+        self.assertIsNone(result.lrt_not_evaluated)
+        self.assertIn("The likelihood ratio test is significant", result.interpretation)
+        test = result.to_dict()["likelihood_ratio_test"]
+        self.assertEqual((test["p_value"], test["significant"], test["not_evaluated"]), (float(stats.chi2.sf(14.0, 1)), True, None))
+
+    def test_a_larger_model_that_fits_no_better_is_not_significant(self):
+        result = compare_models(_fitted(-110.0, ["Intercept", "x"]), _fitted(-109.9, ["Intercept", "x", "z"]), "small", "large")
+        self.assertIs(result.to_dict()["likelihood_ratio_test"]["significant"], False)
+        self.assertIn("The likelihood ratio test is not significant", result.interpretation)
+
+    def test_the_endpoint_answers_with_a_null(self):
+        frame = _clustered()
+        model = {"outcome": "y", "grouping_var": "g"}
+        response = APIClient().post("/api/v1/core/mixed/lmm/compare/", {
+            "data": _columns(frame, "y", "x", "z", "g"),
+            "model1": {**model, "name": "with_x", "fixed_effects": ["x"]},
+            "model2": {**model, "name": "with_z", "fixed_effects": ["z"]},
+        }, format="json")
+        self.assertEqual(response.status_code, 200, response.content[:300])
+        results = response.json()["results"]
+        self.assertIsNone(results["lrt_p_value"])
+        self.assertEqual(results["lrt_not_evaluated"], "not evaluated: the models have the same number of parameters")
+        self.assertIn("was not evaluated", results["interpretation"])
+

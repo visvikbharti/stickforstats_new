@@ -54,6 +54,9 @@ class ModelComparisonResult:
     # Interpretation
     interpretation: str
 
+    # Why the likelihood ratio test has no p-value, when it has none ("not evaluated: ..."); None otherwise.
+    lrt_not_evaluated: Optional[str] = None
+
     def to_dict(self) -> Dict[str, Any]:
         """Convert to dictionary for API response."""
         model_stats = {}
@@ -79,8 +82,9 @@ class ModelComparisonResult:
             result["likelihood_ratio_test"] = {
                 "statistic": round(self.lrt_statistic, 4),
                 "df": self.lrt_df,
-                "p_value": float(self.lrt_p_value),
-                "significant": self.lrt_p_value < 0.05,
+                "p_value": None if self.lrt_p_value is None else float(self.lrt_p_value),
+                "significant": None if self.lrt_p_value is None else bool(self.lrt_p_value < 0.05),
+                "not_evaluated": self.lrt_not_evaluated,
             }
 
         return result
@@ -127,6 +131,7 @@ def compare_models(
     lrt_stat = None
     lrt_df = None
     lrt_p = None
+    lrt_not_evaluated = None
 
     if nested:
         # Ensure model1 is the simpler model
@@ -142,7 +147,11 @@ def compare_models(
         if lrt_df > 0:
             lrt_p = stats.chi2.sf(lrt_stat, lrt_df)
         else:
-            lrt_p = 1.0
+            # The test compares a model with a larger one that contains it. Two models with the
+            # same number of parameters are not such a pair. This was reported as p = 1.0: "not
+            # significant, the simpler model is adequate".
+            lrt_p = None
+            lrt_not_evaluated = "not evaluated: the models have the same number of parameters"
 
     # Determine preferred model
     if nested and lrt_p is not None and lrt_p < 0.05:
@@ -157,7 +166,7 @@ def compare_models(
 
     # Generate interpretation
     interpretation = _generate_comparison_interpretation(
-        model1_name, model2_name, aic1, aic2, bic1, bic2, lrt_stat, lrt_df, lrt_p, n_params1, n_params2
+        model1_name, model2_name, aic1, aic2, bic1, bic2, lrt_stat, lrt_df, lrt_p, n_params1, n_params2, lrt_not_evaluated
     )
 
     return ModelComparisonResult(
@@ -175,6 +184,7 @@ def compare_models(
         preferred_model=preferred,
         preference_criterion=criterion,
         interpretation=interpretation,
+        lrt_not_evaluated=lrt_not_evaluated,
     )
 
 
@@ -407,12 +417,15 @@ def _generate_comparison_interpretation(
     lrt_p: Optional[float],
     n_params1: int,
     n_params2: int,
+    lrt_not_evaluated: Optional[str] = None,
 ) -> str:
     """Generate human-readable comparison interpretation."""
     parts = []
 
     # LRT result
-    if lrt_p is not None:
+    if lrt_not_evaluated is not None:
+        parts.append(f"The likelihood ratio test was {lrt_not_evaluated}.")
+    elif lrt_p is not None:
         if lrt_p < 0.05:
             parts.append(
                 f"The likelihood ratio test is significant (χ² = {lrt_stat:.2f}, "
