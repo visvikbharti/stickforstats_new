@@ -24,10 +24,13 @@ import numpy as np
 from django.test import Client, SimpleTestCase
 from scipy import stats
 
+from core.api_views import _create_guardian_enriched_response
 from core.guardian import guardian_core
 from core.guardian.guardian_core import (
     GuardianCore,
     GuardianInputError,
+    HomoscedasticityValidator,
+    LinearityValidator,
     NormalityValidator,
     VarianceHomogeneityValidator,
 )
@@ -167,6 +170,66 @@ class VarianceGuardTest(SimpleTestCase):
         result = VarianceHomogeneityValidator().validate([np.array([1.0, 2.0, 4.0]), np.array([3.0, 5.0, 6.5])])
         self.assertNotIn("not_evaluable", result)
         self.assertIn("p_value", result)
+
+
+class RegressionChecksGuardTest(SimpleTestCase):
+    """The linearity and constant-variance checks: the wrong input is an error, too little data is
+    "not evaluable". Both used to return a bare {"violated": False}, recorded as a passed check."""
+
+    def setUp(self):
+        self.x = np.arange(1.0, 13.0)
+        self.y = 2.0 * self.x + np.array(_scores(12))
+
+    def test_the_wrong_number_of_arrays_is_an_input_error(self):
+        for validator in (LinearityValidator(), HomoscedasticityValidator()):
+            for arrays in ([self.x], [self.x, self.y, self.x]):
+                with self.assertRaises(GuardianInputError) as caught:
+                    validator.validate(arrays)
+                self.assertIn(f"given {len(arrays)} array", str(caught.exception))
+                self.assertIn("two variables", str(caught.exception))
+
+    def test_linearity_needs_three_points(self):
+        two = LinearityValidator().validate([self.x[:2], self.y[:2]])
+        self.assertTrue(two["not_evaluable"])
+        self.assertEqual(two["reason"], "too_few_observations")
+        self.assertFalse(two["violated"])
+        three = LinearityValidator().validate([self.x[:3], self.y[:3]])
+        self.assertNotIn("not_evaluable", three)
+
+    def test_constant_variance_needs_ten_points(self):
+        nine = HomoscedasticityValidator().validate([self.x[:9], self.y[:9]])
+        self.assertTrue(nine["not_evaluable"])
+        self.assertEqual(nine["reason"], "too_few_observations")
+        self.assertIn("n = 9", nine["message"])
+        ten = HomoscedasticityValidator().validate([self.x[:10], self.y[:10]])
+        self.assertNotIn("not_evaluable", ten)
+
+    def test_a_regression_on_eight_points_says_which_check_was_not_made(self):
+        report = GuardianCore().check([self.x[:8], self.y[:8]], "linear_regression")
+        self.assertIn(("homoscedasticity", "too_few_observations"),
+                      [(e["assumption"], e["reason"]) for e in report.not_evaluable])
+        self.assertNotIn("linearity", [e["assumption"] for e in report.not_evaluable])
+        self.assertIsNone(report.confidence_score)
+
+    def test_a_check_handed_one_array_is_reported_not_passed_and_the_request_still_answers(self):
+        # A correlation sent with one variable. The linearity check cannot be made; the other
+        # checks of the request still are.
+        report = GuardianCore().check([self.y], "pearson")
+        entries = {e["assumption"]: e for e in report.not_evaluable}
+        self.assertEqual(entries["linearity"]["reason"], "diagnostic_error")
+        self.assertIn("given 1 array", entries["linearity"]["message"])
+        self.assertIsNone(report.confidence_score)
+        results = {e.assumption: e.result for e in report.audit_trail}
+        self.assertEqual(results["linearity"], "not_evaluable")
+        self.assertIn(results["normality"], ("pass", "violation"))
+
+    def test_the_endpoints_that_send_one_array_no_longer_report_the_check_as_made(self):
+        # The mixed-model endpoints send the outcome alone under "lmm", whose list names the
+        # constant-variance check. Until v1.3.0 that check was listed as made and passed.
+        response = _create_guardian_enriched_response({"statistic": 1.0}, [self.y], "lmm")
+        entries = {e["assumption"]: e["reason"] for e in response["guardian_report"]["not_evaluable"]}
+        self.assertEqual(entries, {"homoscedasticity": "diagnostic_error"})
+        self.assertIsNone(response["confidence_score"])
 
 
 class EngineWithGuardsTest(SimpleTestCase):

@@ -29,6 +29,8 @@ getcontext().prec = 50
 MIN_N_NORMALITY = 3          # Shapiro-Wilk is undefined below 3
 MIN_DISTINCT_NORMALITY = 3   # below this, W reflects the tie pattern and not the shape
 MIN_N_VARIANCE = 3           # the median-centred Levene test is degenerate at n = 2
+MIN_N_LINEARITY = 3          # a line fits two points exactly
+MIN_N_HOMOSCEDASTICITY = 10  # the Breusch-Pagan test is not run below this
 
 
 def _normality_guard(values) -> Optional[Tuple[Reason, str]]:
@@ -870,13 +872,27 @@ class GuardianCore:
         for req in requirements:
             if req in self.validators:
                 validator = self.validators[req]
-                if req == "independence":
-                    result = validator.validate(
-                        analysis_arrays, alpha,
-                        sequential_order=sequential_order,
-                    )
-                else:
-                    result = validator.validate(analysis_arrays, alpha)
+                try:
+                    if req == "independence":
+                        result = validator.validate(
+                            analysis_arrays, alpha,
+                            sequential_order=sequential_order,
+                        )
+                    else:
+                        result = validator.validate(analysis_arrays, alpha)
+                except GuardianInputError as exc:
+                    # The check was handed input it is not defined on: the linearity check needs
+                    # two variables, and a request can arrive with one. That is not a pass. The
+                    # check is reported as not evaluable, with what it needs, and the other
+                    # checks of the request are still made.
+                    result = {
+                        "violated": False,
+                        "not_evaluable": True,
+                        "reason": Reason.DIAGNOSTIC_ERROR.value,
+                        "test_name": f"{req.replace('_', ' ').capitalize()} check",
+                        "message": str(exc),
+                        "recommendation": "",
+                    }
 
                 # One typed outcome per validator result. Until v1.3.0 this read
                 # `if result["violated"]`, so a validator that returned a NaN p-value
@@ -2245,21 +2261,30 @@ class LinearityValidator:
 
         For regression: requires exactly 2 arrays (X and Y)
         For correlation: also requires 2 arrays
+
+        Any other number of arrays is an input error. (It used to return a bare
+        {"violated": False}, which the report recorded as a passed check.) Fewer
+        than 3 points is "not evaluable": a line fits two points exactly, so
+        there is nothing to assess, and it used to be graded a critical violation.
         """
 
         if len(data_arrays) != 2:
-            return {"violated": False}  # Not applicable
+            raise GuardianInputError(
+                f"The linearity check needs two variables (x and y); it was given {len(data_arrays)} "
+                f"array{'s' if len(data_arrays) != 1 else ''}."
+            )
 
         x = data_arrays[0]
         y = data_arrays[1]
 
-        if len(x) < 3:
+        if len(x) < MIN_N_LINEARITY:
             return {
-                "violated": True,
+                "violated": False,
+                "not_evaluable": True,
+                "reason": Reason.TOO_FEW_OBSERVATIONS.value,
                 "test_name": "Linearity Check",
-                "severity": "critical",
-                "message": "Insufficient data for linearity assessment",
-                "recommendation": "Collect more data points (n ≥ 10)",
+                "message": f"Linearity was not assessed: n = {len(x)} is below {MIN_N_LINEARITY}.",
+                "recommendation": "",
             }
 
         # Fit linear regression
@@ -2475,16 +2500,33 @@ class HomoscedasticityValidator:
         Check homoscedasticity using Breusch-Pagan test
 
         Tests if variance of residuals is constant across predicted values
+
+        Any other number of arrays than two is an input error, and fewer than 10
+        points is "not evaluable". (Both used to return a bare {"violated": False},
+        which the report recorded as a passed check.)
         """
 
         if len(data_arrays) != 2:
-            return {"violated": False}  # Not applicable
+            raise GuardianInputError(
+                f"The constant-variance check needs two variables (x and y); it was given {len(data_arrays)} "
+                f"array{'s' if len(data_arrays) != 1 else ''}."
+            )
 
         x = data_arrays[0]
         y = data_arrays[1]
 
-        if len(x) < 10:
-            return {"violated": False}  # Skip for small samples
+        if len(x) < MIN_N_HOMOSCEDASTICITY:
+            return {
+                "violated": False,
+                "not_evaluable": True,
+                "reason": Reason.TOO_FEW_OBSERVATIONS.value,
+                "test_name": "Breusch-Pagan Test",
+                "message": (
+                    f"Constant variance of the residuals was not assessed: n = {len(x)} is below "
+                    f"{MIN_N_HOMOSCEDASTICITY}."
+                ),
+                "recommendation": "",
+            }
 
         # Fit linear regression
         from sklearn.linear_model import LinearRegression

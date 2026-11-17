@@ -10,6 +10,7 @@ from django.test import TestCase
 
 from core.guardian.guardian_core import (
     GuardianCore,
+    GuardianInputError,
     NormalityValidator,
     VarianceHomogeneityValidator,
     IndependenceValidator,
@@ -318,18 +319,28 @@ class LinearityValidatorTests(TestCase):
         result = self.validator.validate([x, y])
         self.assertTrue(result["violated"])
 
-    def test_single_array_not_applicable(self):
-        """Linearity check needs exactly 2 arrays."""
-        result = self.validator.validate([np.random.normal(0, 1, 50)])
-        self.assertFalse(result["violated"])
+    def test_any_other_number_of_arrays_is_an_input_error(self):
+        """The linearity check needs exactly 2 arrays. One or three is an error, not a pass.
 
-    def test_too_few_points_critical(self):
-        """n < 3 should be critical."""
+        Until v1.3.0 it returned a bare {"violated": False}, which the report recorded as a
+        passed check.
+        """
+        for n_arrays in (1, 3):
+            with self.assertRaises(GuardianInputError) as caught:
+                self.validator.validate([np.random.normal(0, 1, 50) for _ in range(n_arrays)])
+            self.assertIn(f"given {n_arrays} array", str(caught.exception))
+
+    def test_too_few_points_is_not_evaluable(self):
+        """n < 3: a line fits two points exactly, so there is nothing to assess.
+
+        Until v1.3.0 this was graded a critical violation.
+        """
         x = np.array([1.0, 2.0])
         y = np.array([3.0, 4.0])
         result = self.validator.validate([x, y])
-        self.assertTrue(result["violated"])
-        self.assertEqual(result["severity"], "critical")
+        self.assertFalse(result["violated"])
+        self.assertTrue(result["not_evaluable"])
+        self.assertEqual(result["reason"], "too_few_observations")
 
 
 class HomoscedasticityValidatorTests(TestCase):
@@ -353,16 +364,24 @@ class HomoscedasticityValidatorTests(TestCase):
         self.assertTrue(result["violated"])
         self.assertEqual(result["test_name"], "Breusch-Pagan Test")
 
-    def test_single_array_not_applicable(self):
-        result = self.validator.validate([np.random.normal(0, 1, 50)])
-        self.assertFalse(result["violated"])
+    def test_any_other_number_of_arrays_is_an_input_error(self):
+        for n_arrays in (1, 3):
+            with self.assertRaises(GuardianInputError) as caught:
+                self.validator.validate([np.random.normal(0, 1, 50) for _ in range(n_arrays)])
+            self.assertIn(f"given {n_arrays} array", str(caught.exception))
 
-    def test_small_sample_skipped(self):
-        """n < 10 should be skipped."""
+    def test_small_sample_is_not_evaluable(self):
+        """n < 10: the Breusch-Pagan test is not run, and that is not a pass.
+
+        Until v1.3.0 it returned a bare {"violated": False}, which the report recorded as a
+        passed check.
+        """
         x = np.array([1.0, 2.0, 3.0, 4.0, 5.0])
         y = np.array([2.0, 4.0, 6.0, 8.0, 10.0])
         result = self.validator.validate([x, y])
         self.assertFalse(result["violated"])
+        self.assertTrue(result["not_evaluable"])
+        self.assertEqual(result["reason"], "too_few_observations")
 
 
 class GuardianCoreIntegrationTests(TestCase):
