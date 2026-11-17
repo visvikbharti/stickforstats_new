@@ -571,7 +571,12 @@ class MetaAnalysisEngine:
         Analyzes each subgroup separately and tests for differences.
 
         Returns:
-            Dictionary with subgroup results and between-group heterogeneity
+            Dictionary with subgroup results and between-group heterogeneity. A subgroup with one
+            study is not pooled and takes no part in the test; it is named in
+            ``dropped_subgroups``. When there is nothing to test (fewer than two subgroups with
+            two or more studies) or the statistic is not a finite number, ``q_between``,
+            ``df_between``, ``p_between`` and ``significant_difference`` are None and
+            ``not_evaluated`` says why.
         """
         # Group studies by subgroup
         subgroups = {}
@@ -585,6 +590,7 @@ class MetaAnalysisEngine:
         subgroup_results = {}
         pooled_effects = []
         pooled_vars = []
+        dropped = [group_name for group_name, group_studies in subgroups.items() if len(group_studies) < 2]
 
         for group_name, group_studies in subgroups.items():
             if len(group_studies) >= 2:
@@ -603,24 +609,34 @@ class MetaAnalysisEngine:
                 pooled_vars.append(result.pooled_se**2)
 
         # Test for between-group heterogeneity (Q-between)
+        not_evaluated = None
+        q_between = df_between = p_between = None
         if len(pooled_effects) >= 2:
             effects = np.array(pooled_effects)
-            weights = 1.0 / np.array(pooled_vars)
-            overall_pooled = np.sum(weights * effects) / np.sum(weights)
-            q_between = np.sum(weights * (effects - overall_pooled) ** 2)
+            with np.errstate(divide="ignore", invalid="ignore"):
+                weights = 1.0 / np.array(pooled_vars)
+                overall_pooled = np.sum(weights * effects) / np.sum(weights)
+                q_between = float(np.sum(weights * (effects - overall_pooled) ** 2))
             df_between = len(pooled_effects) - 1
-            p_between = stats.chi2.sf(q_between, df_between)
+            p_between = float(stats.chi2.sf(q_between, df_between))
+            if not (np.isfinite(q_between) and np.isfinite(p_between)):
+                q_between = df_between = p_between = None
+                not_evaluated = (
+                    "not evaluated: the test statistic is not a finite number "
+                    "(a pooled standard error of zero in a subgroup)"
+                )
         else:
-            q_between = 0
-            df_between = 0
-            p_between = 1.0
+            # Nothing to compare. This was reported as Q = 0, df = 0, p = 1: "no significant difference".
+            not_evaluated = "not evaluated: fewer than two subgroups with two or more studies"
 
         return {
             "subgroups": subgroup_results,
-            "q_between": float(q_between),
-            "df_between": int(df_between),
-            "p_between": float(p_between),
-            "significant_difference": p_between < 0.05,
+            "q_between": q_between,
+            "df_between": df_between,
+            "p_between": p_between,
+            "significant_difference": None if p_between is None else bool(p_between < 0.05),
+            "not_evaluated": not_evaluated,
+            "dropped_subgroups": dropped,
         }
 
     def sensitivity_analysis(self, studies: List[StudyData], model: str = "random") -> List[Dict[str, Any]]:

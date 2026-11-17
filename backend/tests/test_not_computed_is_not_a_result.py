@@ -9,7 +9,9 @@ import numpy as np
 import pandas as pd
 from django.test import SimpleTestCase, override_settings
 from rest_framework.test import APIClient
+from scipy import stats
 
+from core.meta_analysis import MetaAnalysisEngine, StudyData, run_meta_analysis
 from core.services.causal.propensity import _calculate_balance, estimate_propensity_scores
 
 
@@ -104,3 +106,84 @@ class CovariateBalanceTest(SimpleTestCase):
         self.assertTrue(balance["dose"]["not_evaluated"].startswith("not evaluated: "))
         self.assertEqual(balance["_summary"]["not_evaluated_covariates"], ["dose"])
         self.assertIsInstance(balance["age"]["standardized_mean_diff"], float)
+
+
+def _studies(rows):
+    return [StudyData(str(i), f"S{i}", effect, se, subgroup=group) for i, (effect, se, group) in enumerate(rows)]
+
+
+TWO_AND_ONE = [(0.9, 0.10, "A"), (1.1, 0.12, "A"), (1.0, 0.11, "A"), (-2.0, 0.10, "B")]
+TWO_AND_TWO = [(0.9, 0.10, "A"), (1.1, 0.12, "A"), (0.2, 0.10, "B"), (0.3, 0.10, "B")]
+
+
+@override_settings(SECURE_SSL_REDIRECT=False, RATE_LIMIT_ENABLED=False)
+class BetweenSubgroupTestTest(SimpleTestCase):
+    """The test of whether the pooled effects of the subgroups differ."""
+
+    TEST_FIELDS = ("q_between", "df_between", "p_between", "significant_difference")
+
+    def setUp(self):
+        self.engine = MetaAnalysisEngine()
+
+    def test_one_subgroup_left_to_pool_is_no_test(self):
+        result = self.engine.subgroup_analysis(_studies(TWO_AND_ONE))
+
+        # It was Q = 0, df = 0, p = 1 and "significant_difference": false, with subgroup B at -2.0.
+        for field in self.TEST_FIELDS:
+            self.assertIsNone(result[field], field)
+        self.assertEqual(result["not_evaluated"], "not evaluated: fewer than two subgroups with two or more studies")
+        self.assertEqual(result["dropped_subgroups"], ["B"])
+        self.assertEqual(sorted(result["subgroups"]), ["A"])
+
+    def test_two_subgroups_are_tested_as_before(self):
+        result = self.engine.subgroup_analysis(_studies(TWO_AND_TWO))
+
+        pooled = [(result["subgroups"][g]["pooled_effect"], result["subgroups"][g]["pooled_se"]) for g in ("A", "B")]
+        weights = [1 / se**2 for _, se in pooled]
+        centre = sum(w * e for w, (e, _) in zip(weights, pooled)) / sum(weights)
+        q = sum(w * (e - centre) ** 2 for w, (e, _) in zip(weights, pooled))
+        self.assertAlmostEqual(result["q_between"], q, places=10)
+        self.assertEqual(result["df_between"], 1)
+        self.assertAlmostEqual(result["p_between"], stats.chi2.sf(q, 1), places=12)
+        self.assertIs(result["significant_difference"], True)
+        self.assertIsNone(result["not_evaluated"])
+        self.assertEqual(result["dropped_subgroups"], [])
+
+    def test_a_test_that_does_not_reject_says_so_with_a_boolean(self):
+        same = [(1.0, 0.1, "A"), (1.02, 0.1, "A"), (1.01, 0.1, "B"), (0.99, 0.1, "B")]
+        result = self.engine.subgroup_analysis(_studies(same))
+        self.assertIs(result["significant_difference"], False)
+        self.assertGreater(result["p_between"], 0.05)
+
+    def test_a_subgroup_with_one_study_is_named_when_the_others_are_tested(self):
+        result = self.engine.subgroup_analysis(_studies(TWO_AND_TWO + [(5.0, 0.1, "C")]))
+        self.assertEqual(result["dropped_subgroups"], ["C"])
+        self.assertEqual(result["df_between"], 1)
+        self.assertIsNone(result["not_evaluated"])
+
+    def test_a_statistic_that_is_not_a_number_is_no_verdict(self):
+        zero_se = [(0.9, 0.0, "A"), (1.1, 0.0, "A"), (0.2, 0.1, "B"), (0.3, 0.1, "B")]
+        result = self.engine.subgroup_analysis(_studies(zero_se))
+
+        # It was Q = NaN, p = NaN and "significant_difference": false.
+        for field in self.TEST_FIELDS:
+            self.assertIsNone(result[field], field)
+        self.assertIn("not a finite number", result["not_evaluated"])
+
+    def test_the_main_analysis_carries_the_same_answer(self):
+        rows = [{"study_name": f"S{i}", "effect_size": e, "standard_error": s, "subgroup": g}
+                for i, (e, s, g) in enumerate(TWO_AND_ONE)]
+        inside = run_meta_analysis(rows)["subgroup_analysis"]
+        self.assertIsNone(inside["p_between"])
+        self.assertIsNone(inside["significant_difference"])
+        self.assertEqual(inside["dropped_subgroups"], ["B"])
+
+    def test_the_endpoint_answers_with_nulls(self):
+        rows = [{"study_name": f"S{i}", "effect_size": e, "standard_error": s, "subgroup": g}
+                for i, (e, s, g) in enumerate(TWO_AND_ONE)]
+        response = APIClient().post("/api/v1/meta-analysis/subgroup/", {"studies": rows}, format="json")
+        self.assertEqual(response.status_code, 200, response.content[:300])
+        body = response.json()
+        self.assertEqual([body[f] for f in self.TEST_FIELDS], [None, None, None, None])
+        self.assertTrue(body["not_evaluated"].startswith("not evaluated: fewer than two subgroups"))
+        self.assertEqual(body["dropped_subgroups"], ["B"])
