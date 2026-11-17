@@ -8,6 +8,7 @@ was the smallest. The PDF report's results table showed "N/A" for a p-value of e
 """
 
 import io
+import re
 from dataclasses import replace
 
 import numpy as np
@@ -47,19 +48,35 @@ class GuardianMessageTest(SimpleTestCase):
         )
         v = self.violation(report, "normality")
         self.assertLess(v.p_value, 0.001)
-        # (A large-sample note may follow: "(downgraded: N=200 per group; ...)".)
-        self.assertTrue(v.message.startswith(f"Normality assumption violated ({p_clause(v.p_value)})"), v.message)
+        self.assertRegex(v.message, r"^Normality rejected in group 2 \(W = 0\.\d{4}, " + re.escape(p_clause(v.p_value)) + r"\)")
         self.assertNotIn("0.0000", v.message)
 
     def test_variance_message_writes_p_with_significant_figures(self):
         report = GuardianCore().check(
             {"narrow": self.rng.normal(0, 1, 200).tolist(), "wide": self.rng.normal(0, 12, 200).tolist()},
-            "t_test",
+            "student_t",
         )
         v = self.violation(report, "variance_homogeneity")
         self.assertLess(v.p_value, 0.001)
         self.assertIn(p_clause(v.p_value), v.message)
         self.assertNotIn("0.0000", v.message)
+
+    def test_a_p_value_of_exactly_zero_is_never_written_as_zero(self):
+        # A double-precision tail that has underflowed. The two checks the router computes itself
+        # wrote "p = 0" for it; every other message of the platform writes "p < 2.2e-16".
+        from unittest import mock
+
+        from core.guardian import router
+
+        data = {"narrow": self.rng.normal(0, 1, 20).tolist(), "wide": self.rng.normal(0, 12, 20).tolist()}
+        with mock.patch.object(router.stats, "levene", return_value=(900.0, 0.0)):
+            variance = self.violation(GuardianCore().check(data, "student_t"), "variance_homogeneity")
+        with mock.patch.object(router, "_shapiro", return_value=(0.31, 0.0)):
+            normality = self.violation(GuardianCore().check(data, "student_t"), "normality")
+        for v in (variance, normality):
+            self.assertEqual(v.p_value, 0.0)
+            self.assertIn("p < 2.2e-16", v.message)
+            self.assertNotRegex(v.message, r"p = 0(?![.\d])")
 
 
     def test_homoscedasticity_message_writes_p_with_significant_figures(self):

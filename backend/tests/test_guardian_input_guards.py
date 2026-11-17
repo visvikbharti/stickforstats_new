@@ -76,7 +76,7 @@ class NoVariationIsRefusedTest(SimpleTestCase):
         self.assertEqual(response.status_code, 400, response.content[:300])
 
     def test_data_with_variation_is_unaffected(self):
-        report = self.guardian.check({"a": _scores(20), "b": _scores(20, shift=0.3, roll=5)}, "t_test")
+        report = self.guardian.check({"a": _scores(20), "b": _scores(20, shift=0.3, roll=5)}, "t_test", declared_independent=True, outcome_type="continuous")
         self.assertEqual(report.not_evaluable, [])
         self.assertEqual(report.confidence_score, 1.0)
 
@@ -205,23 +205,27 @@ class RegressionChecksGuardTest(SimpleTestCase):
         self.assertNotIn("not_evaluable", ten)
 
     def test_a_regression_on_eight_points_says_which_check_was_not_made(self):
-        report = GuardianCore().check([self.x[:8], self.y[:8]], "linear_regression")
-        self.assertIn(("homoscedasticity", "too_few_observations"),
-                      [(e["assumption"], e["reason"]) for e in report.not_evaluable])
-        self.assertNotIn("linearity", [e["assumption"] for e in report.not_evaluable])
-        self.assertIsNone(report.confidence_score)
+        report = GuardianCore().check([self.x[:8], self.y[:8]], "linear_regression", declared_independent=True)
+        # The one check that was not made, and nothing else: the validator's own answer reaches
+        # the report. (Through the router it was turned into a pass until this was fixed.)
+        self.assertEqual([(e["assumption"], e["reason"]) for e in report.not_evaluable],
+                         [("homoscedasticity", "too_few_observations")])
+        self.assertNotIn("homoscedasticity", report.assumptions_checked)
+        self.assertIn("linearity", report.assumptions_checked)
+        self.assertEqual((report.status, report.confidence_score), ("unverified", None))
+        self.assertIs(report.assumptions_satisfied, None)
+        ten = GuardianCore().check([self.x[:10], self.y[:10]], "linear_regression", declared_independent=True)
+        self.assertIn("homoscedasticity", ten.assumptions_checked)
 
-    def test_a_check_handed_one_array_is_reported_not_passed_and_the_request_still_answers(self):
-        # A correlation sent with one variable. The linearity check cannot be made; the other
-        # checks of the request still are.
+    def test_a_correlation_sent_with_one_variable_is_stopped_and_says_what_it_needs(self):
+        # v1.2.0 answered such a request with a report in which the linearity check had passed;
+        # the first repair reported that one check as not made and ran the others. A correlation
+        # of one variable is not a correlation: the request is stopped, and nothing is assessed.
         report = GuardianCore().check([self.y], "pearson")
-        entries = {e["assumption"]: e for e in report.not_evaluable}
-        self.assertEqual(entries["linearity"]["reason"], "diagnostic_error")
-        self.assertIn("given 1 array", entries["linearity"]["message"])
-        self.assertIsNone(report.confidence_score)
-        results = {e.assumption: e.result for e in report.audit_trail}
-        self.assertEqual(results["linearity"], "not_evaluable")
-        self.assertIn(results["normality"], ("pass", "violation"))
+        self.assertEqual((report.status, report.selected, report.can_proceed), ("blocked", None, False))
+        self.assertIn("needs two variables of equal length", report.notes[0])
+        self.assertEqual((report.assumptions_checked, report.violations, report.confidence_score), ([], [], None))
+        self.assertIsNone(report.effect_size_report)
 
     def test_the_endpoints_that_send_one_array_no_longer_report_the_check_as_made(self):
         # The mixed-model endpoints send the outcome alone under "lmm", whose list names the
@@ -237,7 +241,7 @@ class EngineWithGuardsTest(SimpleTestCase):
         self.guardian = GuardianCore()
 
     def test_two_observations_per_group_are_reported_as_not_verified(self):
-        report = self.guardian.check({"a": [1.0, 2.0], "b": [3.0, 5.0]}, "t_test")
+        report = self.guardian.check({"a": [1.0, 2.0], "b": [3.0, 5.0]}, "student_t", declared_independent=True, outcome_type="continuous")
         reasons = {x["assumption"]: x["reason"] for x in report.not_evaluable}
         self.assertEqual(reasons, {"normality": "too_few_observations", "variance_homogeneity": "too_few_observations"})
         self.assertIsNone(report.confidence_score)

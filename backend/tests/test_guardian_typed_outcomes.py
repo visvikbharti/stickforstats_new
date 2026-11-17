@@ -98,12 +98,18 @@ class LegacyResultsBecomeOutcomesTest(SimpleTestCase):
         self.assertIs(outcome.status, Status.NOT_APPLICABLE)
 
 
-class EngineReadsOutcomesTest(SimpleTestCase):
-    """GuardianCore.check() when one validator cannot compute its test."""
+DECLARED = {"declared_independent": True, "outcome_type": "continuous"}
 
-    def _report(self, result=NAN_LEVENE, validator=VarianceHomogeneityValidator):
-        with mock.patch.object(validator, "validate", return_value=dict(result)):
-            return GuardianCore().check(_two_normal_groups(), "t_test")
+
+class EngineReadsOutcomesTest(SimpleTestCase):
+    """GuardianCore.check() when one check cannot compute its test. Student's t-test, because equal
+    variances is an assumption of it; the design is declared, so that nothing else is unassessed."""
+
+    def _report(self, levene=(NAN, NAN)):
+        from core.guardian import router
+
+        with mock.patch.object(router.stats, "levene", return_value=levene):
+            return GuardianCore().check(_two_normal_groups(), "student_t", **DECLARED)
 
     def test_a_nan_result_is_recorded_as_not_evaluable_not_as_a_pass(self):
         report = self._report()
@@ -115,7 +121,10 @@ class EngineReadsOutcomesTest(SimpleTestCase):
         self.assertIn("Levene", report.not_evaluable[0]["test_name"])
 
     def test_no_confidence_score_when_a_check_could_not_be_evaluated(self):
-        self.assertIsNone(self._report().confidence_score)
+        report = self._report()
+        self.assertIsNone(report.confidence_score)
+        self.assertEqual(report.status, "unverified")
+        self.assertIsNone(report.assumptions_satisfied)
 
     def test_not_evaluable_is_not_a_violation_and_does_not_block_on_its_own(self):
         report = self._report()
@@ -126,17 +135,22 @@ class EngineReadsOutcomesTest(SimpleTestCase):
         report = self._report()
         results = {e.assumption: e.result for e in report.audit_trail}
         self.assertEqual(results["normality"], "pass")
-        self.assertIn("variance_homogeneity", report.assumptions_checked)
+        self.assertIn("normality", report.assumptions_checked)
+        # what could not be assessed is not listed as checked
+        self.assertNotIn("variance_homogeneity", report.assumptions_checked)
 
     def test_clean_data_keeps_its_score_and_lists_nothing(self):
-        report = GuardianCore().check(_two_normal_groups(), "t_test")
+        report = GuardianCore().check(_two_normal_groups(), "student_t", **DECLARED)
         self.assertEqual(report.not_evaluable, [])
         self.assertEqual(report.confidence_score, 1.0)
+        self.assertIs(report.assumptions_satisfied, True)
         self.assertTrue(all(e.result != "not_evaluable" for e in report.audit_trail))
 
     def test_a_value_that_cannot_be_a_p_value_is_not_evaluable_not_a_crash(self):
-        report = self._report({"violated": False, "test_name": "Shapiro-Wilk", "p_value": 1.7, "statistic": 0.9},
-                              validator=NormalityValidator)
+        from core.guardian import router
+
+        with mock.patch.object(router, "_shapiro", return_value=(0.9, 1.7)):
+            report = GuardianCore().check(_two_normal_groups(), "student_t", **DECLARED)
         self.assertEqual([x["assumption"] for x in report.not_evaluable], ["normality"])
         self.assertEqual(report.not_evaluable[0]["reason"], "diagnostic_error")
         self.assertIsNone(report.confidence_score)
@@ -144,21 +158,56 @@ class EngineReadsOutcomesTest(SimpleTestCase):
     def test_a_real_violation_is_still_a_violation(self):
         rng = np.random.default_rng(5)
         data = {"group1": rng.lognormal(0, 1.5, 25).tolist(), "group2": rng.lognormal(0, 1.5, 25).tolist()}
-        report = GuardianCore().check(data, "t_test")
+        report = GuardianCore().check(data, "student_t", **DECLARED)
         self.assertIn("normality", [v.assumption for v in report.violations])
         self.assertEqual(report.not_evaluable, [])
         self.assertIsNotNone(report.confidence_score)
+        self.assertIs(report.assumptions_satisfied, False)
+
+
+class TheOlderLoopReadsOutcomesTooTest(SimpleTestCase):
+    """The test types outside the registry (a two-way ANOVA here) are still checked by the loop over
+    the validators. A validator that cannot compute its test is recorded there in the same way."""
+
+    DATA = [stats.norm.ppf((np.arange(1, 41) - 0.5) / 40), np.roll(stats.norm.ppf((np.arange(1, 41) - 0.5) / 40), 7) + 0.2,
+            np.roll(stats.norm.ppf((np.arange(1, 41) - 0.5) / 40), 13) - 0.1]
+
+    def _report(self, result=NAN_LEVENE, validator=VarianceHomogeneityValidator):
+        with mock.patch.object(validator, "validate", return_value=dict(result)):
+            return GuardianCore().check(self.DATA, "two_way_anova")
+
+    def test_a_nan_result_is_recorded_as_not_evaluable_not_as_a_pass(self):
+        report = self._report()
+        self.assertIsNone(report.status)                # not a decision of the router
+        entry = next(e for e in report.audit_trail if e.assumption == "variance_homogeneity")
+        self.assertEqual(entry.result, "not_evaluable")
+        self.assertEqual([(x["assumption"], x["reason"]) for x in report.not_evaluable],
+                         [("variance_homogeneity", "non_finite_result")])
+        self.assertIsNone(report.confidence_score)
+        self.assertTrue(report.can_proceed)
+
+    def test_a_value_that_cannot_be_a_p_value_is_not_evaluable_not_a_crash(self):
+        report = self._report({"violated": False, "test_name": "Shapiro-Wilk", "p_value": 1.7, "statistic": 0.9},
+                              validator=NormalityValidator)
+        self.assertEqual([(x["assumption"], x["reason"]) for x in report.not_evaluable], [("normality", "diagnostic_error")])
+        self.assertIsNone(report.confidence_score)
+
+    def test_clean_data_keeps_its_score(self):
+        report = GuardianCore().check(self.DATA, "two_way_anova")
+        self.assertEqual((report.not_evaluable, report.confidence_score), ([], 1.0))
 
 
 class CheckEndpointTest(SimpleTestCase):
     """What a client of /api/guardian/check/ is told."""
 
     URL = "/api/guardian/check/"
+    BODY = {"data": _two_normal_groups(), "test_type": "student_t", "declared_independent": True, "outcome_type": "continuous"}
 
     def _post(self):
-        with mock.patch.object(VarianceHomogeneityValidator, "validate", return_value=dict(NAN_LEVENE)):
-            return Client().post(self.URL, {"data": _two_normal_groups(), "test_type": "t_test"},
-                                 content_type="application/json")
+        from core.guardian import router
+
+        with mock.patch.object(router.stats, "levene", return_value=(NAN, NAN)):
+            return Client().post(self.URL, self.BODY, content_type="application/json")
 
     def test_the_response_has_no_score_and_names_the_check(self):
         response = self._post()
@@ -166,19 +215,26 @@ class CheckEndpointTest(SimpleTestCase):
         body = response.json()
         self.assertIsNone(body["confidence_score"])
         self.assertEqual([x["assumption"] for x in body["not_evaluable"]], ["variance_homogeneity"])
+        self.assertEqual(body["status"], "unverified")
 
     def test_the_status_message_does_not_say_all_assumptions_are_satisfied(self):
         status = self._post().json()["guardian_status"]
-        self.assertNotIn("All assumptions satisfied", status["message"])
-        self.assertIn("could not be computed", status["message"])
+        self.assertNotIn("none was violated", status["message"])
+        self.assertIn("1 assumption could not be assessed", status["message"])
         self.assertEqual(status["level"], "info")
 
-    def test_a_clean_request_still_reports_all_satisfied(self):
-        response = Client().post(self.URL, {"data": _two_normal_groups(), "test_type": "t_test"},
-                                 content_type="application/json")
-        body = response.json()
+    def test_a_clean_request_says_that_every_assumption_was_assessed(self):
+        body = Client().post(self.URL, self.BODY, content_type="application/json").json()
         self.assertEqual(body["not_evaluable"], [])
-        self.assertIn("All assumptions satisfied", body["guardian_status"]["message"])
+        self.assertEqual(body["status"], "clear")
+        self.assertEqual(body["guardian_status"]["message"], "Every assumption was assessed and none was violated.")
+
+    def test_the_same_request_without_a_declaration_is_not_called_clear(self):
+        body = Client().post(self.URL, {"data": _two_normal_groups(), "test_type": "student_t"},
+                             content_type="application/json").json()
+        self.assertEqual(body["status"], "unverified")
+        self.assertIsNone(body["confidence_score"])
+        self.assertIn("2 assumptions could not be assessed", body["guardian_status"]["message"])
 
 
 class CascadeTest(SimpleTestCase):

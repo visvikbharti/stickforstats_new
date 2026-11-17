@@ -24,7 +24,7 @@ from core.manuscript.claim_extractor import StatisticalClaim
 from core.manuscript.reanalysis_engine import _claims_a_matched_design, verify_claim
 from core.manuscript.verdicts import ClaimDataSpec, ClaimVerificationRequest, Verdict
 from core.services.autonomous_query_handler import AutonomousQueryHandler
-from core.services.cascade_engine import AutonomousCascadeEngine
+from core.services.cascade_engine import AutonomousCascadeEngine, welch_anova
 
 DECLARED = {"declared_independent": True, "outcome_type": "continuous"}
 
@@ -128,14 +128,68 @@ class NoTestIsSubstitutedTest(SimpleTestCase):
             with self.assertRaises(UnknownTestTypeError):
                 self.engine.execute_with_cascade([self.narrow, self.wide], name)
 
-    def test_the_names_the_interface_sends_still_resolve(self):
-        cases = [("t_test", [self.narrow, self.wide], "independent_t"), ("t_test", [self.narrow + 0.4], "one_sample_t"),
-                 ("anova", [self.narrow, self.wide, _scores(20, 0.1, 9)], "one_way_anova"),
-                 ("mann_whitney", [self.narrow, self.wide], "mann_whitney_u"), ("welch_t_test", [self.narrow, self.wide], "welch_t")]
-        for name, data, procedure in cases:
-            result = self.engine.execute_with_cascade(data, name, declared_independent=True)
-            self.assertEqual((result.original_test, result.final_test), (name, procedure))
-            self.assertEqual(result.guardian_report["test_type"], name)
+    def test_the_procedure_in_the_report_is_the_test_that_produced_the_statistic(self):
+        # A name and the computation behind it move together. "t_test" is Welch's t-test and "anova"
+        # Welch's ANOVA; until this change both names ran the pooled-variance tests.
+        a, b, c = self.narrow, self.wide[:14], _scores(20, 0.1, 9)
+        welch_t, student_t = stats.ttest_ind(a, b, equal_var=False), stats.ttest_ind(a, b, equal_var=True)
+        welch_f, classic_f = welch_anova([a, b, c]), stats.f_oneway(a, b, c)
+        # unequal group sizes, so that the two t statistics differ and a mix-up cannot pass
+        self.assertGreater(abs(welch_t.statistic - student_t.statistic), 0.01)
+        self.assertGreater(abs(welch_f[0] - classic_f.statistic), 0.01)
+        cases = [
+            ("t_test", [a, b], "welch_t", welch_t.statistic, welch_t.pvalue),
+            ("two_sample_t", [a, b], "welch_t", welch_t.statistic, welch_t.pvalue),
+            ("welch_t_test", [a, b], "welch_t", welch_t.statistic, welch_t.pvalue),
+            ("student_t", [a, b], "independent_t", student_t.statistic, student_t.pvalue),
+            ("student_t_test", [a, b], "independent_t", student_t.statistic, student_t.pvalue),
+            ("independent_t", [a, b], "independent_t", student_t.statistic, student_t.pvalue),
+            ("anova", [a, b, c], "welch_anova", welch_f[0], welch_f[1]),
+            ("welch_anova", [a, b, c], "welch_anova", welch_f[0], welch_f[1]),
+            ("classic_anova", [a, b, c], "one_way_anova", classic_f.statistic, classic_f.pvalue),
+            ("one_way_anova", [a, b, c], "one_way_anova", classic_f.statistic, classic_f.pvalue),
+        ]
+        for name, data, procedure, statistic, p_value in cases:
+            with self.subTest(name=name):
+                result = self.engine.execute_with_cascade(data, name, declared_independent=True, outcome_type="continuous")
+                self.assertEqual((result.original_test, result.final_test), (name, procedure))
+                self.assertEqual(result.guardian_report["test_type"], name)
+                self.assertEqual(result.guardian_report["procedure"], procedure)
+                self.assertAlmostEqual(result.result.statistic, statistic, places=9)
+                self.assertAlmostEqual(result.result.p_value, p_value, places=12)
+
+    def test_one_column_under_a_two_sample_name_is_stopped_and_the_one_sample_test_is_named(self):
+        # v1.2.0 ran one column sent as "t_test" as a one-sample t-test. A name is one test.
+        for name in ("t_test", "student_t", "welch_t", "mann_whitney"):
+            with self.subTest(name=name):
+                result = self.engine.execute_with_cascade([self.narrow + 0.4], name, declared_independent=True,
+                                                          outcome_type="continuous")
+                self.assertIsNone(result.result)
+                self.assertEqual(result.guardian_report["status"], "blocked")
+                expected = "wilcoxon_signed_rank" if name == "mann_whitney" else "one_sample_t"
+                self.assertEqual(result.guardian_report["alternative_tests"], [expected])
+        one_sample = self.engine.execute_with_cascade([self.narrow + 0.4], "one_sample_t", declared_independent=True,
+                                                      outcome_type="continuous")
+        self.assertEqual(one_sample.final_test, "one_sample_t")
+        self.assertAlmostEqual(one_sample.result.statistic, stats.ttest_1samp(self.narrow + 0.4, 0.0).statistic, places=9)
+
+    def test_a_check_for_information_is_not_listed_as_checked_when_it_finds_nothing(self):
+        # Equal variances is not an assumption of Welch's test, whether or not the variances differ.
+        # The report listed it among the checked assumptions whenever they did not.
+        similar = self.engine.execute_with_cascade([self.narrow, _scores(20, 0.4, 3)], "welch_t",
+                                                   declared_independent=True, outcome_type="continuous")
+        different = self.engine.execute_with_cascade([self.narrow, self.wide], "welch_t",
+                                                     declared_independent=True, outcome_type="continuous")
+        for result in (similar, different):
+            self.assertNotIn("variance_homogeneity", result.guardian_report["assumptions_checked"])
+            self.assertEqual(result.guardian_report["assumptions_checked"], ["independence", "outcome_type", "normality", "outliers"])
+        self.assertEqual(similar.guardian_report["information"], [])
+        self.assertEqual([i["assumption"] for i in different.guardian_report["information"]], ["variance_homogeneity"])
+
+    def test_an_assumption_that_was_not_assessed_is_not_listed_as_checked(self):
+        report = self.engine.execute_with_cascade([self.narrow, self.wide], "welch_t").guardian_report
+        self.assertEqual(report["assumptions_checked"], ["normality", "outliers"])
+        self.assertEqual([e["assumption"] for e in report["not_evaluable"]], ["independence", "outcome_type"])
 
 
 class TheDesignIsDeclaredTest(SimpleTestCase):

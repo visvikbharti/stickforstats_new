@@ -33,6 +33,13 @@ class GuardianReportGenerator:
     - JSON: Machine-readable format for programmatic access
     """
 
+    _LEVEL_COLOURS = {"success": "#2e7d32", "info": "#455a64", "warning": "#ef6c00", "danger": "#d32f2f"}
+
+    @staticmethod
+    def _escape(value) -> str:
+        """Text for reportlab's paragraph parser, which reads a small XML dialect."""
+        return html.escape(str(value), quote=False)
+
     def __init__(self):
         """Initialize report generator with styling"""
         self.styles = getSampleStyleSheet()
@@ -199,13 +206,10 @@ class GuardianReportGenerator:
         elements.append(subtitle)
         elements.append(Spacer(1, 0.3 * inch))
 
-        # Status badge
-        if report.can_proceed:
-            status_text = "✅ VALIDATION PASSED"
-            status_color = colors.HexColor("#2e7d32")
-        else:
-            status_text = "⛔ VALIDATION FAILED - CRITICAL VIOLATIONS DETECTED"
-            status_color = colors.HexColor("#d32f2f")
+        # Status: the sentence the check endpoint returns for the same decision.
+        said = report.verdict()
+        status_text = self._escape(said["message"])
+        status_color = colors.HexColor(self._LEVEL_COLOURS[said["level"]])
 
         status_para = Paragraph(
             f"<font color='{status_color}' size=12><b>{status_text}</b></font>", self.styles["GuardianBodyText"]
@@ -255,7 +259,7 @@ class GuardianReportGenerator:
         • Critical violations: <b>{critical_count}</b><br/>
         • Warnings: <b>{warning_count}</b><br/>
         • Confidence score: <b>{score_text}</b><br/>
-        • Decision: <b>{'PROCEED' if report.can_proceed else 'BLOCKED'}</b>
+        • Decision: <b>{self._escape(report.verdict()["message"])}</b>
         """
 
         elements.append(Paragraph(summary_text, self.styles["GuardianBodyText"]))
@@ -610,34 +614,17 @@ class GuardianReportGenerator:
         elements.append(PageBreak())  # Start on new page
         elements.append(Paragraph("Guardian Recommendations & Guidance", self.styles["SectionHeader"]))
 
-        if report.can_proceed:
-            recommendation_text = """
-            <font color='#2e7d32'><b>✅ APPROVED TO PROCEED</b></font><br/><br/>
-            The Guardian system has validated your data and found no critical violations
-            of statistical assumptions. You may proceed with the planned analysis with confidence.
-            <br/><br/>
-            <b>Next Steps:</b><br/>
-            1. Execute your planned statistical test<br/>
-            2. Report results including effect sizes (see Effect Size Analysis section above)<br/>
-            3. Include this validation report as supplementary material in your publication<br/>
-            4. Cite the Guardian system in your methods section
-            """
-            if report.violations:
-                recommendation_text += """<br/><br/>
-                <b>⚠️ Minor Warnings Detected:</b><br/>
-                Some non-critical warnings were detected. Please review the violation
-                details and diagnostic plots above. Consider whether they impact your specific
-                research context and report them in your manuscript's limitations section.
-                """
-        else:
-            recommendation_text = """
-            <font color='#d32f2f'><b>⛔ ANALYSIS BLOCKED</b></font><br/><br/>
-            The Guardian system has detected critical violations of statistical assumptions
-            that would make the results of this test unreliable or invalid. To ensure
-            scientific integrity, this test has been blocked from execution.<br/><br/>
-            <b>⚠️ DO NOT proceed with this analysis.</b> Using inappropriate statistical methods
-            can lead to Type I errors, false discoveries, and irreproducible research.
-            """
+        # The decision, in the words the check endpoint uses, and everything that is shown next to
+        # the result. Nothing is "approved": a test that runs is a test that runs.
+        said = report.verdict()
+        recommendation_text = (
+            f"<font color='{self._LEVEL_COLOURS[said['level']]}'><b>" + self._escape(said["message"]) + "</b></font>"
+        )
+        for note in getattr(report, "notes", None) or []:
+            recommendation_text += "<br/>• " + self._escape(note)
+        for named in getattr(report, "recommendations", None) or []:
+            recommendation_text += ("<br/>• Named: <b>" + self._escape(named["test"]) + "</b>. "
+                                    + self._escape(named["because"]))
 
         elements.append(Paragraph(recommendation_text, self.styles["GuardianBodyText"]))
         elements.append(Spacer(1, 0.2 * inch))
@@ -654,67 +641,56 @@ class GuardianReportGenerator:
                     "full_name": "Mann-Whitney U Test",
                     "why": "Non-parametric alternative that does not assume normal distributions",
                     "how": "Navigate to Module 4 → Statistical Tests → Non-Parametric Tests → Mann-Whitney U Test",
-                    "reporting": "A Mann-Whitney U test was used due to non-normal distributions (Shapiro-Wilk p < 0.05). Results showed U = X, p = Y, r = Z.",
                 },
                 "welch_t_test": {
                     "full_name": "Welch's t-Test",
                     "why": "Robust to unequal variances (does not assume equal variance)",
                     "how": "Navigate to Module 4 → Statistical Tests → Parametric Tests → Welch's t-Test",
-                    "reporting": "A Welch's t-test was used due to unequal variances (Levene's test p < 0.05). Results showed t(df) = X, p = Y, d = Z.",
                 },
                 "permutation_test": {
                     "full_name": "Permutation Test",
                     "why": "Distribution-free method using randomization, makes no assumptions about data distribution",
                     "how": "Navigate to Module 4 → Statistical Tests → Non-Parametric Tests → Permutation Test",
-                    "reporting": "A permutation test (10,000 iterations) was used due to assumption violations. Results showed p = X.",
                 },
                 "bootstrap": {
                     "full_name": "Bootstrap Confidence Intervals",
                     "why": "Resampling method that estimates sampling distribution without parametric assumptions",
                     "how": "Navigate to Module 4 → Statistical Tests → Non-Parametric Tests → Bootstrap Methods",
-                    "reporting": "Bootstrap confidence intervals (10,000 iterations, BCa method) were computed. 95% CI = [X, Y].",
                 },
                 "kruskal_wallis": {
                     "full_name": "Kruskal-Wallis H Test",
                     "why": "Non-parametric alternative to one-way ANOVA, does not assume normality",
                     "how": "Navigate to Module 4 → Statistical Tests → Non-Parametric Tests → Kruskal-Wallis Test",
-                    "reporting": "A Kruskal-Wallis H test was used due to non-normal distributions. Results showed H = X, p = Y, η² = Z.",
                 },
                 "spearman": {
                     "full_name": "Spearman's Rank Correlation",
                     "why": "Non-parametric correlation that assesses monotonic (not just linear) relationships",
                     "how": "Navigate to Module 4 → Statistical Tests → Correlation Tests → Spearman Correlation",
-                    "reporting": "Spearman's rank correlation was used due to non-normal distributions. Results showed rs = X, p = Y.",
                 },
                 "wilcoxon_signed_rank": {
                     "full_name": "Wilcoxon Signed-Rank Test",
                     "why": "Non-parametric alternative to the one-sample / paired t-test; tests the median of a single sample or of the paired differences without assuming normality",
                     "how": "Navigate to Module 4 → Statistical Tests → Non-Parametric Tests → Wilcoxon Signed-Rank Test",
-                    "reporting": "A Wilcoxon signed-rank test was used due to non-normal differences (Shapiro-Wilk p < 0.05). Results showed W = X, p = Y, r = Z.",
                 },
                 "sign_test": {
                     "full_name": "Sign Test",
                     "why": "Distribution-free test of the median for one-sample / paired data; makes no shape assumption beyond a meaningful median",
                     "how": "Navigate to Module 4 → Statistical Tests → Non-Parametric Tests → Sign Test",
-                    "reporting": "A sign test was used for the median. Results showed p = X.",
                 },
                 "friedman": {
                     "full_name": "Friedman Test",
                     "why": "Non-parametric alternative to repeated-measures ANOVA (each subject measured under every condition)",
                     "how": "Navigate to Module 4 → Statistical Tests → Non-Parametric Tests → Friedman Test",
-                    "reporting": "A Friedman test was used for the repeated-measures design due to non-normal distributions. Results showed χ² = X, p = Y.",
                 },
                 "permutation_anova": {
                     "full_name": "Permutation ANOVA",
                     "why": "Distribution-free one-way test using randomization; makes no distributional assumption",
                     "how": "Navigate to Module 4 → Statistical Tests → Non-Parametric Tests → Permutation ANOVA",
-                    "reporting": "A permutation ANOVA (10,000 iterations) was used due to assumption violations. Results showed p = X.",
                 },
                 "kendall": {
                     "full_name": "Kendall's Tau",
                     "why": "Rank-based correlation robust to non-normality and small samples with ties",
                     "how": "Navigate to Module 4 → Statistical Tests → Correlation Tests → Kendall's Tau",
-                    "reporting": "Kendall's tau was used due to non-normal distributions. Results showed τ = X, p = Y.",
                 },
             }
 
@@ -727,8 +703,6 @@ class GuardianReportGenerator:
                         "<font size=11><b>" + guidance["full_name"] + "</b></font><br/><br/>"
                         "<b>Why Recommended:</b><br/>" + guidance["why"] + "<br/><br/>"
                         "<b>How to Run in StickForStats:</b><br/>" + guidance["how"] + "<br/><br/>"
-                        "<b>Reporting Template:</b><br/>"
-                        "<font color='#0066cc'><i>\"" + guidance["reporting"] + '"</i></font><br/><br/>'
                         "<b>References:</b><br/>"
                         "See your statistics textbook or consult appropriate methodology papers "
                         "for detailed information about this test.<br/>"
@@ -832,6 +806,21 @@ class GuardianReportGenerator:
                 "confidence_score": report.confidence_score,
             },
             "data_summary": report.data_summary,
+            # What the router decided, as the check endpoint returned it for the same request.
+            "decision": {
+                "status": getattr(report, "status", None),
+                "requested": getattr(report, "requested", None),
+                "selected": getattr(report, "selected", None),
+                "rerouted": getattr(report, "rerouted", False),
+                "assumptions_satisfied": getattr(report, "assumptions_satisfied", None),
+                "critical_findings": list(getattr(report, "critical_findings", None) or []),
+                "recommendations": list(getattr(report, "recommendations", None) or []),
+                "notes": list(getattr(report, "notes", None) or []),
+                "design": list(getattr(report, "design", None) or []),
+                "information": list(getattr(report, "information", None) or []),
+                "ruleset": getattr(report, "ruleset", None),
+                "summary": report.verdict()["message"],
+            },
             "validation_results": {
                 "can_proceed": report.can_proceed,
                 "total_violations": len(report.violations),

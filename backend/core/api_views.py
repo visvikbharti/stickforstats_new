@@ -364,9 +364,11 @@ class TestExecutionView(APIView):
             )
 
             # Format the complete response with Guardian context
-            if enriched_result.can_proceed or expert_mode:
-                # Test was executed - include full results
-                stat_results = enriched_result.statistical_results
+            stat_results = enriched_result.statistical_results
+            if not stat_results.get("blocked"):
+                # Test was executed - include full results. (A stopped request has no statistic:
+                # the defaults below would otherwise print a statistic of 0 and a p-value of 1 for
+                # a test that never ran.)
                 formatted_result = {
                     # Statistical results
                     "test_name": stat_results.get("test_name", test_type),
@@ -393,11 +395,11 @@ class TestExecutionView(APIView):
                     "_contract_compliant": True,
                 }
             else:
-                # Test blocked due to critical violations - return Guardian report only
+                # The test did not run - return the Guardian report only, with the reason it gives
                 formatted_result = {
                     "blocked": True,
-                    "reason": "Critical assumption violations detected",
-                    "message": "Enable expert_mode in options to proceed despite violations",
+                    "reason": stat_results.get("reason"),
+                    "message": stat_results.get("message"),
                     # GUARDIAN CONTEXT (always included even when blocked)
                     "guardian_report": enriched_result.guardian_report,
                     "assumptions_checked": enriched_result.assumptions_checked,
@@ -663,7 +665,15 @@ def _create_guardian_enriched_response(
             # confidence_score is None when a check could not be made; these say which, and for
             # which procedure the checks were chosen.
             "not_evaluable": guardian_report.not_evaluable,
+            "information": guardian_report.information,
             "procedure": guardian_report.procedure,
+            # What the router decided; all null or empty for a test type outside the registry.
+            "status": guardian_report.status,
+            "selected": guardian_report.selected,
+            "critical_findings": guardian_report.critical_findings,
+            "recommendations": guardian_report.recommendations,
+            "notes": guardian_report.notes,
+            "design": guardian_report.design,
         },
         "assumptions_checked": guardian_report.assumptions_checked,
         "not_evaluable": guardian_report.not_evaluable,
@@ -679,7 +689,8 @@ def _create_guardian_enriched_response(
         "confidence_score": guardian_report.confidence_score,
         "can_proceed": guardian_report.can_proceed,
         "alternative_tests": guardian_report.alternative_tests,
-        "expert_mode_override": expert_mode and not guardian_report.can_proceed,
+        # Only a test type outside the registry can still be overridden; a decision of the router cannot.
+        "expert_mode_override": expert_mode and not guardian_report.can_proceed and guardian_report.status is None,
         # Contract compliance flags
         "_guardian_context": True,
         "_contract_compliant": True,

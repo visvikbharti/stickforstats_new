@@ -507,10 +507,10 @@ class BoundValidatorsTest(SimpleTestCase):
             R._shapiro(_scores(5000))
 
 
-class GradingAgreesWithTheEngineTest(SimpleTestCase):
-    """Two engines grade normality and equality of variance until GuardianCore.check() is retired:
-    the validators with the contextual adjuster, and the policy functions of the router. They must
-    give the same grade."""
+class OneGradingPolicyTest(SimpleTestCase):
+    """GuardianCore.check() answers from the router, so one policy grades normality and equality of
+    variance. Until it did, the validators with their contextual adjuster graded for the check and the
+    policy functions of the router for the engine, and the two differed in one case."""
 
     NAMES = {"normality": "normality", "normality_of_differences": "normality", "equal_variance": "variance_homogeneity"}
 
@@ -529,41 +529,50 @@ class GradingAgreesWithTheEngineTest(SimpleTestCase):
 
     def _grades(self, which, groups):
         declared = {"matched": True} if which == "paired_t" else {"declared_independent": True}
-        decision = R.route(which, R.make_context(groups, outcome_type="continuous", **declared))
+        decision = R.route(which, R.make_context(groups, outcome_type="continuous", policy=R.SCOPED_POLICY, **declared))
         router = {}
         for outcome, action in zip(decision.trace[-1].outcomes, decision.trace[-1].actions):
             if outcome.assumption in self.NAMES and action != "inform":
                 router[self.NAMES[outcome.assumption]] = (
                     "not_evaluable" if outcome.status is Status.NOT_EVALUABLE
                     else outcome.severity if outcome.status is Status.VIOLATED else "none")
-        report = GuardianCore().check(groups, which)
-        engine = {name: "none" for name in router}
-        engine.update({v.assumption: v.severity for v in report.violations if v.assumption in router})
-        engine.update({e["assumption"]: "not_evaluable" for e in report.not_evaluable if e["assumption"] in router})
-        return router, engine
+        report = GuardianCore().check(groups, which, outcome_type="continuous", **declared)
+        check = {name: "none" for name in router}
+        check.update({v.assumption: v.severity for v in report.violations if v.assumption in router})
+        check.update({e["assumption"]: "not_evaluable" for e in report.not_evaluable if e["assumption"] in router})
+        return router, check
 
-    def test_the_two_engines_give_the_same_grade(self):
+    def test_the_check_reports_the_grade_the_router_gives(self):
         rng = np.random.default_rng(20261117)
         sizes = [4, 6, 10, 15, 25, 30, 40, 80]
-        compared = 0
+        compared, graded = 0, set()
         for _ in range(120):
             which = ["independent_t", "one_way_anova", "paired_t", "one_sample_t", "pearson"][int(rng.integers(0, 5))]
             n = int(rng.choice(sizes))
-            k = {"independent_t": 2, "paired_t": 2, "pearson": 2, "one_sample_t": 1}.get(which, int(rng.integers(3, 5)))
+            k = {"independent_t": 2, "paired_t": 2, "pearson": 2, "one_sample_t": 1}.get(which, int(rng.integers(2, 5)))
             equal = which in ("paired_t", "pearson") or rng.random() < 0.6
             groups = [self._draw(rng, n if equal else int(rng.choice(sizes))) for _ in range(k)]
-            router, engine = self._grades(which, groups)
-            self.assertEqual(router, engine, (which, [len(g) for g in groups]))
+            router, check = self._grades(which, groups)
+            self.assertEqual(router, check, (which, [len(g) for g in groups]))
             compared += len(router)
+            graded.update(check.values())
         self.assertGreater(compared, 150)
+        self.assertEqual(graded, {"none", "minor", "warning", "critical"})   # every grade occurred
 
-    def test_the_one_case_in_which_they_differ(self):
-        # A one-way ANOVA on exactly two groups of equal size with very unequal variances. The engine
-        # applies the balanced-design downgrade to every ANOVA; the policy function applies it to
-        # three or more groups. Stated here so that the difference is visible until it is settled.
+    def test_two_balanced_groups_get_one_grade_under_both_names(self):
+        # A one-way ANOVA on two groups is the pooled t-test (F = t squared), so the same data get the
+        # same grade. v1.2.0 downgraded unequal variances in a balanced design by the NAME of the test:
+        # a warning for "anova", critical for the t-test. The downgrade is for three or more groups.
         groups = [_scores(40), _scores(40, roll=11, scale=6.0)]
-        router, engine = self._grades("one_way_anova", groups)
-        self.assertEqual((router["variance_homogeneity"], engine["variance_homogeneity"]), ("critical", "warning"))
+        guardian = GuardianCore()
+        declared = {"declared_independent": True, "outcome_type": "continuous"}
+        grade = {}
+        for name in ("one_way_anova", "independent_t"):
+            report = guardian.check(groups, name, **declared)
+            grade[name] = {v.assumption: v.severity for v in report.violations}["variance_homogeneity"]
+        self.assertEqual(grade, {"one_way_anova": "critical", "independent_t": "critical"})
+        three = guardian.check(groups + [_scores(40, roll=5)], "one_way_anova", **declared)
+        self.assertEqual({v.assumption: v.severity for v in three.violations}["variance_homogeneity"], "warning")
 
 
 class ContextTest(SimpleTestCase):

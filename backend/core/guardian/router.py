@@ -43,6 +43,7 @@ from .guardian_core import (
     SimilarShapesValidator,
 )
 from .outcomes import SEVERITIES, SEVERITY_CODE, CheckOutcome, Reason, Status, outcome_from_legacy
+from .p_values import p_clause
 from .procedures import (
     FAMILIES,
     MATCHED_FAMILIES,
@@ -125,6 +126,19 @@ class UnboundDiagnosticError(RuntimeError):
 
 
 OUTCOME_TYPES = (None, "continuous", "ordinal", "count", "binary")
+# Where a matched declaration came from, and what the outcome then says. "declared": the caller stated
+# that row i is the same unit in every column. The other two: nobody stated it; it was read from the
+# test, which is a paired or blocked one. A check of a manuscript reads it from the test the authors
+# reported; the interface reads it from the test the user chose.
+MATCHED_SOURCES = {
+    "declared": ("declared", "Matching was declared by the user; it was not verified."),
+    "reported_test": ("declared, read from the reported test, not verified",
+                      "Matching was read from the reported test, which is a paired or blocked test. "
+                      "It was not declared here and it was not verified."),
+    "requested_test": ("declared, read from the requested test, not verified",
+                       "Matching was read from the requested test, which is a paired or blocked test. "
+                       "It was not declared separately and it was not verified."),
+}
 
 
 ROW_ALIGNED = ("matched", "blocked", "correlation", "regression")   # families whose columns share rows
@@ -168,6 +182,7 @@ class CheckContext:
     listwise: bool = False              # `groups` hold the rows that are complete in every column
     missing: Tuple[str, ...] = ()       # what was removed for missing values, for this view of the data
     matched: bool = False               # declared: position i in every group is the same unit
+    matched_source: str = "declared"    # a key of MATCHED_SOURCES: who said so
     declared_independent: bool = False  # declared: every row is a different unit
     outcome_type: Optional[str] = None  # declared: continuous | ordinal | count | binary
     sequential: bool = False            # rows are in genuine time or sequence order
@@ -193,7 +208,7 @@ class CheckContext:
 def make_context(groups: Sequence[Any] = (), *, alpha: float = 0.05, unit_ids=None, matched: bool = False,
                  declared_independent: bool = False, outcome_type: Optional[str] = None,
                  sequential: bool = False, mu0: float = 0.0, table=None, check_assumptions: bool = True,
-                 policy: SeverityPolicy = DEFAULT_POLICY) -> CheckContext:
+                 policy: SeverityPolicy = DEFAULT_POLICY, matched_source: str = "declared") -> CheckContext:
     """Clean the input once, loudly. Diagnostics never see NaN or infinity.
 
     Whatever cannot be read as what it was declared to be is refused with GuardianInputError: it
@@ -208,6 +223,8 @@ def make_context(groups: Sequence[Any] = (), *, alpha: float = 0.05, unit_ids=No
         raise GuardianInputError(f"outcome_type must be one of {OUTCOME_TYPES[1:]}")
     if matched and declared_independent:
         raise GuardianInputError("declare the design as matched or the rows as independent, not both")
+    if matched_source not in MATCHED_SOURCES:
+        raise GuardianInputError(f"matched_source must be one of {sorted(MATCHED_SOURCES)}")
     if not isinstance(alpha, numbers.Real) or not 0.0 < alpha < 1.0:
         raise GuardianInputError("alpha must be a number between 0 and 1")
     if isinstance(mu0, bool) or not isinstance(mu0, numbers.Real) or not math.isfinite(mu0):
@@ -293,7 +310,7 @@ def make_context(groups: Sequence[Any] = (), *, alpha: float = 0.05, unit_ids=No
         raise GuardianInputError("no data to validate")
     return CheckContext(groups=tuple(arrays), alpha=float(alpha), policy=policy,
                         unit_ids=None if ids is None else tuple(ids), raw=raw, listwise=bool(matched),
-                        missing=tuple(missing), matched=matched,
+                        missing=tuple(missing), matched=matched, matched_source=matched_source,
                         declared_independent=declared_independent, outcome_type=outcome_type,
                         sequential=sequential, mu0=mu0, table=tab, check_assumptions=bool(check_assumptions))
 
@@ -367,7 +384,7 @@ def _normality_outcome(assumption: str, samples: Sequence[np.ndarray], labels: S
         return CheckOutcome(
             assumption, diagnostic, Status.VIOLATED, severity=SEVERITIES[code], p_value=p_min,
             statistic=w_at_min, details=details,
-            message=f"Normality rejected in {worst} (W = {w_at_min:.4f}, p = {p_min:.3g}); smallest n = {n_min}.",
+            message=f"Normality rejected in {worst} (W = {w_at_min:.4f}, {p_clause(p_min)}); smallest n = {n_min}.",
             recommendation="Consider a transformation, or a rank-based test if a rank-based question is acceptable.")
     if blocked:
         reason, why, label = blocked[0]
@@ -442,7 +459,7 @@ def diag_equal_variance(ctx: CheckContext) -> CheckOutcome:
         return CheckOutcome(assumption, diagnostic, Status.SATISFIED, p_value=p, statistic=f, details=details)
     shown = "infinite (one group is constant)" if math.isinf(ratio) else f"{ratio:.2f}"
     return CheckOutcome(assumption, diagnostic, Status.VIOLATED, severity=SEVERITIES[code], p_value=p,
-                        statistic=f, details=details, message=f"Variances differ (ratio {shown}, p = {p:.3g}).")
+                        statistic=f, details=details, message=f"Variances differ (ratio {shown}, {p_clause(p)}).")
 
 
 def unit_structure(unit_ids: Sequence[Sequence[Hashable]]) -> Dict[str, Any]:
@@ -607,8 +624,8 @@ def diag_matching_complete(ctx: CheckContext) -> CheckOutcome:
         return conflict
     if ctx.matched:
         if ctx.unit_ids is None:
-            return CheckOutcome(assumption, diagnostic, Status.SATISFIED, details={"basis": "declared"},
-                                message="Matching was declared by the user; it was not verified.")
+            basis, said = MATCHED_SOURCES[ctx.matched_source]
+            return CheckOutcome(assumption, diagnostic, Status.SATISFIED, details={"basis": basis}, message=said)
         return CheckOutcome(assumption, diagnostic, Status.SATISFIED, details={"basis": "identifiers"},
                             message=f"{ctx.sizes[0]} complete units.")
     if ctx.unit_ids is None:
@@ -670,12 +687,19 @@ def diag_outcome_type(ctx: CheckContext) -> CheckOutcome:
 
 def min_attainable_p_mann_whitney(n1: int, n2: int) -> float:
     """Smallest two-sided exact p-value a Mann-Whitney test can return (no ties)."""
-    return min(1.0, 2.0 / math.comb(n1 + n2, n1))
+    try:
+        return min(1.0, 2.0 / math.comb(n1 + n2, n1))
+    except OverflowError:
+        # More arrangements than a double can count (two groups of 515 already): the smallest
+        # p-value is below every alpha. Dividing by the integer raised, and the request with it.
+        return 0.0
 
 
 def min_attainable_p_signed_rank(n_nonzero: int) -> float:
     """Smallest two-sided exact p-value of the Wilcoxon signed-rank and sign tests."""
-    return min(1.0, 2.0 / 2 ** n_nonzero) if n_nonzero > 0 else 1.0
+    # 2 / 2 ** n, computed as a scaling by a power of two: exact, and 0.0 instead of an error once
+    # 2 ** n is past the range of a double (1024 non-zero differences).
+    return min(1.0, math.ldexp(2.0, -n_nonzero)) if n_nonzero > 0 else 1.0
 
 
 def _resolution_outcome(p_floor: float, alpha: float, what: str) -> CheckOutcome:
@@ -1102,7 +1126,15 @@ def _evaluate_one(spec: ProcedureSpec, a: AssumptionSpec, ctx: CheckContext,
         # The declared and structural rules are not affected by the switch.
         return _not_evaluable(a.name, "switched off", Reason.SWITCHED_OFF,
                               f"{a.name.replace('_', ' ')}: assumption checks were switched off for this request.")
-    outcome = diagnostics[a.diagnostic](ctx)
+    try:
+        outcome = diagnostics[a.diagnostic](ctx)
+    except GuardianInputError:
+        raise
+    except Exception as exc:
+        # A diagnostic that raises has not passed, and it does not take the request down. What it
+        # does to the analysis is decided like any check that could not be made: a declared rule
+        # stops the test, a distributional one leaves it unverified.
+        return _not_evaluable(a.name, a.diagnostic, Reason.DIAGNOSTIC_ERROR, f"{type(exc).__name__}: {exc}")
     return outcome if outcome.assumption == a.name else replace(outcome, assumption=a.name)
 
 

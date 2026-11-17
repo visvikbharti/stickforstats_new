@@ -153,7 +153,8 @@ class TestGuardianServiceWrapper(TestCase):
             return {"t_statistic": 2.5, "p_value": 0.015}
 
         result = self.wrapper.execute_with_guardian(
-            test_type="t_test", data=data, compute_function=mock_compute, expert_mode=False
+            test_type="one_sample_t", data=data, compute_function=mock_compute, expert_mode=False,
+            declared_independent=True,
         )
 
         # Verify result type
@@ -161,8 +162,40 @@ class TestGuardianServiceWrapper(TestCase):
 
         # Verify Guardian context is present
         self.assertIsNotNone(result.guardian_report)
-        self.assertIsNotNone(result.assumptions_checked)
+        self.assertEqual(result.assumptions_checked, ["independence", "normality", "outliers"])
         self.assertIsInstance(result.confidence_score, (int, float))
+        self.assertEqual(result.statistical_results, {"t_statistic": 2.5, "p_value": 0.015})
+        self.assertEqual(result.guardian_report["status"], "clear")
+
+    def test_a_request_the_router_stopped_is_not_computed_in_any_mode(self):
+        """One column under a two-sample name. `expert_mode` used to run the computation anyway."""
+        data = np.random.normal(100, 15, 30)
+        calls = []
+        for expert_mode in (False, True):
+            result = self.wrapper.execute_with_guardian(
+                test_type="t_test", data=data, compute_function=lambda d: calls.append(1) or {"p_value": 0.5},
+                expert_mode=expert_mode,
+            )
+            self.assertFalse(result.can_proceed)
+            self.assertFalse(result.expert_mode_override)
+            self.assertTrue(result.statistical_results["blocked"])
+            self.assertIn("needs two groups", result.statistical_results["reason"])
+            self.assertEqual(result.statistical_results["message"], "Request one_sample_t.")
+            self.assertEqual(result.guardian_report["status"], "blocked")
+        self.assertEqual(calls, [])
+
+    def test_a_critical_finding_does_not_stop_the_computation(self):
+        """Unequal variances under Student's t-test: reported as critical, computed all the same."""
+        rng = np.random.RandomState(4)
+        data = [rng.normal(0, 1, 25), rng.normal(0, 9, 25)]
+        result = self.wrapper.execute_with_guardian(
+            test_type="student_t", data=data, compute_function=lambda d: {"p_value": 0.5},
+            declared_independent=True, outcome_type="continuous",
+        )
+        self.assertTrue(result.can_proceed)
+        self.assertEqual(result.statistical_results, {"p_value": 0.5})
+        self.assertEqual(result.guardian_report["critical_findings"], ["variance_homogeneity"])
+        self.assertEqual(result.alternative_tests, ["welch_t_test"])
 
     def test_execute_with_guardian_calls_guardian_check(self):
         """Verify Guardian check is called before computation."""

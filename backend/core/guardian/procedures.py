@@ -20,13 +20,11 @@ another procedure's list (`resolve`), and `validate_registry()`, run at import, 
 behind those defects: an alternative that depends on the assumption that failed, a diagnosed
 assumption that replaces the test, an alias that names two procedures.
 
-What this module does not do. It does not decide what happens when an assumption fails: the engine
-still blocks on a critical violation, and the cascade engine still moves to a named alternative.
-Of `on_violation`, only "inform" is read so far. It runs no test: `executable` says only that the
-platform has an executor. And not every diagnostic of the registry is evaluated yet: the second half
-of this file (`BOUND`, `PENDING`, `HELD_BACK`, `UNREGISTERED`) states, name by name, what the engine
-evaluates today and what it does not, and `validate_wiring()` refuses a diagnostic that is in neither
-list.
+What this module does not do. It does not decide what happens when an assumption fails: that is the
+router (router.py), which reads `on_violation` and the severity policy. It runs no test: `executable`
+says only that the platform has an executor. The second half of this file holds the names: the name
+each check has in a report (`BOUND`), the test types that are not procedures of the registry
+(`UNREGISTERED`), and how a request's name and design become a procedure (`procedure_for`).
 """
 from dataclasses import dataclass
 from typing import Dict, Iterable, List, Mapping, Optional, Tuple
@@ -36,8 +34,8 @@ from .outcomes import SEVERITY_CODE
 __all__ = [
     "AssumptionSpec", "ProcedureSpec", "REGISTRY", "resolve", "validate_registry", "active_diagnostics",
     "TWO_CONDITION_FORM", "ONE_SAMPLE_FORM", "MATCHED_FAMILIES", "UNIT_OF_ANALYSIS", "FAMILIES", "APPROXIMATION_EXITS",
-    "BOUND", "PENDING", "HELD_BACK", "UNREGISTERED", "COLLAPSED", "API_NAMES", "validate_wiring",
-    "is_procedure", "engine_family", "implied_design", "procedure_for", "requirements", "informational",
+    "BOUND", "UNREGISTERED", "API_NAMES", "DESIGNS", "MATCHED_DESIGNS", "validate_wiring",
+    "is_procedure", "engine_family", "normalise_design", "procedure_for", "requirements", "informational",
     "without_diagnostic", "alternative", "api_name", "label",
 ]
 
@@ -119,8 +117,7 @@ FAMILIES: Dict[str, str] = {
 # an exact computation of the SAME hypothesis on the same data.
 APPROXIMATION_EXITS = frozenset({"expected_frequencies"})
 
-# Every diagnostic a procedure may name. validate_wiring() checks that each is either evaluated by
-# the engine (BOUND) or listed as not evaluated yet (PENDING).
+# Every diagnostic a procedure may name. The router evaluates each of them (router.DIAGNOSTICS).
 DIAGNOSTIC_NAMES = frozenset({
     "unit_independence", "row_independence", "matching_complete", "outcome_type",
     "normality_per_group", "normality_of_differences", "normality_of_block_residuals", "equal_variance",
@@ -173,7 +170,7 @@ def _build_registry() -> Dict[str, ProcedureSpec]:
              _a("outliers", "outliers", "diagnosed", "warn", why="Means and variances are not resistant.")),
             executable=True,
             blocked_counterpart="paired_t", rank_counterpart="mann_whitney_u",
-            aliases=("welch", "welch_t_test"), compares="means",
+            aliases=("t_test", "two_sample_t", "welch", "welch_t_test"), compares="means",
         ),
         ProcedureSpec(
             "independent_t", "Student's t-test (equal variances)", "two_independent", "difference in means",
@@ -185,7 +182,7 @@ def _build_registry() -> Dict[str, ProcedureSpec]:
              _a("outliers", "outliers", "diagnosed", "warn", why="Means and variances are not resistant.")),
             executable=True,
             blocked_counterpart="paired_t", rank_counterpart="mann_whitney_u",
-            compares="means",
+            aliases=("student_t", "student_t_test"), compares="means",
         ),
         ProcedureSpec(
             "mann_whitney_u", "Mann-Whitney U test", "two_independent",
@@ -249,7 +246,7 @@ def _build_registry() -> Dict[str, ProcedureSpec]:
              _a("outliers", "outliers", "diagnosed", "warn", why="Means and variances are not resistant.")),
             executable=True,
             blocked_counterpart="repeated_measures_anova", rank_counterpart="kruskal_wallis",
-            compares="means",
+            aliases=("anova",), compares="means",
             undefined="group_without_variation",
         ),
         ProcedureSpec(
@@ -357,9 +354,8 @@ MATCHED_FAMILIES = ("matched", "blocked")
 # request has two groups.
 TWO_CONDITION_FORM: Dict[str, str] = {"repeated_measures_anova": "paired_t", "friedman": "wilcoxon_signed_rank"}
 # A two-group test, and the test that is named in its place when the request has one column.
-# One name means one procedure: a one-column request is not to be run as a one-sample test under
-# a two-sample name. (GuardianCore.check still does that for the collapsed name "t_test" and its
-# aliases; see COLLAPSED below.)
+# One name means one procedure: a one-column request is not run as a one-sample test under a
+# two-sample name. The router stops it and names the one-sample test.
 ONE_SAMPLE_FORM: Dict[str, str] = {"welch_t": "one_sample_t", "independent_t": "one_sample_t",
                                    "mann_whitney_u": "wilcoxon_signed_rank"}
 
@@ -502,18 +498,17 @@ validate_registry(REGISTRY)
 
 
 # ---------------------------------------------------------------------------
-# 2. What the engine evaluates today
+# 2. The names of the checks in reports
 # ---------------------------------------------------------------------------
-# The engine (GuardianCore.check) has one validator per kind of check and names an assumption in
-# its reports after that validator. BOUND maps a diagnostic of the registry to the validator that
-# evaluates it. Three notes:
-#   * The three unit-of-analysis diagnostics are settled by a declaration, and the engine does not
-#     accept one yet. Until it does they are reported as "not applicable, a matter of study
-#     design" under the name "independence", and nothing is computed from the data for them. The
-#     lag-1 autocorrelation check is not part of the unit rule: it is serial_independence, which
-#     only linear regression lists, and it runs only when the rows are declared sequential.
+# A report names an assumption after the kind of check it is, as reports always have: the four
+# normality diagnostics are "normality", the three rules about the unit of analysis are
+# "independence". BOUND maps a diagnostic of the registry to that name. A diagnostic that is not
+# listed is reported under the name of its assumption.
+#
+# Every diagnostic is evaluated by the router (router.DIAGNOSTICS). Two notes on what is evaluated:
 #   * residual_normality still runs on the raw variables, as in v1.2.0, not on the residuals.
-#   * expected_frequencies and table_is_2x2 are evaluated on the declared table, not by a validator.
+#   * the lag-1 autocorrelation check is not part of the unit rule: it is serial_independence, which
+#     only linear regression lists, and it runs only when the rows are declared sequential.
 BOUND: Dict[str, str] = {
     "unit_independence": "independence",
     "row_independence": "independence",
@@ -522,9 +517,11 @@ BOUND: Dict[str, str] = {
     "normality_per_group": "normality",
     "normality_of_differences": "normality",
     "residual_normality": "normality",
+    "normality_of_block_residuals": "normality",
     "equal_variance": "variance_homogeneity",
     "outliers": "outliers",
     "outliers_of_differences": "outliers",
+    "outliers_of_residuals": "outliers",
     "similar_shapes": "similar_shapes",
     "linearity": "linearity",
     "homoscedasticity": "homoscedasticity",
@@ -532,37 +529,9 @@ BOUND: Dict[str, str] = {
     "table_is_2x2": "table_is_2x2",
 }
 
-# Diagnostics of the registry that the engine does not evaluate yet, and why. An assumption that has
-# one of these is not listed as checked in a report.
-PENDING: Dict[str, str] = {
-    "rank_resolution_two_sample": "graded critical, and must not block the test; the engine blocks on every critical finding",
-    "rank_resolution_paired": "graded critical, and must not block the test; the engine blocks on every critical finding",
-    "outcome_type": "read from a declared outcome type, which the engine does not accept yet",
-    "normality_of_block_residuals": "needs the residuals of the unit + condition model (see HELD_BACK)",
-    "outliers_of_residuals": "needs the residuals of the unit + condition model (see HELD_BACK)",
-}
-
-
-@dataclass(frozen=True)
-class HeldBack:
-    """A procedure of the registry that the engine still checks against its v1.2.0 list."""
-    requirements: Tuple[str, ...]
-    alternatives: Mapping[str, str]   # requirement -> the procedure named when it is violated
-    why: str
-
-
-HELD_BACK: Dict[str, HeldBack] = {
-    "repeated_measures_anova": HeldBack(
-        requirements=("normality", "variance_homogeneity", "independence", "outliers"),
-        alternatives={"normality": "friedman"},
-        why="Its distributional assumptions concern the residuals of the unit + condition model, which no "
-            "validator computes yet. Until one does, a repeated-measures request is checked condition by "
-            "condition against the list of the independent-groups ANOVA, as in v1.2.0.",
-    ),
-}
-
 # Test types the engine accepts that are not procedures of the registry. Their lists are the ones
-# v1.2.0 had, and no alternative is named for them.
+# v1.2.0 had, they are checked by the v1.2.0 loop (GuardianCore._check_unregistered), not by the
+# router, and no alternative is named for them.
 #
 # MANOVA is listed with the UNIVARIATE assumptions only, and that limit is deliberate and must be
 # stated wherever the report is shown. Guardian does NOT evaluate the two assumptions specific to the
@@ -597,21 +566,27 @@ _UNREGISTERED_FAMILY: Dict[str, str] = {"two_way_anova": "anova"}
 # ---------------------------------------------------------------------------
 # 3. Names
 # ---------------------------------------------------------------------------
-# "t_test" and "anova" are what the interface sends, with a design, for the tests it runs under
-# those names: Student's pooled-variance t-test and the classic one-way F test. They are therefore
-# not aliases of the Welch procedures here. Giving them to Welch's tests changes which test runs by
-# default, and has to change the executors in the same commit.
-COLLAPSED: Dict[str, Dict[str, str]] = {
-    "t_test": {"one_sample": "one_sample_t", "paired": "paired_t", "independent": "independent_t"},
-    "anova": {"between": "one_way_anova", "repeated": "repeated_measures_anova"},
+# A name is one procedure: "t_test" and "two_sample_t" are Welch's t-test, "student_t" Student's,
+# "anova" Welch's ANOVA (the alias lists of the registry). Until v1.3.0 "t_test" and "anova" were
+# collapsed names: the test they stood for was picked from the number of columns and from a design
+# sent with the request, and with two columns it was the pooled-variance test.
+#
+# A design sent with a t-test or ANOVA name still picks the procedure (procedure_for). The number of
+# columns does not.
+DESIGNS = ("one_sample", "paired", "independent", "between", "repeated")
+_DESIGN_ALIASES: Dict[str, str] = {
+    "onesample": "one_sample", "single": "one_sample", "one": "one_sample",
+    "paired_samples": "paired", "dependent": "paired", "matched": "paired",
+    "repeated_measures": "repeated", "within": "repeated", "within_subjects": "repeated",
+    "independent_samples": "independent", "two_sample": "independent", "twosample": "independent",
+    "unpaired": "independent", "between_subjects": "between", "one_way": "between",
 }
+# The designs that say that the rows are matched: choosing one is read as that statement.
+MATCHED_DESIGNS = ("paired", "repeated")
 
 # The name under which the API has always returned a procedure, where that is not the registry key.
 # Each is an alias of its procedure, so a client can send back what it was given.
 API_NAMES: Dict[str, str] = {"mann_whitney_u": "mann_whitney", "welch_t": "welch_t_test"}
-
-_DESIGN_OF_FAMILY = {"one_sample": "one_sample", "matched": "paired", "two_independent": "independent",
-                     "k_independent": "between", "blocked": "repeated"}
 
 
 def is_procedure(key: str) -> bool:
@@ -623,8 +598,6 @@ def engine_family(key: str) -> str:
 
     Derived from what the procedure is, so that no second table lists it.
     """
-    if key in COLLAPSED:
-        return key
     if key in UNREGISTERED:
         return _UNREGISTERED_FAMILY.get(key, key)
     spec = REGISTRY[key]
@@ -640,42 +613,54 @@ def engine_family(key: str) -> str:
     return "kruskal_wallis" if several else "mann_whitney"
 
 
-def implied_design(key: str) -> Optional[str]:
-    """The design a name states by itself. Read for the t-test and ANOVA families only, as in v1.2.0."""
-    if key in _UNREGISTERED_FAMILY:
-        return "between"
-    if key not in REGISTRY or engine_family(key) not in COLLAPSED:
+def normalise_design(design: Optional[str]) -> Optional[str]:
+    """One of DESIGNS, or None when no design was sent. A design that cannot be read is an error of the
+    request (ValueError): it is not ignored."""
+    if design is None or not str(design).strip():
         return None
-    return _DESIGN_OF_FAMILY[REGISTRY[key].family]
+    d = str(design).strip().lower().replace("-", "_").replace(" ", "_")
+    d = _DESIGN_ALIASES.get(d, d)
+    if d not in DESIGNS:
+        raise ValueError(f"design must be one of {', '.join(DESIGNS)}; got {design!r}")
+    return d
 
 
-def procedure_for(target: str, design: Optional[str], welch: bool = False) -> str:
-    """The procedure a request names, once its design is known.
+def procedure_for(target: str, design: Optional[str] = None, welch: bool = False) -> str:
+    """The procedure a request names.
 
-    `target` is a registry key, a collapsed name or an unregistered test type. For the t-test and
-    ANOVA families `design` (one_sample, paired, independent; between, repeated) decides, and an
-    explicit design overrides the one the name states, as in v1.2.0.
+    `target` is a registry key or an unregistered test type. For the t-tests and the ANOVAs a design
+    sent with the request (normalise_design) overrides the layout the name states, as it always has:
+    "t_test" with the design "paired" is the paired t-test. Without a design the name decides, whatever
+    the number of columns. `welch` turns Student's t-test into Welch's.
     """
-    family = engine_family(target)
-    if family == "t_test":
-        procedure = COLLAPSED["t_test"][design]
-        return "welch_t" if procedure == "independent_t" and (welch or target == "welch_t") else procedure
-    if family == "anova":
-        if design == "repeated":
-            return COLLAPSED["anova"]["repeated"]
-        return target if target in ("welch_anova", "two_way_anova") else COLLAPSED["anova"]["between"]
+    if target not in REGISTRY:
+        return target
+    spec = REGISTRY[target]
+    if spec.compares != "means":
+        return target
+    if spec.family in ("one_sample", "matched", "two_independent"):
+        if design == "one_sample":
+            return "one_sample_t"
+        if design in ("paired", "repeated"):
+            return "paired_t"
+        if design in ("independent", "between") and spec.family != "two_independent":
+            return "welch_t"
+        return "welch_t" if welch and target == "independent_t" else target
+    if spec.family in ("k_independent", "blocked"):
+        if design in ("repeated", "paired"):
+            return "repeated_measures_anova"
+        if design in ("between", "independent") and spec.family != "k_independent":
+            return "welch_anova"
     return target
 
 
 def requirements(key: str) -> List[str]:
-    """The checks the engine runs for a procedure, by the names they have in reports."""
-    if key in HELD_BACK:
-        return list(HELD_BACK[key].requirements)
+    """The assumptions that are assessed for a procedure, by the names they have in reports."""
     if key in UNREGISTERED:
         return list(UNREGISTERED[key])
     out: List[str] = []
     for a in REGISTRY[key].assumptions:
-        name = BOUND.get(a.diagnostic) if a.diagnostic else None
+        name = BOUND.get(a.diagnostic, a.name) if a.diagnostic else None
         if name and a.on_violation != "inform" and name not in out:
             out.append(name)
     return out
@@ -683,26 +668,24 @@ def requirements(key: str) -> List[str]:
 
 def informational(key: str) -> List[str]:
     """Checks that are reported for a procedure although they are not assumptions of it."""
-    if key not in REGISTRY or key in HELD_BACK:
+    if key not in REGISTRY:
         return []
-    return [BOUND[a.diagnostic] for a in REGISTRY[key].assumptions
-            if a.on_violation == "inform" and a.diagnostic in BOUND]
+    return [BOUND.get(a.diagnostic, a.name) for a in REGISTRY[key].assumptions
+            if a.on_violation == "inform" and a.diagnostic]
 
 
 def without_diagnostic(key: str) -> List[str]:
     """Assumptions of a procedure for which no check exists. Not assessed, on every result."""
-    if key not in REGISTRY or key in HELD_BACK:
+    if key not in REGISTRY:
         return []
     return [a.name for a in REGISTRY[key].assumptions if a.diagnostic is None]
 
 
 def alternative(key: str, requirement: str) -> Optional[str]:
     """The test named when `requirement` is violated for `key`, by its API name. None when none is."""
-    if key in HELD_BACK:
-        named = HELD_BACK[key].alternatives.get(requirement)
-    elif key in REGISTRY:
+    if key in REGISTRY:
         named = next((a.alternative for a in REGISTRY[key].assumptions
-                      if a.alternative and a.diagnostic and BOUND.get(a.diagnostic) == requirement), None)
+                      if a.alternative and a.diagnostic and BOUND.get(a.diagnostic, a.name) == requirement), None)
     else:
         named = None
     return api_name(named) if named else None
@@ -719,36 +702,15 @@ def label(key: str) -> str:
 def validate_wiring() -> None:
     """Structural checks of this half of the file, run at import."""
     used = set(active_diagnostics())
-    if set(BOUND) & set(PENDING):
-        raise RuntimeError(f"both evaluated and not evaluated: {sorted(set(BOUND) & set(PENDING))}")
-    if set(BOUND) | set(PENDING) != used:
-        raise RuntimeError("every diagnostic of the registry is either evaluated (BOUND) or listed as not "
-                           f"evaluated yet (PENDING), and neither names one nothing uses: "
-                           f"{sorted((set(BOUND) | set(PENDING)) ^ used)}")
+    if set(BOUND) - used:
+        raise RuntimeError(f"BOUND names diagnostics that no procedure uses: {sorted(set(BOUND) - used)}")
     names = set(REGISTRY) | {alias for spec in REGISTRY.values() for alias in spec.aliases}
-    for key in list(UNREGISTERED) + list(COLLAPSED):
+    for key in UNREGISTERED:
         if key in names:
             raise RuntimeError(f"{key!r} is the name of a procedure and of something that is not one")
-    for key, held in HELD_BACK.items():
-        if key not in REGISTRY:
-            raise RuntimeError(f"{key!r} is held back and is not a procedure")
-        for named in held.alternatives.values():
-            if named not in REGISTRY or not REGISTRY[named].executable:
-                raise RuntimeError(f"{key}: alternative {named!r} is not a usable procedure")
-    for spec in REGISTRY.values():
-        # A procedure is held back exactly when a distributional check of its own cannot be evaluated
-        # yet. Otherwise it would be reported as checked on a list that leaves that check out.
-        unevaluated = [a.name for a in spec.assumptions if a.kind == "diagnosed" and a.diagnostic in PENDING]
-        if bool(unevaluated) != (spec.key in HELD_BACK):
-            raise RuntimeError(f"{spec.key}: held back = {spec.key in HELD_BACK}, diagnosed assumptions "
-                               f"that cannot be evaluated yet = {unevaluated}")
     for key, name in API_NAMES.items():
         if resolve(name) != key:
             raise RuntimeError(f"the API name {name!r} does not resolve to {key}")
-    for family, by_design in COLLAPSED.items():
-        for procedure in by_design.values():
-            if procedure not in REGISTRY or engine_family(procedure) != family:
-                raise RuntimeError(f"{family}: {procedure!r} is not a procedure of that family")
 
 
 validate_wiring()

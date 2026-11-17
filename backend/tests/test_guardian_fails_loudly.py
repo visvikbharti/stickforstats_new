@@ -71,7 +71,7 @@ class EmptyAndSingletonInputFailsLoudly(SimpleTestCase):
         message = str(ctx.exception)
         # The message must be usable by a caller: which group, how many
         # values it had, and how many are required.
-        self.assertIn("group_1", message)
+        self.assertIn("group 1", message)
         self.assertIn("0", message)
         self.assertIn("at least 2", message)
 
@@ -101,7 +101,7 @@ class EmptyAndSingletonInputFailsLoudly(SimpleTestCase):
         data["group3"] = []
         with self.assertRaises(GuardianInputError) as ctx:
             self.guardian.check(test_type="anova", data=data)
-        self.assertIn("group_3", str(ctx.exception))
+        self.assertIn("group 3", str(ctx.exception))
 
     def test_all_nan_group_raises_because_nothing_is_computable(self):
         with self.assertRaises(GuardianInputError):
@@ -125,8 +125,9 @@ class EmptyAndSingletonInputFailsLoudly(SimpleTestCase):
     def test_two_observations_still_produce_a_report(self):
         """The guard must not become a blanket refusal of small samples."""
         report = self.guardian.check(
-            test_type="t_test",
+            test_type="student_t",
             data={"group1": [1.0, 2.0], "group2": [3.0, 5.0]},
+            declared_independent=True, outcome_type="continuous",
         )
         self.assertIsNotNone(report)
         # ... and n = 2 must not be certified as fine either. Neither Shapiro-Wilk nor Levene's
@@ -140,20 +141,33 @@ class EmptyAndSingletonInputFailsLoudly(SimpleTestCase):
             {"normality": "too_few_observations", "variance_homogeneity": "too_few_observations"},
         )
         self.assertEqual(report.violations, [])
+        self.assertEqual(report.status, "unverified")
         # A check that could not be made is not a violation, so nothing blocks.
         self.assertTrue(report.can_proceed)
 
     def test_clean_data_is_unaffected_by_the_guard(self):
         report = self.guardian.check(
-            test_type="t_test", data=_two_normal_groups()
+            test_type="student_t", data=_two_normal_groups(),
+            declared_independent=True, outcome_type="continuous",
         )
         self.assertTrue(report.can_proceed)
         self.assertEqual(report.violations, [])
-        # The order is the registry's: the unit of analysis first.
+        self.assertEqual(report.status, "clear")
+        # The order is the registry's: what is declared about the design first.
         self.assertEqual(
             report.assumptions_checked,
-            ["independence", "normality", "variance_homogeneity", "outliers"],
+            ["independence", "outcome_type", "normality", "variance_homogeneity", "outliers"],
         )
+
+    def test_without_a_declaration_the_design_is_not_listed_as_checked(self):
+        report = self.guardian.check(test_type="student_t", data=_two_normal_groups())
+        self.assertEqual(report.assumptions_checked, ["normality", "variance_homogeneity", "outliers"])
+        self.assertEqual(
+            {x["assumption"]: x["reason"] for x in report.not_evaluable},
+            {"independence": "design_not_declared", "outcome_type": "design_not_declared"},
+        )
+        self.assertIsNone(report.confidence_score)
+        self.assertTrue(report.can_proceed)
 
 
 class UnknownTestTypeFailsLoudly(SimpleTestCase):
@@ -188,22 +202,26 @@ class UnknownTestTypeFailsLoudly(SimpleTestCase):
                 self.guardian.check(test_type=bad, data=self.data)
 
     def test_no_test_type_produces_zero_checks_with_full_confidence(self):
-        """The core invariant: an accepted test_type must check something.
+        """The core invariant: an accepted test_type that assessed nothing says so.
 
         This is the property the defect violated: 'correlation' was accepted
         and returned assumptions_checked == [] with confidence_score == 1.0.
+        A request can now be stopped before anything is assessed (a paired test on rows
+        nobody declared matched), and a test can have no assumption that was assessed
+        when nothing was declared. Neither may carry a score or be called clear.
         """
+        assessed_nothing = []
         for test_type in self.guardian.known_test_types():
             report = self.guardian.check(test_type=test_type, data=self.data)
-            self.assertGreater(
-                len(report.assumptions_checked),
-                0,
-                msg=(
-                    f"test_type={test_type!r} was accepted but checked "
-                    f"nothing (confidence_score="
-                    f"{report.confidence_score})"
-                ),
-            )
+            if report.assumptions_checked:
+                continue
+            assessed_nothing.append(test_type)
+            self.assertIsNone(report.confidence_score, test_type)
+            self.assertIn(report.status, ("blocked", "unverified"), test_type)
+            self.assertTrue(report.notes, test_type)
+        # ... and that is the exception: tests that need matched rows, tables, or have one
+        # assumption that is a declaration.
+        self.assertLess(len(assessed_nothing), len(self.guardian.known_test_types()) / 2)
 
     def test_the_two_strings_the_audit_found_now_run_real_checks(self):
         for test_type in ("correlation", "pearson_correlation"):
@@ -211,9 +229,10 @@ class UnknownTestTypeFailsLoudly(SimpleTestCase):
                 test_type=test_type, data=self.data
             )
             # resolved to "pearson", so it gets Pearson's own checks
+            self.assertEqual(report.procedure, "pearson")
             self.assertEqual(
                 report.assumptions_checked,
-                ["independence", "normality", "linearity", "outliers"],
+                ["normality", "linearity", "outliers"],
                 msg=f"test_type={test_type!r}",
             )
             # the report still echoes what the caller asked for
@@ -231,18 +250,19 @@ class UnknownTestTypeFailsLoudly(SimpleTestCase):
         It is checked as what it is. Equal variances is not an assumption of Welch's
         test, so that check is reported as information and is not in the list.
         """
-        report = self.guardian.check(test_type="welch_t", data=self.data)
+        report = self.guardian.check(test_type="welch_t", data=self.data, declared_independent=True,
+                                     outcome_type="continuous")
         self.assertEqual(report.procedure, "welch_t")
         self.assertEqual(
             report.assumptions_checked,
-            ["independence", "normality", "outliers"],
+            ["independence", "outcome_type", "normality", "outliers"],
         )
         self.assertEqual([i["assumption"] for i in report.information], ["variance_homogeneity"])
 
     def test_design_naming_aliases_keep_their_design(self):
         """"paired_t" must not be validated as an independent-samples test."""
         paired = self.guardian.check(
-            test_type="paired_t_test", data=_two_normal_groups()
+            test_type="paired_t_test", data=_two_normal_groups(), matched=True
         )
         # variance homogeneity between two independent groups does not apply
         # to a paired test, so it must not be reported as checked.
@@ -261,7 +281,11 @@ class UnknownTestTypeFailsLoudly(SimpleTestCase):
             data=_two_normal_groups(),
             design="independent",
         )
-        self.assertIn("variance_homogeneity", report.assumptions_checked)
+        # The design picks the test for two independent groups, which is Welch's: equal variances
+        # is reported for information and is not an assumption.
+        self.assertEqual(report.procedure, "welch_t")
+        self.assertEqual([i["assumption"] for i in report.information], ["variance_homogeneity"])
+        self.assertIn("normality", report.assumptions_checked)
 
     def test_no_alias_shadows_a_canonical_test_name(self):
         """An alias key that equals a canonical key would silently reroute it."""
@@ -273,9 +297,9 @@ class UnknownTestTypeFailsLoudly(SimpleTestCase):
 
     def test_every_alias_target_is_a_real_canonical_test(self):
         for alias, target in self.guardian._TEST_TYPE_ALIASES.items():
-            self.assertTrue(
-                target in self.guardian.test_requirements
-                or target in self.guardian._CONTINGENCY_TESTS,
+            # every entry leads, through the registry's own names, to something that has a list
+            self.assertIn(
+                self.guardian._canonical_test_type(alias), self.guardian.test_requirements,
                 msg=f"alias {alias!r} points at unknown target {target!r}",
             )
 
@@ -408,7 +432,7 @@ class GuardianHttpStatusTests(SimpleTestCase):
         types began raising, an HTTP 500. Neither is acceptable. It must return
         a real report listing the assumptions actually evaluated.
         """
-        for test_type in ("manova", "mann_whitney", "welch_t", "repeated_measures"):
+        for test_type in ("manova", "mann_whitney", "welch_t"):
             with self.subTest(test_type=test_type):
                 r = self._post({"data": self.ok_data, "test_type": test_type})
                 self.assertEqual(r.status_code, 200, r.content[:300])
@@ -416,19 +440,19 @@ class GuardianHttpStatusTests(SimpleTestCase):
                 self.assertTrue(
                     checked, f"{test_type} returned an empty assumptions_checked"
                 )
+        # A repeated-measures request with two columns is answered, and stopped: nothing was
+        # assessed, and the answer says why and carries no score.
+        r = self._post({"data": self.ok_data, "test_type": "repeated_measures"})
+        self.assertEqual(r.status_code, 200, r.content[:300])
+        body = r.json()
+        self.assertEqual((body["status"], body["assumptions_checked"], body["confidence_score"]), ("blocked", [], None))
+        self.assertIn("needs three or more conditions", body["notes"][0])
 
 
-class ChiSquareWithoutATableMustNotCertifyItTests(SimpleTestCase):
-    """The expected-frequency rule must not be reported as checked when it wasn't.
+class ATableIsATableHoweverItIsSentTests(SimpleTestCase):
+    """The same table gets the same decision in every form in which it can be sent.
 
-    ``expected_frequencies`` is the one requirement in ``test_requirements`` with
-    no registered validator: it is evaluated by ``_check_contingency``, which
-    runs only when a table is DECLARED under an explicit key. When no table is
-    declared the request falls through to the numeric path, the dispatch loop
-    skips the requirement -- and ``assumptions_checked``, built from the
-    requirements list, still named it.
-
-    Measured before the fix, on the same 2x2 table both ways:
+    Measured in v1.2.0, on the same 2 x 2 table both ways:
 
         check([[[1, 2], [3, 4]]], "chi_square_independence")
             -> assumptions_checked ['expected_frequencies', 'independence'],
@@ -436,54 +460,57 @@ class ChiSquareWithoutATableMustNotCertifyItTests(SimpleTestCase):
         check({"observed": [[1, 2], [3, 4]]}, "chi_square_independence")
             -> 1 critical violation, confidence 0.167, can_proceed False
 
-    Every expected count in that table is about 2.5, so Cochran's rule is
-    grossly violated. The careless payload got the cleaner report, and
-    ``ClaimDataSpec.as_engine_data()`` produces exactly the careless shape, so
-    the manuscript verifier certified Cochran-violating chi-squares as clean.
+    Every expected count in that table is about 2.5, so Cochran's rule is grossly violated. The
+    careless payload got the cleaner report, and the manuscript check produced exactly the careless
+    shape. The first repair said, in a warning, that the rule had not been applied. Now one reader
+    (guardian_core.read_table) takes the table in each of these forms, so the rule is applied.
     """
 
     def setUp(self):
         self.guardian = GuardianCore()
         self.bad_table = [[1, 2], [3, 4]]
 
-    def test_undeclared_table_does_not_claim_the_check_ran(self):
-        report = self.guardian.check([self.bad_table], "chi_square_independence")
-        self.assertNotIn(
-            "expected_frequencies", report.assumptions_checked,
-            "the report lists an assumption that no code evaluated",
-        )
+    def test_the_same_table_gets_the_same_decision_in_every_form(self):
+        forms = {
+            "under its key": {"observed": self.bad_table},
+            "a list that holds it": [self.bad_table],
+            "a two-dimensional array": np.array(self.bad_table),
+        }
+        for label, data in forms.items():
+            with self.subTest(form=label):
+                report = self.guardian.check(data, "chi_square_independence", declared_independent=True)
+                # A sparse 2 x 2 table: the exact test runs in place of the approximation.
+                self.assertEqual((report.requested, report.selected, report.rerouted, report.can_proceed),
+                                 ("chi_square_independence", "fisher_exact", True, False))
+                self.assertIn("Smallest expected count is 1.20", report.notes[0])
+                self.assertEqual(report.alternative_tests, ["fisher_exact"])
+                self.assertEqual(report.data_summary["table_shape"], [2, 2])
 
-    def test_undeclared_table_says_so_rather_than_returning_a_clean_report(self):
-        report = self.guardian.check([self.bad_table], "chi_square_independence")
-        self.assertLess(
-            report.confidence_score, 1.0,
-            "an unevaluated assumption produced full confidence, which is "
-            "indistinguishable from a table that genuinely passed",
-        )
-        notes = [v for v in report.violations if v.assumption == "expected_frequencies"]
-        self.assertTrue(notes, "nothing told the caller the rule was not applied")
-        self.assertIn("NOT evaluated", notes[0].message)
-        self.assertIn("observed", notes[0].recommendation)
-
-    def test_it_warns_rather_than_blocks(self):
-        """The cascade engine legitimately passes two raw 0/1 code vectors for
-        chi_square_independence, and blocking those would be wrong."""
-        report = self.guardian.check([self.bad_table], "chi_square_independence")
-        self.assertTrue(report.can_proceed)
-
-    def test_a_declared_table_still_gets_the_real_check(self):
-        """Guard against 'fixing' this by disabling the contingency path."""
-        report = self.guardian.check(
-            {"observed": self.bad_table}, "chi_square_independence"
-        )
-        self.assertIn("expected_frequencies", report.assumptions_checked)
-        self.assertFalse(report.can_proceed, "Cochran's rule should block this table")
-        self.assertAlmostEqual(report.confidence_score, 0.167, places=3)
+    def test_a_sparse_table_that_is_not_2_by_2_keeps_its_test_and_its_finding(self):
+        report = self.guardian.check({"observed": [[3, 1, 1], [1, 3, 1]]}, "chi_square", declared_independent=True)
+        self.assertEqual([v.assumption for v in report.violations], ["expected_frequencies"])
+        self.assertEqual(report.selected, "chi_square_independence")
+        self.assertLess(report.confidence_score, 1.0)
+        self.assertEqual(report.alternative_tests, [])       # the exact test is named only where it can run
 
     def test_a_healthy_declared_table_is_still_clean(self):
-        report = self.guardian.check({"observed": [[26, 24], [23, 27]]}, "chi_square")
+        report = self.guardian.check({"observed": [[26, 24], [23, 27]]}, "chi_square", declared_independent=True)
         self.assertEqual(len(report.violations), 0)
-        self.assertEqual(report.confidence_score, 1.0)
+        self.assertEqual((report.status, report.confidence_score), ("clear", 1.0))
+        self.assertEqual(report.assumptions_checked, ["independence", "expected_frequencies"])
+
+    def test_without_a_statement_about_the_rows_a_healthy_table_has_no_score(self):
+        report = self.guardian.check({"observed": [[26, 24], [23, 27]]}, "chi_square")
+        self.assertEqual((report.status, report.confidence_score), ("unverified", None))
+        self.assertEqual([(e["assumption"], e["reason"]) for e in report.not_evaluable],
+                         [("independence", "design_not_declared")])
+        self.assertEqual(report.assumptions_checked, ["expected_frequencies"])
+
+    def test_what_is_not_a_table_is_refused(self):
+        for data in ([1, 2, 3], {"a": [1, 2, 3]}, [[1, 2], [3, 4], [5, 6]], {"observed": [[1.5, 2], [3, 4]]}):
+            with self.subTest(data=data):
+                with self.assertRaises(GuardianInputError):
+                    self.guardian.check(data, "chi_square_independence")
 
 
 @override_settings(SECURE_SSL_REDIRECT=False)

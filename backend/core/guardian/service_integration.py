@@ -74,36 +74,52 @@ class GuardianServiceWrapper:
         self.guardian = GuardianCore()
 
     def execute_with_guardian(
-        self, test_type: str, data: Any, compute_function: Callable, alpha: float = 0.05, expert_mode: bool = False
+        self, test_type: str, data: Any, compute_function: Callable, alpha: float = 0.05, expert_mode: bool = False,
+        **declared: Any,
     ) -> GuardianEnrichedResult:
         """
-        Execute a statistical computation with Guardian pre-check.
+        Execute a statistical computation after the Guardian check.
 
         Args:
             test_type: Type of statistical test (must be in Guardian's test_requirements)
             data: Data to analyze (array-like, dict, or DataFrame)
             compute_function: Function that computes the statistical result
             alpha: Significance level for assumption tests
-            expert_mode: If True, allows proceeding despite critical violations
+            expert_mode: read only for a test type outside the registry, where the v1.2.0 rule
+                still holds: a critical finding stops the computation unless this is set
+            declared: what is declared about the design, passed to GuardianCore.check
+                (design, unit_ids, matched, declared_independent, outcome_type, mu0)
 
         Returns:
-            GuardianEnrichedResult with both statistical results and Guardian context
-
-        Raises:
-            GuardianBlockError: If can_proceed is False and expert_mode is False
+            GuardianEnrichedResult with both statistical results and Guardian context. For a
+            procedure of the registry the computation runs unless the router stopped the request:
+            a finding of a distributional check is reported with the result and never stops it,
+            and a stopped request is not run in any mode.
         """
         # Step 1: Run Guardian check BEFORE statistical computation
-        guardian_report = self.guardian.check(data, test_type, alpha)
+        guardian_report = self.guardian.check(data, test_type, alpha, **declared)
 
         # Step 2: Check if we can proceed
-        if not guardian_report.can_proceed and not expert_mode:
-            # Return result with failed Guardian check but no statistical results
-            return GuardianEnrichedResult(
-                statistical_results={
+        decided_by_the_router = guardian_report.status is not None
+        if not guardian_report.can_proceed and (decided_by_the_router or not expert_mode):
+            # No statistical result. For a decision of the router the reason is the decision's own:
+            # the test does not fit the design that was declared, its statistic is not defined on
+            # these data, or another test runs in its place.
+            if decided_by_the_router:
+                named = ", ".join(guardian_report.alternative_tests)
+                blocked = {
+                    "blocked": True,
+                    "reason": guardian_report.notes[0] if guardian_report.notes else "The requested test does not run on this request.",
+                    "message": f"Request {named}." if named else "The request has to change before this test can run.",
+                }
+            else:
+                blocked = {
                     "blocked": True,
                     "reason": "Critical assumption violations detected",
                     "message": "Enable Expert Mode to proceed despite violations",
-                },
+                }
+            return GuardianEnrichedResult(
+                statistical_results=blocked,
                 guardian_report=self._report_to_dict(guardian_report),
                 assumptions_checked=guardian_report.assumptions_checked,
                 violations=[self._violation_to_dict(v) for v in guardian_report.violations],
@@ -144,6 +160,17 @@ class GuardianServiceWrapper:
             "not_evaluable": report.not_evaluable,
             "information": report.information,
             "procedure": report.procedure,
+            # What the router decided; all null or empty for a test type outside the registry.
+            "status": report.status,
+            "requested": report.requested,
+            "selected": report.selected,
+            "rerouted": report.rerouted,
+            "assumptions_satisfied": report.assumptions_satisfied,
+            "critical_findings": report.critical_findings,
+            "recommendations": report.recommendations,
+            "notes": report.notes,
+            "design": report.design,
+            "ruleset": report.ruleset,
         }
 
     def _violation_to_dict(self, violation: AssumptionViolation) -> Dict[str, Any]:
@@ -214,7 +241,7 @@ class GuardianIntegratedService:
                     # Your statistical computation here
                     return {'t_statistic': t, 'p_value': p, ...}
 
-                return self.execute_with_guardian('t_test', data, compute, **kwargs)
+                return self.execute_with_guardian('student_t', data, compute, declared_independent=True)
     """
 
     def __init__(self):
@@ -222,7 +249,8 @@ class GuardianIntegratedService:
         self._wrapper = GuardianServiceWrapper()
 
     def execute_with_guardian(
-        self, test_type: str, data: Any, compute_function: Callable, alpha: float = 0.05, expert_mode: bool = False
+        self, test_type: str, data: Any, compute_function: Callable, alpha: float = 0.05, expert_mode: bool = False,
+        **declared: Any,
     ) -> GuardianEnrichedResult:
         """
         Execute computation with Guardian protection.
@@ -230,7 +258,8 @@ class GuardianIntegratedService:
         See GuardianServiceWrapper.execute_with_guardian for details.
         """
         return self._wrapper.execute_with_guardian(
-            test_type=test_type, data=data, compute_function=compute_function, alpha=alpha, expert_mode=expert_mode
+            test_type=test_type, data=data, compute_function=compute_function, alpha=alpha, expert_mode=expert_mode,
+            **declared,
         )
 
     def check_assumptions_only(self, test_type: str, data: Any, alpha: float = 0.05) -> Dict[str, Any]:

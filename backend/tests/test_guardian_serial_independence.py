@@ -10,7 +10,6 @@ For every other test a sequential declaration is reported as not used. And when 
 be made (a series of fewer than 10 points) that is "not evaluable": it used to answer "no
 significant autocorrelation detected".
 """
-import unittest
 
 import numpy as np
 from django.test import Client, SimpleTestCase
@@ -43,12 +42,19 @@ class UnitRuleComputesNothingTest(SimpleTestCase):
         requests = [("t_test", two), ("welch_t", two), ("paired_t", two), ("one_sample_t", [DRIFT]), ("anova", three),
                     ("mann_whitney", two), ("kruskal_wallis", three), ("pearson", two), ("spearman", two),
                     ("mixed_model", [DRIFT + NOISE]), ("bayesian_t_test", two)]
+        outside_the_registry = ("mixed_model", "bayesian_t_test")
         for name, data in requests:
             with self.subTest(test_type=name):
-                report = self.guardian.check(data, name, observation_order="sequential")
+                # a paired test runs only on rows that were declared matched
+                declared = {"matched": True} if name == "paired_t" else {}
+                report = self.guardian.check(data, name, observation_order="sequential", **declared)
                 self.assertNotIn("independence", [v.assumption for v in report.violations])
                 self.assertNotIn("serial_independence", report.assumptions_checked)
-                self.assertEqual(_audit(report)["independence"], "not_applicable")
+                # The unit of analysis is settled by a declaration and by nothing computed from the
+                # row order: declared, it is a pass; not declared, it was not assessed. (The test
+                # types outside the registry still say "not applicable", as v1.2.0 did.)
+                expected = "not_applicable" if name in outside_the_registry else "pass" if declared else "not_evaluable"
+                self.assertEqual(_audit(report)["independence"], expected)
                 messages = [i["message"] for i in report.information if i["assumption"] == "serial_independence"]
                 self.assertEqual(len(messages), 1, report.information)
                 self.assertTrue(messages[0].startswith(NOT_USED))
@@ -60,6 +66,7 @@ class UnitRuleComputesNothingTest(SimpleTestCase):
     def test_a_declared_table_says_so_too(self):
         report = self.guardian.check({"observed": [[30, 10], [10, 30]]}, "chi_square", observation_order="sequential")
         self.assertEqual([i["assumption"] for i in report.information], ["serial_independence"])
+        self.assertTrue(any(note.startswith("For information: the row order was declared sequential.") for note in report.notes))
         fisher = self.guardian.check({"observed": [[30, 10], [10, 30]]}, "fisher_exact", observation_order="time_series")
         self.assertEqual([i["assumption"] for i in fisher.information], ["serial_independence"])
         quiet = self.guardian.check({"observed": [[30, 10], [10, 30]]}, "chi_square")
@@ -72,7 +79,8 @@ class UnitRuleComputesNothingTest(SimpleTestCase):
              "observation_order": "sequential"},
             content_type="application/json",
         ).json()
-        self.assertEqual([i["assumption"] for i in body["information"]], ["serial_independence"])
+        # "t_test" is Welch's t-test: the variance check is information too
+        self.assertEqual([i["assumption"] for i in body["information"]], ["variance_homogeneity", "serial_independence"])
         self.assertNotIn("independence", [v["assumption"] for v in body["violations"]])
 
 
@@ -91,14 +99,16 @@ class SerialIndependenceIsRegressionsTest(SimpleTestCase):
         self.assertIn(("serial_independence", "critical"), [(v.assumption, v.severity) for v in report.violations])
         audit = _audit(report)
         self.assertEqual(audit["serial_independence"], "violation")
-        self.assertEqual(audit["independence"], "not_applicable")
+        self.assertEqual(audit["independence"], "not_evaluable")      # one row per unit: nobody declared it
         self.assertEqual([i for i in report.information if i["assumption"] == "serial_independence"], [])
 
     def test_not_declared_it_does_not_apply(self):
         report = self.guardian.check(self.data, "linear_regression")
         self.assertNotIn("serial_independence", [v.assumption for v in report.violations])
         self.assertEqual(_audit(report)["serial_independence"], "not_applicable")
-        self.assertEqual(report.not_evaluable, [])
+        self.assertEqual([(e["assumption"], e["reason"]) for e in report.not_evaluable], [("independence", "design_not_declared")])
+        declared = self.guardian.check(self.data, "linear_regression", declared_independent=True)
+        self.assertEqual(declared.not_evaluable, [])
 
     def test_a_series_too_short_for_the_check_is_not_evaluable(self):
         report = self.guardian.check([T[:9], (DRIFT + NOISE)[:9]], "linear_regression", observation_order="sequential")
@@ -129,11 +139,12 @@ class LagOneValidatorTest(SimpleTestCase):
 
 
 class NothingIsLeftUnevaluatedTest(SimpleTestCase):
-    @unittest.expectedFailure
     def test_every_diagnostic_of_the_registry_is_evaluated(self):
-        """Fails while any diagnostic of the registry is listed as not evaluated yet (PENDING).
+        """Until the check answered from the router this test was marked as an expected failure:
+        five diagnostics were listed as not evaluated yet. That list is gone, and the router
+        evaluates every diagnostic a procedure names."""
+        from core.guardian import router
 
-        Marked as an expected failure for now. When the list is empty this test passes, the run
-        reports an unexpected success, and the marker has to be removed.
-        """
-        self.assertEqual(P.PENDING, {})
+        self.assertFalse(hasattr(P, "PENDING"))
+        self.assertEqual(set(P.active_diagnostics()) - set(router.DIAGNOSTICS), set())
+        self.assertEqual(len(P.active_diagnostics()), len(set(P.active_diagnostics())))

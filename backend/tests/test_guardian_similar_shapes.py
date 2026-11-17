@@ -64,19 +64,22 @@ class SimilarShapesIsActuallyCheckedTests(SimpleTestCase):
         silent skip, so the invariant is asserted over the whole table rather
         than over the one entry that happened to be wrong.
         """
-        # A requirement may be evaluated by the validator registered under another name
-        # (serial_independence is the lag-1 check, registered as "independence").
+        from core.guardian import procedures, router
+
+        # The procedures of the registry are decided by the router: every diagnostic one of them
+        # names is evaluated there.
+        self.assertEqual(set(procedures.active_diagnostics()) - set(router.DIAGNOSTICS), set())
+        # The test types outside the registry are checked by the loop over the validators. A
+        # requirement may be evaluated by the validator registered under another name.
         declared = {
             self.guardian._REQUIREMENT_VALIDATOR.get(req, req)
-            for reqs in self.guardian.test_requirements.values()
-            for req in reqs
+            for key in procedures.UNREGISTERED
+            for req in procedures.requirements(key)
         }
-        # The last two are evaluated on the declared table, by _check_contingency.
-        implemented = set(self.guardian.validators) | {"expected_frequencies", "table_is_2x2"}
         self.assertEqual(
-            declared - implemented,
+            declared - set(self.guardian.validators),
             set(),
-            "these assumptions are declared in test_requirements, are reported "
+            "these assumptions are listed for a test type, are reported "
             "in assumptions_checked, and nothing evaluates them",
         )
 
@@ -117,7 +120,9 @@ class SimilarShapesDetectionTests(SimpleTestCase):
         self.assertIsNotNone(violation, "a 100x spread difference was not flagged")
         self.assertEqual(violation.severity, "warning")
         self.assertGreater(violation.statistic, 0.161)
-        self.assertLess(report.confidence_score, 1.0)
+        # no score: nothing was declared about the rows, so not every assumption was assessed
+        self.assertIsNone(report.confidence_score)
+        self.assertEqual(report.status, "caveats")
 
     def test_bimodal_versus_unimodal_is_flagged(self):
         data = {
@@ -266,23 +271,20 @@ class SimilarShapesNeverBlocksTests(SimpleTestCase):
         )
 
     def test_the_parametric_fallback_path_is_not_a_dead_end(self):
-        """End-to-end: data that fails a t-test's assumptions must leave a
-        recommended non-parametric test that Guardian actually permits."""
+        """End-to-end: data on which a t-test has a critical finding. Neither it nor the rank
+        test is stopped by what a distributional check finds, so nobody is left with nowhere to
+        go; each report says what it found."""
         rng = np.random.default_rng(9)
         data = {
             "g1": rng.lognormal(0, 1.4, 60).tolist(),
             "g2": (rng.lognormal(0, 1.4, 60) * 4).tolist(),
         }
-        t_report = self.guardian.check(data, "t_test")
-        self.assertFalse(
-            t_report.can_proceed, "expected the t-test to be blocked on this data"
-        )
-        mw_report = self.guardian.check(data, "mann_whitney")
-        self.assertTrue(
-            mw_report.can_proceed,
-            "both the parametric test and its recommended alternative were "
-            "blocked, leaving the user nowhere to go",
-        )
+        t_report = self.guardian.check(data, "t_test", declared_independent=True, outcome_type="continuous")
+        self.assertTrue(t_report.can_proceed)
+        self.assertEqual(t_report.critical_findings, ["outliers"])
+        mw_report = self.guardian.check(data, "mann_whitney", declared_independent=True)
+        self.assertTrue(mw_report.can_proceed)
+        self.assertEqual([(v.assumption, v.severity) for v in mw_report.violations], [("similar_shapes", "warning")])
 
 
 class SimilarShapesUncheckableTests(SimpleTestCase):

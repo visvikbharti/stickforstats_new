@@ -27,42 +27,65 @@ class DesignAwareRecommendations(SimpleTestCase):
         self.g = GuardianCore()
         self.rng = np.random.RandomState(20260710)
 
-    def _nonnormal(self, n=40):
+    # A test is named for a finding that is critical, and only after it was tried on the same data:
+    # groups of 20 here, because at 30 and above a normality finding is graded one level lower.
+    DECLARED = {"declared_independent": True, "outcome_type": "continuous"}
+
+    def _nonnormal(self, n=20):
         return self.rng.exponential(1.0, n)
 
+    def _critical(self, report):
+        return {v.assumption: v.severity for v in report.violations}.get("normality") == "critical"
+
     def test_one_sample_recommends_one_sample_nonparametric(self):  # [3][10]
-        rep = self.g.check([self._nonnormal()], "t_test", design="one_sample")
+        rep = self.g.check([self.rng.lognormal(0, 1.5, 20)], "t_test", design="one_sample", **self.DECLARED)
+        self.assertEqual(rep.procedure, "one_sample_t")
+        self.assertTrue(self._critical(rep))
         self.assertIn("wilcoxon_signed_rank", rep.alternative_tests)
         self.assertNotIn("mann_whitney", rep.alternative_tests)
         self.assertNotIn("welch_t_test", rep.alternative_tests)
 
-    def test_one_sample_inferred_from_single_array(self):  # [3]
-        # Even without an explicit design, a single array is one-sample, so
-        # Mann-Whitney (two-sample) must not be offered.
-        rep = self.g.check([self._nonnormal()], "t_test")
-        self.assertNotIn("mann_whitney", rep.alternative_tests)
+    def test_one_column_under_a_two_sample_name_names_the_one_sample_test(self):  # [3]
+        # v1.2.0 took a single column sent as "t_test" for a one-sample test. The request is now
+        # stopped, and what is named is the one-sample test, never the two-sample rank test.
+        rep = self.g.check([self._nonnormal()], "t_test", **self.DECLARED)
+        self.assertEqual(rep.status, "blocked")
+        self.assertEqual(rep.alternative_tests, ["one_sample_t"])
 
     def test_paired_recommends_wilcoxon_not_mann_whitney(self):  # [10]
-        a = self.rng.normal(50, 10, 40)
-        b = a + self.rng.exponential(3, 40)
-        rep = self.g.check([a, b], "t_test", design="paired")
+        a = self.rng.normal(50, 10, 20)
+        b = a + self.rng.exponential(3, 20)
+        rep = self.g.check([a, b], "t_test", design="paired", outcome_type="continuous")
+        self.assertTrue(self._critical(rep))
         self.assertIn("wilcoxon_signed_rank", rep.alternative_tests)
         self.assertNotIn("mann_whitney", rep.alternative_tests)
 
     def test_independent_recommends_mann_whitney(self):
-        rep = self.g.check([self._nonnormal(), self._nonnormal()], "t_test", design="independent")
+        rep = self.g.check([self._nonnormal(), self._nonnormal()], "t_test", design="independent", **self.DECLARED)
+        self.assertTrue(self._critical(rep))
         self.assertIn("mann_whitney", rep.alternative_tests)
 
     def test_between_anova_excludes_friedman(self):  # [2]
         groups = [self._nonnormal(), self._nonnormal(), self._nonnormal()]
-        rep = self.g.check(groups, "anova")
+        rep = self.g.check(groups, "anova", **self.DECLARED)
+        self.assertTrue(self._critical(rep))
         self.assertIn("kruskal_wallis", rep.alternative_tests)
         self.assertNotIn("friedman", rep.alternative_tests)
 
     def test_repeated_anova_may_offer_friedman(self):  # [2]
-        groups = [self._nonnormal(), self._nonnormal(), self._nonnormal()]
-        rep = self.g.check(groups, "anova", design="repeated")
+        # Its normality check is on the residuals of the unit + condition model.
+        skewed = np.exp(self.rng.normal(0, 1.6, (12, 3)))
+        rep = self.g.check([skewed[:, 0], skewed[:, 1], skewed[:, 2]], "anova", design="repeated", outcome_type="continuous")
+        self.assertEqual(rep.procedure, "repeated_measures_anova")
+        self.assertTrue(self._critical(rep))
         self.assertIn("friedman", rep.alternative_tests)
+        self.assertNotIn("kruskal_wallis", rep.alternative_tests)
+
+    def test_a_finding_below_critical_names_no_other_test(self):
+        # Forty per group: the same kind of data, graded a warning. Nothing is named.
+        rep = self.g.check([self._nonnormal(40), self._nonnormal(40)], "t_test", **self.DECLARED)
+        self.assertEqual({v.assumption: v.severity for v in rep.violations}["normality"], "warning")
+        self.assertEqual(rep.alternative_tests, [])
 
 
 class DesignAwareAssumptions(SimpleTestCase):
@@ -99,7 +122,10 @@ class DesignAwareAssumptions(SimpleTestCase):
         normality = [v for v in rep.violations if v.assumption == "normality"]
         self.assertTrue(normality)
         self.assertEqual(normality[0].severity, "critical")
-        self.assertFalse(rep.can_proceed)
+        # The finding is critical and is shown first; it does not stop the test.
+        self.assertTrue(rep.can_proceed)
+        self.assertIn("normality", rep.critical_findings)
+        self.assertTrue(rep.notes[0].startswith("Critical: Normality rejected in group 1"))
 
     def test_a_point_mass_and_a_spike_is_not_assessed_for_normality(self):
         # Two distinct values: W reflects the tie pattern, so normality is "not evaluable"

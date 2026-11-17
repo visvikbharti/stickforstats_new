@@ -17,7 +17,6 @@ import math
 import warnings
 
 import numpy as np
-import pandas as pd
 from scipy import stats
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 from dataclasses import dataclass, field
@@ -25,8 +24,8 @@ import logging
 
 from ..guardian.guardian_core import (
     GuardianCore,
-    GuardianInputError,
     UnknownTestTypeError,
+    read_groups,
 )
 from ..guardian import procedures, router
 from ..guardian.outcomes import Status
@@ -148,23 +147,21 @@ class AutonomousCascadeEngine:
     policy = router.SCOPED_POLICY
 
     def __init__(self, policy: Optional[router.SeverityPolicy] = None):
-        # GuardianCore is kept for the names callers use: aliases, and "t_test" with its design.
+        # GuardianCore reads the request: the names callers use, the data, the declarations.
         self.guardian = GuardianCore()
         if policy is not None:
             self.policy = policy
 
-    def procedure_for(self, test_name: str, groups: List[np.ndarray]) -> str:
-        """The procedure of the registry that a caller's name stands for."""
+    def procedure_for(self, test_name: str, groups: Any = None) -> str:
+        """The procedure of the registry that a caller's name stands for. A name is one procedure,
+        whatever the number of columns; `groups` is accepted for older callers and not read."""
         target = self.guardian._canonical_test_type(test_name)
-        family = procedures.engine_family(target)
-        design = self.guardian._normalize_design(family, procedures.implied_design(target), groups)
-        key = procedures.procedure_for(target, design)
-        if key not in procedures.REGISTRY:
+        if target not in procedures.REGISTRY:
             raise UnknownTestTypeError(
                 f"{test_name!r} is not a test this engine can run. It runs: "
                 + ", ".join(sorted(procedures.REGISTRY))
             )
-        return key
+        return target
 
     def execute_with_cascade(
         self,
@@ -180,6 +177,7 @@ class AutonomousCascadeEngine:
         sequential: bool = False,
         check_assumptions: bool = True,
         mu0: float = 0.0,
+        matched_source: Optional[str] = None,
     ) -> CascadeResult:
         """
         Decide whether the requested test runs, and run it.
@@ -198,6 +196,8 @@ class AutonomousCascadeEngine:
             sequential: declared: the rows are in time or sequence order
             check_assumptions: False skips the distributional checks only
             mu0: the null value of a test on one column (0 unless given)
+            matched_source: where a matched declaration came from, when the caller did not make it
+                itself: "reported_test" for a test that a manuscript reports
 
         Returns:
             CascadeResult. `result` is None when the request was stopped; `guardian_report` then
@@ -207,33 +207,16 @@ class AutonomousCascadeEngine:
             UnknownTestTypeError, GuardianInputError: the request cannot be assessed at all
             GuardianExecutionError: the test did not return a finite p-value
         """
-        target = self.guardian._canonical_test_type(intended_test)
-        from_labels = None
-        if procedures.engine_family(target) == "chi_square":
-            groups = []
-            table, from_labels = self._contingency_table(data)
-        else:
-            groups, table = self._prepare_data(data), None
-        if isinstance(unit_ids, dict):
-            # Identifiers given by group name: the names must be the names of the data.
-            if not isinstance(data, dict) or set(unit_ids) != set(data):
-                raise GuardianInputError("unit_ids given by name must name exactly the groups of the data")
-            unit_ids = [unit_ids[name] for name in data]
-        key = self.procedure_for(intended_test, groups)
-        ctx = router.make_context(
-            groups, alpha=alpha, unit_ids=unit_ids, matched=matched, declared_independent=declared_independent,
-            outcome_type=outcome_type, sequential=sequential, table=table, check_assumptions=check_assumptions,
-            mu0=mu0, policy=self.policy,
+        key = self.procedure_for(intended_test)
+        decision, ctx, note = self.guardian.decide(
+            data, intended_test, alpha, unit_ids=unit_ids, matched=matched,
+            declared_independent=declared_independent, outcome_type=outcome_type, sequential=sequential,
+            mu0=mu0, check_assumptions=check_assumptions, matched_source=matched_source, policy=self.policy,
         )
-        decision = router.route(key, ctx)
         result = self._execute(decision, ctx) if decision.selected is not None else None
         report = self._report(decision, intended_test)
-        if from_labels is not None:
-            # Two columns can also be a table sent without its key. Say how the input was read.
-            report["notes"].append(
-                f"The table of counts ({table.shape[0]} x {table.shape[1]}) was built from two columns of {from_labels} "
-                'category labels. A table of counts is sent as {"observed": [[...], ...]}.'
-            )
+        if note is not None:
+            report["notes"].append(note)
         return CascadeResult(
             original_test=intended_test,
             final_test=decision.selected or key,
@@ -308,9 +291,19 @@ class AutonomousCascadeEngine:
         last = decision.trace[-1]
         spec = procedures.REGISTRY[last.procedure]
         names = self._names(spec)
-        violations, information, not_evaluable, checked = [], [], [], []
+        violations, information, not_evaluable, checked, design = [], [], [], [], []
+        kind = {a.name: a.kind for a in spec.assumptions}
+        for_information = {a.name for a in spec.assumptions if a.on_violation == "inform"}
         for outcome, action in zip(last.outcomes, last.actions):
             name = names.get(outcome.assumption, outcome.assumption)
+            if kind.get(outcome.assumption) == "declared":
+                # What was declared about the design, and where the declaration came from.
+                design.append({
+                    "assumption": outcome.assumption,
+                    "status": outcome.status.value,
+                    "basis": outcome.details.get("basis"),
+                    "message": outcome.message,
+                })
             entry = {
                 "assumption": name,
                 "test_name": outcome.diagnostic,
@@ -318,11 +311,14 @@ class AutonomousCascadeEngine:
                 "statistic": outcome.statistic,
                 "message": outcome.message,
             }
-            if action == "inform":
+            if outcome.assumption in for_information:
+                # Never an assumption of this test, whatever the check found: it is not listed as
+                # checked when it finds nothing.
                 if outcome.status in (Status.VIOLATED, Status.NOT_EVALUABLE):
                     information.append(entry)
                 continue
-            if name not in checked:
+            # "Checked" means assessed: what could not be assessed is listed under not_evaluable only.
+            if outcome.status in (Status.SATISFIED, Status.VIOLATED) and name not in checked:
                 checked.append(name)
             if outcome.status is Status.VIOLATED:
                 violations.append(dict(entry, severity=outcome.severity, recommendation=outcome.recommendation))
@@ -351,54 +347,15 @@ class AutonomousCascadeEngine:
             "alternative_tests": list(dict.fromkeys(procedures.api_name(k) for k, _why in decision.recommendations)),
             "recommendations": [{"test": procedures.api_name(k), "because": why} for k, why in decision.recommendations],
             "notes": list(decision.notes),
+            "design": design,
             "check_assumptions": decision.check_assumptions,
             "ruleset": decision.ruleset,
         }
 
     @staticmethod
-    def _contingency_table(data: Any) -> Tuple[np.ndarray, Optional[int]]:
-        """The table of counts of a contingency test, and how it was obtained.
-
-        Returns (table, None) for a table that was sent as one: {"observed": [[...], ...]}, a
-        two-dimensional array, or a list that holds one table. Returns (table, n) for a table built
-        from two columns of n category labels. Anything else is refused.
-        """
-        sent = data
-        if isinstance(data, (list, tuple)) and len(data) == 1 and np.ndim(data[0]) == 2:
-            sent = {"observed": data[0]}          # a list that holds one table
-        elif isinstance(data, np.ndarray) and data.ndim == 2:
-            sent = {"observed": data}
-        declared = GuardianCore._extract_contingency(sent)
-        if declared is not None:
-            return np.asarray(declared, dtype=float), None
-        columns = list(data.values()) if isinstance(data, dict) else list(data) if isinstance(data, (list, tuple)) else []
-        if len(columns) == 2 and all(np.ndim(c) == 1 for c in columns) and len(columns[0]) == len(columns[1]):
-            table = pd.crosstab(pd.Series(list(columns[0])), pd.Series(list(columns[1]))).values.astype(float)
-            return table, int(len(columns[0]))
-        raise GuardianInputError(
-            "A chi-square or Fisher's exact test needs a table of counts, or two columns of category "
-            "labels of equal length."
-        )
-
-    def _prepare_data(self, data: Any) -> List[np.ndarray]:
-        """One array per group. Data that are not numbers are refused, not passed on as an error
-        of the conversion; router.make_context checks that each group is one column."""
-        try:
-            if isinstance(data, dict):
-                return [np.array(v, dtype=float) for v in data.values()]
-            elif isinstance(data, (list, tuple)):
-                if all(isinstance(x, (list, tuple, np.ndarray, pd.Series)) for x in data):
-                    return [np.array(x, dtype=float) for x in data]
-                return [np.array(data, dtype=float)]
-            elif isinstance(data, np.ndarray):
-                return [np.asarray(data, dtype=float)]
-            elif isinstance(data, pd.DataFrame):
-                # Missing values are removed by router.make_context, which removes the whole unit
-                # in a matched design. Dropping them here, column by column, would misalign the rows.
-                return [col.to_numpy(dtype=float) for _, col in data.items()]
-            return [np.array(data, dtype=float)]
-        except (TypeError, ValueError):
-            raise GuardianInputError("the data must be columns of numbers") from None
+    def _prepare_data(data: Any) -> List[np.ndarray]:
+        """One array per group: guardian_core.read_groups, the one reader of a request's data."""
+        return read_groups(data)
 
     def _get_executor(self, test_name: str):
         """Get the execution function for a test name."""

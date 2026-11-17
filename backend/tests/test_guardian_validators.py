@@ -402,13 +402,19 @@ class GuardianCoreIntegrationTests(TestCase):
             "group1": np.random.normal(0, 1, 50).tolist(),
             "group2": np.random.normal(0, 1, 50).tolist(),
         }
-        report = self.guardian.check(data, "t_test")
-        self.assertEqual(report.test_type, "t_test")
+        report = self.guardian.check(data, "student_t", declared_independent=True, outcome_type="continuous")
+        self.assertEqual(report.test_type, "student_t")
+        self.assertTrue(report.can_proceed)
         self.assertIsInstance(report.confidence_score, float)
         self.assertGreater(report.confidence_score, 0)
         self.assertLessEqual(report.confidence_score, 1.0)
         self.assertIn("normality", report.assumptions_checked)
         self.assertIn("variance_homogeneity", report.assumptions_checked)
+        # The same data with nothing declared about the design: the checks that ran are listed,
+        # and there is no score, because the unit of analysis was not assessed.
+        undeclared = self.guardian.check(data, "student_t")
+        self.assertIsNone(undeclared.confidence_score)
+        self.assertNotIn("independence", undeclared.assumptions_checked)
 
     def test_t_test_non_normal_data(self):
         """Highly skewed data should produce violations."""
@@ -422,14 +428,23 @@ class GuardianCoreIntegrationTests(TestCase):
         self.assertIn("normality", violated_assumptions)
 
     def test_alternatives_suggested_for_violations(self):
-        """When normality is violated for t_test, non-parametric alternatives should be suggested."""
-        data = {
+        """A critical normality finding names the rank test; a lesser one names nothing."""
+        small = {
+            "group1": np.random.lognormal(0, 1.5, 15).tolist(),
+            "group2": np.random.lognormal(0, 1.5, 15).tolist(),
+        }
+        report = self.guardian.check(small, "t_test", declared_independent=True, outcome_type="continuous")
+        self.assertEqual({v.assumption: v.severity for v in report.violations}["normality"], "critical")
+        self.assertEqual(report.alternative_tests, ["mann_whitney"])
+        self.assertTrue(report.can_proceed)          # the finding is reported; it does not stop the test
+        # At n = 100 the same kind of data is graded a warning, and no other test is named.
+        large = {
             "group1": np.random.exponential(1, 100).tolist(),
             "group2": np.random.exponential(1, 100).tolist(),
         }
-        report = self.guardian.check(data, "t_test")
-        if report.violations:
-            self.assertGreater(len(report.alternative_tests), 0)
+        report = self.guardian.check(large, "t_test", declared_independent=True, outcome_type="continuous")
+        self.assertEqual({v.assumption: v.severity for v in report.violations}["normality"], "warning")
+        self.assertEqual(report.alternative_tests, [])
 
     def test_data_summary_present(self):
         data = [np.random.normal(5, 2, 50).tolist()]
@@ -492,18 +507,22 @@ class GuardianCoreIntegrationTests(TestCase):
         return {"group1": ar1(), "group2": ar1()}
 
     def test_independence_referred_to_study_design_by_default(self):
-        """Without an observation_order declaration, the independence check is
-        referred to study design and never contributes a violation, even for
-        strongly autocorrelated data (which would flag if lag-1 ran)."""
+        """Independence is a matter of the design: nothing is computed from the row order, even
+        for strongly autocorrelated data (which would flag if lag-1 ran). With nothing declared
+        it is not assessed, and the report says so; it is not listed as checked."""
         data = self._ar1_groups()
         report = self.guardian.check(data, "t_test")
-        self.assertIn("independence", report.assumptions_checked)
+        self.assertNotIn("independence", report.assumptions_checked)
+        self.assertIn(("independence", "design_not_declared"), [(e["assumption"], e["reason"]) for e in report.not_evaluable])
         violated = {v.assumption for v in report.violations}
         self.assertNotIn("independence", violated)
-        # audit trail records it as not_applicable rather than pass/violation
         indep = [e for e in report.audit_trail if e.assumption == "independence"]
         self.assertTrue(indep)
-        self.assertEqual(indep[0].result, "not_applicable")
+        self.assertEqual(indep[0].result, "not_evaluable")
+        # Declared, it is settled by the declaration and reported as such.
+        declared = self.guardian.check(data, "t_test", declared_independent=True)
+        self.assertIn("independence", declared.assumptions_checked)
+        self.assertEqual([d["basis"] for d in declared.design if d["assumption"] == "unit_independence"], ["declared"])
 
     def test_a_sequential_declaration_is_not_used_by_a_t_test(self):
         """Independence of the units is a matter of the design: it is not tested from the row
@@ -514,9 +533,9 @@ class GuardianCoreIntegrationTests(TestCase):
         report = self.guardian.check(data, "t_test", observation_order="sequential")
         violated = {v.assumption for v in report.violations}
         self.assertNotIn("independence", violated)
-        self.assertEqual([i["assumption"] for i in report.information], ["serial_independence"])
+        self.assertIn("serial_independence", [i["assumption"] for i in report.information])
         indep = [e for e in report.audit_trail if e.assumption == "independence"]
-        self.assertEqual(indep[0].result, "not_applicable")
+        self.assertEqual(indep[0].result, "not_evaluable")
 
 
 class ConfidenceScoreTests(TestCase):

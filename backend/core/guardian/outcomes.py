@@ -105,7 +105,8 @@ def outcome_from_legacy(assumption: str, result: Mapping[str, Any], *,
     """Wrap the dict returned by an existing validator.validate().
 
     Every validator result goes through here, so a NaN from any of the nine
-    validators becomes NOT_EVALUABLE without editing them.
+    validators becomes NOT_EVALUABLE without editing them, and a validator's own
+    "not_evaluable" answer stays one for every caller.
     `not_applicable_reason` turns a legacy "not_applicable" into NOT_EVALUABLE,
     which the independence check needs: independence always applies.
     """
@@ -113,6 +114,11 @@ def outcome_from_legacy(assumption: str, result: Mapping[str, Any], *,
     p, stat = result.get("p_value"), result.get("statistic")
     message = str(result.get("message") or "")
     recommendation = str(result.get("recommendation") or "")
+    if result.get("not_evaluable"):
+        # A guard in the validator found that the check cannot be computed on this input. That is
+        # the validator's own answer, and it is not a pass.
+        return CheckOutcome(assumption, name, Status.NOT_EVALUABLE, reason=Reason(result["reason"]),
+                            message=message, recommendation=recommendation)
     if result.get("not_applicable"):
         if not_applicable_reason is not None:
             return CheckOutcome(assumption, name, Status.NOT_EVALUABLE, reason=not_applicable_reason,

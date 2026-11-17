@@ -110,10 +110,13 @@ def verify_claim(request: ClaimVerificationRequest) -> ClaimVerdict:
     intended = spec.intended_test or tr.intended_test
     try:
         # The design is the authors' statement: a claim that reports a paired or blocked test
-        # declares its rows matched. Nothing else is declared on their behalf.
+        # declares its rows matched. Nothing else is declared on their behalf, and the decision
+        # records where the declaration came from: read from the reported test, not declared to
+        # this platform and not verified.
         res = _engine().execute_with_cascade(spec.as_engine_data(), intended,
                                              alpha=request.alpha, max_cascades=0,
                                              matched=_claims_a_matched_design(intended, spec.as_engine_data()),
+                                             matched_source="reported_test",
                                              sequential=bool(spec.rows_sequential))
     except Exception as exc:  # degenerate input must surface, never silently pass
         return ClaimVerdict(verdict=Verdict.INSUFFICIENT_DATA, recomputed_test=intended,
@@ -142,6 +145,12 @@ def verify_claim(request: ClaimVerificationRequest) -> ClaimVerdict:
     notes = []
     if tr.ambiguous:
         notes.append(f"test design inferred: {tr.reason}")
+    # What was taken as declared about the design, and on what basis. A reported paired or
+    # blocked test is the authors' statement that the rows are matched: it was read from the
+    # reported test, not declared to this platform and not verified.
+    for said in (res.guardian_report or {}).get("design") or []:
+        if said.get("basis"):
+            notes.append(f"design, {said['assumption'].replace('_', ' ')}: {said['basis']}")
     if verdict == Verdict.ASSUMPTION_VIOLATED and smatch:
         notes.append("note: the reported value reproduces, but the used test's assumptions fail "
                      "-> ASSUMPTION_VIOLATED takes precedence (an appropriate test should be used)")

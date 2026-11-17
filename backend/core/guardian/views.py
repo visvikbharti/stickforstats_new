@@ -25,9 +25,52 @@ from .report_generator import GuardianReportGenerator
 from .transformation_engine import TransformationEngine
 
 
+# The yes/no fields of a request. Each is read strictly: a value that is not true or false is refused,
+# never guessed ("false" as a text would otherwise count as yes).
+YES_NO_FIELDS = ("matched", "declared_independent", "check_assumptions", "welch")
+
+
+def report_for_request(payload) -> GuardianReport:
+    """The Guardian report for one request body.
+
+    The check and the two exports all call this, so that an export is the decision the check
+    returned for the same request: same data, same test, same declarations.
+
+    Fields: data, test_type, alpha, observation_order, design, and what is declared about the
+    design: unit_ids, matched, declared_independent, outcome_type; mu0 (the null value of a test on
+    one column); check_assumptions; welch.
+
+    Raises GuardianInputError or UnknownTestTypeError for a request that cannot be read.
+    """
+    data = payload.get("data")
+    if data is None or (hasattr(data, "__len__") and len(data) == 0):
+        raise GuardianInputError("Data is required")
+    if not isinstance(data, (list, dict)):
+        raise GuardianInputError("Data must be a list or dictionary of lists")
+    declared = {}
+    for name in YES_NO_FIELDS:
+        value = payload.get(name)
+        if value is None:
+            continue
+        if not isinstance(value, bool):
+            raise GuardianInputError(f'"{name}" must be true or false.')
+        declared[name] = value
+    return GuardianCore().check(
+        data,
+        payload.get("test_type", "t_test"),
+        payload.get("alpha", 0.05),
+        observation_order=payload.get("observation_order"),
+        design=payload.get("design"),
+        unit_ids=payload.get("unit_ids"),
+        outcome_type=payload.get("outcome_type"),
+        mu0=payload.get("mu0", 0.0),
+        **declared,
+    )
+
+
 class GuardianCheckView(APIView):
     """
-    Main Guardian endpoint for checking statistical assumptions
+    Main Guardian endpoint: does the requested test run on these data, and what was found
 
     POST /api/guardian/check/
     """
@@ -36,51 +79,29 @@ class GuardianCheckView(APIView):
 
     def post(self, request):
         """
-        Check statistical assumptions for given data and test type
+        Decide whether the requested test runs, and report the assumption checks
 
         Expected JSON payload:
         {
             "data": [...] or {"group1": [...], "group2": [...]},
-            "test_type": "t_test" | "anova" | "pearson" | etc.,
-            "alpha": 0.05 (optional)
+            "test_type": "welch_t_test" | "paired_t" | "one_sample_t" | "pearson" | etc.,
+            "alpha": 0.05 (optional),
+            "design": "paired" | "one_sample" | "independent" | "between" | "repeated" (optional),
+            "matched": true (optional; row i is the same unit in every column),
+            "declared_independent": true (optional; every row is a different unit),
+            "unit_ids": [[...], [...]] (optional; which unit each observation comes from),
+            "outcome_type": "continuous" | "ordinal" | "count" | "binary" (optional),
+            "mu0": 0 (optional; the null value of a test on one column),
+            "observation_order": "sequential" (optional)
         }
+
+        A name is one test: "t_test" is Welch's t-test. A request that does not fit its test (one
+        column under a two-sample name, a paired test on rows nobody declared matched) is answered
+        200 with "status": "blocked", the reason in "notes" and the test to request in
+        "recommendations". A request that cannot be read is answered 400.
         """
         try:
-            # Extract parameters
-            data = request.data.get("data")
-            test_type = request.data.get("test_type", "t_test")
-            alpha = request.data.get("alpha", 0.05)
-            observation_order = request.data.get("observation_order")
-            # design distinguishes one-sample / paired / independent (t-test)
-            # and between / repeated (ANOVA) so recommendations and the
-            # normality check are design-correct.
-            design = request.data.get("design")
-
-            # Validate input
-            if not data:
-                return Response({"error": "Data is required"}, status=status.HTTP_400_BAD_REQUEST)
-
-            if not isinstance(data, (list, dict)):
-                return Response(
-                    {"error": "Data must be a list or dictionary of lists"}, status=status.HTTP_400_BAD_REQUEST
-                )
-
-            # Initialize Guardian
-            guardian = GuardianCore()
-
-            # Perform check. "welch_t_test" is the hub's Welch's t-test (the id Guardian
-            # recommends): its variance check is information, not an assumption.
-            report = guardian.check(
-                data, test_type, alpha,
-                observation_order=observation_order,
-                design=design,
-                welch=str(test_type).strip().lower() == "welch_t_test",
-            )
-
-            # Convert report to JSON-serializable format
-            response_data = self._serialize_report(report)
-
-            return Response(response_data, status=status.HTTP_200_OK)
+            return Response(self._serialize_report(report_for_request(request.data)), status=status.HTTP_200_OK)
 
         except (GuardianInputError, UnknownTestTypeError) as e:
             # These two mean the REQUEST was unusable -- data no validator can
@@ -126,40 +147,27 @@ class GuardianCheckView(APIView):
             "information": report.information,
             "not_evaluable": report.not_evaluable,
             "procedure": report.procedure,
+            # What the router decided. All null or empty for a test type that is not one of its procedures.
+            "status": report.status,
+            "requested": report.requested,
+            "selected": report.selected,
+            "rerouted": report.rerouted,
+            "assumptions_satisfied": report.assumptions_satisfied,
+            "critical_findings": report.critical_findings,
+            "recommendations": report.recommendations,
+            "notes": report.notes,
+            "design": report.design,
+            "check_assumptions": report.check_assumptions,
+            "ruleset": report.ruleset,
             "guardian_status": self._get_status_message(report),
         }
 
+    _EMOJI = {"success": "🛡️", "info": "🔍", "warning": "🔍", "danger": "⛔"}
+
     def _get_status_message(self, report: GuardianReport) -> Dict[str, str]:
-        """Generate user-friendly status message"""
-        if report.can_proceed and report.not_evaluable and not report.violations:
-            n = len(report.not_evaluable)
-            return {
-                "level": "info",
-                "message": (
-                    f"{n} assumption check{'s' if n != 1 else ''} could not be computed on these data, so "
-                    "the assumptions are not verified. No violation was found in the checks that ran."
-                ),
-                "emoji": "🔍",
-            }
-        if report.can_proceed:
-            if not report.violations:
-                return {
-                    "level": "success",
-                    "message": "✅ All assumptions satisfied. Safe to proceed with analysis.",
-                    "emoji": "🛡️",
-                }
-            else:
-                return {
-                    "level": "warning",
-                    "message": "⚠️ Minor violations detected but analysis can proceed with caution.",
-                    "emoji": "🔍",
-                }
-        else:
-            return {
-                "level": "danger",
-                "message": "🚫 Critical assumption violations detected. Analysis results may be invalid.",
-                "emoji": "⛔",
-            }
+        """One sentence on the decision, with a level for the display: GuardianReport.verdict()."""
+        said = report.verdict()
+        return {**said, "emoji": self._EMOJI[said["level"]]}
 
 
 class GuardianValidateNormalityView(APIView):
@@ -268,13 +276,10 @@ class GuardianTestRequirementsView(APIView):
 
             # What the registry says beyond the list of checks: the test named when a check
             # fails, the assumptions for which no check exists, and what is reported as
-            # information only. For the two collapsed names this is the default design.
+            # information only. A name is one procedure ("t_test" is Welch's t-test).
             from . import procedures
 
             procedure = canonical
-            if canonical in procedures.COLLAPSED:
-                default = "independent" if canonical == "t_test" else "between"
-                procedure = procedures.COLLAPSED[canonical][default]
             alternatives = {
                 name: procedures.alternative(procedure, name)
                 for name in requirements
@@ -335,10 +340,15 @@ class GuardianHealthCheckView(APIView):
         GET /api/guardian/health/
         """
         try:
-            # Test Guardian with sample data
+            # A request that runs: two groups, declared to hold different units. A request that is
+            # stopped would prove only that the gate works.
             guardian = GuardianCore()
-            test_data = [1, 2, 3, 4, 5]
-            guardian.check(test_data, "t_test")
+            report = guardian.check(
+                [[4.1, 5.0, 5.6, 6.2, 6.9, 7.4], [5.9, 6.4, 7.1, 7.7, 8.2, 9.0]], "welch_t",
+                declared_independent=True, outcome_type="continuous",
+            )
+            if report.selected != "welch_t":
+                raise RuntimeError("the health request did not run: " + "; ".join(report.notes))
 
             return Response(
                 {
@@ -378,24 +388,10 @@ class GuardianExportPDFView(APIView):
         Returns: PDF file as binary response
         """
         try:
-            # Extract parameters
-            data = request.data.get("data")
+            # The same reader as the check: the export is the decision the check returned for
+            # this request. Send the body that was sent to /api/guardian/check/.
             test_type = request.data.get("test_type", "t_test")
-            alpha = request.data.get("alpha", 0.05)
-            observation_order = request.data.get("observation_order")
-            design = request.data.get("design")
-
-            # Validate input
-            if not data:
-                return Response({"error": "Data is required"}, status=status.HTTP_400_BAD_REQUEST)
-
-            # Initialize Guardian and perform check
-            guardian = GuardianCore()
-            report = guardian.check(
-                data, test_type, alpha,
-                observation_order=observation_order,
-                design=design,
-            )
+            report = report_for_request(request.data)
 
             # Generate PDF report
             report_generator = GuardianReportGenerator()
@@ -407,6 +403,9 @@ class GuardianExportPDFView(APIView):
             response["Content-Length"] = len(pdf_bytes)
 
             return response
+
+        except (GuardianInputError, UnknownTestTypeError) as e:
+            return Response({"error": str(e), "error_type": type(e).__name__}, status=status.HTTP_400_BAD_REQUEST)
 
         except Exception as e:
             print(f"PDF export error: {str(e)}")
@@ -437,30 +436,18 @@ class GuardianExportJSONView(APIView):
         Returns: JSON response with complete validation report
         """
         try:
-            # Extract parameters
-            data = request.data.get("data")
-            test_type = request.data.get("test_type", "t_test")
-            alpha = request.data.get("alpha", 0.05)
-            observation_order = request.data.get("observation_order")
-            design = request.data.get("design")
-
-            # Validate input
-            if not data:
-                return Response({"error": "Data is required"}, status=status.HTTP_400_BAD_REQUEST)
-
-            # Initialize Guardian and perform check
-            guardian = GuardianCore()
-            report = guardian.check(
-                data, test_type, alpha,
-                observation_order=observation_order,
-                design=design,
-            )
+            # The same reader as the check: the export is the decision the check returned for
+            # this request. Send the body that was sent to /api/guardian/check/.
+            report = report_for_request(request.data)
 
             # Generate JSON report
             report_generator = GuardianReportGenerator()
             json_report = report_generator.generate_json(report)
 
             return Response(json_report, status=status.HTTP_200_OK)
+
+        except (GuardianInputError, UnknownTestTypeError) as e:
+            return Response({"error": str(e), "error_type": type(e).__name__}, status=status.HTTP_400_BAD_REQUEST)
 
         except Exception as e:
             print(f"JSON export error: {str(e)}")

@@ -111,7 +111,8 @@ class WelchOnTheDemoFileTests(TestCase):
     def test_guardian_reports_welchs_variance_check_as_information(self):
         [info] = self._guardian("welch_t_test")["information"]
         self.assertEqual(info["assumption"], "variance_homogeneity")
-        self.assertEqual(info["message"], "Welch's test does not assume equal variances")
+        self.assertTrue(info["message"].startswith("Not an assumption of Welch's test. Variances differ (ratio 8.24, p = 5.52e-5)"),
+                        info["message"])
         # Guardian's Levene is median-centred (Brown-Forsythe): p = 5.5e-5 here. The
         # mean-centred Levene gives 4.7e-5. Either way the variances differ.
         self.assertAlmostEqual(info["p_value"], 5.524e-05, delta=0.001e-05)
@@ -131,11 +132,25 @@ class WelchOnTheDemoFileTests(TestCase):
         self.assertNotIn("variance_homogeneity", [v.assumption for v in report.violations])
         self.assertEqual([i["assumption"] for i in report.information], ["variance_homogeneity"])
 
-    def test_guardian_still_blocks_the_independent_t_test(self):
-        report = self._guardian("t_test")
-        self.assertFalse(report["can_proceed"])
+    def test_guardian_reports_unequal_variances_as_critical_for_students_t_test_and_names_welch(self):
+        # Until the check answered from the router this finding blocked Student's t-test. It is
+        # reported as critical, shown with the result, and Welch's test is named.
+        report = self._guardian("student_t")
+        self.assertEqual(report["procedure"], "independent_t")
+        self.assertTrue(report["can_proceed"])
         [variance] = [v for v in report["violations"] if v["assumption"] == "variance_homogeneity"]
         self.assertEqual(variance["severity"], "critical")
         self.assertAlmostEqual(variance["p_value"], 5.524e-05, delta=0.001e-05)
+        self.assertEqual(report["critical_findings"], ["variance_homogeneity"])
         self.assertIn("welch_t_test", report["alternative_tests"])
-        self.assertEqual(report["information"], [])
+
+    def test_the_bare_name_t_test_is_welchs_test(self):
+        report = self._guardian("t_test")
+        self.assertEqual(report["procedure"], "welch_t")
+        self.assertEqual([v for v in report["violations"] if v["assumption"] == "variance_homogeneity"], [])
+        self.assertEqual([i["assumption"] for i in report["information"]], ["variance_homogeneity"])
+
+    def test_students_t_test_has_no_information_only_check(self):
+        # Equal variances is an assumption of Student's test, so the finding is a violation there
+        # and nothing is reported for information only.
+        self.assertEqual(self._guardian("student_t")["information"], [])

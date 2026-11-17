@@ -576,9 +576,18 @@ class GuardianStatisticalTestService(GuardianIntegratedService):
         def compute(d):
             return self._legacy_service.run_t_test(data, test_type, variables, **kwargs)
 
-        # Execute with Guardian protection
+        # The check is asked about the test that is computed, under that test's own name. (It was
+        # asked about "t_test" whatever was computed, and the design was guessed from the number
+        # of columns.) Choosing the paired test is read as the statement that the rows are pairs.
+        if test_type == "one_sample":
+            procedure, declared = "one_sample_t", {"mu0": float(kwargs.get("mu", 0))}
+        elif test_type == "paired":
+            procedure, declared = "paired_t", {"design": "paired"}
+        else:
+            procedure, declared = ("student_t" if kwargs.get("equal_var", True) else "welch_t"), {}
         return self.execute_with_guardian(
-            test_type="t_test", data=guardian_data, compute_function=compute, alpha=alpha, expert_mode=expert_mode
+            test_type=procedure, data=guardian_data, compute_function=compute, alpha=alpha, expert_mode=expert_mode,
+            **declared,
         )
 
     def run_correlation_guarded(
