@@ -182,15 +182,18 @@ class CheckEndpointTest(SimpleTestCase):
 
 
 class CascadeTest(SimpleTestCase):
-    """The cascade engine reads the same report."""
+    """The engine that runs the tests follows the same rule. It asks the router, whose variance
+    check calls Levene's test itself."""
 
     def _run(self, patched):
+        from core.guardian import router
         from core.services.cascade_engine import AutonomousCascadeEngine
 
+        declared = {"declared_independent": True, "outcome_type": "continuous"}
         if not patched:
-            return AutonomousCascadeEngine().execute_with_cascade(_two_normal_groups(), "independent_t")
-        with mock.patch.object(VarianceHomogeneityValidator, "validate", return_value=dict(NAN_LEVENE)):
-            return AutonomousCascadeEngine().execute_with_cascade(_two_normal_groups(), "independent_t")
+            return AutonomousCascadeEngine().execute_with_cascade(_two_normal_groups(), "independent_t", **declared)
+        with mock.patch.object(router.stats, "levene", return_value=(float("nan"), float("nan"))):
+            return AutonomousCascadeEngine().execute_with_cascade(_two_normal_groups(), "independent_t", **declared)
 
     def test_assumptions_are_not_reported_satisfied_when_a_check_could_not_be_evaluated(self):
         result = self._run(patched=True)

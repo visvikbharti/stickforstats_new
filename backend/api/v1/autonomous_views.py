@@ -25,6 +25,8 @@ from rest_framework.parsers import MultiPartParser, FormParser, JSONParser
 import logging
 
 from core.services.smart_profiler import SmartProfiler
+from core.guardian.guardian_core import GuardianCore, GuardianInputError, UnknownTestTypeError
+from core.guardian.router import GuardianExecutionError
 from core.services.cascade_engine import AutonomousCascadeEngine
 from core.services.plain_language_translator import PlainLanguageTranslator, OutputMode
 from core.services.autonomous_query_handler import AutonomousQueryHandler
@@ -267,8 +269,17 @@ class CascadeExecuteView(APIView):
         "test": "independent_t",
         "data": {"group1": [1,2,3], "group2": [4,5,6]},
         "alpha": 0.05,
-        "max_cascades": 3
+        "unit_ids": {"group1": ["m1","m2","m3"], "group2": ["m4","m5","m6"]},
+        "matched": false,
+        "declared_independent": true,
+        "outcome_type": "continuous",
+        "observation_order": "sequential",
+        "check_assumptions": true
     }
+
+    The test that runs is the test that was requested. A request that does not fit the declared
+    design is not run: "result" is null and "guardian_report" says why and which test to request.
+    "max_cascades" is accepted and ignored.
     """
 
     permission_classes = [AllowAny]
@@ -276,8 +287,13 @@ class CascadeExecuteView(APIView):
     def post(self, request):
         test_name = request.data.get("test")
         data = request.data.get("data")
-        alpha = float(request.data.get("alpha", 0.05))
-        max_cascades = int(request.data.get("max_cascades", 3))
+        try:
+            alpha = float(request.data.get("alpha", 0.05))
+        except (TypeError, ValueError):
+            return Response(
+                {"error": '"alpha" must be a number between 0 and 1', "error_type": "GuardianInputError"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
         if not test_name:
             return Response(
@@ -290,9 +306,38 @@ class CascadeExecuteView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        def flag(name, default=False):
+            value = request.data.get(name, default)
+            if isinstance(value, bool):
+                return value
+            if isinstance(value, str) and value.strip().lower() in ("true", "false"):
+                return value.strip().lower() == "true"
+            raise GuardianInputError(f'"{name}" must be true or false')
+
         try:
+            order = str(request.data.get("observation_order") or "").strip().lower()
             engine = AutonomousCascadeEngine()
-            result = engine.execute_with_cascade(data, test_name, alpha=alpha, max_cascades=max_cascades)
+            result = engine.execute_with_cascade(
+                data, test_name, alpha=alpha,
+                unit_ids=request.data.get("unit_ids"),
+                matched=flag("matched"),
+                declared_independent=flag("declared_independent"),
+                outcome_type=request.data.get("outcome_type") or None,
+                sequential=order in GuardianCore._SEQUENTIAL_ORDER_VALUES,
+                check_assumptions=flag("check_assumptions", True),
+            )
+        except (GuardianInputError, UnknownTestTypeError) as e:
+            # The request cannot be assessed: the caller's to correct, not a server error.
+            return Response(
+                {"error": str(e), "error_type": type(e).__name__},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        except GuardianExecutionError as e:
+            # The test was run and has no finite p-value on these data.
+            return Response(
+                {"error": str(e), "error_type": type(e).__name__},
+                status=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            )
         except Exception as e:
             logger.error(f"CascadeEngine failed: {e}", exc_info=True)
             return Response(

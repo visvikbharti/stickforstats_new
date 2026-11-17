@@ -179,6 +179,14 @@ class AutonomousQueryHandler:
                 profile_result=profile_result,
             )
 
+        # What the decision says beyond the statistic: a check that was not made, a finding, the
+        # reason a request was stopped. It is shown with the result, never left in the report alone.
+        decision_report = cascade_result.guardian_report or {}
+        if decision_report.get("status") in ("unverified", "caveats", "blocked"):
+            for note in decision_report.get("notes") or []:
+                if note not in warnings:
+                    warnings.append(note)
+
         # Step 6: Translate results
         translation = {}
         if cascade_result.result:
@@ -192,8 +200,14 @@ class AutonomousQueryHandler:
             }
             translation = self.translator.translate(cascade_result.result.test_name, result_dict, mode, alpha)
         else:
-            translation = {"summary": "Test execution produced no results.", "details": ""}
-            warnings.append("No results returned from test execution.")
+            # The request was stopped. Say why, and which test to request, in the decision's words.
+            notes = (cascade_result.guardian_report or {}).get("notes") or []
+            if notes:
+                translation = {"summary": "The test was not run. " + notes[0], "details": " ".join(notes[1:])}
+                warnings.append("The test was not run.")
+            else:
+                translation = {"summary": "Test execution produced no results.", "details": ""}
+                warnings.append("No results returned from test execution.")
 
         # Step 7: Build response
         inferred_questions = [

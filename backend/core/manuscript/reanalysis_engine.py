@@ -41,6 +41,19 @@ def _engine():
     return _ENGINE
 
 
+def _claims_a_matched_design(intended: str, data) -> bool:
+    """True when the claimed test is a paired or blocked one and the data have two or more
+    columns: then the claim itself declares the rows matched."""
+    from core.guardian import procedures
+
+    try:
+        spec = procedures.REGISTRY[procedures.resolve(intended)]
+    except KeyError:
+        return False
+    columns = len(data) if isinstance(data, (dict, list, tuple)) else 1
+    return spec.family in procedures.MATCHED_FAMILIES and columns >= 2
+
+
 def _critical_after_independence_gate(guardian_report, rows_sequential: bool):
     """Critical assumption violations, dropping spurious 'independence' (lag-1 autocorr) on
     non-sequential data (T14). Returns the filtered list of violation dicts."""
@@ -96,14 +109,21 @@ def verify_claim(request: ClaimVerificationRequest) -> ClaimVerdict:
     # 3. re-run the AUTHORS' test (no auto-substitution)
     intended = spec.intended_test or tr.intended_test
     try:
+        # The design is the authors' statement: a claim that reports a paired or blocked test
+        # declares its rows matched. Nothing else is declared on their behalf.
         res = _engine().execute_with_cascade(spec.as_engine_data(), intended,
-                                             alpha=request.alpha, max_cascades=0)
+                                             alpha=request.alpha, max_cascades=0,
+                                             matched=_claims_a_matched_design(intended, spec.as_engine_data()),
+                                             sequential=bool(spec.rows_sequential))
     except Exception as exc:  # degenerate input must surface, never silently pass
         return ClaimVerdict(verdict=Verdict.INSUFFICIENT_DATA, recomputed_test=intended,
                             test_failed=True, test_failure_reason=f"engine error: {str(exc)[:140]}", **base)
     if res.result is None:
+        # The request was stopped before the test ran; the decision says why.
+        notes = (res.guardian_report or {}).get("notes") or []
+        reason = f"test not run: {notes[0][:160]}" if notes else "engine returned no result"
         return ClaimVerdict(verdict=Verdict.INSUFFICIENT_DATA, recomputed_test=intended,
-                            test_failed=True, test_failure_reason="engine returned no result", **base)
+                            test_failed=True, test_failure_reason=reason, **base)
 
     tres = res.result
     # 4. assumptions, with the T14 independence-gate

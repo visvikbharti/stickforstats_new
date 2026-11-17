@@ -319,12 +319,16 @@ class CascadeEngineMustNotFailOpenTests(SimpleTestCase):
             )
 
     def test_an_internal_guardian_failure_is_never_reported_as_passed(self):
-        """Force Guardian to raise and inspect what the cascade records.
+        """Make a check raise and inspect what the engine records.
 
         The failure is injected rather than waited for: the point is what the
         engine does with an exception, not which validator might produce one.
+        The engine no longer calls GuardianCore.check; it asks the router, which
+        reports a check that raised as "not evaluable".
         """
         from unittest.mock import patch
+
+        from core.guardian.guardian_core import OutlierDetector
 
         rng = np.random.default_rng(4242)
         data = {
@@ -332,39 +336,32 @@ class CascadeEngineMustNotFailOpenTests(SimpleTestCase):
             "group2": rng.normal(0.5, 1, 40).tolist(),
         }
 
-        with patch.object(
-            self.engine.guardian, "check", side_effect=RuntimeError("validator blew up")
-        ):
+        with patch.object(OutlierDetector, "validate", side_effect=RuntimeError("validator blew up")):
             result = self.engine.execute_with_cascade(
-                data=data, intended_test="t_test"
+                data=data, intended_test="t_test", declared_independent=True, outcome_type="continuous"
             )
 
-        self.assertFalse(
+        self.assertIsNot(
             result.assumptions_satisfied,
-            "a Guardian crash was reported as satisfied assumptions",
+            True,
+            "a check that raised was reported as satisfied assumptions",
         )
         self.assertTrue(
             all(not step.guardian_passed for step in result.cascade_path),
-            "a cascade step recorded guardian_passed=True after Guardian raised",
+            "a cascade step recorded guardian_passed=True after a check raised",
         )
-        self.assertEqual(
+        self.assertIsNone(
             result.confidence_score,
-            0.0,
-            "an unvalidated result carried non-zero confidence",
+            "an unvalidated result carried a confidence score",
         )
         # The reason must reach the user, not just the log.
-        self.assertTrue(
-            any(
-                "NOT verified" in v
-                for step in result.cascade_path
-                for v in step.violations
-            ),
-            f"nothing in the cascade path tells the user the assumptions were "
-            f"never checked: {[s.violations for s in result.cascade_path]}",
+        self.assertEqual(
+            [(e["assumption"], e["reason"]) for e in result.guardian_report["not_evaluable"]],
+            [("outliers", "diagnostic_error")],
         )
+        self.assertIn("validator blew up", result.guardian_report["not_evaluable"][0]["message"])
 
 
-@override_settings(SECURE_SSL_REDIRECT=False)
 class GuardianHttpStatusTests(SimpleTestCase):
     """A bad request must read as a bad request, not as a broken server.
 

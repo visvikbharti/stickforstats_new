@@ -25,7 +25,7 @@ from scipy import stats
 
 from core.api_views import _create_guardian_enriched_response
 from core.guardian import procedures as P
-from core.guardian.guardian_core import GuardianCore, OutlierDetector, UnknownTestTypeError
+from core.guardian.guardian_core import GuardianCore, UnknownTestTypeError
 from core.guardian.report_generator import GuardianReportGenerator
 from core.guardian.service_integration import GuardianServiceWrapper, resolve_test_type
 from core.guardian.views import GuardianCheckView, GuardianTestRequirementsView
@@ -451,100 +451,6 @@ class AlternativesTest(SimpleTestCase):
             self.assertIn(P.resolve(name), P.REGISTRY)
 
 
-class CascadeTest(SimpleTestCase):
-    def setUp(self):
-        self.engine = AutonomousCascadeEngine()
-        self.narrow, self.wide = _scores(20), _scores(20, shift=0.3, roll=5, scale=4.0)
-
-    def test_the_cascade_keeps_no_table_of_its_own(self):
-        self.assertFalse(hasattr(AutonomousCascadeEngine, "GUARDIAN_TEST_MAP"))
-        self.assertFalse(hasattr(AutonomousCascadeEngine, "CASCADE_ALTERNATIVES"))
-
-    def test_every_test_the_cascade_can_run_is_checked_as_itself(self):
-        runnable = [key for key in P.REGISTRY if self.engine._get_executor(key) is not None]
-        self.assertEqual(len(runnable), 14)
-        for key in runnable:
-            self.assertEqual(self.engine.guardian._canonical_test_type(key), key)
-
-    def test_unequal_variances_end_at_welch_not_at_a_rank_test(self):
-        result = self.engine.execute_with_cascade([self.narrow, self.wide], "independent_t")
-        self.assertEqual([step.test_attempted for step in result.cascade_path], ["independent_t", "welch_t"])
-        self.assertEqual(result.final_test, "welch_t")
-        self.assertTrue(result.cascade_path[-1].guardian_passed)
-        self.assertIs(result.assumptions_satisfied, True)
-
-    def test_the_cascade_follows_the_violation_that_blocked(self):
-        # A mild departure from normality (a warning) and very unequal variances (critical). The
-        # variances are what blocked the test, so the cascade goes to Welch's test and not to the
-        # rank test that the normality warning names.
-        mild = np.exp(_scores(20, scale=0.62))
-        wide = _scores(20, shift=float(mild.mean()), roll=5, scale=12.0)
-        report = self.engine.guardian.check([mild, wide], "independent_t")
-        self.assertEqual(
-            [(v.assumption, v.severity) for v in report.violations][:2],
-            [("normality", "warning"), ("variance_homogeneity", "critical")],
-        )
-        self.assertEqual(report.alternative_tests, ["mann_whitney", "welch_t_test"])
-        result = self.engine.execute_with_cascade([mild, wide], "independent_t")
-        self.assertEqual([step.test_attempted for step in result.cascade_path], ["independent_t", "welch_t"])
-
-    def test_welch_requested_with_unequal_variances_runs_welch(self):
-        result = self.engine.execute_with_cascade([self.narrow, self.wide], "welch_t")
-        self.assertEqual(result.final_test, "welch_t")
-        self.assertEqual(result.n_cascades, 0)
-
-    def test_spearman_requested_runs_spearman(self):
-        x = np.exp(_scores(20, scale=2.0))
-        y = x ** 2 + 0.01 * _scores(20, roll=7)
-        result = self.engine.execute_with_cascade([x, y], "spearman")
-        self.assertEqual(result.final_test, "spearman")
-        self.assertEqual(result.n_cascades, 0)
-        # ... and its one assumption has no check, so it is not reported as satisfied
-        self.assertIsNone(result.assumptions_satisfied)
-        self.assertEqual(result.guardian_report["procedure"], "spearman")
-
-    def test_pearson_on_non_normal_data_goes_to_spearman_and_stops_there(self):
-        x = np.exp(_scores(20, scale=2.0))
-        y = x ** 2 + 0.01 * _scores(20, roll=7)
-        result = self.engine.execute_with_cascade([x, y], "pearson")
-        self.assertEqual([step.test_attempted for step in result.cascade_path], ["pearson", "spearman"])
-        self.assertEqual(result.final_test, "spearman")
-
-    def test_a_paired_t_test_is_checked_as_paired(self):
-        before = np.exp(_scores(20, scale=1.5))
-        after = before + _scores(20, shift=0.5, roll=3, scale=0.2)
-        result = self.engine.execute_with_cascade([before, after], "paired_t")
-        self.assertEqual(result.final_test, "paired_t")
-        self.assertEqual(result.guardian_report["procedure"], "paired_t")
-        self.assertEqual(result.n_cascades, 0)
-
-    def test_a_violation_that_names_no_alternative_does_not_move_the_test(self):
-        critical_outliers = {
-            "violated": True, "test_name": "IQR Method", "severity": "critical", "p_value": None, "statistic": None,
-            "message": "extreme outliers", "recommendation": "", "visual_data": None,
-        }
-        with mock.patch.object(OutlierDetector, "validate", return_value=critical_outliers):
-            result = self.engine.execute_with_cascade([self.narrow, _scores(20, 0.3, 5)], "independent_t")
-        self.assertEqual(result.final_test, "independent_t")
-        self.assertEqual([step.test_attempted for step in result.cascade_path], ["independent_t"])
-        self.assertIs(result.assumptions_satisfied, False)
-        self.assertIsNotNone(result.result)
-
-    def test_an_alternative_this_engine_cannot_run_is_not_a_candidate(self):
-        # A one-way ANOVA blocked by unequal variances (the group sizes differ, so the grade stays
-        # critical). The registry names Welch's ANOVA, for which this engine has no executor.
-        # Moving there would return no result at all.
-        data = [_scores(8, scale=10.0), _scores(20, 0.3, 5), _scores(20, 0.1, 9)]
-        report = self.engine.guardian.check(data, "one_way_anova")
-        self.assertFalse(report.can_proceed)
-        self.assertEqual(report.alternative_tests, ["welch_anova"])
-        self.assertIsNone(self.engine._get_executor("welch_anova"))
-        result = self.engine.execute_with_cascade(data, "one_way_anova")
-        self.assertEqual(result.final_test, "one_way_anova")
-        self.assertIsNotNone(result.result)
-        self.assertIs(result.assumptions_satisfied, False)
-
-
 class EverySerialiserTest(SimpleTestCase):
     """A report is turned into a dictionary in five places. Each must say what was not assessed and
     for which procedure, or a score of None arrives with no explanation."""
@@ -563,7 +469,10 @@ class EverySerialiserTest(SimpleTestCase):
         self._check(GuardianCheckView()._serialize_report(self.report))
 
     def test_the_cascade_engine(self):
-        self._check(AutonomousCascadeEngine()._report_to_dict(self.report))
+        # The engine asks the router, so it has a decision to turn into a dictionary, not a report.
+        result = AutonomousCascadeEngine().execute_with_cascade(self.data, "spearman", declared_independent=True)
+        self._check(result.guardian_report)
+        self.assertIsNone(result.confidence_score)
 
     def test_the_service_wrapper(self):
         self._check(GuardianServiceWrapper()._report_to_dict(self.report))
