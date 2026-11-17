@@ -232,8 +232,11 @@ def likelihood_ratio_test(model_null, model_alt, boundary_correction: bool = Tru
 
     # P-value
     if boundary_correction and df == 1:
-        # 50:50 mixture of chi2(0) and chi2(1) for variance at boundary
-        p_value = 0.5 * (stats.chi2.sf(lrt, 0)) + 0.5 * (stats.chi2.sf(lrt, 1))
+        # 50:50 mixture of chi2(0) and chi2(1) for variance at boundary. chi2(0) is a point mass at
+        # zero: it has nothing above a positive statistic, so the tail there is half the chi2(1)
+        # tail, and at or below zero the tail is 1. It was computed with `stats.chi2.sf(lrt, 0)`,
+        # which is NaN, so this p-value was NaN for every pair of models one parameter apart.
+        p_value = 0.5 * stats.chi2.sf(lrt, 1) if lrt > 0 else 1.0
     else:
         p_value = stats.chi2.sf(lrt, df)
 

@@ -21,7 +21,7 @@ from core.services.analytics.survival.survival_service import SurvivalService
 from core.services.causal.propensity import _calculate_balance, estimate_propensity_scores
 from core.services.mixed_models import fit_linear_mixed_model
 from core.services.mixed_models.icc import calculate_icc
-from core.services.mixed_models.model_comparison import compare_models
+from core.services.mixed_models.model_comparison import compare_models, likelihood_ratio_test
 
 
 def _trial(seed=7, n=40):
@@ -653,3 +653,44 @@ class TwoModelsOfTheSameSizeTest(SimpleTestCase):
         self.assertEqual(results["lrt_not_evaluated"], "not evaluated: the models have the same number of parameters")
         self.assertIn("was not evaluated", results["interpretation"])
 
+
+class TheBoundaryCorrectedTestTest(SimpleTestCase):
+    """The likelihood ratio test for one extra parameter that is a variance: its null distribution
+    is an equal mixture of a point mass at zero and a chi-square with one degree of freedom."""
+
+    def test_one_extra_parameter_has_a_p_value(self):
+        result = likelihood_ratio_test(_fitted(-110.0, ["Intercept", "x"]), _fitted(-103.0, ["Intercept", "x", "z"]))
+
+        # It was NaN: the point mass was computed as a chi-square with zero degrees of freedom.
+        self.assertEqual((result["statistic"], result["df"]), (14.0, 1))
+        self.assertEqual(result["p_value"], 0.5 * stats.chi2.sf(14.0, 1))
+        self.assertIs(result["boundary_correction"], True)
+
+    def test_a_statistic_at_or_below_zero_has_a_tail_of_one(self):
+        for alternative in (-110.0, -111.5):
+            with self.subTest(alternative=alternative):
+                result = likelihood_ratio_test(_fitted(-110.0, ["Intercept", "x"]), _fitted(alternative, ["Intercept", "x", "z"]))
+                self.assertEqual(result["p_value"], 1.0)
+
+    def test_a_small_positive_statistic_is_half_the_chi_square_tail(self):
+        result = likelihood_ratio_test(_fitted(-110.0, ["Intercept", "x"]), _fitted(-109.9, ["Intercept", "x", "z"]))
+        self.assertAlmostEqual(result["p_value"], 0.5 * stats.chi2.sf(0.2, 1), places=12)
+        self.assertLess(result["p_value"], 0.5)
+
+    def test_without_the_correction_it_is_the_chi_square_tail(self):
+        result = likelihood_ratio_test(_fitted(-110.0, ["Intercept", "x"]), _fitted(-103.0, ["Intercept", "x", "z"]),
+                                       boundary_correction=False)
+        self.assertEqual(result["p_value"], stats.chi2.sf(14.0, 1))
+
+    def test_two_extra_parameters_are_not_corrected(self):
+        result = likelihood_ratio_test(_fitted(-110.0, ["Intercept"]), _fitted(-103.0, ["Intercept", "x", "z"]))
+        self.assertEqual((result["df"], result["p_value"]), (2, stats.chi2.sf(14.0, 2)))
+
+    def test_on_two_fitted_models_the_p_value_is_a_number(self):
+        frame = _clustered()
+        small = fit_linear_mixed_model(frame, "y", ["x"], "g")
+        large = fit_linear_mixed_model(frame, "y", ["x", "z"], "g")
+        result = likelihood_ratio_test(small, large)
+        self.assertEqual(result["df"], 1)
+        self.assertTrue(np.isfinite(result["p_value"]))
+        self.assertTrue(0.0 <= result["p_value"] <= 1.0)
