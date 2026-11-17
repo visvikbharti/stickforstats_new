@@ -521,6 +521,64 @@ class TheWrappedServiceAsksAboutTheTestItComputesTest(SimpleTestCase):
                          ["declared, read from the requested test, not verified"])
 
 
+@override_settings(RATE_LIMIT_ENABLED=False)
+class ADiagnosticOnlyRequestTest(SimpleTestCase):
+    """A page that wants to know whether one column looks normal asks for that check. It sent the column
+    to /api/guardian/check/ as a "t_test", which is now a request for Welch's test on one column and is
+    stopped. The answer here names no test, makes no decision and has no score."""
+
+    URL = "/api/guardian/validate/normality/"
+
+    def _post(self, data, **extra):
+        return Client().post(self.URL, {"data": data, **extra}, content_type="application/json", HTTP_X_FORWARDED_PROTO="https")
+
+    def test_the_answer_is_the_typed_outcome_and_nothing_else(self):
+        body = self._post(_scores(20).tolist()).json()
+        self.assertEqual(sorted(body), ["assessed", "assumption", "is_normal", "message", "missing_removed", "n", "p_value",
+                                        "reason", "recommendation", "severity", "statistic", "status", "test_name"])
+        self.assertEqual((body["status"], body["is_normal"], body["assessed"], body["n"]), ("satisfied", True, True, 20))
+        for absent in ("procedure", "selected", "can_proceed", "confidence_score", "alternative_tests", "recommendations"):
+            self.assertNotIn(absent, body)
+
+    def test_a_skewed_column_is_violated_with_the_statistic_of_the_test(self):
+        column = np.exp(_scores(20, scale=2.0))
+        body = self._post(column.tolist()).json()
+        w, p = stats.shapiro(column)
+        self.assertEqual((body["status"], body["is_normal"]), ("violated", False))
+        self.assertAlmostEqual(body["statistic"], float(w), places=12)
+        self.assertAlmostEqual(body["p_value"], float(p), places=15)
+        self.assertIn("Normality rejected in the column", body["message"])
+
+    def test_what_cannot_be_assessed_is_an_answer_not_an_error_and_not_a_pass(self):
+        cases = {"zero_variance": [4.0] * 8, "too_few_observations": [1.0, 2.0], "heavily_tied": [0.0] * 14 + [5.0]}
+        for reason, column in cases.items():
+            with self.subTest(reason=reason):
+                response = self._post(column)
+                self.assertEqual(response.status_code, 200, response.content[:300])
+                body = response.json()
+                self.assertEqual((body["status"], body["reason"], body["is_normal"], body["assessed"]),
+                                 ("not_evaluable", reason, None, False))
+                self.assertIsNone(body["p_value"])
+
+    def test_missing_values_are_left_out_and_counted(self):
+        body = self._post(_scores(12).tolist() + [None, None]).json()
+        self.assertEqual((body["n"], body["missing_removed"], body["status"]), (12, 2, "satisfied"))
+
+    def test_a_request_that_cannot_be_read_is_400(self):
+        column = _scores(12).tolist()
+        for data, extra in (([], {}), (["a", "b", "c"], {}), ([column, column], {}), ({"a": column, "b": column}, {}),
+                            (column, {"alpha": 5}), (column, {"alpha": "0.05"}), (column, {"alpha": True})):
+            with self.subTest(data=str(data)[:20], extra=extra):
+                response = self._post(data, **extra)
+                self.assertEqual(response.status_code, 400, response.content[:200])
+                self.assertIn("error", response.json())
+
+    def test_the_same_column_sent_to_the_check_as_a_t_test_is_stopped(self):
+        body = Client().post(CHECK, {"data": {"data": _scores(20).tolist()}, "test_type": "t_test"},
+                             content_type="application/json", HTTP_X_FORWARDED_PROTO="https").json()
+        self.assertEqual((body["status"], body["alternative_tests"]), ("blocked", ["one_sample_t"]))
+
+
 class OtherResponsesTest(SimpleTestCase):
     def test_the_helper_of_the_other_endpoints_cannot_override_a_decision_of_the_router(self):
         blocked = _create_guardian_enriched_response({"statistic": 1.0}, [_scores(20)], "welch_t", expert_mode=True)

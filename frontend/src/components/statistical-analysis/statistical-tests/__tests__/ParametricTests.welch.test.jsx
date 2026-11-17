@@ -25,7 +25,7 @@ jest.mock('recharts', () => {
 });
 jest.mock('../../../../services/GuardianService', () => ({
   __esModule: true,
-  default: { checkAssumptions: jest.fn() },
+  default: { checkAssumptions: jest.fn(), requestFor: () => undefined },
 }));
 jest.mock('../../../Guardian/TransformationWizard', () => () => null);
 jest.mock('../../../VisualEvidence', () => () => <div />);
@@ -140,11 +140,13 @@ test("Guardian checks Welch's as itself, and its variance check is information, 
   expect(screen.queryByText(/Test Execution Blocked/)).not.toBeInTheDocument();
 });
 
-test('the independent t-test is unchanged: Student, checked as t_test, and still blocked', async () => {
+test("the independent t-test is Student's, and the check is asked about Student's by name", async () => {
   runOnDemoFile('Independent Samples t-test');
 
+  // (The captured Guardian answer for this test predates the router: it still stops the test.)
   expect(await screen.findByText(/Test Execution Blocked/)).toBeInTheDocument();
-  expect(guardianService.checkAssumptions).toHaveBeenLastCalledWith(expect.anything(), 't_test', 0.05, { design: 'independent' });
+  // "t_test" is Welch's t-test on the server; the pooled-variance test is asked for as "student_t".
+  expect(guardianService.checkAssumptions).toHaveBeenLastCalledWith(expect.anything(), 'student_t', 0.05, { design: 'independent' });
   await waitFor(() => expect(ttestBodies.length).toBeGreaterThan(0));
   ttestBodies.forEach((body) => expect(body).not.toHaveProperty('equal_variance'));
   expect(screen.queryByText(/Variance check \(information only\)/)).not.toBeInTheDocument();
@@ -173,4 +175,37 @@ test("the code export and the debugger render for Welch's", async () => {
 
   expect(screen.getByText(/t\.test\(group1, group2, var\.equal = FALSE/)).toBeInTheDocument();
   expect(screen.getByText(/Common Pitfalls for Welch's t-Test/)).toBeInTheDocument();
+});
+
+test('the one-sample test is asked about by its name, with the null value it is tested against', async () => {
+  render(
+    <MemoryRouter>
+      <ParametricTests data={demoRows} />
+    </MemoryRouter>
+  );
+  choose(0, 'One-Sample t-test');
+  choose(2, 'measurement');
+
+  // One column sent as "t_test" is a request for Welch's test on one column, which the server stops.
+  await waitFor(() => expect(guardianService.checkAssumptions).toHaveBeenCalled());
+  const [data, testType, alpha, options] = guardianService.checkAssumptions.mock.calls.at(-1);
+  expect(testType).toBe('one_sample_t');
+  expect(data).toEqual(demoRows.map((r) => r.measurement));
+  expect(alpha).toBe(0.05);
+  expect(options).toEqual({ design: null, mu0: 0 });
+});
+
+test('the one-way ANOVA of this tab is asked about as the classic F test, which is what it computes', async () => {
+  render(
+    <MemoryRouter>
+      <ParametricTests data={demoRows} />
+    </MemoryRouter>
+  );
+  choose(0, 'One-way ANOVA');
+  choose(2, 'measurement');
+  choose(3, 'group');
+
+  await waitFor(() => expect(guardianService.checkAssumptions).toHaveBeenCalled());
+  // "anova" is Welch's ANOVA on the server, which does not assume equal variances.
+  expect(guardianService.checkAssumptions).toHaveBeenLastCalledWith(expect.anything(), 'one_way_anova', 0.05, { design: 'between' });
 });

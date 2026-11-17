@@ -171,42 +171,68 @@ class GuardianCheckView(APIView):
 
 
 class GuardianValidateNormalityView(APIView):
-    """Dedicated endpoint for normality checking"""
+    """A normality check of one column. A diagnostic, not a decision about a test."""
 
     permission_classes = [AllowAny]  # ✅ FIXED: Allow public access like other Guardian endpoints
 
     def post(self, request):
         """
-        Check normality for given data
+        Check the normality of one column
 
         POST /api/guardian/validate/normality/
+        {"data": [...], "alpha": 0.05 (optional)}
+
+        The answer is the typed outcome of the check: "status" is "satisfied", "violated" or
+        "not_evaluable" (too few observations, no variation, heavily tied values: then "reason"
+        says which). It names no test, makes no decision and carries no score. A page that wants
+        to know whether a column looks normal asks here; it does not send the column to
+        /api/guardian/check/ under the name of a test it is not going to run.
         """
+        from . import router
+        from .guardian_core import read_groups
+
         try:
-            data = request.data.get("data", [])
+            data = request.data.get("data")
+            if data is None or (hasattr(data, "__len__") and len(data) == 0):
+                raise GuardianInputError("Data is required")
             alpha = request.data.get("alpha", 0.05)
-
-            if not data:
-                return Response({"error": "Data is required"}, status=status.HTTP_400_BAD_REQUEST)
-
-            # Convert to numpy array
-            arr = np.array(data)
-
-            # Check normality
-            from .guardian_core import NormalityValidator
-
-            validator = NormalityValidator()
-            result = validator.validate([arr], alpha)
-
-            # Three answers, not two: a sample on which the test cannot be computed (too small,
-            # constant, heavily tied) is neither normal nor non-normal.
-            assessed = not result.get("not_evaluable")
-            is_normal = (not result["violated"]) if assessed else None
-            return Response(
-                {"is_normal": is_normal, "assessed": assessed, "details": result}, status=status.HTTP_200_OK
-            )
-
+            if isinstance(alpha, bool) or not isinstance(alpha, (int, float)) or not 0.0 < alpha < 1.0:
+                raise GuardianInputError("alpha must be a number between 0 and 1")
+            columns = read_groups(data)
+            if len(columns) != 1 or columns[0].ndim != 1:
+                raise GuardianInputError("A normality check takes one column of numbers.")
+            supplied = columns[0]
+            values = supplied[np.isfinite(supplied)]
+            # The guards of the check itself decide what can be assessed (fewer than 3 values, no
+            # variation, heavily tied values): each is an answer here, not an error of the request.
+            ctx = router.CheckContext(groups=(values,), alpha=float(alpha))
+            outcome = router._normality_outcome("normality", [values], ["the column"], ctx)
+        except (GuardianInputError, UnknownTestTypeError) as e:
+            return Response({"error": str(e), "error_type": type(e).__name__}, status=status.HTTP_400_BAD_REQUEST)
         except Exception as e:
             return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+        assessed = outcome.status.value in ("satisfied", "violated")
+        return Response(
+            {
+                "assumption": "normality",
+                "status": outcome.status.value,
+                # Three answers, not two: a sample on which the test cannot be computed is neither
+                # normal nor non-normal.
+                "is_normal": (outcome.status.value == "satisfied") if assessed else None,
+                "assessed": assessed,
+                "test_name": outcome.diagnostic,
+                "statistic": outcome.statistic,
+                "p_value": outcome.p_value,
+                "severity": outcome.severity,
+                "reason": None if outcome.reason is None else outcome.reason.value,
+                "message": outcome.message,
+                "recommendation": outcome.recommendation,
+                "n": int(values.size),
+                "missing_removed": int(supplied.size - values.size),
+            },
+            status=status.HTTP_200_OK,
+        )
 
 
 class GuardianDetectOutliersView(APIView):

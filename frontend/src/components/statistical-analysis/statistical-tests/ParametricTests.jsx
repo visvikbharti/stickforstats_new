@@ -440,34 +440,39 @@ const ParametricTests = ({ data }) => {
       let dataToCheck = null;
       let backendTestType = '';
       let design = null;
+      let mu0;
 
       try {
         if (testType === 'one-sample') {
           if (columnData.length < 2) return;
           dataToCheck = columnData;
-          backendTestType = 't_test';
-          design = 'one_sample';
+          // The one-sample test by its name, with the null value it is tested against.
+          backendTestType = 'one_sample_t';
+          const nullValue = Number(populationMean);
+          if (Number.isFinite(nullValue)) mu0 = nullValue;
         } else if (isTwoGroupTest(testType)) {
           if (Object.keys(groupedData).length !== 2) return;
           const groups = Object.values(groupedData);
           if (groups[0].length < 2 || groups[1].length < 2) return;
           dataToCheck = groupedData;
-          // Welch's is checked as itself, so its variance check comes back as information.
-          backendTestType = testType === 'welch_t_test' ? 'welch_t_test' : 't_test';
+          // Each is checked as itself: Welch's variance check comes back as information, and the
+          // pooled-variance test is asked for by its own name ("t_test" is Welch's test).
+          backendTestType = testType === 'welch_t_test' ? 'welch_t_test' : 'student_t';
           design = 'independent';
         } else if (testType === 'paired') {
           if (columnData.length < 2 || columnData2.length < 2) return;
           if (columnData.length !== columnData2.length) return;
           // Send BOTH columns so the backend can test the paired differences.
           dataToCheck = [columnData, columnData2];
-          backendTestType = 't_test';
+          backendTestType = 'paired_t';
           design = 'paired';
         } else if (testType === 'anova') {
           if (Object.keys(groupedData).length < 2) return;
           const groups = Object.values(groupedData);
           if (groups.some(g => g.length < 2)) return;
           dataToCheck = groupedData;
-          backendTestType = 'anova';
+          // The classic one-way F test is what this tab computes ("anova" is Welch's ANOVA).
+          backendTestType = 'one_way_anova';
           design = 'between';
         } else {
           return;
@@ -479,7 +484,7 @@ const ParametricTests = ({ data }) => {
           dataToCheck,
           backendTestType,
           alpha,
-          { design }
+          { design, mu0 }
         );
 
         setGuardianReport(report);
@@ -498,7 +503,7 @@ const ParametricTests = ({ data }) => {
     };
 
     checkGuardianAssumptions();
-  }, [testType, columnData, columnData2, groupedData, alpha, data, expertMode]);
+  }, [testType, columnData, columnData2, groupedData, alpha, data, expertMode, populationMean]);
 
   /**
    * Guardian's alternative list, rewritten to fit the design the user chose.

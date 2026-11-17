@@ -34,7 +34,7 @@ jest.mock('recharts', () => {
 });
 jest.mock('../../../../services/GuardianService', () => ({
   __esModule: true,
-  default: { checkAssumptions: jest.fn().mockResolvedValue(null) },
+  default: { checkAssumptions: jest.fn().mockResolvedValue(null), requestFor: () => undefined },
 }));
 jest.mock('../../../Guardian/GuardianWarning', () => () => <div data-testid="guardian-warning" />);
 jest.mock('../../../VisualEvidence', () => () => <div />);

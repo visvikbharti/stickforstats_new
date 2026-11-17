@@ -52,6 +52,7 @@ import { calculateDescriptiveStats } from '../utils/statisticalUtils';
 import { runNormalityTests } from '../utils/hubTestService';
 import guardianService from '../../../services/GuardianService';
 import GuardianWarning from '../../Guardian/GuardianWarning';
+import { normalityOutcomeAsReport } from './normalityOutcome';
 import { CodeExportPanel } from '../../common';
 import { DebuggerPanel } from '../../statistical-debugger';
 import { formatPValue } from '../../../utils/formatStats';
@@ -316,23 +317,12 @@ const NormalityTests = ({ data }) => {
       }
 
       try {
-        // Prepare data for Guardian - simple array format
-        const dataToCheck = {
-          'data': columnData
-        };
-
-        // Use t_test type for Guardian (it checks normality assumptions)
-        const backendTestType = 't_test';
-
-        // Call Guardian service (informational only)
+        // A normality check of this column, and nothing else: no test is named, no decision is
+        // made and there is no score. (The column used to be sent to the check as a "t_test".)
         setGuardianLoading(true);
-        const report = await guardianService.checkAssumptions(
-          dataToCheck,
-          backendTestType,
-          alpha
-        );
+        const outcome = await guardianService.checkNormality(columnData, alpha);
 
-        setGuardianReport(report);
+        setGuardianReport(normalityOutcomeAsReport(outcome));
         // IMPORTANT: Never block normality tests - this is informational only
         setIsTestBlocked(false);
         setGuardianLoading(false);

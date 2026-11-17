@@ -36,8 +36,7 @@ const GuardianWarning = ({
   onSelectAlternative,
   onViewEvidence,
   educationalMode = false,
-  data = null,  // Add data prop for export
-  alpha = 0.05,  // Add alpha prop for export
+  data = null,  // the column the transformation wizard works on (the export does not read it)
   onTransformComplete = null  // Callback when transformation is applied
 }) => {
   const theme = useTheme();
@@ -81,21 +80,16 @@ const GuardianWarning = ({
     }
   };
 
+  // The export is the decision shown here: the service sends the request of this report again,
+  // unchanged. (It used to build a new request from the `data` prop, which for a two-group test
+  // is one column.) A report that did not come from a check of this session cannot be exported.
+  const canExport = Boolean(guardianService.requestFor(guardianReport));
+
   // Handle PDF export
   const handleExportPDF = async () => {
-    if (!data || (Array.isArray(data) && data.length === 0)) {
-      alert('Data not available for export. Please ensure data is loaded.');
-      return;
-    }
-
-    if (!test_type) {
-      alert('Test type not available. Cannot generate report.');
-      return;
-    }
-
     setExporting(true);
     try {
-      const pdfBlob = await guardianService.exportPDF(data, test_type, alpha);
+      const pdfBlob = await guardianService.exportPDF(guardianReport);
       guardianService.downloadPDF(pdfBlob, test_type);
     } catch (error) {
       console.error('PDF export failed:', error);
@@ -107,19 +101,9 @@ const GuardianWarning = ({
 
   // Handle JSON export
   const handleExportJSON = async () => {
-    if (!data || (Array.isArray(data) && data.length === 0)) {
-      alert('Data not available for export. Please ensure data is loaded.');
-      return;
-    }
-
-    if (!test_type) {
-      alert('Test type not available. Cannot generate report.');
-      return;
-    }
-
     setExporting(true);
     try {
-      const jsonData = await guardianService.exportJSON(data, test_type, alpha);
+      const jsonData = await guardianService.exportJSON(guardianReport);
       guardianService.downloadJSON(jsonData, test_type);
     } catch (error) {
       console.error('JSON export failed:', error);
@@ -314,11 +298,9 @@ const GuardianWarning = ({
 
             {/* Export Buttons */}
             <Tooltip title={
-              !data || (Array.isArray(data) && data.length === 0)
-                ? "Data not available for export"
-                : !test_type
-                ? "Test type not available"
-                : "Export validation report as PDF for publications"
+              canExport
+                ? "Export this decision as PDF: the same request is sent again"
+                : "Run the check again to export it"
             }>
               <span>
                 <Button
@@ -327,7 +309,7 @@ const GuardianWarning = ({
                   color="secondary"
                   startIcon={<PdfIcon />}
                   onClick={handleExportPDF}
-                  disabled={exporting || !data || (Array.isArray(data) && data.length === 0) || !test_type}
+                  disabled={exporting || !canExport}
                 >
                   Export PDF
                 </Button>
@@ -335,11 +317,9 @@ const GuardianWarning = ({
             </Tooltip>
 
             <Tooltip title={
-              !data || (Array.isArray(data) && data.length === 0)
-                ? "Data not available for export"
-                : !test_type
-                ? "Test type not available"
-                : "Export validation report as JSON for programmatic access"
+              canExport
+                ? "Export this decision as JSON: the same request is sent again"
+                : "Run the check again to export it"
             }>
               <span>
                 <Button
@@ -348,7 +328,7 @@ const GuardianWarning = ({
                   color="secondary"
                   startIcon={<JsonIcon />}
                   onClick={handleExportJSON}
-                  disabled={exporting || !data || (Array.isArray(data) && data.length === 0) || !test_type}
+                  disabled={exporting || !canExport}
                 >
                   Export JSON
                 </Button>

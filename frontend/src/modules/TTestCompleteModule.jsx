@@ -24,6 +24,7 @@ import axios from 'axios';
 import jStat from 'jstat';
 import { getApiUrl, endpoints } from '../config/apiConfig';
 import guardianService from '../services/GuardianService';
+import { guardianRequestForTTest } from './ttestGuardianRequest';
 import GuardianFallbackCard from '../components/Guardian/GuardianFallbackCard';
 import { formatPValue, formatPClause } from '../utils/formatStats';
 import {
@@ -309,14 +310,9 @@ const TTestCompleteModule = () => {
     // assumptions are violated, offer a distribution-free alternative.
     setGuardianReport(null);
     if (TTEST_NP_FALLBACK[testType] && data2 && data2.length >= 2) {
-      // Paired t-test assumes normality of the within-pair DIFFERENCES, so
-      // send those as a flat array; independent t-test checks each group.
-      const guardianData =
-        testType === 'paired'
-          ? data1.map((v, i) => v - data2[i])
-          : { group1: data1, group2: data2 };
+      const request = guardianRequestForTTest(testType, equalVariance, data1, data2);
       guardianService
-        .checkAssumptions(guardianData, 't_test', significanceLevel)
+        .checkAssumptions(request.data, request.testType, significanceLevel, request.options)
         .then(setGuardianReport)
         .catch(() => setGuardianReport(null));
     }

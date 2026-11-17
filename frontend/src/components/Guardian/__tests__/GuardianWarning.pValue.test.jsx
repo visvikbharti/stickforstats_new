@@ -9,7 +9,7 @@ import '@testing-library/jest-dom';
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import GuardianWarning from '../GuardianWarning';
 
-jest.mock('../../../services/GuardianService', () => ({ __esModule: true, default: {} }));
+jest.mock('../../../services/GuardianService', () => ({ __esModule: true, default: { requestFor: () => undefined } }));
 // The wizard pulls in axios, which CRA's Jest cannot load; it is not under test.
 jest.mock('../TransformationWizard', () => () => null);
 
