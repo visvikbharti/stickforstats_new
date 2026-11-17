@@ -97,6 +97,10 @@ class ProcedureSpec:
     rank_counterpart: Optional[str] = None     # the rank-based test for a declared ordinal outcome
     aliases: Tuple[str, ...] = ()
     compares: str = "other"                    # means | ranks | other
+    # Data on which the statistic cannot be computed (a variable or a group without variation, an
+    # empty row of a table): the name of the rule, one of UNDEFINED_RULES. Such a request is stopped
+    # with the reason before any check is computed, so a test that is let run or named returns a result.
+    undefined: Optional[str] = None
 
 
 # The design families, and what each is defined on.
@@ -123,6 +127,18 @@ DIAGNOSTIC_NAMES = frozenset({
     "rank_resolution_two_sample", "rank_resolution_paired", "expected_frequencies", "table_is_2x2",
     "outliers", "outliers_of_differences", "outliers_of_residuals", "similar_shapes", "linearity",
     "homoscedasticity", "residual_normality", "serial_independence",
+})
+
+
+# The rules a procedure may name in `undefined`. The router holds the rule itself for each name.
+UNDEFINED_RULES = frozenset({
+    "variable_without_variation",   # a correlation: a variable takes a single value in the rows analysed
+    "group_without_variation",      # Welch's ANOVA weights every group by the inverse of its variance
+    "identical_differences",        # paired t-test: every within-pair difference is the same
+    "no_nonzero_difference",        # signed-rank and sign test: nothing to rank or count
+    "no_residual_variation",        # repeated measures: the conditions differ by the same amount in every unit
+    "units_without_variation",      # Friedman: every unit has the same value under all conditions
+    "empty_row_or_column",          # a table: no expected counts
 })
 
 
@@ -193,6 +209,7 @@ def _build_registry() -> Dict[str, ProcedureSpec]:
                 why="Assessed on the differences.")),
             executable=True, independent_counterpart="welch_t", rank_counterpart="wilcoxon_signed_rank",
             compares="means",
+            undefined="identical_differences",
         ),
         ProcedureSpec(
             "wilcoxon_signed_rank", "Wilcoxon signed-rank test", "matched",
@@ -203,6 +220,7 @@ def _build_registry() -> Dict[str, ProcedureSpec]:
              _a("symmetry_of_differences", None, "diagnosed", "warn", "sign_test",
                 _NO_CHECK + " The sign test does not need it.")),
             executable=True, independent_counterpart="mann_whitney_u", compares="ranks",
+            undefined="no_nonzero_difference",
         ),
         ProcedureSpec(
             "sign_test", "Sign test", "matched", "median of the differences",
@@ -210,6 +228,7 @@ def _build_registry() -> Dict[str, ProcedureSpec]:
              _a("rank_resolution", "rank_resolution_paired", "structural", "warn",
                 why="An exact test has a smallest attainable p-value.")),
             executable=True, independent_counterpart="mann_whitney_u", compares="ranks",
+            undefined="no_nonzero_difference",
         ),
         ProcedureSpec(
             "one_sample_t", "One-sample t-test", "one_sample", "mean",
@@ -231,6 +250,7 @@ def _build_registry() -> Dict[str, ProcedureSpec]:
             executable=True,
             blocked_counterpart="repeated_measures_anova", rank_counterpart="kruskal_wallis",
             compares="means",
+            undefined="group_without_variation",
         ),
         ProcedureSpec(
             "one_way_anova", "One-way ANOVA (equal variances)", "k_independent", "equality of the group means",
@@ -257,6 +277,7 @@ def _build_registry() -> Dict[str, ProcedureSpec]:
             "equality of the conditions within units (rank-based, complete blocks)",
             (_MATCH,),
             executable=True, independent_counterpart="kruskal_wallis", compares="ranks",
+            undefined="units_without_variation",
         ),
         ProcedureSpec(
             "repeated_measures_anova", "Repeated-measures ANOVA (Greenhouse-Geisser corrected)", "blocked",
@@ -268,6 +289,7 @@ def _build_registry() -> Dict[str, ProcedureSpec]:
                 why="Assessed on the same residuals.")),
             executable=True, independent_counterpart="welch_anova", rank_counterpart="friedman",
             aliases=("rm_anova", "within_subjects_anova"), compares="means",
+            undefined="no_residual_variation",
         ),
         # ---- correlation -------------------------------------------------
         ProcedureSpec(
@@ -278,18 +300,21 @@ def _build_registry() -> Dict[str, ProcedureSpec]:
              _a("linearity", "linearity", "diagnosed", "warn", "spearman", "r measures linear association only."),
              _a("outliers", "outliers", "diagnosed", "warn", why="r is not resistant.")),
             executable=True,
+            undefined="variable_without_variation",
         ),
         ProcedureSpec(
             "spearman", "Spearman rank correlation", "correlation", "monotone association (rank correlation)",
             (_ROWS,
              _a("monotonic_relationship", None, "diagnosed", "warn", why=_NO_CHECK)),
             executable=True,
+            undefined="variable_without_variation",
         ),
         ProcedureSpec(
             "kendall", "Kendall's tau", "correlation", "monotone association (concordance)",
             (_ROWS,
              _a("monotonic_relationship", None, "diagnosed", "warn", why=_NO_CHECK)),
             executable=True,
+            undefined="variable_without_variation",
         ),
         # ---- contingency tables -----------------------------------------
         ProcedureSpec(
@@ -299,6 +324,7 @@ def _build_registry() -> Dict[str, ProcedureSpec]:
              _a("expected_frequencies", "expected_frequencies", "structural", "reroute", "fisher_exact",
                 "The chi-square approximation needs adequate expected counts; the exact test does not.")),
             executable=True, aliases=("chi_square",),
+            undefined="empty_row_or_column",
         ),
         ProcedureSpec(
             "fisher_exact", "Fisher's exact test", "contingency",
@@ -306,6 +332,7 @@ def _build_registry() -> Dict[str, ProcedureSpec]:
             (_ROWS,
              _a("table_is_2x2", "table_is_2x2", "structural", "stop", why="Implemented for 2 x 2 tables.")),
             executable=True,
+            undefined="empty_row_or_column",
         ),
         # ---- regression (execution stays in the existing service) -------
         ProcedureSpec(
@@ -364,6 +391,8 @@ def validate_registry(registry: Mapping[str, ProcedureSpec] = REGISTRY,
             raise RuntimeError(f"{spec.key}: unknown design family {spec.family!r}")
         if spec.compares not in COMPARES:
             raise RuntimeError(f"{spec.key}: compares must be one of {COMPARES}")
+        if spec.undefined is not None and spec.undefined not in UNDEFINED_RULES:
+            raise RuntimeError(f"{spec.key}: {spec.undefined!r} is not a rule of UNDEFINED_RULES")
         # The unit of analysis is settled before anything else is assessed (the unit gate), so
         # every procedure states it exactly once, first, as a declared assumption that stops.
         units = [a for a in spec.assumptions if a.name in UNIT_OF_ANALYSIS]

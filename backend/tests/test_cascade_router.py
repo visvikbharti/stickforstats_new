@@ -261,11 +261,22 @@ class ExecutionTest(SimpleTestCase):
             with self.assertRaises(GuardianInputError):
                 self.engine.execute_with_cascade(data, "welch_t", **DECLARED)
 
-    def test_a_test_without_a_finite_p_value_is_an_error_not_a_result(self):
+    def test_a_statistic_that_is_not_defined_stops_the_request_before_it_is_run(self):
         constant = np.full(12, 3.0)
         for name in ("spearman", "kendall", "pearson"):
-            with self.assertRaises(GuardianExecutionError):
-                self.engine.execute_with_cascade([self.a, constant], name, declared_independent=True)
+            with self.subTest(name=name):
+                result = self.engine.execute_with_cascade([self.a, constant], name, declared_independent=True)
+                self.assertIsNone(result.result)
+                self.assertEqual(result.guardian_report["status"], "blocked")
+                self.assertTrue(any("variable 2 takes a single value" in n for n in result.guardian_report["notes"]))
+
+    def test_a_test_without_a_finite_p_value_is_an_error_not_a_result(self):
+        from core.services.cascade_engine import TestResult
+
+        no_p_value = TestResult(test_name="Pearson Correlation", statistic=0.5, p_value=float("nan"))
+        with mock.patch.object(AutonomousCascadeEngine, "_exec_pearson", return_value=no_p_value):
+            with self.assertRaisesRegex(GuardianExecutionError, "did not return a finite p-value"):
+                AutonomousCascadeEngine().execute_with_cascade([self.a, np.roll(self.a, 4)], "pearson", declared_independent=True)
 
     def test_an_executor_error_is_not_turned_into_an_empty_result(self):
         with mock.patch.object(AutonomousCascadeEngine, "_exec_welch_t", side_effect=RuntimeError("executor blew up")):
@@ -299,10 +310,17 @@ class ExecutionTest(SimpleTestCase):
         self.assertAlmostEqual(result.additional["p_without_correction"], stats.f.sf(f, k - 1, (k - 1) * (n - 1)), places=12)
         self.assertNotEqual(result.p_value, result.additional["p_without_correction"])
 
-    def test_repeated_measures_anova_without_residual_variation_is_an_error(self):
+    def test_repeated_measures_anova_without_residual_variation_is_stopped_before_it_is_run(self):
         additive = [self.a, self.a + 0.7, self.a + 1.4]
+        result = self.engine.execute_with_cascade(additive, "repeated_measures_anova", matched=True)
+        self.assertIsNone(result.result)
+        self.assertEqual(result.guardian_report["status"], "blocked")
+        self.assertTrue(any("no residual variation" in n for n in result.guardian_report["notes"]))
+        # the function that computes the test keeps its own refusal
+        from core.services.cascade_engine import rm_anova_greenhouse_geisser
+
         with self.assertRaises(GuardianExecutionError):
-            self.engine.execute_with_cascade(additive, "repeated_measures_anova", matched=True)
+            rm_anova_greenhouse_geisser(additive)
 
     def test_friedman_and_the_sign_test_match_scipy(self):
         friedman = self.engine.execute_with_cascade([self.a, self.b, self.c], "friedman", matched=True).result
@@ -443,11 +461,22 @@ class CallersTest(SimpleTestCase):
         # accepted for older callers and ignored, whatever it holds
         self.assertEqual(self._post(test="welch_t", data=self.data, max_cascades="x").status_code, 200)
 
-    def test_a_test_that_cannot_be_computed_is_422(self):
+    def test_a_statistic_that_is_not_defined_is_a_stopped_request_not_an_error(self):
         data = {"x": _scores(12).tolist(), "y": [3.0] * 12}
         response = self._post(test="spearman", data=data, declared_independent=True)
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        self.assertIsNone(body["result"])
+        self.assertEqual(body["guardian_report"]["status"], "blocked")
+        self.assertTrue(any("variable 2 takes a single value" in n for n in body["guardian_report"]["notes"]))
+
+    def test_a_test_that_cannot_be_computed_is_422(self):
+        data = {"x": _scores(12).tolist(), "y": _scores(12, roll=4).tolist()}
+        with mock.patch.object(AutonomousCascadeEngine, "_exec_spearman", side_effect=ZeroDivisionError("division by zero")):
+            response = self._post(test="spearman", data=data, declared_independent=True)
         self.assertEqual(response.status_code, 422)
         self.assertEqual(response.json()["error_type"], "GuardianExecutionError")
+        self.assertIn("could not be computed: division by zero", response.json()["error"])
 
     def test_a_question_whose_test_is_stopped_gets_the_reason_not_an_empty_answer(self):
         # Two columns named as a before and an after: the profiler suggests a paired test, and

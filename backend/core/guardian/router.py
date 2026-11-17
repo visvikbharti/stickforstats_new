@@ -49,6 +49,7 @@ from .procedures import (
     ONE_SAMPLE_FORM,
     REGISTRY,
     TWO_CONDITION_FORM,
+    UNDEFINED_RULES,
     UNIT_OF_ANALYSIS,
     AssumptionSpec,
     ProcedureSpec,
@@ -126,12 +127,46 @@ class UnboundDiagnosticError(RuntimeError):
 OUTCOME_TYPES = (None, "continuous", "ordinal", "count", "binary")
 
 
+ROW_ALIGNED = ("matched", "blocked", "correlation", "regression")   # families whose columns share rows
+# Two rows always give a correlation of exactly +1 or -1, and scipy returns no p-value for a rank
+# correlation of two rows.
+MIN_COMPLETE_ROWS = {"correlation": 3, "regression": 3}
+RELATIVE_TOLERANCE = 1e-12
+# Sums of fourth powers (the Greenhouse-Geisser epsilon) must neither overflow nor underflow.
+# Between these limits the random search of section 13 finds no test that fails to run.
+MAGNITUDE_LIMITS = (1e-50, 1e50)
+SMALLEST_SPREAD = 1e-150   # the square of anything smaller underflows, so its variance is exactly zero
+LARGEST_EXACT_COUNT = 2.0 ** 53
+
+
+def _flat(values: Any, scale: Optional[float] = None) -> bool:
+    """No variation beyond rounding. The range is compared with the size of the numbers it came
+    from, never with exactly zero: 10.1 - 0.1 and 20.1 - 10.1 differ in the last bit, and a paired
+    t-test on such "differences" returned t = -4e15."""
+    x = np.asarray(values, dtype=float)
+    if x.size == 0:
+        return True
+    size = float(np.max(np.abs(x))) if scale is None else float(scale)
+    return float(np.ptp(x)) <= max(RELATIVE_TOLERANCE * size, SMALLEST_SPREAD)
+
+
+def _size_of(*arrays: np.ndarray) -> float:
+    return max((float(np.max(np.abs(a))) for a in arrays if a.size), default=0.0)
+
+
 @dataclass(frozen=True)
 class CheckContext:
+    """`groups` is what the diagnostics and the tests see: no missing value, no infinity.
+    `raw` and `unit_ids` are the values and identifiers as supplied, row for row. The unit of
+    analysis is read from the identifiers as supplied; a missing value does not change the design.
+    """
     groups: Tuple[np.ndarray, ...]
     alpha: float = 0.05
     policy: SeverityPolicy = DEFAULT_POLICY
-    unit_ids: Optional[Tuple[Tuple[Hashable, ...], ...]] = None  # one ID per observation, per group
+    unit_ids: Optional[Tuple[Tuple[Hashable, ...], ...]] = None  # as supplied: one ID per row, per group
+    raw: Tuple[np.ndarray, ...] = ()    # as supplied; () means `groups` are the values as supplied
+    listwise: bool = False              # `groups` hold the rows that are complete in every column
+    missing: Tuple[str, ...] = ()       # what was removed for missing values, for this view of the data
     matched: bool = False               # declared: position i in every group is the same unit
     declared_independent: bool = False  # declared: every row is a different unit
     outcome_type: Optional[str] = None  # declared: continuous | ordinal | count | binary
@@ -144,6 +179,10 @@ class CheckContext:
     @property
     def sizes(self) -> Tuple[int, ...]:
         return tuple(int(g.size) for g in self.groups)
+
+    @property
+    def as_supplied(self) -> Tuple[np.ndarray, ...]:
+        return self.raw if self.raw else self.groups
 
     def differences(self) -> np.ndarray:
         if len(self.groups) == 1:
@@ -159,6 +198,11 @@ def make_context(groups: Sequence[Any] = (), *, alpha: float = 0.05, unit_ids=No
 
     Whatever cannot be read as what it was declared to be is refused with GuardianInputError: it
     is not converted, flattened or skipped, and it does not surface as some other exception.
+
+    Missing values are removed group by group here, which is right for independent groups. Columns
+    that share rows (a correlation, a regression, a paired or blocked design) are cleaned row by
+    row instead: for a declared matched design here, otherwise by `_prepare`, once the procedure
+    says which kind of data it has.
     """
     if outcome_type not in OUTCOME_TYPES:
         raise GuardianInputError(f"outcome_type must be one of {OUTCOME_TYPES[1:]}")
@@ -166,6 +210,8 @@ def make_context(groups: Sequence[Any] = (), *, alpha: float = 0.05, unit_ids=No
         raise GuardianInputError("declare the design as matched or the rows as independent, not both")
     if not isinstance(alpha, numbers.Real) or not 0.0 < alpha < 1.0:
         raise GuardianInputError("alpha must be a number between 0 and 1")
+    if isinstance(mu0, bool) or not isinstance(mu0, numbers.Real) or not math.isfinite(mu0):
+        raise GuardianInputError("the null value (mu0) must be a finite number")
     arrays = []
     for i, g in enumerate(groups):
         try:
@@ -177,24 +223,28 @@ def make_context(groups: Sequence[Any] = (), *, alpha: float = 0.05, unit_ids=No
         if a.size != max(a.shape, default=0):
             raise GuardianInputError(f"group {i + 1} must be one column of numbers")
         arrays.append(a.ravel())
-    notes: List[str] = []
+    raw = tuple(a.copy() for a in arrays)
+    missing: List[str] = []
     ids = None
     if unit_ids is not None:
         problem = "unit_ids must give exactly one identifier per observation in every group"
+        unreadable = "every identifier in unit_ids must be a text or a number; none may be missing"
         try:
             ids = [None if isinstance(u, (str, bytes, Mapping)) else tuple(u) for u in unit_ids]
         except TypeError:
             raise GuardianInputError(problem) from None
         if len(ids) != len(arrays) or any(u is None or len(u) != a.size for u, a in zip(ids, arrays)):
             raise GuardianInputError(problem)
+        # An identifier says which unit a row is. One that is missing, or that cannot be compared
+        # with another, does not say it.
         for group_ids in ids:
             for identifier in group_ids:
-                # An identifier says which unit a row is. One that is missing, or that cannot be
-                # compared with another, does not say it.
-                missing = identifier is None or (isinstance(identifier, numbers.Real) and identifier != identifier)
-                if missing or isinstance(identifier, (list, dict, set, np.ndarray)):
-                    raise GuardianInputError("every identifier in unit_ids must be a text or a number; "
-                                             "none may be missing")
+                if identifier is None or (isinstance(identifier, numbers.Real) and identifier != identifier):
+                    raise GuardianInputError(unreadable)
+        try:
+            hash(tuple(ids))
+        except TypeError:
+            raise GuardianInputError(unreadable) from None
     if any(np.isinf(a).any() for a in arrays):
         raise GuardianInputError("infinite values in the data; no assumption can be assessed")
     if matched:
@@ -202,28 +252,28 @@ def make_context(groups: Sequence[Any] = (), *, alpha: float = 0.05, unit_ids=No
             raise GuardianInputError("a matched design needs two or more groups of equal length")
         keep = np.all([np.isfinite(a) for a in arrays], axis=0)
         if not keep.all():
-            notes.append(f"{int((~keep).sum())} unit(s) with a missing value were removed")
+            missing.append(f"{int((~keep).sum())} unit(s) with a missing value were removed")
             arrays = [a[keep] for a in arrays]
-            if ids is not None:
-                ids = [tuple(u for u, k in zip(group_ids, keep) if k) for group_ids in ids]
     else:
         for i, a in enumerate(arrays):
             keep = np.isfinite(a)
             if not keep.all():
-                notes.append(f"{int((~keep).sum())} missing value(s) were removed from group {i + 1}")
+                missing.append(f"{int((~keep).sum())} missing value(s) were removed from group {i + 1}")
                 arrays[i] = a[keep]
-                if ids is not None:
-                    ids[i] = tuple(u for u, k in zip(ids[i], keep) if k)
     for i, a in enumerate(arrays):
         if a.size < 2:
             raise GuardianInputError(f"group {i + 1} has {a.size} usable observation(s); at least 2 are required")
+    largest = _size_of(*arrays)
+    if largest > MAGNITUDE_LIMITS[1] or 0.0 < largest < MAGNITUDE_LIMITS[0]:
+        raise GuardianInputError("the values are too large or too small in magnitude for double-precision "
+                                 "arithmetic; express them in another unit")
     # No variation anywhere: no test statistic is defined and nothing can be assessed. Refuse, as
     # GuardianCore._require_checkable_data already does for n < 2. (All 5s against all 7s used
     # to return can_proceed = True with a confidence score of 1.0.)
     if matched and len(arrays) == 2:
-        if np.ptp(arrays[0] - arrays[1]) == 0:
+        if _flat(arrays[0] - arrays[1], _size_of(*arrays)):
             raise GuardianInputError("every within-pair difference is identical; there is no variation to test")
-    elif arrays and all(np.ptp(a) == 0 for a in arrays):
+    elif arrays and all(_flat(a) for a in arrays):
         raise GuardianInputError("every group is constant; there is no within-group variation to test")
     tab = None
     if table is not None:
@@ -234,13 +284,18 @@ def make_context(groups: Sequence[Any] = (), *, alpha: float = 0.05, unit_ids=No
                                      "non-negative") from None
         if tab.ndim != 2 or min(tab.shape) < 2 or not np.isfinite(tab).all() or (tab < 0).any():
             raise GuardianInputError("a contingency table must be 2-D, at least 2 x 2, finite and non-negative")
+        if not np.array_equal(tab, np.round(tab)):
+            raise GuardianInputError("a contingency table holds counts; these values are not whole numbers "
+                                     "(percentages and means cannot be tested this way)")
+        if float(tab.max()) > LARGEST_EXACT_COUNT:
+            raise GuardianInputError("a count above 2**53 cannot be held exactly in double precision")
     if not arrays and tab is None:
         raise GuardianInputError("no data to validate")
-    return CheckContext(groups=tuple(arrays), alpha=alpha, policy=policy,
-                        unit_ids=None if ids is None else tuple(ids), matched=matched,
+    return CheckContext(groups=tuple(arrays), alpha=float(alpha), policy=policy,
+                        unit_ids=None if ids is None else tuple(ids), raw=raw, listwise=bool(matched),
+                        missing=tuple(missing), matched=matched,
                         declared_independent=declared_independent, outcome_type=outcome_type,
-                        sequential=sequential, mu0=mu0, table=tab, check_assumptions=bool(check_assumptions),
-                        notes=tuple(notes))
+                        sequential=sequential, mu0=mu0, table=tab, check_assumptions=bool(check_assumptions))
 
 
 def _not_evaluable(assumption: str, diagnostic: str, reason: Reason, message: str, **details) -> CheckOutcome:
@@ -253,7 +308,7 @@ def _normality_guard(x: np.ndarray, policy: SeverityPolicy) -> Optional[Tuple[Re
     1.18, and W = 0.75 with p = 0 for a triplicate that contains one tie."""
     if x.size < policy.min_n_normality:
         return Reason.TOO_FEW_OBSERVATIONS, f"n = {x.size} is below {policy.min_n_normality}"
-    if np.ptp(x) == 0:
+    if _flat(x):
         return Reason.ZERO_VARIANCE, "all values are identical"
     if np.unique(x).size < policy.min_distinct_normality:
         return Reason.HEAVILY_TIED, f"only {np.unique(x).size} distinct values"
@@ -337,12 +392,17 @@ def block_residuals(ctx: CheckContext) -> np.ndarray:
     return y - y.mean(axis=1, keepdims=True) - y.mean(axis=0, keepdims=True) + y.mean()
 
 
+def _no_residual_variation(ctx: CheckContext) -> bool:
+    """The conditions differ by the same amount in every unit. The residuals are computed directly
+    and compared with the size of the data, like every other "no variation" in this file."""
+    return float(np.max(np.abs(block_residuals(ctx)))) <= RELATIVE_TOLERANCE * _size_of(*ctx.groups)
+
+
 def diag_normality_of_block_residuals(ctx: CheckContext) -> CheckOutcome:
     """Repeated-measures ANOVA: normality is assessed on the residuals, not on the raw columns,
     and graded by the number of units."""
     residuals = block_residuals(ctx).ravel()
-    pooled = np.concatenate(ctx.groups)
-    if not float((residuals ** 2).sum()) > 1e-12 * float(((pooled - pooled.mean()) ** 2).sum()):
+    if _no_residual_variation(ctx):
         # Guard the input: Shapiro-Wilk on rounding noise returns a p-value that means nothing.
         return _not_evaluable("normality_of_residuals", "Shapiro-Wilk", Reason.ZERO_VARIANCE,
                               "Normality of the residuals was not assessed: the conditions differ by the same "
@@ -550,7 +610,7 @@ def diag_matching_complete(ctx: CheckContext) -> CheckOutcome:
             return CheckOutcome(assumption, diagnostic, Status.SATISFIED, details={"basis": "declared"},
                                 message="Matching was declared by the user; it was not verified.")
         return CheckOutcome(assumption, diagnostic, Status.SATISFIED, details={"basis": "identifiers"},
-                            message=f"{len(ctx.unit_ids[0])} complete units.")
+                            message=f"{ctx.sizes[0]} complete units.")
     if ctx.unit_ids is None:
         if ctx.declared_independent:
             return CheckOutcome(assumption, diagnostic, Status.VIOLATED, severity="critical",
@@ -633,8 +693,15 @@ def diag_rank_resolution_two_sample(ctx: CheckContext) -> CheckOutcome:
     return _resolution_outcome(min_attainable_p_mann_whitney(n1, n2), ctx.alpha, f"n = {n1} and {n2}")
 
 
+def signed_differences(ctx: CheckContext) -> np.ndarray:
+    """The differences a signed test ranks or counts. One that is zero up to rounding is a tie:
+    (5.9 + 0.1) - 0.1 is not 5.9 in the last bit, and that is not a positive difference."""
+    d = ctx.differences()
+    return np.where(np.abs(d) <= RELATIVE_TOLERANCE * _size_of(*ctx.groups), 0.0, d)
+
+
 def diag_rank_resolution_paired(ctx: CheckContext) -> CheckOutcome:
-    n = int(np.count_nonzero(ctx.differences()))
+    n = int(np.count_nonzero(signed_differences(ctx)))
     return _resolution_outcome(min_attainable_p_signed_rank(n), ctx.alpha, f"{n} non-zero difference(s)")
 
 
@@ -727,16 +794,91 @@ def aggregate_by_unit(ctx: CheckContext) -> CheckContext:
     if ctx.unit_ids is None or not unit_structure(ctx.unit_ids)["aggregation_possible"]:
         raise GuardianInputError("per-unit aggregation applies only to units repeated within a single group")
     groups, ids = [], []
-    for values, units in zip(ctx.groups, ctx.unit_ids):
-        order = list(dict.fromkeys(units))
-        groups.append(np.array([values[np.array([u == k for u in units])].mean() for k in order]))
-        ids.append(tuple(order))
+    for values, units in zip(ctx.as_supplied, ctx.unit_ids):   # identifiers pair with the values as supplied
+        means, kept = [], []
+        for k in dict.fromkeys(units):
+            v = values[np.array([u == k for u in units])]
+            v = v[np.isfinite(v)]
+            if v.size:
+                means.append(float(v.mean()))
+                kept.append(k)
+        groups.append(np.array(means))
+        ids.append(tuple(kept))
     note = f"{sum(ctx.sizes)} observations were averaged to {sum(g.size for g in groups)} per-unit means"
-    return replace(ctx, groups=tuple(groups), unit_ids=tuple(ids), notes=ctx.notes + (note,))
+    return replace(ctx, groups=tuple(groups), raw=tuple(groups), unit_ids=tuple(ids), listwise=False,
+                   notes=ctx.notes + ctx.missing + (note,), missing=())
 
 
 # ---------------------------------------------------------------------------
-# 3. What each design family is defined on
+# 3. Data on which a statistic is not defined
+# ---------------------------------------------------------------------------
+def _undefined_correlation(c: CheckContext) -> Optional[str]:
+    for i, g in enumerate(c.groups):
+        if _flat(g):
+            return f"variable {i + 1} takes a single value in the rows analysed, so the correlation is not defined."
+    return None
+
+
+def _undefined_welch_anova(c: CheckContext) -> Optional[str]:
+    for i, g in enumerate(c.groups):
+        if _flat(g):
+            return (f"group {i + 1} has no variation, and Welch's ANOVA weights every group by the inverse of "
+                    "its variance.")
+    return None
+
+
+def _undefined_paired_t(c: CheckContext) -> Optional[str]:
+    if _flat(c.differences(), _size_of(*c.groups)):
+        return "every within-pair difference is identical; there is no variation to test."
+    return None
+
+
+def _undefined_signed(c: CheckContext) -> Optional[str]:
+    if not np.any(signed_differences(c)):
+        return "every difference is zero; there is nothing to rank or count."
+    return None
+
+
+def _undefined_rm_anova(c: CheckContext) -> Optional[str]:
+    if _no_residual_variation(c):
+        return ("the conditions differ by the same amount in every unit, so there is no residual variation and "
+                "the F statistic is not defined.")
+    return None
+
+
+def _undefined_table(c: CheckContext) -> Optional[str]:
+    if c.table is None:
+        return None   # the input-shape rule reports a missing table
+    for axis, name in ((1, "row"), (0, "column")):
+        empty = np.flatnonzero(c.table.sum(axis=axis) == 0)
+        if empty.size:
+            return (f"{name} {int(empty[0]) + 1} of the table holds no observations, so the expected counts are "
+                    "not defined. Remove the empty category.")
+    return None
+
+
+def _undefined_friedman(c: CheckContext) -> Optional[str]:
+    y = np.column_stack(c.groups)
+    if all(_flat(row) for row in y):
+        return "every unit has the same value under all conditions; there is nothing to rank."
+    return None
+
+
+# The rules by the names the registry uses (procedures.UNDEFINED_RULES).
+NOT_DEFINED_WHEN: Dict[str, Callable[[CheckContext], Optional[str]]] = {
+    "variable_without_variation": _undefined_correlation,
+    "group_without_variation": _undefined_welch_anova,
+    "identical_differences": _undefined_paired_t,
+    "no_nonzero_difference": _undefined_signed,
+    "no_residual_variation": _undefined_rm_anova,
+    "empty_row_or_column": _undefined_table,
+    "units_without_variation": _undefined_friedman,
+}
+assert set(NOT_DEFINED_WHEN) == UNDEFINED_RULES
+
+
+# ---------------------------------------------------------------------------
+# 4. What each design family is defined on
 # ---------------------------------------------------------------------------
 def _equal_length(c: CheckContext, at_least: int) -> bool:
     return len(c.groups) >= at_least and len(set(c.sizes)) == 1
@@ -758,13 +900,23 @@ INPUT_SHAPE: Dict[str, Tuple[Callable[[CheckContext], bool], str]] = {
 
 
 def _input_problem(spec: ProcedureSpec, ctx: CheckContext) -> Optional[str]:
+    """`ctx` has been through _prepare. Columns that share rows are judged by their lengths as
+    supplied: removing missing values column by column can make two columns of different length
+    equal, and their rows would then no longer be the rows of the table."""
     fits, needs = INPUT_SHAPE[spec.family]
-    if fits(ctx):
-        return None
-    sizes = ", ".join(str(n) for n in ctx.sizes)
-    given = (f"{len(ctx.groups)} group(s) of observations (n = {sizes})" if ctx.groups else
-             "a contingency table and no observations" if ctx.table is not None else "no data")
-    return f"This test needs {needs}. It was given {given}."
+    view = ctx
+    if spec.family in ROW_ALIGNED and not ctx.listwise and len(ctx.as_supplied) >= 2:
+        view = replace(ctx, groups=tuple(ctx.as_supplied))
+    if not fits(view):
+        sizes = ", ".join(str(n) for n in view.sizes)
+        given = (f"{len(view.groups)} group(s) of observations (n = {sizes})" if view.groups else
+                 "a contingency table and no observations" if view.table is not None else "no data")
+        return f"This test needs {needs}. It was given {given}."
+    need = MIN_COMPLETE_ROWS.get(spec.family, 2)
+    if spec.family in ROW_ALIGNED and len(ctx.groups) >= 2 and min(ctx.sizes) < need:
+        left = ("remained after the rows with a missing value were removed" if ctx.missing else "were supplied")
+        return f"This test needs at least {need} complete rows. {min(ctx.sizes)} {left}."
+    return None
 
 
 # The sentence for each family is the registry's (procedures.FAMILIES); the two are one text.
@@ -780,12 +932,20 @@ def ruleset_hash(registry: Mapping[str, ProcedureSpec] = REGISTRY, policy: Sever
             for s in sorted(registry.values(), key=lambda s: s.key)},
         "two_condition_form": dict(sorted(TWO_CONDITION_FORM.items())),
         "one_sample_form": dict(sorted(ONE_SAMPLE_FORM.items())),
+        # Rules that are not assumptions: where a statistic is not defined, how many complete rows
+        # a test needs, and what counts as no variation.
+        "undefined": {s.key: NOT_DEFINED_WHEN[s.undefined].__name__
+                      for s in sorted(registry.values(), key=lambda s: s.key) if s.undefined is not None},
+        "min_complete_rows": dict(sorted(MIN_COMPLETE_ROWS.items())),
+        "relative_tolerance": RELATIVE_TOLERANCE,
+        "magnitude_limits": list(MAGNITUDE_LIMITS),
+        "smallest_spread": SMALLEST_SPREAD,
     }
     return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()[:12]
 
 
 # ---------------------------------------------------------------------------
-# 4. Router
+# 5. Router
 # ---------------------------------------------------------------------------
 @dataclass(frozen=True)
 class TraceStep:
@@ -969,27 +1129,49 @@ def _action(a: AssumptionSpec, o: CheckOutcome, policy: SeverityPolicy) -> str:
     return "unverified" if a.on_violation == "warn" else "stop"
 
 
+def _rows_together(ctx: CheckContext, arrays: Sequence[np.ndarray], ids, removed: str) -> CheckContext:
+    """The view for columns that share rows: a row with a missing value in any column is removed
+    from every column. Removing them column by column and pairing what is left pairs values from
+    different rows: one missing value in each of two columns turned r = 0.96 into r = 0.48."""
+    keep = np.all([np.isfinite(a) for a in arrays], axis=0)
+    gone = int((~keep).sum())
+    return replace(ctx, groups=tuple(a[keep] for a in arrays), raw=tuple(arrays), unit_ids=ids, listwise=True,
+                   missing=(removed.format(n=gone),) if gone else ())
+
+
 def _as_blocked(ctx: CheckContext) -> CheckContext:
-    """Re-align every group to the unit order of the first (identifiers form complete blocks)."""
+    """Align every group to the unit order of the first (identifiers form complete blocks), on the
+    values as supplied, then keep the units that are complete."""
     if ctx.matched:
         return ctx
-    first = ctx.unit_ids[0]
-    groups = [ctx.groups[0]]
-    for values, ids in zip(ctx.groups[1:], ctx.unit_ids[1:]):
+    supplied, first = ctx.as_supplied, ctx.unit_ids[0]
+    arrays = [supplied[0]]
+    for values, ids in zip(supplied[1:], ctx.unit_ids[1:]):
         position = {u: i for i, u in enumerate(ids)}
-        groups.append(values[np.array([position[u] for u in first])])
-    return replace(ctx, groups=tuple(groups), unit_ids=tuple(first for _ in ctx.groups), matched=True,
-                   declared_independent=False)
+        arrays.append(values[np.array([position[u] for u in first])])
+    return _rows_together(replace(ctx, matched=True, declared_independent=False), arrays,
+                          tuple(first for _ in supplied), "{n} unit(s) with a missing value were removed")
 
 
 def _prepare(spec: ProcedureSpec, ctx: CheckContext) -> CheckContext:
-    """A matched procedure asked for directly, with identifiers that form complete blocks: the rows
-    are aligned by identifier. Not when the rows were also declared independent; that is a
-    contradiction, and diag_matching_complete reports it."""
-    if (spec.family in MATCHED_FAMILIES and not ctx.matched and not ctx.declared_independent
-            and ctx.unit_ids is not None and len(ctx.groups) >= 2
-            and unit_structure(ctx.unit_ids)["complete_blocks"]):
-        return _as_blocked(ctx)
+    """The view of the data this procedure analyses.
+
+    Independent groups: as cleaned by make_context, group by group. Columns that share rows are
+    cleaned row by row. A matched procedure asked for with identifiers that form complete blocks
+    has its rows aligned by identifier first; not when the rows were also declared independent,
+    which is a contradiction that diag_matching_complete reports.
+    """
+    supplied = ctx.as_supplied
+    if ctx.listwise or len(supplied) < 2:
+        return ctx
+    if spec.family in MATCHED_FAMILIES:
+        if (not ctx.declared_independent and ctx.unit_ids is not None
+                and unit_structure(ctx.unit_ids)["complete_blocks"]):
+            return _as_blocked(ctx)
+        return ctx
+    if spec.family in ("correlation", "regression") and len({a.size for a in supplied}) == 1:
+        return _rows_together(ctx, list(supplied), ctx.unit_ids,
+                              "{n} row(s) with a missing value in any variable were removed")
     return ctx
 
 
@@ -1048,7 +1230,7 @@ def route(requested: str, ctx: CheckContext, *, registry: Mapping[str, Procedure
     it is named, and the exact test is probed before it replaces an approximation.
     """
     origin = resolve(requested, registry)
-    current, seen, trace, caveats = origin, list(_seen), [], list(ctx.notes)
+    current, seen, trace, caveats = origin, list(_seen), [], []
     rules = ruleset_hash(registry, ctx.policy)
 
     def decision(selected, status, estimand, not_assessed=(), recommendations=(), critical=()):
@@ -1082,6 +1264,9 @@ def route(requested: str, ctx: CheckContext, *, registry: Mapping[str, Procedure
         spec = registry[current]
         seen.append(current)
         _require_bound(spec, diagnostics)
+        ctx = _prepare(spec, ctx)   # the rows this procedure analyses; missing values removed to fit it
+        if not trace:
+            caveats.extend(ctx.notes + ctx.missing)
         problem = _input_problem(spec, ctx)
         if problem is not None:   # nothing was assessed, so nothing is reported as assessed
             # The wrong number of groups for this test. The form for the number that was given is
@@ -1095,7 +1280,6 @@ def route(requested: str, ctx: CheckContext, *, registry: Mapping[str, Procedure
             trace.append(TraceStep(current, (), (), "stopped", problem))
             caveats.append(f"{spec.label} does not run: {problem}")
             return decision(None, "blocked", None, recommendations=recommendations)
-        ctx = _prepare(spec, ctx)
         # The design gate. What was declared is settled first, in the order listed: the unit of
         # analysis, then the outcome type. Until it is, no diagnostic is computed from the data.
         # A check on rows whose pairing or independence nobody has stated says nothing, and an
@@ -1113,6 +1297,14 @@ def route(requested: str, ctx: CheckContext, *, registry: Mapping[str, Procedure
             actions_so_far.append(act)
             if act == "stop":
                 return stopped(spec, tuple(outcomes_so_far), tuple(actions_so_far), a, o)
+        # The design is settled. Can the statistic be computed on these data at all? If not, the
+        # test stops here with the reason, and no check is reported for a test that cannot run.
+        # (Left to the executor, such a test was selected or named first and refused afterwards.)
+        reason = NOT_DEFINED_WHEN[spec.undefined](ctx) if spec.undefined is not None else None
+        if reason is not None:
+            trace.append(TraceStep(current, tuple(outcomes_so_far), tuple(actions_so_far), "stopped", reason))
+            caveats.append(f"{spec.label} does not run: {reason}")
+            return decision(None, "blocked", None)
         for a in spec.assumptions[len(assessed):]:
             if _probe and a.on_violation not in ("stop", "reroute"):
                 continue   # it cannot stop the test, so a probe does not compute it

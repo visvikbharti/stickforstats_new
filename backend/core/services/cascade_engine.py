@@ -12,6 +12,7 @@ that remains. The test that runs is the test that was requested; a request that 
 declared design is stopped, and the decision names the test that fits.
 """
 
+import functools
 import math
 import warnings
 
@@ -87,6 +88,19 @@ def welch_anova(groups: Sequence[np.ndarray]) -> Tuple[float, float, float]:
     return float(f), float(stats.f.sf(f, k - 1, df2)), float(df2)
 
 
+def one_way_anova(groups: Sequence[np.ndarray]) -> Tuple[float, float, float]:
+    """The classic F test, with the within-group sum of squares computed from the deviations
+    inside each group. scipy.stats.f_oneway takes it as total minus between, which cancels when
+    groups far apart have very little spread: for one tight group near 1e6 between two constant
+    groups scipy 1.17.1 returns F = -2.5e16 and no p-value. On ordinary data the two agree."""
+    k, n = len(groups), sum(g.size for g in groups)
+    grand = float(np.concatenate(groups).mean())
+    between = sum(g.size * (float(g.mean()) - grand) ** 2 for g in groups)
+    within = sum(float(((g - g.mean()) ** 2).sum()) for g in groups)
+    f = (between / (k - 1)) / (within / (n - k))
+    return float(f), float(stats.f.sf(f, k - 1, n - k)), float(n - k)
+
+
 def rm_anova_greenhouse_geisser(groups: Sequence[np.ndarray]) -> Dict[str, float]:
     """One-way repeated-measures ANOVA; the Greenhouse-Geisser correction is always applied.
 
@@ -96,12 +110,11 @@ def rm_anova_greenhouse_geisser(groups: Sequence[np.ndarray]) -> Dict[str, float
     y = np.column_stack(groups)
     n, k = y.shape
     grand = y.mean()
-    ss_total = ((y - grand) ** 2).sum()
+    residual = y - y.mean(axis=1, keepdims=True) - y.mean(axis=0, keepdims=True) + grand
     ss_conditions = n * ((y.mean(axis=0) - grand) ** 2).sum()
-    ss_units = k * ((y.mean(axis=1) - grand) ** 2).sum()
-    ss_error = ss_total - ss_conditions - ss_units
+    ss_error = (residual ** 2).sum()   # from the residuals; total minus the rest cancels on tight data
     df1, df2 = k - 1, (k - 1) * (n - 1)
-    if df2 < 1 or not ss_error > 1e-12 * ss_total:
+    if df2 < 1 or float(np.max(np.abs(residual))) <= router.RELATIVE_TOLERANCE * float(np.max(np.abs(y))):
         raise GuardianExecutionError("repeated-measures ANOVA is not defined here: there is no residual "
                                      "variation between units once the condition means are removed")
     f = (ss_conditions / df1) / (ss_error / df2)
@@ -166,6 +179,7 @@ class AutonomousCascadeEngine:
         outcome_type: Optional[str] = None,
         sequential: bool = False,
         check_assumptions: bool = True,
+        mu0: float = 0.0,
     ) -> CascadeResult:
         """
         Decide whether the requested test runs, and run it.
@@ -183,6 +197,7 @@ class AutonomousCascadeEngine:
             outcome_type: declared: "continuous", "ordinal", "count" or "binary"
             sequential: declared: the rows are in time or sequence order
             check_assumptions: False skips the distributional checks only
+            mu0: the null value of a test on one column (0 unless given)
 
         Returns:
             CascadeResult. `result` is None when the request was stopped; `guardian_report` then
@@ -208,7 +223,7 @@ class AutonomousCascadeEngine:
         ctx = router.make_context(
             groups, alpha=alpha, unit_ids=unit_ids, matched=matched, declared_independent=declared_independent,
             outcome_type=outcome_type, sequential=sequential, table=table, check_assumptions=check_assumptions,
-            policy=self.policy,
+            mu0=mu0, policy=self.policy,
         )
         decision = router.route(key, ctx)
         result = self._execute(decision, ctx) if decision.selected is not None else None
@@ -238,9 +253,25 @@ class AutonomousCascadeEngine:
             raise GuardianExecutionError(f"{spec.label} has no executor in this engine")
         run = router._prepare(spec, ctx)
         arrays = [run.table] if spec.family == "contingency" else list(run.groups)
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            result = executor(arrays, ctx.alpha)
+        if decision.selected in ("wilcoxon_signed_rank", "sign_test"):
+            # One column that holds the differences. (5.9 + 0.1) - 0.1 is not 5.9 in the last bit, and
+            # that is a tie, not a positive difference: the router's rule decides, here as in its checks.
+            arrays = [router.signed_differences(run)]
+        elif len(run.groups) == 1 and spec.family == "matched":
+            # A paired t-test on one column: the column holds the differences (minus the null value).
+            arrays = [run.differences()]
+        if decision.selected == "one_sample_t":
+            # Against the null value itself. Subtracting it first would lose the variation of a column
+            # whose values are small next to it.
+            executor = functools.partial(executor, mu0=run.mu0)
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                result = executor(arrays, ctx.alpha)
+        except GuardianExecutionError:
+            raise
+        except Exception as error:   # the last line of defence: one kind of error, with the reason
+            raise GuardianExecutionError(f"{spec.label} could not be computed: {error}") from error
         if result.p_value is None or not math.isfinite(result.p_value):
             raise GuardianExecutionError(f"{spec.label} did not return a finite p-value")
         return result
@@ -458,9 +489,10 @@ class AutonomousCascadeEngine:
             degrees_of_freedom=float(len(arrays[0]) - 1),
         )
 
-    def _exec_one_sample_t(self, arrays: List[np.ndarray], alpha: float) -> TestResult:
-        stat, p = stats.ttest_1samp(arrays[0], 0)
-        d = float(np.mean(arrays[0]) / np.std(arrays[0], ddof=1)) if np.std(arrays[0], ddof=1) > 0 else 0
+    def _exec_one_sample_t(self, arrays: List[np.ndarray], alpha: float, mu0: float = 0.0) -> TestResult:
+        stat, p = stats.ttest_1samp(arrays[0], mu0)
+        spread = np.std(arrays[0], ddof=1)
+        d = float((np.mean(arrays[0]) - mu0) / spread) if spread > 0 else 0
         return TestResult(
             test_name="One-Sample t-test",
             statistic=float(stat),
@@ -578,7 +610,8 @@ class AutonomousCascadeEngine:
         )
 
     def _exec_anova(self, arrays: List[np.ndarray], alpha: float) -> TestResult:
-        stat, p = stats.f_oneway(*arrays)
+        # Not scipy.stats.f_oneway: see one_way_anova().
+        stat, p, _df_within = one_way_anova(arrays)
         # Eta-squared
         grand_mean = np.mean(np.concatenate(arrays))
         ss_between = sum(len(a) * (np.mean(a) - grand_mean) ** 2 for a in arrays)

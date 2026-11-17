@@ -583,7 +583,8 @@ class ContextTest(SimpleTestCase):
             R.make_context(())
         ctx = R.make_context([np.append(a, np.nan), b])
         self.assertEqual(ctx.sizes, (12, 12))
-        self.assertEqual(ctx.notes, ("1 missing value(s) were removed from group 1",))
+        self.assertEqual(ctx.missing, ("1 missing value(s) were removed from group 1",))
+        self.assertEqual([r.size for r in ctx.as_supplied], [13, 12])
 
     def test_input_that_cannot_be_read_is_refused_not_converted(self):
         a, b = _scores(12), _scores(12, 0.4, 3)
@@ -627,7 +628,9 @@ class ContextTest(SimpleTestCase):
         a[3] = np.nan
         ctx = R.make_context([a, b], matched=True, unit_ids=[_ids(12), _ids(12)])
         self.assertEqual(ctx.sizes, (11, 11))
-        self.assertNotIn("u3", ctx.unit_ids[1])
+        self.assertEqual(ctx.missing, ("1 unit(s) with a missing value were removed",))
+        # the identifiers stay as supplied: the design is read from them, and a missing value does not change it
+        self.assertEqual(ctx.unit_ids[1], tuple(_ids(12)))
 
     def test_rows_are_aligned_by_identifier_for_a_matched_test(self):
         a, b = _scores(12), _scores(12, 0.4, 3)

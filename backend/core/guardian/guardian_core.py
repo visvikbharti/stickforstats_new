@@ -39,7 +39,9 @@ def _normality_guard(values) -> Optional[Tuple[Reason, str]]:
     x = np.asarray(values, dtype=float).ravel()
     if x.size < MIN_N_NORMALITY:
         return Reason.TOO_FEW_OBSERVATIONS, f"n = {x.size} is below {MIN_N_NORMALITY}"
-    if np.ptp(x) == 0:
+    from .router import _flat      # one rule for "no variation": a tolerance, never an exact zero
+
+    if _flat(x):
         return Reason.ZERO_VARIANCE, "all values are identical"
     distinct = int(np.unique(x).size)
     if distinct < MIN_DISTINCT_NORMALITY:
@@ -716,7 +718,9 @@ class GuardianCore:
         except (TypeError, ValueError):
             return
         finite = [a[np.isfinite(a)] for a in numeric]
-        if all(a.size > 0 and np.ptp(a) == 0 for a in finite):
+        from .router import _flat      # one rule for "no variation": a tolerance, never an exact zero
+
+        if all(a.size > 0 and _flat(a) for a in finite):
             every = "every group is constant" if len(finite) > 1 else "every value is the same"
             raise GuardianInputError(
                 f"Guardian cannot validate {what}: {every}, so there is no variation to "
@@ -851,7 +855,12 @@ class GuardianCore:
         if design == "paired" and len(data_arrays) >= 2:
             n = min(len(data_arrays[0]), len(data_arrays[1]))
             analysis_arrays = [np.asarray(data_arrays[0][:n]) - np.asarray(data_arrays[1][:n])]
-            if np.ptp(np.asarray(analysis_arrays[0], dtype=float)) == 0:
+            from .router import _flat, _size_of
+
+            # Judged against the size of the two columns: differences that are rounding noise around
+            # a constant shift are identical too (10.1 - 0.1 and 20.1 - 10.1 differ in the last bit).
+            columns = [np.asarray(a[:n], dtype=float) for a in data_arrays[:2]]
+            if _flat(np.asarray(analysis_arrays[0], dtype=float), _size_of(*columns)):
                 raise GuardianInputError(
                     "Guardian cannot validate data: every within-pair difference is identical, "
                     "so there is no variation to test. No report is produced."
