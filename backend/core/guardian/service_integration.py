@@ -140,6 +140,10 @@ class GuardianServiceWrapper:
             "confidence_score": report.confidence_score,
             "visual_evidence": report.visual_evidence,
             "effect_size_report": report.effect_size_report,
+            # Without these a score of None arrives with no word on which check could not be made.
+            "not_evaluable": report.not_evaluable,
+            "information": report.information,
+            "procedure": report.procedure,
         }
 
     def _violation_to_dict(self, violation: AssumptionViolation) -> Dict[str, Any]:
@@ -239,38 +243,21 @@ class GuardianIntegratedService:
         return self._wrapper._report_to_dict(report)
 
 
-# Test type mapping for common statistical tests
-# Maps user-friendly names to Guardian test_requirements keys
+# The one name this layer accepts that the engine does not. Every other name is resolved by the
+# engine itself, against the registry (procedures.py); until v1.3.0 a second table here sent
+# "welch_t", "paired_t" and "one_sample_t" to one shared t-test list, "spearman_correlation" to
+# Pearson's and "wilcoxon_signed_rank" to Mann-Whitney's.
+#
+# Known limit, unchanged from v1.2.0: a logistic regression is checked against the list of the
+# linear regression, which does not describe it.
 TEST_TYPE_ALIASES = {
-    # T-tests
-    "one_sample_t": "t_test",
-    "independent_t": "t_test",
-    "paired_t": "t_test",
-    "welch_t": "t_test",
-    # ANOVA
-    "one_way_anova": "anova",
-    "two_way_anova": "anova",
-    "repeated_measures_anova": "anova",
-    # Correlation
-    "pearson_correlation": "pearson",
-    "spearman_correlation": "pearson",  # Uses similar assumptions but less strict
-    # Regression
-    "linear_regression": "regression",
-    "multiple_regression": "regression",
     "logistic_regression": "regression",
-    # Non-parametric
-    "mann_whitney_u": "mann_whitney",
-    "wilcoxon_signed_rank": "mann_whitney",
-    "kruskal_wallis_h": "kruskal_wallis",
-    # Chi-square
-    "chi_square_independence": "chi_square",
-    "chi_square_goodness_of_fit": "chi_square",
 }
 
 
 def resolve_test_type(test_type: str) -> str:
     """
-    Resolve user-friendly test type to Guardian test_requirements key.
+    Normalise a test type for Guardian. The engine resolves the name.
 
     Args:
         test_type: User-provided test type name

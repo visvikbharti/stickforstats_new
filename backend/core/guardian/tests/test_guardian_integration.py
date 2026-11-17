@@ -189,12 +189,17 @@ class TestResolveTestType(TestCase):
     """Test test type resolution functionality."""
 
     def test_resolve_known_aliases(self):
-        """Verify known aliases resolve correctly."""
-        # Test aliases that ARE in TEST_TYPE_ALIASES
-        self.assertEqual(resolve_test_type("independent_t"), "t_test")
-        self.assertEqual(resolve_test_type("one_sample_t"), "t_test")
-        self.assertEqual(resolve_test_type("paired_t"), "t_test")
-        self.assertEqual(resolve_test_type("one_way_anova"), "anova")
+        """A name the engine knows is passed on as it is; the engine resolves it.
+
+        Until v1.3.0 a table in this layer collapsed the three t-tests to "t_test", which
+        lost the design: a paired t-test was then checked as two independent groups.
+        """
+        self.assertEqual(resolve_test_type("independent_t"), "independent_t")
+        self.assertEqual(resolve_test_type("one_sample_t"), "one_sample_t")
+        self.assertEqual(resolve_test_type("paired_t"), "paired_t")
+        self.assertEqual(resolve_test_type("one_way_anova"), "one_way_anova")
+        # the one name this layer still maps itself
+        self.assertEqual(resolve_test_type("logistic_regression"), "regression")
 
     def test_resolve_normalizes_hyphens_and_spaces(self):
         """Verify hyphens and spaces are normalized to underscores."""

@@ -125,6 +125,7 @@ class GuardianCheckView(APIView):
             "visual_evidence": report.visual_evidence,
             "information": report.information,
             "not_evaluable": report.not_evaluable,
+            "procedure": report.procedure,
             "guardian_status": self._get_status_message(report),
         }
 
@@ -260,22 +261,34 @@ class GuardianTestRequirementsView(APIView):
 
             requirements = guardian.test_requirements.get(canonical)
             if requirements is None:
-                # A canonical contingency-table test: its assumptions are
-                # evaluated by a dedicated path rather than the registry, so
-                # report them rather than claiming the test is unknown.
-                if canonical in guardian._CONTINGENCY_TESTS:
-                    requirements = ["expected_frequencies", "independence"]
-                else:
-                    return Response(
-                        {"error": f"Unknown test type: {test_type}"},
-                        status=status.HTTP_404_NOT_FOUND,
-                    )
+                return Response(
+                    {"error": f"Unknown test type: {test_type}"},
+                    status=status.HTTP_404_NOT_FOUND,
+                )
+
+            # What the registry says beyond the list of checks: the test named when a check
+            # fails, the assumptions for which no check exists, and what is reported as
+            # information only. For the two collapsed names this is the default design.
+            from . import procedures
+
+            procedure = canonical
+            if canonical in procedures.COLLAPSED:
+                default = "independent" if canonical == "t_test" else "between"
+                procedure = procedures.COLLAPSED[canonical][default]
+            alternatives = {
+                name: procedures.alternative(procedure, name)
+                for name in requirements
+                if procedures.alternative(procedure, name)
+            }
 
             return Response(
                 {
                     "test_type": test_type,
                     "canonical_test_type": canonical,
                     "requirements": requirements,
+                    "alternatives": alternatives,
+                    "not_assessed": procedures.without_diagnostic(procedure),
+                    "information": procedures.informational(procedure),
                     "description": self._get_test_description(canonical),
                 },
                 status=status.HTTP_200_OK,
@@ -301,7 +314,13 @@ class GuardianTestRequirementsView(APIView):
             "mann_whitney": "Non-parametric alternative to t-test",
             "kruskal_wallis": "Non-parametric alternative to ANOVA",
         }
-        return descriptions.get(test_type, "Statistical test")
+        if test_type in descriptions:
+            return descriptions[test_type]
+        from . import procedures
+
+        if procedures.is_procedure(test_type):
+            return procedures.REGISTRY[test_type].label
+        return "Statistical test"
 
 
 class GuardianHealthCheckView(APIView):

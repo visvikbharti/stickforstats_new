@@ -149,9 +149,10 @@ class EmptyAndSingletonInputFailsLoudly(SimpleTestCase):
         )
         self.assertTrue(report.can_proceed)
         self.assertEqual(report.violations, [])
+        # The order is the registry's: the unit of analysis first.
         self.assertEqual(
             report.assumptions_checked,
-            ["normality", "variance_homogeneity", "independence", "outliers"],
+            ["independence", "normality", "variance_homogeneity", "outliers"],
         )
 
 
@@ -209,10 +210,10 @@ class UnknownTestTypeFailsLoudly(SimpleTestCase):
             report = self.guardian.check(
                 test_type=test_type, data=self.data
             )
-            # canonicalised to "pearson", so it gets pearson's requirements
+            # resolved to "pearson", so it gets Pearson's own checks
             self.assertEqual(
                 report.assumptions_checked,
-                ["normality", "linearity", "outliers"],
+                ["independence", "normality", "linearity", "outliers"],
                 msg=f"test_type={test_type!r}",
             )
             # the report still echoes what the caller asked for
@@ -225,12 +226,18 @@ class UnknownTestTypeFailsLoudly(SimpleTestCase):
             self.assertIn("normality", tested)
 
     def test_welch_t_is_a_t_test_not_an_unknown_test(self):
-        """The cascade engine and the frontend both send "welch_t"."""
+        """The cascade engine and the frontend both send "welch_t".
+
+        It is checked as what it is. Equal variances is not an assumption of Welch's
+        test, so that check is reported as information and is not in the list.
+        """
         report = self.guardian.check(test_type="welch_t", data=self.data)
+        self.assertEqual(report.procedure, "welch_t")
         self.assertEqual(
             report.assumptions_checked,
-            ["normality", "variance_homogeneity", "independence", "outliers"],
+            ["independence", "normality", "outliers"],
         )
+        self.assertEqual([i["assumption"] for i in report.information], ["variance_homogeneity"])
 
     def test_design_naming_aliases_keep_their_design(self):
         """"paired_t" must not be validated as an independent-samples test."""

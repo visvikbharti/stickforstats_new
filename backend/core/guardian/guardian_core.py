@@ -16,6 +16,7 @@ import warnings
 # Import visualization and effect size modules
 from .visualization_generator import VisualizationGenerator
 from .outcomes import Reason, Status, CheckOutcome, outcome_from_legacy
+from . import procedures
 from .p_values import p_clause
 from .effect_size_calculator import EffectSizeCalculator
 
@@ -237,6 +238,8 @@ class GuardianReport:
     # Checks that apply to this analysis but could not be computed on these data (a non-finite
     # p-value or statistic). Never counted as satisfied, never as a violation.
     not_evaluable: List[Dict[str, Any]] = field(default_factory=list)
+    # The procedure whose assumptions were checked: a key of core/guardian/procedures.py.
+    procedure: Optional[str] = None
 
 
 class ContextualSeverityAdjuster:
@@ -428,62 +431,16 @@ class GuardianCore:
             "similar_shapes": SimilarShapesValidator(),
         }
 
-        # Test requirements mapping
-        # Each test type maps to its required assumptions for Guardian validation
+        # Which checks run for which test. Read from the registry (procedures.py), where each
+        # procedure owns its assumptions; until v1.3.0 this was a table written here by hand,
+        # and three other tables had to agree with it. The two collapsed names the interface
+        # sends are listed under their default design.
         self.test_requirements = {
-            # Parametric tests
-            "t_test": ["normality", "variance_homogeneity", "independence", "outliers"],
-            # ANOVA's F-test is at least as outlier-sensitive as the t-test (a
-            # single extreme value inflates a group mean and the between-group
-            # sum of squares), so it checks outliers on the same footing.
-            "anova": ["normality", "variance_homogeneity", "independence", "outliers"],
-            "pearson": ["normality", "linearity", "outliers"],
-            "regression": ["normality", "independence", "homoscedasticity", "linearity"],
-            # Non-parametric tests
-            "chi_square": ["expected_frequencies", "independence"],
-            "mann_whitney": ["independence", "similar_shapes"],
-            "kruskal_wallis": ["independence", "similar_shapes"],
-            # Mixed Models (NEW)
-            # Reference: Snijders & Bosker (2012), Hox (2010)
-            "mixed_model": ["normality", "independence", "homoscedasticity"],
-            "lmm": ["normality", "independence", "homoscedasticity"],  # Linear Mixed Model
-            "hlm": ["normality", "independence", "homoscedasticity"],  # Hierarchical Linear Model
-            "multilevel": ["normality", "independence", "homoscedasticity"],
-            # Causal Inference (NEW)
-            # Reference: Angrist & Pischke (2009), Imbens & Rubin (2015)
-            "difference_in_differences": ["independence"],  # Parallel trends checked separately
-            "did": ["independence"],  # Alias
-            "propensity_score": ["independence"],  # Overlap checked in matching
-            "psm": ["independence"],  # Alias for propensity score matching
-            "mediation": ["normality", "independence", "linearity"],
-            "iv": ["independence"],  # Instrumental variables
-            # Bayesian tests
-            "bayesian_t_test": ["normality", "independence"],
-            "bayesian_anova": ["normality", "independence"],
-            "bayesian_correlation": ["independence"],
-            # Survival analysis
-            "survival": ["independence"],
-            "cox_regression": ["independence"],
-            # Factor analysis
-            "factor_analysis": ["normality", "sample_size"],
-            "pca": ["sample_size"],
-            # MANOVA is listed with the UNIVARIATE assumptions only, and that
-            # limit is deliberate and must be stated wherever the report is
-            # shown. Guardian evaluates normality, equality of variance,
-            # independence and outliers on the response values it is given. It
-            # does NOT evaluate the two assumptions specific to the
-            # multivariate case -- multivariate normality of the response
-            # vector, and equality of the group covariance matrices (Box's M) --
-            # because no validator implements either.
-            #
-            # This entry exists because the alternative was worse, not because
-            # the coverage is complete: before it, 'manova' was absent from this
-            # table, so the MANOVA screen received a report with zero checks and
-            # confidence 1.0 and rendered a green all-clear having verified
-            # nothing whatsoever. A genuine partial check that says what it
-            # covered beats a total absence of checking that looks complete.
-            "manova": ["normality", "variance_homogeneity", "independence", "outliers"],
+            key: procedures.requirements(key)
+            for key in list(procedures.REGISTRY) + list(procedures.UNREGISTERED)
         }
+        self.test_requirements["t_test"] = procedures.requirements(procedures.COLLAPSED["t_test"]["independent"])
+        self.test_requirements["anova"] = procedures.requirements(procedures.COLLAPSED["anova"]["between"])
 
         # Initialize visualization and effect size calculators
         self.viz_generator = VisualizationGenerator()
@@ -498,8 +455,9 @@ class GuardianCore:
     # because a dedicated code path evaluates them instead of the generic
     # validator loop. ``expected_frequencies`` is computed inside
     # ``_check_contingency``, which builds its own report from the observed
-    # table rather than from ``analysis_arrays``.
-    _SPECIALLY_DISPATCHED_REQUIREMENTS = frozenset({"expected_frequencies"})
+    # table rather than from ``analysis_arrays``; so is ``table_is_2x2``, the
+    # condition of Fisher's exact test.
+    _SPECIALLY_DISPATCHED_REQUIREMENTS = frozenset({"expected_frequencies", "table_is_2x2"})
 
     def _assert_every_requirement_is_implemented(self) -> None:
         """Fail at construction if a declared assumption has no implementation.
@@ -548,28 +506,20 @@ class GuardianCore:
     # ------------------------------------------------------------------
     # test_type canonicalisation
     # ------------------------------------------------------------------
-    # Synonyms for the canonical keys of ``test_requirements`` (and of
-    # ``_CONTINGENCY_TESTS``). These are pure ROUTING entries: every alias maps
-    # to a test whose assumption set is the same one a statistician would apply
-    # to the alias. No alias invents a new requirement list.
+    # Names callers use that the registry (procedures.py) does not list itself. Each resolves
+    # to a procedure of the registry, to one of the two collapsed names the interface sends
+    # ("t_test", "anova"), or to a test type the registry does not hold yet. No name borrows
+    # another procedure's assumptions: until v1.3.0 "welch_t" resolved to the list of Student's
+    # t-test, "spearman" and "kendall" to Pearson's, "fisher_exact" to the chi-square
+    # approximation's, and "wilcoxon_signed_rank" to Mann-Whitney's.
     #
-    # Deliberately absent: strings with no defensible canonical equivalent in
-    # ``test_requirements`` (e.g. "variance_test", "logistic_regression"). They
-    # raise UnknownTestTypeError rather than being silently routed to a
-    # requirement list that does not describe them.
+    # Deliberately absent: strings with no defensible equivalent (e.g. "variance_test",
+    # "logistic_regression"). They raise UnknownTestTypeError rather than being routed to a
+    # list that does not describe them.
     #
-    # "manova" is NOT in that category and must not be listed here: it is a
-    # canonical key of ``test_requirements`` in its own right (see the entry and
-    # its caveat block above), so it resolves rather than raising. An earlier
-    # version of this comment claimed the opposite, which was a false statement
-    # about assumption coverage sitting in the archived source. The concern that
-    # comment raised is real and is handled at the entry itself: MANOVA's
-    # multivariate assumptions -- multivariate normality and Box's M -- are not
-    # implemented, so the entry declares only the univariate checks and every
-    # surface that renders the report says so explicitly.
+    # "wilcoxon" alone is read as the rank-sum test, as in v1.2.0.
     _TEST_TYPE_ALIASES = {
-        # --- t-tests (all reduce to the same assumption set; `design`
-        #     distinguishes one-sample / paired / independent downstream) ---
+        # --- t-tests. The bare names take their design from the request or from the data ---
         "t": "t_test",
         "ttest": "t_test",
         "t_tests": "t_test",
@@ -577,143 +527,74 @@ class GuardianCore:
         "student_t": "t_test",
         "student_t_test": "t_test",
         "students_t_test": "t_test",
-        "one_sample": "t_test",
-        "one_sample_t": "t_test",
-        "one_sample_t_test": "t_test",
-        "one_sample_ttest": "t_test",
-        "paired": "t_test",
-        "paired_t": "t_test",
-        "paired_t_test": "t_test",
-        "paired_ttest": "t_test",
-        "paired_samples_t_test": "t_test",
-        "two_sample": "t_test",
-        "two_sample_t": "t_test",
-        "two_sample_t_test": "t_test",
-        "independent": "t_test",
-        "independent_t": "t_test",
-        "independent_t_test": "t_test",
-        "independent_samples_t_test": "t_test",
-        # Welch's t-test is a t-test: the frontend and the cascade engine both
-        # send "welch_t", and it previously matched nothing at all.
-        "welch": "t_test",
-        "welch_t": "t_test",
-        "welch_t_test": "t_test",
-        "welchs_t_test": "t_test",
+        "one_sample": "one_sample_t",
+        "one_sample_t_test": "one_sample_t",
+        "one_sample_ttest": "one_sample_t",
+        "paired": "paired_t",
+        "paired_t_test": "paired_t",
+        "paired_ttest": "paired_t",
+        "paired_samples_t_test": "paired_t",
+        "two_sample": "independent_t",
+        "two_sample_t": "independent_t",
+        "two_sample_t_test": "independent_t",
+        "independent": "independent_t",
+        "independent_t_test": "independent_t",
+        "independent_samples_t_test": "independent_t",
+        "welchs_t_test": "welch_t",
         # --- ANOVA ---
-        "one_way": "anova",
-        "one_way_anova": "anova",
-        "oneway_anova": "anova",
-        "anova_one_way": "anova",
-        "two_way": "anova",
-        "two_way_anova": "anova",
-        "twoway_anova": "anova",
-        "factorial_anova": "anova",
-        "repeated_measures": "anova",
-        "repeated_measures_anova": "anova",
-        "rm_anova": "anova",
+        "one_way": "one_way_anova",
+        "oneway_anova": "one_way_anova",
+        "anova_one_way": "one_way_anova",
+        "two_way": "two_way_anova",
+        "twoway_anova": "two_way_anova",
+        "factorial_anova": "two_way_anova",
+        "repeated_measures": "repeated_measures_anova",
         # --- correlation ---
-        # "pearson" is the canonical key; these are the names callers actually
-        # use, including the two the audit found returning confidence 1.0.
         "correlation": "pearson",
         "pearson_r": "pearson",
         "pearson_correlation": "pearson",
         "correlation_pearson": "pearson",
-        # Spearman / Kendall are rank correlations: they do not need normality,
-        # but they DO need a monotone (Spearman) association and are outlier
-        # sensitive through the ranks, so the same checked set is reported and
-        # the normality result is what tells a user Spearman is preferable.
-        # This mirrors the routing already used by the cascade engine.
-        "spearman": "pearson",
-        "spearman_correlation": "pearson",
-        "spearman_rho": "pearson",
-        "kendall": "pearson",
-        "kendall_tau": "pearson",
-        "kendall_correlation": "pearson",
+        "spearman_correlation": "spearman",
+        "spearman_rho": "spearman",
+        "kendall_tau": "kendall",
+        "kendall_correlation": "kendall",
         # --- regression ---
-        "linear_regression": "regression",
-        "multiple_regression": "regression",
-        "multiple_linear_regression": "regression",
-        "ols": "regression",
-        "ols_regression": "regression",
-        "simple_linear_regression": "regression",
+        "multiple_regression": "linear_regression",
+        "multiple_linear_regression": "linear_regression",
+        "ols": "linear_regression",
+        "ols_regression": "linear_regression",
+        "simple_linear_regression": "linear_regression",
+        "regression": "linear_regression",
         # --- rank-based group comparisons ---
-        "mann_whitney_u": "mann_whitney",
-        "mannwhitney": "mann_whitney",
-        "mann_whitney_wilcoxon": "mann_whitney",
-        "wilcoxon": "mann_whitney",
-        "wilcoxon_rank_sum": "mann_whitney",
-        "wilcoxon_signed_rank": "mann_whitney",
+        "mannwhitney": "mann_whitney_u",
+        "mann_whitney_wilcoxon": "mann_whitney_u",
+        "wilcoxon": "mann_whitney_u",
         "kruskal": "kruskal_wallis",
         "kruskalwallis": "kruskal_wallis",
         "kruskal_wallis_h": "kruskal_wallis",
-        # --- contingency-table tests (handled by _check_contingency) ---
-        # All of these canonicalise to "chi_square", which IS a member of
-        # _CONTINGENCY_TESTS, so a declared table still routes to
-        # _check_contingency. Routing them here rather than leaving them as
-        # bare _CONTINGENCY_TESTS members also closes a second silent hole: a
-        # payload with no declared table (e.g. two raw 0/1 vectors sent as
-        # "chi_square_independence") fell through to the numeric path with an
-        # EMPTY requirement list and confidence 1.0.
-        "chi_squared": "chi_square",
-        "chisquare": "chi_square",
-        "chi_square_independence": "chi_square",
-        "chi_square_goodness_of_fit": "chi_square",
-        "chi2": "chi_square",
-        "chi2_contingency": "chi_square",
-        "fisher_exact": "chi_square",
-        "fishers_exact": "chi_square",
-        "fisher_exact_test": "chi_square",
-    }
-
-    # When an alias names the DESIGN as well as the test (e.g. "paired_t",
-    # "repeated_measures"), carry that design through so the collapsed
-    # canonical test_type does not lose it. Only used when the caller did not
-    # pass `design` explicitly -- an explicit argument always wins.
-    _TEST_TYPE_IMPLIED_DESIGN = {
-        "one_sample": "one_sample",
-        "one_sample_t": "one_sample",
-        "one_sample_t_test": "one_sample",
-        "one_sample_ttest": "one_sample",
-        "paired": "paired",
-        "paired_t": "paired",
-        "paired_t_test": "paired",
-        "paired_ttest": "paired",
-        "paired_samples_t_test": "paired",
-        "two_sample": "independent",
-        "two_sample_t": "independent",
-        "two_sample_t_test": "independent",
-        "independent": "independent",
-        "independent_t": "independent",
-        "independent_t_test": "independent",
-        "independent_samples_t_test": "independent",
-        "welch": "independent",
-        "welch_t": "independent",
-        "welch_t_test": "independent",
-        "welchs_t_test": "independent",
-        "one_way": "between",
-        "one_way_anova": "between",
-        "oneway_anova": "between",
-        "anova_one_way": "between",
-        "two_way": "between",
-        "two_way_anova": "between",
-        "twoway_anova": "between",
-        "factorial_anova": "between",
-        "repeated_measures": "repeated",
-        "repeated_measures_anova": "repeated",
-        "rm_anova": "repeated",
+        # --- contingency tables ---
+        "chi_squared": "chi_square_independence",
+        "chisquare": "chi_square_independence",
+        "chi_square_goodness_of_fit": "chi_square_independence",
+        "chi2": "chi_square_independence",
+        "chi2_contingency": "chi_square_independence",
+        "fishers_exact": "fisher_exact",
+        "fisher_exact_test": "fisher_exact",
     }
 
     def known_test_types(self) -> List[str]:
         """Every test_type string ``check()`` accepts, sorted."""
         return sorted(
-            set(self.test_requirements)
-            | set(self._CONTINGENCY_TESTS)
+            set(procedures.REGISTRY)
+            | {alias for spec in procedures.REGISTRY.values() for alias in spec.aliases}
+            | set(procedures.COLLAPSED)
+            | set(procedures.UNREGISTERED)
             | set(self._TEST_TYPE_ALIASES)
         )
 
     def _canonical_test_type(self, test_type: Any) -> str:
         """
-        Resolve a caller's test_type to a canonical key, or raise.
+        Resolve a caller's test_type to the name of what is checked, or raise.
 
         An unrecognised test_type must NEVER fall through to an empty
         requirement list: that produced a report with zero checks and
@@ -729,17 +610,17 @@ class GuardianCore:
         key = (
             str(test_type).strip().lower().replace(" ", "_").replace("-", "_")
         )
-        # Aliases are consulted FIRST. Several contingency synonyms
-        # ("chi_square_independence", "fisher_exact") are members of
-        # _CONTINGENCY_TESTS but have no entry in test_requirements, so an
-        # identity-first lookup returned them unchanged and they kept falling
-        # through to an EMPTY requirement list. No alias key collides with a
-        # test_requirements key (asserted in
-        # backend/tests/test_guardian_fails_loudly.py).
+        # The result is a procedure of the registry, one of the two collapsed names
+        # ("t_test", "anova"; check() settles those with the design), or a test type the
+        # registry does not hold yet.
         if key in self._TEST_TYPE_ALIASES:
             return self._TEST_TYPE_ALIASES[key]
-        if key in self.test_requirements or key in self._CONTINGENCY_TESTS:
+        if key in procedures.COLLAPSED or key in procedures.UNREGISTERED:
             return key
+        try:
+            return procedures.resolve(key)
+        except KeyError:
+            pass
 
         raise UnknownTestTypeError(
             f"Guardian does not recognise test_type {test_type!r}, so it "
@@ -853,8 +734,8 @@ class GuardianCore:
         welch : bool
             Check a t-test that is run as Welch's: equal variances is not an
             assumption, so the variance check goes to ``information`` and is
-            never a violation. Off by default, so callers that name "welch_t"
-            for other purposes (the cascade engine) are unchanged.
+            never a violation. The same as naming "welch_t": since v1.3.0 that
+            name is checked as Welch's test for every caller.
 
         Returns:
         --------
@@ -864,13 +745,12 @@ class GuardianCore:
         # Resolve the test_type FIRST. An unrecognised string must never reach
         # the requirement lookup, where `.get(test_type, [])` turned it into a
         # zero-check report with confidence 1.0.
-        canonical_test_type = self._canonical_test_type(test_type)
+        target = self._canonical_test_type(test_type)
+        # The collapsed name the plotting, effect-size and severity helpers key on
+        # ("t_test", "anova", "pearson", ...). It no longer decides which assumptions are checked.
+        canonical_test_type = procedures.engine_family(target)
         if design is None:
-            key = (
-                str(test_type).strip().lower()
-                .replace(" ", "_").replace("-", "_")
-            )
-            design = self._TEST_TYPE_IMPLIED_DESIGN.get(key)
+            design = procedures.implied_design(target)
 
         # A categorical test hands us a contingency TABLE plus string category
         # labels -- not numeric group arrays. Normality, variance homogeneity and
@@ -881,10 +761,10 @@ class GuardianCore:
         # it instead to the assumption that actually governs a chi-square test:
         # the expected cell frequencies (Cochran's rule).
         contingency_without_table = False
-        if canonical_test_type in self._CONTINGENCY_TESTS:
+        if canonical_test_type == "chi_square":
             observed = self._extract_contingency(data)
             if observed is not None:
-                return self._check_contingency(observed, test_type)
+                return self._check_contingency(observed, test_type, target)
             # No DECLARED table, so Cochran's rule cannot be evaluated. The
             # numeric path below is still the right destination -- the cascade
             # engine legitimately passes two raw 1-D code vectors here, and
@@ -921,45 +801,18 @@ class GuardianCore:
         # are design-correct rather than keyed on the collapsed test_type.
         design = self._normalize_design(canonical_test_type, design, data_arrays)
 
-        # Get requirements for this test
-        requirements = list(
-            self.test_requirements.get(canonical_test_type, [])
-        )
-
-        # A paired or one-sample t-test is a one-sample test (on the paired
-        # differences, or on the single column). Homogeneity of variance between
-        # two independent groups does not apply, so drop it rather than record a
-        # meaningless "Satisfied" for a test that never ran.
-        if design in ("one_sample", "paired") and "variance_homogeneity" in requirements:
-            requirements.remove("variance_homogeneity")
-
-        # Welch's t-test does not assume equal variances: that is what it is for. A Welch
-        # check keeps the independent t-test's other checks (normality within each group,
-        # outliers); the variance check runs below as information, never as a violation.
-        welch = welch and canonical_test_type == "t_test"
-        if welch and "variance_homogeneity" in requirements:
-            requirements.remove("variance_homogeneity")
-
-        # The same reasoning applies to shape similarity, and for the same
-        # reason it must be dropped rather than left to no-op. A paired design
-        # collapses analysis_arrays to the single array of differences below, so
-        # there is no second distribution to compare shapes against -- yet
-        # "similar_shapes" would stay in assumptions_checked, telling the user an
-        # assumption was examined when the validator had nothing to examine.
-        #
-        # This is a genuine gap, not a solved problem: the assumption the paired
-        # rank test (Wilcoxon signed-rank) actually needs is SYMMETRY of the
-        # differences about zero, and no validator implements that. Dropping the
-        # requirement makes the report honest about what it checked; it does not
-        # make the test's assumptions verified.
-        if design in ("one_sample", "paired") and "similar_shapes" in requirements:
-            requirements.remove("similar_shapes")
+        # The procedure whose assumptions are checked, and its own list of checks. A paired or
+        # one-sample t-test has no variance check and Welch's tests have it as information only,
+        # because that is what their entries in the registry say; until v1.3.0 each of those was
+        # a special case written here against one shared t-test list.
+        procedure = procedures.procedure_for(target, design, welch=welch)
+        requirements = procedures.requirements(procedure)
 
         # See the contingency branch above: without a declared table the
         # expected-frequency rule is unevaluated, so it must leave
         # assumptions_checked rather than sit there looking verified.
-        if contingency_without_table and "expected_frequencies" in requirements:
-            requirements.remove("expected_frequencies")
+        if contingency_without_table:
+            requirements = [r for r in requirements if r not in self._SPECIALLY_DISPATCHED_REQUIREMENTS]
 
         # For a paired design the t-test operates on the differences, so
         # normality and outliers must be assessed on the differences — not on
@@ -975,20 +828,27 @@ class GuardianCore:
                     "so there is no variation to test. No report is produced."
                 )
 
+        # Checks the registry lists as information for this procedure: reported, never a
+        # violation. Today that is the equality of variances for Welch's two tests.
         information = []
-        if welch and len(analysis_arrays) >= 2:
-            variance = self.validators["variance_homogeneity"].validate(analysis_arrays, alpha)
+        for name in procedures.informational(procedure):
+            if len(analysis_arrays) < 2:
+                continue
+            checked = self.validators[name].validate(analysis_arrays, alpha)
 
             def finite(value):
                 # Levene's p is NaN when a group is constant; JSON has no NaN.
                 return float(value) if value is not None and np.isfinite(value) else None
 
             information.append({
-                "assumption": "variance_homogeneity",
-                "test_name": variance.get("test_name", "Levene's Test"),
-                "p_value": finite(variance.get("p_value")),
-                "statistic": finite(variance.get("statistic")),
-                "message": "Welch's test does not assume equal variances",
+                "assumption": name,
+                "test_name": checked.get("test_name", "Levene's Test"),
+                "p_value": finite(checked.get("p_value")),
+                "statistic": finite(checked.get("statistic")),
+                "message": (
+                    "Welch's ANOVA does not assume equal variances" if procedure == "welch_anova"
+                    else "Welch's test does not assume equal variances"
+                ),
             })
 
         # Gate for the independence validator: only run the lag-1
@@ -1148,7 +1008,25 @@ class GuardianCore:
         # not critical: the caller may legitimately be passing raw code vectors,
         # and blocking them would be wrong. It is added AFTER the contextual
         # severity adjustment so that pass cannot silently downgrade it.
-        if contingency_without_table:
+        if contingency_without_table and procedure == "fisher_exact":
+            # Fisher's exact test has no expected-count rule. Its one condition is the shape of the
+            # table, and no table was declared.
+            not_evaluable.append({
+                "assumption": "table_is_2x2",
+                "test_name": "Table shape",
+                "reason": Reason.DESIGN_NOT_DECLARED.value,
+                "message": "No table was declared.",
+            })
+            audit_trail.append(
+                GuardianAuditEntry(
+                    timestamp=now_iso,
+                    assumption="table_is_2x2",
+                    test_performed="Table shape",
+                    result="not_evaluable",
+                    severity="none",
+                )
+            )
+        elif contingency_without_table:
             violations.append(
                 AssumptionViolation(
                     assumption="expected_frequencies",
@@ -1183,16 +1061,34 @@ class GuardianCore:
                 )
             )
 
+        # Assumptions of this procedure for which no check exists (symmetry of the differences for
+        # the signed-rank test, a monotonic relationship for a rank correlation). They are not
+        # assessed, on every result, so such a result never carries a score.
+        for name in procedures.without_diagnostic(procedure):
+            not_evaluable.append({
+                "assumption": name,
+                "test_name": "No check exists",
+                "reason": Reason.NO_DIAGNOSTIC.value,
+                "message": f"Guardian has no check for {name.replace('_', ' ')}; it was not assessed.",
+            })
+            audit_trail.append(
+                GuardianAuditEntry(
+                    timestamp=now_iso,
+                    assumption=name,
+                    test_performed="No check exists",
+                    result="not_evaluable",
+                    severity="none",
+                )
+            )
+
         # Determine if we can proceed
         critical_violations = [
             v for v in violations if v.severity == "critical"
         ]
         can_proceed = len(critical_violations) == 0
 
-        # Get alternative tests if needed (design-aware)
-        alternatives = self._get_alternatives(
-            canonical_test_type, violations, design
-        )
+        # The tests the registry names for the assumptions that were violated
+        alternatives = self._get_alternatives(procedure, violations)
 
         # Calculate confidence score (severity-weighted; see _calculate_confidence)
         # No score when a check that applies could not be evaluated: the score would
@@ -1245,6 +1141,7 @@ class GuardianCore:
             context_adjustments_applied=context_adjusted,
             information=information,
             not_evaluable=not_evaluable,
+            procedure=procedure,
         )
 
     @staticmethod
@@ -1315,13 +1212,10 @@ class GuardianCore:
         return summary
 
     # Tests whose payload is a contingency table rather than numeric samples.
-    _CONTINGENCY_TESTS = {
-        "chi_square",
-        "chi_squared",
-        "chisquare",
-        "chi_square_independence",
-        "fisher_exact",
-    }
+    # The procedures that are computed on a contingency table.
+    _CONTINGENCY_TESTS = frozenset(
+        key for key, spec in procedures.REGISTRY.items() if spec.family == "contingency"
+    )
 
     @staticmethod
     def _extract_contingency(data) -> Optional[np.ndarray]:
@@ -1358,7 +1252,9 @@ class GuardianCore:
             return None
         return arr
 
-    def _check_contingency(self, observed: np.ndarray, test_type: str) -> GuardianReport:
+    def _check_contingency(
+        self, observed: np.ndarray, test_type: str, procedure: str = "chi_square_independence"
+    ) -> GuardianReport:
         """
         Guardian check for a chi-square test of independence.
 
@@ -1367,6 +1263,11 @@ class GuardianCore:
         may fall below 1, and at most 20% of cells may fall below 5 (for a 2x2,
         every cell must reach 5). Violating it is exactly when Fisher's exact test
         should be used instead.
+
+        The rule is a condition of the chi-square APPROXIMATION. Fisher's exact test does
+        not use the approximation, so a request for it is not judged by the rule (until
+        v1.3.0 it was, and a sparse 2 x 2 table blocked the exact test that exists for
+        sparse tables). Its one condition here is the shape of the table.
 
         Reference: Cochran, W.G. (1954). "Some methods for strengthening the
         common chi-square tests." Biometrics 10(4): 417-451.
@@ -1389,6 +1290,62 @@ class GuardianCore:
         cells_below_5 = int(np.sum(expected < 5))
         pct_below_5 = (cells_below_5 / n_cells) if n_cells else 0.0
         is_2x2 = observed.shape == (2, 2)
+
+        data_summary = {
+            "table_shape": [int(d) for d in observed.shape],
+            "n": int(n),
+            "n_cells": n_cells,
+            "min_expected_frequency": round(min_expected, 4),
+            "cells_below_5": cells_below_5,
+        }
+        independence_entry = GuardianAuditEntry(
+            timestamp=now_iso,
+            assumption="independence",
+            test_performed="N/A - determined by study design",
+            result="not_applicable",
+            severity="none",
+        )
+
+        if procedure == "fisher_exact":
+            if not is_2x2:
+                rows, cols = (int(d) for d in observed.shape)
+                violations.append(
+                    AssumptionViolation(
+                        assumption="table_is_2x2",
+                        test_name="Table shape",
+                        severity="critical",
+                        p_value=None,
+                        statistic=None,
+                        message=(
+                            f"Fisher's exact test is implemented for 2 x 2 tables; this one is {rows} x {cols}."
+                        ),
+                        recommendation="Collapse sparse categories, or use an exact or Monte Carlo test.",
+                    )
+                )
+            audit_trail.append(
+                GuardianAuditEntry(
+                    timestamp=now_iso,
+                    assumption="table_is_2x2",
+                    test_performed="Table shape",
+                    result="violation" if violations else "pass",
+                    severity="critical" if violations else "none",
+                )
+            )
+            audit_trail.append(independence_entry)
+            return GuardianReport(
+                test_type=test_type,
+                data_summary=data_summary,
+                assumptions_checked=["table_is_2x2", "independence"],
+                violations=violations,
+                can_proceed=not violations,
+                alternative_tests=[],
+                confidence_score=self._calculate_confidence(violations),
+                visual_evidence={},
+                effect_size_report=None,
+                audit_trail=audit_trail,
+                context_adjustments_applied=False,
+                procedure=procedure,
+            )
 
         if min_expected < 1 or (is_2x2 and min_expected < 5):
             severity = "critical"
@@ -1433,31 +1390,17 @@ class GuardianCore:
         # Independence of observations cannot be recovered from a collapsed
         # contingency table -- it is a property of how the data were collected.
         # Say so, rather than certifying an untested assumption as "satisfied".
-        audit_trail.append(
-            GuardianAuditEntry(
-                timestamp=now_iso,
-                assumption="independence",
-                test_performed="N/A - determined by study design",
-                result="not_applicable",
-                severity="none",
-            )
-        )
+        audit_trail.append(independence_entry)
 
+        # The exact test is named where it can run: on a 2 x 2 table.
         alternatives: List[str] = []
-        if violations:
-            alternatives = (
-                ["fisher_exact"] if is_2x2 else ["fisher_exact", "monte_carlo_chi_square"]
-            )
+        named = procedures.alternative(procedure, "expected_frequencies")
+        if violations and named and is_2x2:
+            alternatives = [named]
 
         return GuardianReport(
             test_type=test_type,
-            data_summary={
-                "table_shape": [int(d) for d in observed.shape],
-                "n": int(n),
-                "n_cells": n_cells,
-                "min_expected_frequency": round(min_expected, 4),
-                "cells_below_5": cells_below_5,
-            },
+            data_summary=data_summary,
             assumptions_checked=["expected_frequencies", "independence"],
             violations=violations,
             can_proceed=not any(v.severity == "critical" for v in violations),
@@ -1467,6 +1410,7 @@ class GuardianCore:
             effect_size_report=None,
             audit_trail=audit_trail,
             context_adjustments_applied=False,
+            procedure=procedure,
         )
 
     def _normalize_design(
@@ -1518,72 +1462,24 @@ class GuardianCore:
             return "between"
         return None
 
-    def _get_alternatives(
-        self,
-        test_type: str,
-        violations: List[AssumptionViolation],
-        design: Optional[str] = None,
-    ) -> List[str]:
+    def _get_alternatives(self, procedure: str, violations: List[AssumptionViolation]) -> List[str]:
         """
-        Recommend alternative tests based on violations, respecting the DESIGN.
+        The tests named for the assumptions that were violated, read from the registry.
 
-        The frontend collapses one-sample / paired / independent t-tests to
-        "t_test" and between- / repeated-measures ANOVA to "anova". Recommending
-        by test_type alone therefore offered design-inappropriate tests — e.g.
-        Mann-Whitney (a two-independent-sample test) for a paired or one-sample
-        design, or Friedman (repeated-measures) for a between-subjects ANOVA.
-        When `design` is known we map to the correct non-parametric analogue;
-        otherwise we fall back to the design-agnostic list (independent /
-        between-subjects), which is the safest default for the collapsed types.
+        Each assumption of a procedure names at most one alternative, and the registry
+        refuses one that depends on the assumption that failed. Until v1.3.0 the names
+        came from a table of this function keyed on the collapsed test type, which listed
+        tests the platform cannot run ("bootstrap", "permutation_test", "gam") and named
+        Welch's test only for the t-test.
+
+        The names are the ones the API has always used ("mann_whitney", "welch_t_test").
         """
-        alternatives: List[str] = []
-
-        # Design-specific maps take priority when the design is declared.
-        design_map = {
-            ("t_test", "one_sample"): ["wilcoxon_signed_rank", "sign_test", "bootstrap"],
-            ("t_test", "paired"): ["wilcoxon_signed_rank", "permutation_test", "bootstrap"],
-            ("t_test", "independent"): ["mann_whitney", "permutation_test", "bootstrap"],
-            ("anova", "between"): ["kruskal_wallis", "permutation_anova"],
-            ("anova", "repeated"): ["friedman", "permutation_anova"],
-        }
-        # Design-agnostic fallback (assumes the between-subjects / independent
-        # design that the collapsed test_type most commonly denotes). Friedman is
-        # deliberately absent from the ANOVA fallback because it is only valid
-        # for repeated-measures data, which is never the default here.
-        default_map = {
-            "t_test": ["mann_whitney", "permutation_test", "bootstrap"],
-            "anova": ["kruskal_wallis", "permutation_anova"],
-            "pearson": ["spearman", "kendall", "distance_correlation"],
-            "regression": ["robust_regression", "quantile_regression", "gam"],
-        }
-
-        base = design_map.get((test_type, design)) if design else None
-        if base is None:
-            base = default_map.get(test_type)
-
-        if base is not None:
-            violated_assumptions = {v.assumption for v in violations}
-
-            if "normality" in violated_assumptions:
-                alternatives.extend(base)
-
-            # Welch's t-test only makes sense for a two-independent-sample
-            # comparison with unequal variances.
-            if (
-                "variance_homogeneity" in violated_assumptions
-                and test_type == "t_test"
-                and design in (None, "independent")
-            ):
-                alternatives.append("welch_t_test")
-
-        # De-duplicate while preserving order (list(set()) was nondeterministic).
-        seen = set()
-        ordered = []
-        for a in alternatives:
-            if a not in seen:
-                seen.add(a)
-                ordered.append(a)
-        return ordered
+        named: List[str] = []
+        for violation in violations:
+            alternative = procedures.alternative(procedure, violation.assumption)
+            if alternative and alternative not in named:
+                named.append(alternative)
+        return named
 
     def _calculate_confidence(self, violations: List[AssumptionViolation]) -> float:
         """

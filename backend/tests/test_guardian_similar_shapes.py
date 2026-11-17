@@ -69,7 +69,8 @@ class SimilarShapesIsActuallyCheckedTests(SimpleTestCase):
             for reqs in self.guardian.test_requirements.values()
             for req in reqs
         }
-        implemented = set(self.guardian.validators) | {"expected_frequencies"}
+        # The last two are evaluated on the declared table, by _check_contingency.
+        implemented = set(self.guardian.validators) | {"expected_frequencies", "table_is_2x2"}
         self.assertEqual(
             declared - implemented,
             set(),
@@ -84,7 +85,8 @@ class SimilarShapesIsActuallyCheckedTests(SimpleTestCase):
         invariant above pass, while removing a real assumption from the paper's
         claims. Both rank tests must still declare it.
         """
-        for test in ("mann_whitney", "kruskal_wallis"):
+        # The table is keyed by procedure since v1.3.0; "mann_whitney" is an alias of this one.
+        for test in ("mann_whitney_u", "kruskal_wallis"):
             with self.subTest(test=test):
                 self.assertIn(
                     "similar_shapes", self.guardian.test_requirements[test]

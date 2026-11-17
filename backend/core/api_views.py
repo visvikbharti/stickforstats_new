@@ -658,8 +658,13 @@ def _create_guardian_enriched_response(
             "can_proceed": guardian_report.can_proceed,
             "alternative_tests": guardian_report.alternative_tests,
             "confidence_score": guardian_report.confidence_score,
+            # confidence_score is None when a check could not be made; these say which, and for
+            # which procedure the checks were chosen.
+            "not_evaluable": guardian_report.not_evaluable,
+            "procedure": guardian_report.procedure,
         },
         "assumptions_checked": guardian_report.assumptions_checked,
+        "not_evaluable": guardian_report.not_evaluable,
         "violations": [
             {
                 "assumption": v.assumption,

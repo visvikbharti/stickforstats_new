@@ -119,13 +119,17 @@ class WelchOnTheDemoFileTests(TestCase):
             stats.levene(self.treatment, self.control, center="mean").pvalue, 4.67e-05, delta=0.01e-05
         )
 
-    def test_direct_callers_of_guardian_are_unchanged(self):
-        """The cascade engine calls GuardianCore directly and can name welch_t_test
-        (one of Guardian's own alternatives). Only the check endpoint asks for Welch's."""
+    def test_direct_callers_that_name_welch_are_checked_as_welch(self):
+        """The cascade engine calls GuardianCore directly and can name welch_t_test (one of
+        Guardian's own alternatives). Until v1.3.0 only the check endpoint's request was
+        checked as Welch's: a direct caller was checked against the list of Student's test,
+        so the test it had been sent to for unequal variances was blocked for unequal
+        variances."""
         report = GuardianCore().check(self.groups, "welch_t_test", 0.05, design="independent")
-        self.assertIn("variance_homogeneity", report.assumptions_checked)
-        self.assertFalse(report.can_proceed)
-        self.assertEqual(report.information, [])
+        self.assertEqual(report.procedure, "welch_t")
+        self.assertNotIn("variance_homogeneity", report.assumptions_checked)
+        self.assertNotIn("variance_homogeneity", [v.assumption for v in report.violations])
+        self.assertEqual([i["assumption"] for i in report.information], ["variance_homogeneity"])
 
     def test_guardian_still_blocks_the_independent_t_test(self):
         report = self._guardian("t_test")

@@ -826,7 +826,9 @@ class GuardianReportGenerator:
             },
             "test_information": {
                 "test_type": report.test_type,
+                "procedure": getattr(report, "procedure", None),
                 "assumptions_checked": report.assumptions_checked,
+                # None when a check could not be made: see "not_evaluable" below
                 "confidence_score": report.confidence_score,
             },
             "data_summary": report.data_summary,
@@ -837,6 +839,8 @@ class GuardianReportGenerator:
                 "warnings": sum(1 for v in report.violations if v.severity == "warning"),
                 "minor_issues": sum(1 for v in report.violations if v.severity == "minor"),
             },
+            # Checks that apply and were not made: too few observations, no variation, or no check exists.
+            "not_evaluable": list(getattr(report, "not_evaluable", None) or []),
             "violations": [
                 {
                     "assumption": v.assumption,

@@ -22,6 +22,7 @@ from ..guardian.guardian_core import (
     GuardianInputError,
     UnknownTestTypeError,
 )
+from ..guardian import procedures
 
 logger = logging.getLogger(__name__)
 
@@ -77,42 +78,6 @@ class AutonomousCascadeEngine:
     4. Execute the final test and return results with cascade path
     """
 
-    # Map test names to Guardian test_type keys
-    GUARDIAN_TEST_MAP = {
-        "independent_t": "t_test",
-        "welch_t": "t_test",
-        "paired_t": "t_test",
-        "one_sample_t": "t_test",
-        "one_way_anova": "anova",
-        "two_way_anova": "anova",
-        "pearson": "pearson",
-        "spearman": "pearson",  # Still check linearity etc.
-        "kendall": "pearson",
-        "linear_regression": "regression",
-        "chi_square_independence": "chi_square",
-        "fisher_exact": "chi_square",
-        "mann_whitney_u": "mann_whitney",
-        "kruskal_wallis": "kruskal_wallis",
-        "wilcoxon_signed_rank": "mann_whitney",
-    }
-
-    # Alternative cascade chains
-    CASCADE_ALTERNATIVES = {
-        "independent_t": ["welch_t", "mann_whitney_u", "permutation_test"],
-        "welch_t": ["mann_whitney_u", "permutation_test"],
-        "paired_t": ["wilcoxon_signed_rank"],
-        "one_sample_t": ["wilcoxon_signed_rank"],
-        "one_way_anova": ["kruskal_wallis"],
-        "pearson": ["spearman", "kendall"],
-        "spearman": ["kendall"],
-        "linear_regression": ["spearman", "kendall"],
-        "chi_square_independence": ["fisher_exact"],
-        "mann_whitney_u": [],  # Already non-parametric
-        "kruskal_wallis": [],
-        "wilcoxon_signed_rank": [],
-        "fisher_exact": [],
-    }
-
     def __init__(self):
         self.guardian = GuardianCore()
 
@@ -126,9 +91,7 @@ class AutonomousCascadeEngine:
         generated for itself must never do so.
         """
         try:
-            self.guardian._canonical_test_type(
-                self.GUARDIAN_TEST_MAP.get(test_name, test_name)
-            )
+            self.guardian._canonical_test_type(test_name)
             return True
         except (UnknownTestTypeError, GuardianInputError, TypeError, ValueError):
             return False
@@ -162,9 +125,12 @@ class AutonomousCascadeEngine:
             tests_tried.add(current_test)
 
             # Run Guardian check
-            guardian_type = self.GUARDIAN_TEST_MAP.get(current_test, current_test)
+            # Each test is checked against its own assumptions. Until v1.3.0 a table here sent
+            # "welch_t" and "paired_t" to the list of the independent t-test, "spearman" and
+            # "kendall" to Pearson's, "fisher_exact" to the chi-square approximation's and
+            # "wilcoxon_signed_rank" to Mann-Whitney's.
             try:
-                guardian_report = self.guardian.check(data, guardian_type, alpha)
+                guardian_report = self.guardian.check(data, current_test, alpha)
             except (GuardianInputError, UnknownTestTypeError):
                 # A caller error: this data, or this test name, cannot support an
                 # assumption check at all. Propagate it. Catching it here and
@@ -235,28 +201,21 @@ class AutonomousCascadeEngine:
                     confidence_score=confidence,
                 )
 
-            # Cascade to alternative
-            alt_chain = self.CASCADE_ALTERNATIVES.get(current_test, [])
-            # Also consider Guardian's suggestions
-            candidates = alt_chain + [a for a in alternatives if a not in alt_chain]
-            # ...but only ones Guardian can actually validate. Both sources
-            # yield names outside Guardian's vocabulary -- CASCADE_ALTERNATIVES
-            # contains "permutation_test", and Guardian's own alternative_tests
-            # lists suggest "distance_correlation" among others. Feeding such a
-            # name back into guardian.check() raises UnknownTestTypeError, and
-            # since that exception is now (correctly) propagated rather than
-            # swallowed, an ordinary Pearson request on outlier-bearing data
-            # crashed with "Guardian does not recognise test_type
-            # 'distance_correlation'". Filtering here is the right place: a test
-            # whose assumptions Guardian cannot check is not a cascade target,
-            # because routing to it would produce exactly the unvalidated
-            # "passed" report this engine exists to avoid.
-            all_alternatives = [a for a in candidates if self._guardian_can_check(a)]
+            # Cascade to an alternative. The candidates are the tests the registry names for the
+            # assumptions that were violated, the critical ones first; this engine keeps no chain
+            # of its own any more. A candidate must be a test Guardian can check and this engine
+            # can run: a result of None from a test without an executor is not a result.
+            candidates = []
+            for violation in sorted(guardian_report.violations, key=lambda v: v.severity != "critical"):
+                named = procedures.alternative(guardian_report.procedure, violation.assumption)
+                if named and procedures.resolve(named) not in candidates:
+                    candidates.append(procedures.resolve(named))
+            all_alternatives = [
+                a for a in candidates if self._guardian_can_check(a) and self._get_executor(a) is not None
+            ]
             dropped = [a for a in candidates if a not in all_alternatives]
             if dropped:
-                logger.debug(
-                    "Cascade candidates Guardian cannot validate, skipped: %s", dropped
-                )
+                logger.debug("Cascade candidates this engine cannot check or run, skipped: %s", dropped)
 
             next_test = None
             for alt in all_alternatives:
@@ -642,6 +601,7 @@ class AutonomousCascadeEngine:
             "can_proceed": report.can_proceed,
             "confidence_score": report.confidence_score,
             "not_evaluable": report.not_evaluable,
+            "procedure": report.procedure,
             "assumptions_checked": report.assumptions_checked,
             "violations": [
                 {
