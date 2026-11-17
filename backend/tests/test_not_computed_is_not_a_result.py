@@ -5,11 +5,14 @@ not computed: a standardized difference of 0 ("balanced"), a p-value of 1 ("no d
 convergence that nobody checked, an interval of [1, 1] around a coefficient that does not exist.
 """
 
+import json
+from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
 import numpy as np
 import pandas as pd
+from django.conf import settings
 from django.test import SimpleTestCase, override_settings
 from lifelines.statistics import logrank_test, multivariate_logrank_test
 from rest_framework.test import APIClient
@@ -694,3 +697,44 @@ class TheBoundaryCorrectedTestTest(SimpleTestCase):
         self.assertEqual(result["df"], 1)
         self.assertTrue(np.isfinite(result["p_value"]))
         self.assertTrue(0.0 <= result["p_value"] <= 1.0)
+
+
+PAGE_FIXTURE = Path(settings.BASE_DIR).parent / "frontend" / "src" / "modules" / "__tests__" / "fixtures" / "mixedModelsFit.json"
+
+
+@override_settings(SECURE_SSL_REDIRECT=False, RATE_LIMIT_ENABLED=False)
+class ThePagesFixtureIsWhatTheServerSendsTest(SimpleTestCase):
+    """The Jest test of the Mixed Models page renders an answer of the fit endpoint that was saved
+    to a file. That file is checked here against the endpoint, so that the page is tested with
+    what the server sends and not with what somebody remembers it sending."""
+
+    def setUp(self):
+        self.saved = json.loads(PAGE_FIXTURE.read_text(encoding="utf-8"))
+
+    def _compare(self, saved, sent, path=""):
+        if isinstance(saved, dict):
+            self.assertIsInstance(sent, dict, path)
+            self.assertEqual(sorted(saved), sorted(sent), f"the fields under {path or 'the answer'} differ")
+            for key in saved:
+                self._compare(saved[key], sent[key], f"{path}.{key}")
+        elif isinstance(saved, list):
+            self.assertEqual(len(saved), len(sent), path)
+            for index, (a, b) in enumerate(zip(saved, sent)):
+                self._compare(a, b, f"{path}[{index}]")
+        elif isinstance(saved, float):
+            # the fit is an optimisation: equal to four significant figures, not to the last bit
+            self.assertAlmostEqual(saved, sent, delta=max(1e-4, 1e-4 * abs(saved)), msg=path)
+        else:
+            self.assertEqual(saved, sent, path)
+
+    def test_the_saved_answers_are_the_endpoint_s_answers(self):
+        for name, extra in (("fit", {}), ("fit_with_slope", {"random_effects": {"intercept": True, "slopes": ["x"]}})):
+            with self.subTest(saved=name):
+                response = APIClient().post("/api/v1/core/mixed/lmm/fit/", {**self.saved["request"], **extra}, format="json")
+                self.assertEqual(response.status_code, 200, response.content[:300])
+                self._compare(self.saved[name], response.json())
+
+    def test_the_two_saved_answers_differ_by_the_slope(self):
+        without, with_slope = self.saved["fit"]["results"], self.saved["fit_with_slope"]["results"]
+        self.assertEqual(sorted(without["random_effects_variance"]), ["Intercept"])
+        self.assertEqual(sorted(with_slope["random_effects_variance"]), ["Intercept", "Slope"])

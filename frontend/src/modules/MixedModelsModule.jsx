@@ -63,8 +63,9 @@ import mixedModelsService from '../services/MixedModelsService';
 // Guardian Design Contract compliance
 import useGuardianReport from '../hooks/useGuardianReport';
 import { GuardianReportDisplay, GuardianBadge } from '../components/Guardian';
-import { significanceStars, isSignificant, formatPValue } from '../utils/formatStats';
+import { significanceStars, isSignificant, formatPValue, formatNumber } from '../utils/formatStats';
 import { iccVerdict, iccInterval } from './iccPanel';
+import { fixedEffectRows, varianceComponentRows, betweenGroupShare, convergenceNote } from './lmmPanel';
 
 // Styled components
 const StyledCard = styled(Card)(({ theme }) => ({
@@ -255,11 +256,11 @@ const MixedModelsModule = () => {
     setError(null);
   };
 
-  // Format variance components
-  const varianceComponents = useMemo(() => {
-    if (!lmmResults) return [];
-    return mixedModelsService.formatVarianceComponents(lmmResults);
-  }, [lmmResults]);
+  // What the fit panel shows, read from the answer as the server sends it (see lmmPanel.js)
+  const fixedEffectTable = useMemo(() => fixedEffectRows(lmmResults), [lmmResults]);
+  const varianceComponents = useMemo(() => varianceComponentRows(lmmResults), [lmmResults]);
+  const betweenGroups = useMemo(() => betweenGroupShare(lmmResults), [lmmResults]);
+  const convergence = useMemo(() => convergenceNote(lmmResults), [lmmResults]);
 
   return (
     <Box sx={{ p: 3 }}>
@@ -617,23 +618,23 @@ const MixedModelsModule = () => {
                           <TableCell>Parameter</TableCell>
                           <TableCell align="right">Estimate</TableCell>
                           <TableCell align="right">Std. Error</TableCell>
-                          <TableCell align="right">t-value</TableCell>
+                          <TableCell align="right">z-value</TableCell>
                           <TableCell align="right">p-value</TableCell>
                         </TableRow>
                       </TableHead>
                       <TableBody>
-                        {lmmResults.fixed_effects?.map((fe, i) => (
-                          <TableRow key={i}>
-                            <TableCell>{fe.parameter || fe.name}</TableCell>
-                            <TableCell align="right">{fe.estimate?.toFixed(4)}</TableCell>
-                            <TableCell align="right">{fe.std_error?.toFixed(4)}</TableCell>
-                            <TableCell align="right">{fe.t_value?.toFixed(3)}</TableCell>
+                        {fixedEffectTable.map((fe) => (
+                          <TableRow key={fe.parameter}>
+                            <TableCell>{fe.parameter}</TableCell>
+                            <TableCell align="right">{formatNumber(fe.estimate, 4)}</TableCell>
+                            <TableCell align="right">{formatNumber(fe.stdError, 4)}</TableCell>
+                            <TableCell align="right">{formatNumber(fe.statistic, 3)}</TableCell>
                             <TableCell
                               align="right"
-                              sx={{ color: fe.p_value < 0.05 ? 'success.main' : 'inherit' }}
+                              sx={{ color: isSignificant(fe.pValue) ? 'success.main' : 'inherit' }}
                             >
-                              {formatPValue(fe.p_value)}
-                              {significanceStars(fe.p_value)}
+                              {formatPValue(fe.pValue)}
+                              {significanceStars(fe.pValue)}
                             </TableCell>
                           </TableRow>
                         ))}
@@ -659,23 +660,23 @@ const MixedModelsModule = () => {
                         </TableRow>
                       </TableHead>
                       <TableBody>
-                        {varianceComponents.map((vc, i) => (
-                          <TableRow key={i}>
+                        {varianceComponents.map((vc) => (
+                          <TableRow key={vc.component}>
                             <TableCell>{vc.component}</TableCell>
-                            <TableCell align="right">{vc.variance?.toFixed(4)}</TableCell>
-                            <TableCell align="right">{vc.sd?.toFixed(4)}</TableCell>
-                            <TableCell align="right">{vc.percentOfTotal}%</TableCell>
+                            <TableCell align="right">{formatNumber(vc.variance, 4)}</TableCell>
+                            <TableCell align="right">{formatNumber(vc.sd, 4)}</TableCell>
+                            <TableCell align="right">
+                              {vc.percentOfTotal === null ? formatNumber(null) : `${vc.percentOfTotal.toFixed(1)}%`}
+                            </TableCell>
                           </TableRow>
                         ))}
                       </TableBody>
                     </Table>
                   </TableContainer>
 
-                  {varianceComponents.length > 0 && (
+                  {betweenGroups !== null && (
                     <Alert severity="info" sx={{ mt: 2 }}>
-                      ICC = {(varianceComponents[0]?.variance /
-                        varianceComponents.reduce((sum, vc) => sum + vc.variance, 0) * 100).toFixed(1)}%
-                      of variance is between groups
+                      {`ICC = ${betweenGroups.toFixed(1)}% of variance is between groups`}
                     </Alert>
                   )}
                 </ResultCard>
@@ -689,34 +690,30 @@ const MixedModelsModule = () => {
                   <Grid container spacing={2}>
                     <Grid item xs={4}>
                       <StatBox>
-                        <Typography variant="h5">{lmmResults.aic?.toFixed(2)}</Typography>
+                        <Typography variant="h5">{formatNumber(lmmResults.aic, 2)}</Typography>
                         <Typography variant="caption">AIC</Typography>
                       </StatBox>
                     </Grid>
                     <Grid item xs={4}>
                       <StatBox>
-                        <Typography variant="h5">{lmmResults.bic?.toFixed(2)}</Typography>
+                        <Typography variant="h5">{formatNumber(lmmResults.bic, 2)}</Typography>
                         <Typography variant="caption">BIC</Typography>
                       </StatBox>
                     </Grid>
                     <Grid item xs={4}>
                       <StatBox>
-                        <Typography variant="h5">{lmmResults.log_likelihood?.toFixed(2)}</Typography>
+                        <Typography variant="h5">{formatNumber(lmmResults.log_likelihood, 2)}</Typography>
                         <Typography variant="caption">Log-Likelihood</Typography>
                       </StatBox>
                     </Grid>
                   </Grid>
 
-                  {lmmResults.converged !== undefined && (
-                    <Alert
-                      severity={lmmResults.converged ? 'success' : 'warning'}
-                      sx={{ mt: 2 }}
-                    >
-                      {lmmResults.converged
-                        ? 'Model converged successfully'
-                        : 'Warning: Model may not have converged. Results should be interpreted with caution.'}
-                    </Alert>
-                  )}
+                  <Alert severity={convergence.severity} sx={{ mt: 2 }}>
+                    {convergence.text}
+                    {convergence.warnings.map((warning) => (
+                      <Box key={warning} component="div" sx={{ mt: 0.5 }}>{warning}</Box>
+                    ))}
+                  </Alert>
                 </ResultCard>
               </Box>
             ) : (
