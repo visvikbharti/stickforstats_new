@@ -12,6 +12,7 @@ from rest_framework.test import APIClient
 from scipy import stats
 
 from core.meta_analysis import MetaAnalysisEngine, StudyData, run_meta_analysis
+from core.missing_data_handler import MissingDataHandler
 from core.services.causal.propensity import _calculate_balance, estimate_propensity_scores
 
 
@@ -187,3 +188,35 @@ class BetweenSubgroupTestTest(SimpleTestCase):
         self.assertEqual([body[f] for f in self.TEST_FIELDS], [None, None, None, None])
         self.assertTrue(body["not_evaluated"].startswith("not evaluated: fewer than two subgroups"))
         self.assertEqual(body["dropped_subgroups"], ["B"])
+
+
+@override_settings(SECURE_SSL_REDIRECT=False, RATE_LIMIT_ENABLED=False)
+class ImputationConvergenceTest(SimpleTestCase):
+    """Multiple imputation by chained equations: nothing checks that the chain converged."""
+
+    def setUp(self):
+        rng = np.random.default_rng(3)
+        self.table = pd.DataFrame(rng.normal(size=(30, 3)), columns=list("abc"))
+        self.table.iloc[::4, 1] = np.nan
+
+    def test_convergence_is_not_claimed(self):
+        # One iteration cannot have been checked for convergence; "converged" was true all the same.
+        for max_iter in (1, 10):
+            with self.subTest(max_iter=max_iter):
+                result = MissingDataHandler().mice_imputation(self.table, n_imputations=2, max_iter=max_iter)
+                self.assertIsNone(result["converged"])
+                self.assertTrue(result["convergence"].startswith("not evaluated: "))
+
+    def test_the_imputations_are_still_returned(self):
+        result = MissingDataHandler().mice_imputation(self.table, n_imputations=2, max_iter=2)
+        self.assertEqual((result["n_imputations"], len(result["imputations"]), result["method"]), (2, 2, "MICE"))
+        self.assertFalse(np.isnan(np.array(result["imputations"], dtype=float)).any())
+
+    def test_the_endpoint_answers_with_null(self):
+        rows = [[None if np.isnan(v) else float(v) for v in row] for row in self.table.values]
+        response = APIClient().post("/api/v1/missing-data/multiple-imputation/",
+                                    {"data": rows, "n_imputations": 2, "max_iter": 2}, format="json")
+        self.assertEqual(response.status_code, 200, response.content[:300])
+        results = response.json()["results"]
+        self.assertIsNone(results["converged"])
+        self.assertIn("not evaluated", results["convergence"])
