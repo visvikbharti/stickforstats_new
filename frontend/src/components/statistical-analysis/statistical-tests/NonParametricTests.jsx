@@ -53,6 +53,7 @@ import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
 import CancelOutlinedIcon from '@mui/icons-material/CancelOutlined';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import { calculateDescriptiveStats } from '../utils/statisticalUtils';
+import { isExactPValue, methodChipLabel, pValueMethodOf, pValueRowNote } from './rankTestMethod';
 import guardianService from '../../../services/GuardianService';
 import { formatPValue, formatNumber } from '../../../utils/formatStats';
 import GuardianWarning from '../../Guardian/GuardianWarning';
@@ -562,9 +563,10 @@ const NonParametricTests = ({ data }) => {
           <Grid item xs={12}>
             <Paper sx={{ p: 2, bgcolor: theme.palette.grey[isDarkMode ? 900 : 50], border: `1px solid ${theme.palette.divider}` }}>
               <Typography variant="body2" color="text.secondary">
-                Computed on the server. Exact p-values are used for small samples (n&#8321;, n&#8322; &lt; 20 per
-                group) via dynamic programming; larger samples use a normal approximation with a
-                continuity correction. Which one was used is stated on the result.
+                Computed on the server. For the Mann-Whitney and the Wilcoxon signed-rank test the method of the
+                p-value is chosen by the data: exact for a small sample, every arrangement counted when values are
+                tied and there are at most 10,000 arrangements, a normal approximation otherwise. Which one was
+                used is stated on the result.
               </Typography>
 
               {/* Sample Size Information */}
@@ -851,11 +853,11 @@ const NonParametricTests = ({ data }) => {
               <Typography variant="h6">{result.test_name || spec.title}</Typography>
               <Box sx={{ display: 'flex', gap: 1, mt: 0.5, flexWrap: 'wrap' }}>
                 <Chip
-                  label={result.exact_p_value ? 'Exact p-value' : 'Normal approximation'}
-                  color={result.exact_p_value ? 'success' : 'default'}
+                  label={methodChipLabel(result)}
+                  color={isExactPValue(result) ? 'success' : 'default'}
                   size="small"
-                  variant={result.exact_p_value ? 'filled' : 'outlined'}
-                  icon={result.exact_p_value ? <CheckCircleIcon /> : undefined}
+                  variant={isExactPValue(result) ? 'filled' : 'outlined'}
+                  icon={isExactPValue(result) ? <CheckCircleIcon /> : undefined}
                 />
                 {result.ties_present && (
                   <Chip
@@ -887,7 +889,7 @@ const NonParametricTests = ({ data }) => {
                   )}
                   <TableRow>
                     <TableCell>
-                      <strong>p-value {result.exact_p_value ? '(exact)' : '(normal approximation)'}</strong>
+                      <strong>p-value ({pValueRowNote(result)})</strong>
                     </TableCell>
                     <TableCell align="right">
                       <strong>{formatPValue(pValue)}</strong>
@@ -981,7 +983,8 @@ const NonParametricTests = ({ data }) => {
               statistic,
               pValue,
               effectSize,
-              isExact: !!result.exact_p_value,
+              isExact: isExactPValue(result),
+              pValueMethod: pValueMethodOf(result),
               significant
             }}
             assumptions={guardianReport || {}}
@@ -1001,7 +1004,8 @@ const NonParametricTests = ({ data }) => {
               statistic,
               pValue,
               effectSize,
-              isExact: !!result.exact_p_value,
+              isExact: isExactPValue(result),
+              pValueMethod: pValueMethodOf(result),
               significant
             }}
             assumptions={guardianReport || {}}
