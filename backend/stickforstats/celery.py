@@ -21,8 +21,6 @@ app.autodiscover_tasks()
 
 # Task routing — send different task types to different queues
 app.conf.task_routes = {
-    "core.tasks.run_statistical_analysis": {"queue": "analysis"},
-    "core.tasks.run_guardian_check": {"queue": "analysis"},
     "core.tasks.process_manuscript": {"queue": "manuscript"},
     "core.tasks.batch_manuscript_analysis": {"queue": "manuscript"},
     "core.tasks.generate_full_report": {"queue": "reports"},

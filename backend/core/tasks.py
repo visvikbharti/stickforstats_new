@@ -1,87 +1,19 @@
 """
 Celery Tasks for StickForStats
 ================================
-Async task definitions for statistical analysis, manuscript processing,
-report generation, GDPR operations, and scheduled maintenance.
+Async task definitions for manuscript processing, report generation, GDPR
+operations, and scheduled maintenance.
+
+There is no task that runs a statistical test or a Guardian check: every analysis is answered
+in the request that asks for it. (Two such tasks were defined here. Nothing scheduled or called
+them, and neither could give an answer: one called a method of Guardian that does not exist and
+returned that error as its result, the other read the engine's result as a dictionary and raised.)
 """
 
 from celery import shared_task
 from celery.utils.log import get_task_logger
 
 logger = get_task_logger(__name__)
-
-
-# ── Statistical Analysis Tasks ────────────────────────────
-
-
-@shared_task(bind=True, max_retries=2, default_retry_delay=30)
-def run_statistical_analysis(self, analysis_config):
-    """
-    Run a statistical analysis asynchronously.
-    Used for complex analyses that may take >5 seconds.
-
-    Args:
-        analysis_config: dict with keys:
-            - test_type: str (e.g., 'ttest', 'anova', 'regression')
-            - data: dict or list (the dataset)
-            - parameters: dict (test-specific parameters)
-            - user_id: int (for result storage)
-            - session_id: str (for grouping)
-    """
-    try:
-        test_type = analysis_config.get("test_type")
-        data = analysis_config.get("data")
-        parameters = analysis_config.get("parameters", {})
-
-        logger.info(f"Running async analysis: {test_type}")
-
-        # Import here to avoid circular imports
-        from core.services.cascade_engine import AutonomousCascadeEngine
-
-        # Run Guardian cascade. execute_with_cascade is an instance method
-        # (it relies on self.guardian set in __init__), so we must instantiate
-        # before calling --- previously this was `AutonomousCascadeEngine.execute_with_cascade(...)`
-        # which silently passed unit tests because the test mocked the class
-        # (mock-of-class hides missing-self bugs); see test_celery_tasks.py.
-        engine = AutonomousCascadeEngine()
-        result = engine.execute_with_cascade(
-            data=data,
-            intended_test=test_type,
-            alpha=parameters.get("alpha", 0.05),
-        )
-
-        logger.info(f"Analysis complete: {test_type}, cascade steps: {len(result.get('cascade_path', []))}")
-        return result
-
-    except Exception as exc:
-        logger.error(f"Analysis failed: {exc}")
-        raise self.retry(exc=exc)
-
-
-@shared_task(bind=True)
-def run_guardian_check(self, test_type, data_summary):
-    """
-    Run Guardian assumption checks asynchronously.
-
-    Args:
-        test_type: str
-        data_summary: dict with data statistics
-    """
-    try:
-        from core.guardian.guardian_core import GuardianCore
-
-        guardian = GuardianCore()
-        report = guardian.validate(test_type, data_summary)
-
-        return {
-            "test_type": test_type,
-            "confidence_score": report.get("confidence_score", 0),
-            "violations": report.get("violations", []),
-            "alternatives": report.get("alternatives", []),
-        }
-    except Exception as exc:
-        logger.error(f"Guardian check failed: {exc}")
-        return {"error": str(exc)}
 
 
 # ── Manuscript Processing Tasks ───────────────────────────
