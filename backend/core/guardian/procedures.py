@@ -136,6 +136,7 @@ UNDEFINED_RULES = frozenset({
     "no_residual_variation",        # repeated measures: the conditions differ by the same amount in every unit
     "units_without_variation",      # Friedman: every unit has the same value under all conditions
     "empty_row_or_column",          # a table: no expected counts
+    "empty_or_too_large_table",     # Fisher's exact test: the same, or more observations than it is computed for
 })
 
 
@@ -329,7 +330,7 @@ def _build_registry() -> Dict[str, ProcedureSpec]:
             (_ROWS,
              _a("table_is_2x2", "table_is_2x2", "structural", "stop", why="Implemented for 2 x 2 tables.")),
             executable=True,
-            undefined="empty_row_or_column",
+            undefined="empty_or_too_large_table",
         ),
         # ---- regression (execution stays in the existing service) -------
         ProcedureSpec(

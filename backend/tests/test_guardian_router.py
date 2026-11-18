@@ -585,9 +585,13 @@ class ContextTest(SimpleTestCase):
         with self.assertRaises(GuardianInputError):
             R.make_context([np.full(8, 5.0), np.full(8, 7.0)])
         with self.assertRaises(GuardianInputError):
-            R.make_context([np.arange(12.0), np.arange(12.0) + 2.0], matched=True)
-        with self.assertRaises(GuardianInputError):
             R.make_context([a, b], outcome_type="interval")
+        # Two columns that differ by a constant do vary. They are read; whether a statistic is defined
+        # on them is the procedure's rule (a paired t-test stops, a sign test runs).
+        constant_shift = R.make_context([np.arange(12.0), np.arange(12.0) + 2.0], matched=True)
+        self.assertEqual(constant_shift.sizes, (12, 12))
+        self.assertEqual(R.route("paired_t", constant_shift).status, "blocked")
+        self.assertEqual(R.route("sign_test", constant_shift).selected, "sign_test")
         with self.assertRaises(GuardianInputError):
             R.make_context(())
         ctx = R.make_context([np.append(a, np.nan), b])

@@ -147,10 +147,15 @@ ROW_ALIGNED = ("matched", "blocked", "correlation", "regression")   # families w
 MIN_COMPLETE_ROWS = {"correlation": 3, "regression": 3}
 RELATIVE_TOLERANCE = 1e-12
 # Sums of fourth powers (the Greenhouse-Geisser epsilon) must neither overflow nor underflow.
-# Between these limits the random search of section 13 finds no test that fails to run.
+# Values beyond these limits are refused at input, with the advice to use another unit.
 MAGNITUDE_LIMITS = (1e-50, 1e50)
 SMALLEST_SPREAD = 1e-150   # the square of anything smaller underflows, so its variance is exactly zero
 LARGEST_EXACT_COUNT = 2.0 ** 53
+# Fisher's exact test comes from SciPy, which sets no largest table. Above this total SciPy returns
+# no p-value or a wrong one: for integer counts with a total of 1e10 SciPy 1.17.1 gave a negative
+# odds ratio with p = 1, and SciPy 1.11.3 gave no p-value at 1e13. Up to this total the p-value is
+# compared with exact rational arithmetic in the tests.
+FISHER_LARGEST_TOTAL = 2 ** 31 - 1
 
 
 def _flat(values: Any, scale: Optional[float] = None) -> bool:
@@ -162,6 +167,20 @@ def _flat(values: Any, scale: Optional[float] = None) -> bool:
         return True
     size = float(np.max(np.abs(x))) if scale is None else float(scale)
     return float(np.ptp(x)) <= max(RELATIVE_TOLERANCE * size, SMALLEST_SPREAD)
+
+
+def _distinct(values: Any) -> int:
+    """How many different values there are, where values that differ by rounding only are one
+    value. 0.1 + 0.2 and 0.3 are one value. `_flat(x)` is `_distinct(x) <= 1`."""
+    x = np.sort(np.asarray(values, dtype=float).ravel())
+    if x.size == 0:
+        return 0
+    tolerance = max(RELATIVE_TOLERANCE * float(np.max(np.abs(x))), SMALLEST_SPREAD)
+    count, first = 1, float(x[0])
+    for value in x[1:]:
+        if float(value) - first > tolerance:
+            count, first = count + 1, float(value)
+    return count
 
 
 def _size_of(*arrays: np.ndarray) -> float:
@@ -284,13 +303,13 @@ def make_context(groups: Sequence[Any] = (), *, alpha: float = 0.05, unit_ids=No
     if largest > MAGNITUDE_LIMITS[1] or 0.0 < largest < MAGNITUDE_LIMITS[0]:
         raise GuardianInputError("the values are too large or too small in magnitude for double-precision "
                                  "arithmetic; express them in another unit")
-    # No variation anywhere: no test statistic is defined and nothing can be assessed. Refuse, as
-    # GuardianCore._require_checkable_data already does for n < 2. (All 5s against all 7s used
-    # to return can_proceed = True with a confidence score of 1.0.)
-    if matched and len(arrays) == 2:
-        if _flat(arrays[0] - arrays[1], _size_of(*arrays)):
-            raise GuardianInputError("every within-pair difference is identical; there is no variation to test")
-    elif arrays and all(_flat(a) for a in arrays):
+    # No variation anywhere in the data: nothing can be assessed. Refuse, as
+    # GuardianCore._require_checkable_data already does for n < 2. (All 5s against all 7s used to
+    # return can_proceed = True with a confidence score of 1.0.) Data that do vary are never refused here: whether a
+    # statistic is defined on them is a question for the procedure (ProcedureSpec.undefined). Two
+    # columns that differ by a constant stop a paired t-test and not a sign test, whichever way the
+    # pairing was conveyed.
+    if arrays and all(_flat(a) for a in arrays):
         raise GuardianInputError("every group is constant; there is no within-group variation to test")
     tab = None
     if table is not None:
@@ -315,6 +334,12 @@ def make_context(groups: Sequence[Any] = (), *, alpha: float = 0.05, unit_ids=No
                         sequential=sequential, mu0=mu0, table=tab, check_assumptions=bool(check_assumptions))
 
 
+def _p_text(p: float) -> str:
+    """A p-value for a sentence, written as the platform writes every p-value (p_values.p_clause):
+    three significant figures, and never "p = 0" for one whose tail has underflowed."""
+    return p_clause(p)
+
+
 def _not_evaluable(assumption: str, diagnostic: str, reason: Reason, message: str, **details) -> CheckOutcome:
     return CheckOutcome(assumption, diagnostic, Status.NOT_EVALUABLE, reason=reason, message=message, details=details)
 
@@ -327,23 +352,30 @@ def _normality_guard(x: np.ndarray, policy: SeverityPolicy) -> Optional[Tuple[Re
         return Reason.TOO_FEW_OBSERVATIONS, f"n = {x.size} is below {policy.min_n_normality}"
     if _flat(x):
         return Reason.ZERO_VARIANCE, "all values are identical"
-    if np.unique(x).size < policy.min_distinct_normality:
-        return Reason.HEAVILY_TIED, f"only {np.unique(x).size} distinct values"
+    if _distinct(x) < policy.min_distinct_normality:
+        return Reason.HEAVILY_TIED, f"only {_distinct(x)} distinct values"
     return None
 
 
 def _shapiro(x: np.ndarray) -> Tuple[float, float]:
-    """The normality statistic and its p-value: Shapiro-Wilk, and above 5,000 observations the
-    Anderson-Darling statistic with a continuous p-value, as NormalityValidator has always done
-    (SciPy's Shapiro-Wilk p-value is not reliable there)."""
+    """The normality statistic and its p-value, on the values after centring and scaling to a
+    range of 1: Shapiro-Wilk, and above 5,000 observations the Anderson-Darling statistic with a
+    continuous p-value, as NormalityValidator has always done (SciPy's Shapiro-Wilk p-value is not
+    reliable there).
+
+    Neither statistic depends on the unit of measurement, but SciPy's Shapiro-Wilk code does: when
+    the range of the data is below 1e-19, SciPy 1.11.3 and 1.17.1 return W = 1, p = 1, so a skewed
+    sample in small units was reported as normal. The caller has already refused a sample without
+    variation."""
+    z = (x - float(np.median(x))) / float(np.ptp(x))
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        if x.size > 5000:
+        if z.size > 5000:
             from core.utils.anderson_darling import anderson_pvalue_continuous
 
-            statistic = float(stats.anderson(x, dist="norm").statistic)
-            return statistic, float(anderson_pvalue_continuous(statistic, x.size))
-        w, p = stats.shapiro(x)
+            statistic = float(stats.anderson(z, dist="norm").statistic)
+            return statistic, float(anderson_pvalue_continuous(statistic, z.size))
+        w, p = stats.shapiro(z)
     return float(w), float(p)
 
 
@@ -369,6 +401,13 @@ def _normality_outcome(assumption: str, samples: Sequence[np.ndarray], labels: S
             blocked.append((Reason.NON_FINITE_RESULT, "Shapiro-Wilk returned a non-finite value", label))
             per_sample[label] = {"status": "not_evaluable", "reason": Reason.NON_FINITE_RESULT.value}
             continue
+        if not -1e-9 <= p <= 1.0 + 1e-9:
+            # Not a probability, so not a result. (Rounding just past 0 or 1 is taken as 0 or 1.)
+            blocked.append((Reason.NON_FINITE_RESULT, f"Shapiro-Wilk returned p = {p:.6g}, which is not a probability",
+                            label))
+            per_sample[label] = {"status": "not_evaluable", "reason": Reason.NON_FINITE_RESULT.value}
+            continue
+        p = min(1.0, max(0.0, p))
         evaluable.append((p, w, label))
         per_sample[label] = {"status": "assessed", "p_value": p, "statistic": w, "n": int(x.size)}
     # The n that decides the large-sample downgrade is the number of independent units, which is
@@ -384,7 +423,7 @@ def _normality_outcome(assumption: str, samples: Sequence[np.ndarray], labels: S
         return CheckOutcome(
             assumption, diagnostic, Status.VIOLATED, severity=SEVERITIES[code], p_value=p_min,
             statistic=w_at_min, details=details,
-            message=f"Normality rejected in {worst} (W = {w_at_min:.4f}, {p_clause(p_min)}); smallest n = {n_min}.",
+            message=f"Normality rejected in {worst} (W = {w_at_min:.4f}, {_p_text(p_min)}); smallest n = {n_min}.",
             recommendation="Consider a transformation, or a rank-based test if a rank-based question is acceptable.")
     if blocked:
         reason, why, label = blocked[0]
@@ -439,11 +478,15 @@ def diag_equal_variance(ctx: CheckContext) -> CheckOutcome:
         # statistic is infinite and p = 0 whenever the two spreads differ at all.
         return _not_evaluable(assumption, diagnostic, Reason.TOO_FEW_OBSERVATIONS,
                               f"Equality of variances was not assessed: smallest group has n = {min(sizes)}.")
-    variances = [float(np.var(g, ddof=1)) for g in groups]
+    # A group without variation has variance zero. np.var does not say so: the six values 0.1
+    # have a computed variance of 2.3e-34, and that noise was compared with the other variances.
+    flat = [_flat(g) for g in groups]
+    variances = [0.0 if is_flat else float(np.var(g, ddof=1)) for g, is_flat in zip(groups, flat)]
+    tested = [np.full(g.size, float(np.median(g))) if is_flat else g for g, is_flat in zip(groups, flat)]
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            f, p = stats.levene(*groups, center="median")
+            f, p = stats.levene(*tested, center="median")
         f, p = float(f), float(p)
     except Exception as exc:
         return _not_evaluable(assumption, diagnostic, Reason.DIAGNOSTIC_ERROR, f"{type(exc).__name__}: {exc}")
@@ -459,7 +502,7 @@ def diag_equal_variance(ctx: CheckContext) -> CheckOutcome:
         return CheckOutcome(assumption, diagnostic, Status.SATISFIED, p_value=p, statistic=f, details=details)
     shown = "infinite (one group is constant)" if math.isinf(ratio) else f"{ratio:.2f}"
     return CheckOutcome(assumption, diagnostic, Status.VIOLATED, severity=SEVERITIES[code], p_value=p,
-                        statistic=f, details=details, message=f"Variances differ (ratio {shown}, {p_clause(p)}).")
+                        statistic=f, details=details, message=f"Variances differ (ratio {shown}, {_p_text(p)}).")
 
 
 def unit_structure(unit_ids: Sequence[Sequence[Hashable]]) -> Dict[str, Any]:
@@ -664,7 +707,7 @@ def diag_outcome_type(ctx: CheckContext) -> CheckOutcome:
     if kind is None:
         pooled = np.concatenate(ctx.groups)
         hint = ""
-        if np.unique(pooled).size == 2:
+        if _distinct(pooled) == 2:
             hint = " The data take two values only; if the outcome is binary, declare it."
         elif np.all(pooled >= 0) and np.all(pooled == np.round(pooled)):
             hint = " All values are non-negative whole numbers; if they are counts, declare it."
@@ -687,19 +730,12 @@ def diag_outcome_type(ctx: CheckContext) -> CheckOutcome:
 
 def min_attainable_p_mann_whitney(n1: int, n2: int) -> float:
     """Smallest two-sided exact p-value a Mann-Whitney test can return (no ties)."""
-    try:
-        return min(1.0, 2.0 / math.comb(n1 + n2, n1))
-    except OverflowError:
-        # More arrangements than a double can count (two groups of 515 already): the smallest
-        # p-value is below every alpha. Dividing by the integer raised, and the request with it.
-        return 0.0
+    return min(1.0, 2 / math.comb(n1 + n2, n1))   # whole numbers: 2.0 / comb(1030, 515) raises OverflowError
 
 
 def min_attainable_p_signed_rank(n_nonzero: int) -> float:
     """Smallest two-sided exact p-value of the Wilcoxon signed-rank and sign tests."""
-    # 2 / 2 ** n, computed as a scaling by a power of two: exact, and 0.0 instead of an error once
-    # 2 ** n is past the range of a double (1024 non-zero differences).
-    return min(1.0, math.ldexp(2.0, -n_nonzero)) if n_nonzero > 0 else 1.0
+    return min(1.0, 2 / 2 ** n_nonzero) if n_nonzero > 0 else 1.0   # 2.0 / 2 ** 1024 raises OverflowError
 
 
 def _resolution_outcome(p_floor: float, alpha: float, what: str) -> CheckOutcome:
@@ -881,6 +917,15 @@ def _undefined_table(c: CheckContext) -> Optional[str]:
     return None
 
 
+def _undefined_fisher(c: CheckContext) -> Optional[str]:
+    reason = _undefined_table(c)
+    if reason is None and c.table is not None and float(c.table.sum()) > FISHER_LARGEST_TOTAL:
+        return (f"the table holds {int(c.table.sum()):,} observations, and Fisher's exact test is computed here "
+                f"for at most {FISHER_LARGEST_TOTAL:,}. Above that the exact computation returns no p-value, a "
+                "wrong one, or does not finish.")
+    return reason
+
+
 def _undefined_friedman(c: CheckContext) -> Optional[str]:
     y = np.column_stack(c.groups)
     if all(_flat(row) for row in y):
@@ -897,6 +942,7 @@ NOT_DEFINED_WHEN: Dict[str, Callable[[CheckContext], Optional[str]]] = {
     "no_residual_variation": _undefined_rm_anova,
     "empty_row_or_column": _undefined_table,
     "units_without_variation": _undefined_friedman,
+    "empty_or_too_large_table": _undefined_fisher,
 }
 assert set(NOT_DEFINED_WHEN) == UNDEFINED_RULES
 
@@ -964,6 +1010,7 @@ def ruleset_hash(registry: Mapping[str, ProcedureSpec] = REGISTRY, policy: Sever
         "relative_tolerance": RELATIVE_TOLERANCE,
         "magnitude_limits": list(MAGNITUDE_LIMITS),
         "smallest_spread": SMALLEST_SPREAD,
+        "fisher_largest_total": FISHER_LARGEST_TOTAL,
     }
     return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()[:12]
 
@@ -1126,15 +1173,16 @@ def _evaluate_one(spec: ProcedureSpec, a: AssumptionSpec, ctx: CheckContext,
         # The declared and structural rules are not affected by the switch.
         return _not_evaluable(a.name, "switched off", Reason.SWITCHED_OFF,
                               f"{a.name.replace('_', ' ')}: assumption checks were switched off for this request.")
+    check = diagnostics[a.diagnostic]
     try:
-        outcome = diagnostics[a.diagnostic](ctx)
-    except GuardianInputError:
+        outcome = check(ctx)
+    except (GuardianInputError, UnboundDiagnosticError):
         raise
-    except Exception as exc:
-        # A diagnostic that raises has not passed, and it does not take the request down. What it
-        # does to the analysis is decided like any check that could not be made: a declared rule
-        # stops the test, a distributional one leaves it unverified.
-        return _not_evaluable(a.name, a.diagnostic, Reason.DIAGNOSTIC_ERROR, f"{type(exc).__name__}: {exc}")
+    except Exception as error:
+        # A check that raises has not passed. route() does not raise because a check did.
+        return _not_evaluable(a.name, a.diagnostic, Reason.DIAGNOSTIC_ERROR,
+                              f"{a.name.replace('_', ' ')} was not assessed: the check failed "
+                              f"({type(error).__name__}: {error}).")
     return outcome if outcome.assumption == a.name else replace(outcome, assumption=a.name)
 
 
@@ -1227,7 +1275,7 @@ def _named_counterpart(spec: ProcedureSpec, o: CheckOutcome, ctx: CheckContext,
         # stops on the number of groups and names its two-condition form, which is passed on.
         how = ("Request {label}, or remove the matched declaration." if declared
                else "If the same units were measured in every group, request {label}.")
-        return spec.blocked_counterpart, how, _as_blocked(ctx)
+        return spec.blocked_counterpart, how, ctx   # the probe aligns by identifier itself (_prepare)
     if redirect == "independent":
         how = ("Request {label}, or declare the design as matched." if declared
                else "If the groups hold different units, request {label}.")

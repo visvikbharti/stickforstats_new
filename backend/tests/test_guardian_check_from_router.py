@@ -13,6 +13,7 @@ test; and an export built its own request. What is tested here:
 """
 
 import math
+from fractions import Fraction
 from unittest import mock
 
 import numpy as np
@@ -155,9 +156,14 @@ class WhatStopsATestTest(SimpleTestCase):
         self.assertEqual((report.status, report.selected), ("blocked", None))
         self.assertIn("Pearson correlation does not run", report.notes[0])
         self.assertIn("takes a single value", report.notes[0])
-        # pairs declared matched whose differences are all the same are refused at the gate
-        with self.assertRaisesRegex(GuardianInputError, "every within-pair difference is identical"):
-            self.guardian.check([self.a, self.a + 2.5], "paired_t", matched=True, outcome_type="continuous")
+        # pairs whose differences are all the same: the two columns vary, so the request is read, and
+        # the paired t-test is not defined on them
+        constant = self.guardian.check([self.a, self.a + 2.5], "paired_t", matched=True, outcome_type="continuous")
+        self.assertEqual((constant.status, constant.selected, constant.can_proceed), ("blocked", None, False))
+        self.assertIn("Paired t-test does not run: every within-pair difference is identical", constant.notes[0])
+        # the sign test is defined on the same request
+        sign = self.guardian.check([self.a, self.a + 2.5], "sign_test", matched=True, outcome_type="continuous")
+        self.assertEqual((sign.status, sign.selected, sign.can_proceed), ("clear", "sign_test", True))
 
     def test_the_strict_policy_stops_a_request_without_a_declaration_and_the_scoped_one_reports_it(self):
         scoped = self.guardian.check([self.a, self.wide], "welch_t")
@@ -308,22 +314,25 @@ class AValidatorThatCouldNotAssessIsBelievedTest(SimpleTestCase):
 
 
 class LargeSamplesTest(SimpleTestCase):
-    """The smallest p-value an exact rank test can return is 2 / C(n1 + n2, n1), or 2 / 2 ** n. Past the
-    range of a double the division raised OverflowError, and the request with it: two groups of 515, or
-    1024 non-zero differences."""
+    """The smallest p-value an exact rank test can return is 2 / C(n1 + n2, n1), or 2 / 2 ** n. Divided as
+    floating-point numbers this raised OverflowError past the range of a double, and the request with it: two
+    groups of 515, or 1024 non-zero differences. It is a division of whole numbers."""
 
-    def test_the_floor_is_the_exact_division_wherever_that_is_defined(self):
+    def test_the_floor_is_the_exact_division(self):
         for n1 in range(1, 40):
             for n2 in range(1, 40):
-                self.assertEqual(R.min_attainable_p_mann_whitney(n1, n2), min(1.0, 2.0 / math.comb(n1 + n2, n1)))
+                exact = Fraction(2, math.comb(n1 + n2, n1))
+                self.assertEqual(R.min_attainable_p_mann_whitney(n1, n2), min(1.0, float(exact)))
         for n in range(1, 1024):
-            self.assertEqual(R.min_attainable_p_signed_rank(n), min(1.0, 2.0 / 2 ** n))
+            self.assertEqual(R.min_attainable_p_signed_rank(n), min(1.0, float(Fraction(2, 2 ** n))))
         self.assertEqual(R.min_attainable_p_signed_rank(0), 1.0)
 
     def test_past_the_range_of_a_double_nothing_raises(self):
         with self.assertRaises(OverflowError):
-            2.0 / math.comb(1030, 515)            # what the division does there
-        self.assertEqual(R.min_attainable_p_mann_whitney(515, 515), 0.0)
+            2.0 / math.comb(1030, 515)            # what the division of floating-point numbers does there
+        self.assertEqual(R.min_attainable_p_mann_whitney(515, 515), float(Fraction(2, math.comb(1030, 515))))
+        self.assertGreater(R.min_attainable_p_mann_whitney(515, 515), 0.0)
+        self.assertLess(R.min_attainable_p_mann_whitney(515, 515), 1e-300)
         self.assertEqual(R.min_attainable_p_mann_whitney(5000, 5000), 0.0)
         self.assertGreater(R.min_attainable_p_signed_rank(1024), 0.0)
         self.assertLess(R.min_attainable_p_signed_rank(1024), 1e-300)

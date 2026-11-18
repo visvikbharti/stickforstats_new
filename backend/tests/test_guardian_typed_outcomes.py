@@ -152,7 +152,8 @@ class EngineReadsOutcomesTest(SimpleTestCase):
         with mock.patch.object(router, "_shapiro", return_value=(0.9, 1.7)):
             report = GuardianCore().check(_two_normal_groups(), "student_t", **DECLARED)
         self.assertEqual([x["assumption"] for x in report.not_evaluable], ["normality"])
-        self.assertEqual(report.not_evaluable[0]["reason"], "diagnostic_error")
+        self.assertEqual(report.not_evaluable[0]["reason"], "non_finite_result")
+        self.assertIn("p = 1.7, which is not a probability", report.not_evaluable[0]["message"])
         self.assertIsNone(report.confidence_score)
 
     def test_a_real_violation_is_still_a_violation(self):

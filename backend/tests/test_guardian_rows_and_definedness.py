@@ -11,8 +11,8 @@ then refused it (a correlation with a constant variable, Welch's ANOVA with a co
 repeated measures without residual variation).
 
 "No variation" is judged with a tolerance. The range was compared with exactly zero: 10.1 - 0.1
-and 20.1 - 10.1 differ in the last bit, some constant shifts were therefore not refused, and a
-paired t-test on such "differences" returned t = -4e15.
+and 20.1 - 10.1 differ in the last bit, some constant shifts were therefore not seen as constant,
+and a paired t-test on such "differences" returned t = -4e15.
 
 Every test here runs the real router, the real validators and the real engine.
 """
@@ -318,7 +318,7 @@ class ASelectedOrNamedTestReturnsAResultTest(SimpleTestCase):
 
 
 class NoVariationIsJudgedWithATolerance(SimpleTestCase):
-    def test_a_constant_shift_is_refused_whatever_its_last_bit(self):
+    def test_a_constant_shift_stops_the_paired_t_test_whatever_its_last_bit(self):
         base = np.array([0.1, 0.2, 0.3, 0.7, 1.1, 1.9, 2.3, 3.1])
         shifts = (0.1, 0.3, 1.1, 10.1, 100.3, 1e6 + 0.1, -7.7, 1.0 / 3.0)
         exact = [float(np.ptp((base + shift) - base)) == 0.0 for shift in shifts]
@@ -326,11 +326,19 @@ class NoVariationIsJudgedWithATolerance(SimpleTestCase):
         ids = [f"S{i}" for i in range(8)]
         for shift in shifts:
             with self.subTest(shift=shift):
-                with self.assertRaisesRegex(GuardianInputError, "every within-pair difference is identical"):
-                    R.make_context([base + shift, base], matched=True)
-                d, ctx = decide("paired_t", [base + shift, base[::-1]], unit_ids=[ids, ids[::-1]])
-                self.assertEqual(d.status, "blocked")
-                self.assertIsNone(run(d, ctx))
+                # However the pairing is conveyed: declared, or by identifiers in another order.
+                declared = decide("paired_t", [base + shift, base], matched=True)
+                by_identifier = decide("paired_t", [base + shift, base[::-1]], unit_ids=[ids, ids[::-1]])
+                for d, ctx in (declared, by_identifier):
+                    self.assertEqual(d.status, "blocked")
+                    self.assertTrue(any("every within-pair difference is identical" in n for n in d.notes), d.notes)
+                    self.assertIsNone(run(d, ctx))
+                # The two columns do vary, so the request is not refused, and the sign test is
+                # defined on them: every difference has the same sign.
+                for d, ctx in (decide("sign_test", [base + shift, base], matched=True),
+                               decide("sign_test", [base + shift, base[::-1]], unit_ids=[ids, ids[::-1]])):
+                    self.assertEqual(d.selected, "sign_test")
+                    self.assertEqual(run(d, ctx).p_value, 2 * 0.5 ** 8)
 
     def test_differences_that_are_rounding_noise_are_identical_and_are_ties(self):
         base = np.array([0.1, 0.2, 0.3, 0.7, 1.1, 1.9, 2.3, 3.1])
@@ -338,15 +346,14 @@ class NoVariationIsJudgedWithATolerance(SimpleTestCase):
         noise = (base + 0.1) - 0.1
         self.assertTrue(np.any(noise != base))
         self.assertGreater(float(np.ptp(noise - base)), 0.0)
-        with self.assertRaisesRegex(GuardianInputError, "every within-pair difference is identical"):
-            R.make_context([noise, base], matched=True)
-        d, _ = decide("paired_t", [noise, base[::-1]], unit_ids=[ids, ids[::-1]])
-        self.assertEqual(d.status, "blocked")
-        self.assertTrue(any("every within-pair difference is identical" in n for n in d.notes))
-        for requested in ("wilcoxon_signed_rank", "sign_test"):
-            d, _ = decide(requested, [noise, base[::-1]], unit_ids=[ids, ids[::-1]])
-            self.assertEqual(d.status, "blocked")
-            self.assertTrue(any("every difference is zero" in n for n in d.notes), requested)
+        for requested, why in (("paired_t", "every within-pair difference is identical"),
+                               ("wilcoxon_signed_rank", "every difference is zero"),
+                               ("sign_test", "every difference is zero")):
+            for d, ctx in (decide(requested, [noise, base], matched=True),
+                           decide(requested, [noise, base[::-1]], unit_ids=[ids, ids[::-1]])):
+                self.assertEqual(d.status, "blocked", requested)
+                self.assertTrue(any(why in n for n in d.notes), (requested, d.notes))
+                self.assertIsNone(run(d, ctx))
 
     def test_for_the_signed_tests_a_difference_that_is_zero_up_to_rounding_is_a_tie(self):
         before = np.array([0.1, 0.4, 0.5, 0.7, 1.1, 1.9, 2.3, 3.1, 4.3, 0.2, 0.3, 7.7])
@@ -504,7 +511,7 @@ class NamingEndsTest(SimpleTestCase):
 
 class TheFingerprintCoversTheNewRulesTest(SimpleTestCase):
     def test_the_ruleset_and_the_rules(self):
-        self.assertEqual(R.ruleset_hash(), "8654bb169caa")
+        self.assertEqual(R.ruleset_hash(), "8b23fe8f3967")
         self.assertEqual(set(R.NOT_DEFINED_WHEN), set(P.UNDEFINED_RULES))
         with_a_rule = sorted(s.key for s in P.REGISTRY.values() if s.undefined is not None)
         self.assertEqual(with_a_rule, ["chi_square_independence", "fisher_exact", "friedman", "kendall", "paired_t", "pearson",
@@ -551,21 +558,26 @@ class TheNullValueOfATestOnOneColumnTest(SimpleTestCase):
 
 
 class TheChecksOutsideTheRouterUseTheSameRuleTest(SimpleTestCase):
-    """GuardianCore.check() still runs its own checks; their guards compared a range with exactly zero."""
+    """GuardianCore.check() judges "no variation" as the router does: with a tolerance, and never by comparing
+    a range with exactly zero."""
 
     def setUp(self):
         from core.guardian.guardian_core import GuardianCore
 
         self.guardian = GuardianCore()
 
-    def test_a_constant_shift_is_refused_for_a_paired_design_whatever_its_last_bit(self):
+    def test_a_constant_shift_stops_the_paired_t_test_whatever_its_last_bit(self):
         before = np.random.default_rng(1).normal(10, 2, 12)
         shifts = (1.5, 0.1, 0.3, 2.0, 0.7, 1.1, 5.0, 0.25)
         self.assertFalse(all(float(np.ptp(before - (before + s))) == 0.0 for s in shifts))    # an exact comparison misses some
         for shift in shifts:
             with self.subTest(shift=shift):
-                with self.assertRaisesRegex(GuardianInputError, "every within-pair difference is identical"):
-                    self.guardian.check(data=[before, before + shift], test_type="paired_t", design="paired")
+                report = self.guardian.check(data=[before, before + shift], test_type="paired_t", design="paired")
+                self.assertEqual((report.status, report.can_proceed, report.selected), ("blocked", False, None))
+                self.assertIn("every within-pair difference is identical", report.notes[0])
+                # The sign test is defined on the same two columns, and the check says so.
+                sign = self.guardian.check(data=[before, before + shift], test_type="sign_test", design="paired")
+                self.assertEqual((sign.status, sign.can_proceed, sign.selected), ("clear", True, "sign_test"))
 
     def test_groups_that_are_constant_up_to_rounding_are_refused(self):
         noisy = np.full(8, 0.1) + np.array([0, 1, -1, 2, 0, 1, 0, -1]) * 1e-17

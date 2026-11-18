@@ -46,6 +46,31 @@ class TestResult:
     confidence_interval: Optional[Tuple[float, float]] = None
     degrees_of_freedom: Optional[float] = None
     additional: Dict[str, Any] = field(default_factory=dict)
+    statistic_note: str = ""   # why the statistic is not a finite number, when it is not
+
+    def to_dict(self) -> Dict[str, Any]:
+        """The result as strict JSON, which has no infinity.
+
+        One statistic here can be infinite: the odds ratio of a 2 x 2 table with a zero cell. It is
+        written as null, and `statistic_note` says why. Written as it is, the response could not be
+        encoded, and the request ended in a server error."""
+
+        def written(value):
+            return None if value is None or not math.isfinite(value) else float(value)
+
+        note = self.statistic_note
+        if written(self.statistic) is None and not note:
+            note = "not a finite number"
+        return {
+            "test_name": self.test_name,
+            "statistic": written(self.statistic),
+            "statistic_note": note,
+            "p_value": float(self.p_value),
+            "effect_size": written(self.effect_size),
+            "effect_size_name": self.effect_size_name,
+            "degrees_of_freedom": written(self.degrees_of_freedom),
+            "additional": self.additional,
+        }
 
 
 @dataclass
@@ -474,18 +499,16 @@ class AutonomousCascadeEngine:
 
     def _exec_wilcoxon(self, arrays: List[np.ndarray], alpha: float) -> TestResult:
         # On the differences: two columns, or one column (the one-sample use of the test).
-        stat, p = stats.wilcoxon(self._differences(arrays))
-        # scipy.stats.wilcoxon uses zero_method='wilcox' by default, which DROPS
-        # pairs with a zero difference before computing W and its p-value. The
-        # normal-approximation moments and the effect-size denominator must
-        # therefore use the number of NON-ZERO differences (n_eff), not the
-        # total pair count. Using the total count over-states mu_W/sigma_W, so
-        # the recovered Z (and the reported n_pairs) disagree with the W that
-        # scipy actually returned whenever any pair is unchanged. With no
-        # zero-difference pairs n_eff == total and the result is unchanged.
-        # (audit 2026-06-04, F-03.)
         diffs = np.asarray(self._differences(arrays), dtype=float)
-        n_eff = int(np.count_nonzero(diffs))
+        # On the non-zero differences, which is Wilcoxon's own method. SciPy drops the zeros too
+        # (zero_method='wilcox'), but with zeros in what it is given it does not compute the exact
+        # p-value: 9 zeros and 5 positive differences gave the normal approximation, 0.043, on SciPy
+        # 1.17.1, where the exact value is 0.0625, the smallest that 5 differences can give.
+        nonzero = diffs[diffs != 0]
+        stat, p = stats.wilcoxon(nonzero)
+        # The moments of the normal approximation and the denominator of the effect size use the
+        # number of non-zero differences as well (n_eff), not the number of pairs.
+        n_eff = int(nonzero.size)
         n_zero = int(diffs.size - n_eff)
         # Effect size r = |Z| / sqrt(n_eff) (Rosenthal 1991; Fritz, Morris &
         # Richler 2012 J Exp Psychol). Z is recovered from the Wilcoxon test
@@ -510,7 +533,8 @@ class AutonomousCascadeEngine:
             p_value=float(p),
             effect_size=float(r),
             effect_size_name="r (|Z|/sqrt(N), Rosenthal 1991)",
-            additional={"z_approx": float(z), "n_pairs": n_eff, "n_zero_diffs": n_zero},
+            additional={"z_approx": float(z), "n_pairs": n_eff, "n_zero_diffs": n_zero,
+                        "non_zero_differences": n_eff},
         )
 
     def _exec_sign_test(self, arrays: List[np.ndarray], alpha: float) -> TestResult:
@@ -683,6 +707,7 @@ class AutonomousCascadeEngine:
             p_value=float(p),
             effect_size=float(odds_ratio),
             effect_size_name="Odds Ratio",
+            statistic_note="" if math.isfinite(odds_ratio) else "infinite: a cell of the table is zero",
         )
 
     def _exec_linear_regression(self, arrays: List[np.ndarray], alpha: float) -> TestResult:

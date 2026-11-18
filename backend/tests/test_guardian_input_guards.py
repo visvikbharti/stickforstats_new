@@ -56,12 +56,15 @@ class NoVariationIsRefusedTest(SimpleTestCase):
         with self.assertRaises(GuardianInputError):
             self.guardian.check({"a": [3.0] * 10}, "t_test", design="one_sample")
 
-    def test_identical_paired_differences_are_refused(self):
+    def test_identical_paired_differences_stop_the_paired_t_test(self):
+        # The two columns vary, so the request is read. The t statistic is not defined on a constant
+        # difference, so the test does not run and no report certifies it.
         before = _scores(10)
         after = [x + 1.5 for x in before]
-        with self.assertRaises(GuardianInputError) as caught:
-            self.guardian.check({"before": before, "after": after}, "t_test", design="paired")
-        self.assertIn("difference", str(caught.exception))
+        report = self.guardian.check({"before": before, "after": after}, "t_test", design="paired")
+        self.assertEqual((report.status, report.can_proceed, report.selected), ("blocked", False, None))
+        self.assertIsNone(report.confidence_score)
+        self.assertIn("every within-pair difference is identical", report.notes[0])
 
     def test_one_constant_group_among_others_is_not_refused(self):
         report = self.guardian.check({"a": [5.0] * 8, "b": _scores(8)}, "t_test")

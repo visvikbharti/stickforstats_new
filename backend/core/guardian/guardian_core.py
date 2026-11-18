@@ -40,11 +40,13 @@ def _normality_guard(values) -> Optional[Tuple[Reason, str]]:
     x = np.asarray(values, dtype=float).ravel()
     if x.size < MIN_N_NORMALITY:
         return Reason.TOO_FEW_OBSERVATIONS, f"n = {x.size} is below {MIN_N_NORMALITY}"
-    from .router import _flat      # one rule for "no variation": a tolerance, never an exact zero
+    # One rule for "no variation" and for "how many different values": a tolerance, never an exact
+    # comparison. 0.1 + 0.2 and 0.3 are one value.
+    from .router import _distinct, _flat
 
     if _flat(x):
         return Reason.ZERO_VARIANCE, "all values are identical"
-    distinct = int(np.unique(x).size)
+    distinct = _distinct(x)
     if distinct < MIN_DISTINCT_NORMALITY:
         return Reason.HEAVILY_TIED, f"only {distinct} distinct values"
     return None
@@ -1442,26 +1444,17 @@ class NormalityValidator:
                 not_assessed.append((guard[0], guard[1], index))
                 continue
 
-            # Shapiro-Wilk test (best for small samples)
-            if len(arr) <= 5000:
-                stat, p_value = stats.shapiro(arr)
-                test_name = "Shapiro-Wilk"
-            else:
-                # Anderson-Darling for large samples. scipy.stats.anderson
-                # only returns critical values at 5 fixed significance
-                # levels; convert to a continuous p-value via the
-                # D'Agostino-Stephens 1986 closed-form approximation so
-                # downstream severity logic that compares against
-                # non-table thresholds (e.g., alpha/10) still works.
-                # See backend/core/utils/anderson_darling.py and
-                # docs/CRITICAL_REVIEW_2026-05-06.md §P1-8.
-                from core.utils.anderson_darling import (
-                    anderson_pvalue_continuous,
-                )
-                ad_result = stats.anderson(arr, dist="norm")
-                stat = float(ad_result.statistic)
-                p_value = anderson_pvalue_continuous(stat, len(arr))
-                test_name = "Anderson-Darling"
+            # Shapiro-Wilk, and above 5,000 observations the Anderson-Darling statistic with a
+            # continuous p-value (scipy.stats.anderson gives critical values at five fixed levels
+            # only; see backend/core/utils/anderson_darling.py). The router's one function computes
+            # both, on the values after centring and scaling to a range of 1: neither statistic
+            # depends on the unit of measurement, but SciPy's Shapiro-Wilk code does, and returned
+            # W = 1, p = 1 for a skewed sample whose range was below 1e-19.
+            from .router import _shapiro
+
+            values = np.asarray(arr, dtype=float).ravel()
+            stat, p_value = _shapiro(values)
+            test_name = "Shapiro-Wilk" if values.size <= 5000 else "Anderson-Darling"
 
             if not (np.isfinite(stat) and np.isfinite(p_value)):
                 not_assessed.append((Reason.NON_FINITE_RESULT, f"{test_name} returned a non-finite value", index))
@@ -1559,13 +1552,37 @@ class VarianceHomogeneityValidator:
                 "recommendation": "",
             }
 
+        # A group without variation has variance zero and goes to the test as constants. np.var does
+        # not say so: six values 0.1 have a computed variance of 2.3e-34, and that noise was
+        # compared with the other variances.
+        from .router import _flat
+
+        flat = [_flat(arr) for arr in data_arrays]
+        tested = [np.full(len(arr), float(np.median(arr))) if is_flat else arr for arr, is_flat in zip(data_arrays, flat)]
+
         # Levene's test (robust to non-normality)
-        stat, p_value = stats.levene(*data_arrays, center="median")
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            stat, p_value = stats.levene(*tested, center="median")
+
+        if not (np.isfinite(stat) and np.isfinite(p_value)):
+            # The absolute deviations from the median do not vary inside any group ([1, 1, 3, 3]
+            # against [10, 10, 12, 12]): the statistic is 0/0 or x/0. That is not a pass and not a
+            # finding. (A statistic that is not a number was returned as "violated: False".)
+            return {
+                "violated": False,
+                "not_evaluable": True,
+                "reason": Reason.NON_FINITE_RESULT.value,
+                "test_name": "Levene's Test",
+                "message": "Equality of variances was not assessed: the variance test returned a non-finite value.",
+                "recommendation": "",
+            }
 
         if p_value < alpha:
             # Calculate variance ratio
-            variances = [np.var(arr, ddof=1) for arr in data_arrays]
-            ratio = max(variances) / min(variances)
+            variances = [0.0 if is_flat else float(np.var(arr, ddof=1)) for arr, is_flat in zip(data_arrays, flat)]
+            ratio = float("inf") if min(variances) == 0 else max(variances) / min(variances)
+            shown = "infinite (one group is constant)" if ratio == float("inf") else f"{ratio:.2f}"
 
             # Severity based on variance ratio using evidence-based thresholds
             # Reference: Box (1954) suggests ANOVA is robust when variance ratio < 4
@@ -1583,7 +1600,7 @@ class VarianceHomogeneityValidator:
                 "severity": severity,
                 "p_value": p_value,
                 "statistic": stat,
-                "message": f"Variance homogeneity violated (ratio={ratio:.2f}, {p_clause(p_value)})",
+                "message": f"Variance homogeneity violated (ratio={shown}, {p_clause(p_value)})",
                 "recommendation": "Use Welch's t-test or non-parametric alternatives",
                 "visual_data": self._generate_visual_data(data_arrays),
             }
