@@ -27,17 +27,27 @@ class TheFileAndTheRegistryTest(SimpleTestCase):
 
     def test_the_procedures_it_lists_are_the_registry(self):
         start = self.text.index("Guardian has rules for")
-        block = self.text[start:self.text.index("**No analysis named in this file", start)]
+        block = self.text[start:self.text.index("**No analysis named in the sections below", start)]
         count = int(re.search(r"Guardian has rules for (\d+) procedures", block).group(1))
         listed = re.findall(r"^- (.+)$", block, re.M)
         self.assertEqual(listed, [spec.label for spec in procedures.REGISTRY.values()])
         self.assertEqual(count, len(procedures.REGISTRY))
 
     def test_every_entry_carries_the_marker(self):
-        entries = re.findall(r"^### (.+)$", self.text, re.M)
+        # The first section is about two tests that ARE Guardian procedures. Everything after the heading on what
+        # Guardian assesses is outside the registry, and each entry there says so in its title.
+        ours, others = self.text.split("\n## What Guardian assesses, and what it does not\n")
+        entries = re.findall(r"^### (.+)$", others, re.M)
         self.assertGreaterEqual(len(entries), 10)
         for entry in entries:
             self.assertTrue(entry.endswith(f"({scope.NOT_ASSESSED})"), entry)
+        about_the_two_tests = re.findall(r"^### (.+)$", ours, re.M)
+        self.assertEqual(len(about_the_two_tests), 5)
+        for entry in about_the_two_tests:
+            self.assertNotIn(scope.NOT_ASSESSED, entry)
+        self.assertIn("## The Wilcoxon signed-rank test and the Mann-Whitney test\n\nThese two tests are Guardian procedures.", ours)
+        self.assertEqual({"wilcoxon_signed_rank", "mann_whitney_u"} - set(procedures.REGISTRY), set())
+        self.assertIn("**No analysis named in the sections below is one of them.", others)
 
     def test_the_marker_it_shows_is_the_marker_the_code_returns(self):
         marker = scope.not_assessed("lmm")["guardian"]
@@ -176,3 +186,117 @@ class WhatTheFileSaysIsStillTrueTest(SimpleTestCase):
         self.assertIn("without a standard error and\n  without an interval: the server sends neither", self.text)
         self.assertEqual({tuple(v) for v in results["blups"].values()}, {("Group",)})
         self.assertEqual([key for key in results if "se" == key or "std" in key or key.startswith("ci")], [])
+
+
+class TheTwoRankTestsTest(SimpleTestCase):
+    """The first section of the file: what the two routes and the engine answer today."""
+
+    SIGNED, INDEPENDENT, ENGINE = "/api/v1/nonparametric/wilcoxon/", "/api/v1/nonparametric/mann-whitney/", "/api/v1/autonomous/cascade/"
+    BEFORE = [5.1, 6.3, 7.2, 4.4, 8.0, 5.5, 6.1]
+    AFTER = [5.4, 6.0, 7.5, 4.7, 8.3, 5.2, 6.4]
+    SRC = Path(settings.BASE_DIR).parent / "frontend" / "src"
+
+    def setUp(self):
+        from django.test import Client
+
+        self.client = Client()
+        self.flat = " ".join(FILE.read_text(encoding="utf-8").split())
+
+    def _post(self, url, **body):
+        import json
+
+        return self.client.post(url, json.dumps(body), content_type="application/json", secure=True)
+
+    def _route(self, url, **body):
+        response = self._post(url, **body)
+        self.assertEqual(response.status_code, 200, response.content[:300])
+        return response.json()["high_precision_result"]
+
+    def _engine(self, test, data, **declared):
+        response = self._post(self.ENGINE, test=test, data=data, outcome_type="continuous", **declared)
+        self.assertEqual(response.status_code, 200, response.content[:300])
+        return response.json()["result"]
+
+    def test_the_seven_pairs(self):
+        self.assertIn("before 5.1, 6.3, 7.2, 4.4, 8.0, 5.5, 6.1; after 5.4, 6.0, 7.5, 4.7, 8.3, 5.2, 6.4", self.flat)
+        self.assertIn('both return 0.453125 ("exact, given the ties") in every unit.', self.flat)
+        forms = ((self.BEFORE, self.AFTER), ([round(v * 10) for v in self.BEFORE], [round(v * 10) for v in self.AFTER]),
+                 ([v / 1000 for v in self.BEFORE], [v / 1000 for v in self.AFTER]))
+        for before, after in forms:
+            route = self._route(self.SIGNED, x=before, y=after)
+            self.assertEqual((float(route["p_value"]), route["p_value_method"]), (0.453125, "exact, given the ties"))
+            engine = self._engine("wilcoxon_signed_rank", {"before": before, "after": after}, matched=True)
+            self.assertEqual((engine["p_value"], engine["additional"]["method"]), (0.453125, "exact, given the ties"))
+
+    def test_pairs_that_do_not_differ_ties_and_a_one_sided_request(self):
+        same = self._route(self.SIGNED, x=[3] * 9 + [1, 2, 3, 4, 5], y=[3] * 9 + [2, 4, 6, 8, 10])
+        self.assertEqual(float(same["p_value"]), 0.0625)
+        self.assertIn("got p = 0.000122 and get 0.0625.", self.flat)
+        tied = self._route(self.INDEPENDENT, group1=[1, 1, 2], group2=[3, 3, 3, 4])
+        self.assertEqual(f"{float(tied['p_value']):.4f}", "0.0571")
+        self.assertIn("got 0.0416 from the Mann-Whitney route and gets 0.0571.", self.flat)
+        low = [10.1, 11.4, 9.8, 12.3, 10.9, 11.7, 9.5, 12.8, 10.4, 11.1]
+        high = [11.2, 12.7, 11.3, 14.0, 12.8, 13.8, 11.8, 15.3, 13.1, 14.0]
+        self.assertEqual(float(self._route(self.SIGNED, x=high, y=low, alternative="greater")["p_value"]), 1 / 2 ** 10)
+        self.assertIn('the first sample lies above the second, "greater" returned p = 1.', self.flat)
+
+    def test_an_option_that_asks_for_another_computation(self):
+        self.assertIn('answer 400 to an option that asks for another computation: `zero_method` "pratt" or "zsplit", '
+                      "`correction` true, `use_continuity` false.", self.flat)
+        for url, body in ((self.SIGNED, dict(x=self.BEFORE, y=self.AFTER, zero_method="pratt")),
+                          (self.SIGNED, dict(x=self.BEFORE, y=self.AFTER, zero_method="zsplit")),
+                          (self.SIGNED, dict(x=self.BEFORE, y=self.AFTER, correction=True)),
+                          (self.INDEPENDENT, dict(group1=[1, 1, 2], group2=[3, 3, 3, 4], use_continuity=False))):
+            self.assertEqual(self._post(url, **body).status_code, 400, body)
+
+    def test_ten_against_ten_without_ties(self):
+        x, y = [float(i) for i in range(1, 11)], [float(i) + 0.5 for i in range(11, 21)]
+        route = self._route(self.INDEPENDENT, group1=x, group2=y)
+        engine = self._engine("mann_whitney_u", {"a": x, "b": y}, declared_independent=True)
+        self.assertEqual((f"{float(route['p_value']):.6f}", route["p_value_method"]), ("0.000011", "exact"))
+        self.assertEqual((f"{engine['p_value']:.5f}", engine["additional"]["method"]), ("0.00018", "normal approximation"))
+        self.assertIn('the route returns 0.000011 ("exact") and the engine 0.00018 ("normal approximation").', self.flat)
+        self.assertIn("the route uses the exact distribution when both groups have fewer than 20 values", self.flat)
+        self.assertIn("the engine uses it when a group has at most 8 values", self.flat)
+
+    def test_many_tied_differences(self):
+        from scipy import stats
+
+        differences = [1.0] * 6 + [-1.0] * 15
+        base = [20.0 + 2.0 * i for i in range(21)]
+        result = self._route(self.SIGNED, x=[b + d for b, d in zip(base, differences)], y=base)
+        self.assertEqual((f"{float(result['p_value']):.4f}", result["p_value_method"]),
+                         ("0.0495", "normal approximation with the correction for ties"))
+        self.assertEqual(f"{stats.binomtest(6, 21, 0.5).pvalue:.4f}", "0.0784")
+        self.assertIn("the result is p = 0.0495, where the exact value, that of a sign test, is 0.0784.", self.flat)
+        self.assertIn('"normal approximation with the correction for ties": 14 or more non-zero differences', self.flat)
+        thirteen = self._route(self.SIGNED, x=[b + d for b, d in zip(base[:13], differences[:13])], y=base[:13])
+        self.assertEqual(thirteen["p_value_method"], "exact, given the ties")
+
+    def test_where_the_method_is_shown(self):
+        def read(rel):
+            return (self.SRC / rel).read_text(encoding="utf-8")
+
+        self.assertIn("The page `/modules/nonparametric-real` and the question page do not, and the hub's code-export and "
+                      "debugger panels are handed the method and do not print it.", self.flat)
+        tab = read("components/statistical-analysis/statistical-tests/NonParametricTests.jsx")
+        self.assertIn("label={methodChipLabel(result)}", tab)
+        self.assertEqual(tab.count("pValueMethod: pValueMethodOf(result),"), 2)
+        for rel in ("modules/NonParametricTestsRealProfessional.jsx", "components/autonomous/PlainEnglishResults.jsx",
+                    "components/common/CodeExportPanel.jsx", "components/statistical-debugger/DebuggerPanel.jsx"):
+            page = read(rel)
+            for name in ("p_value_method", "pValueMethod", "additional.method"):
+                self.assertNotIn(name, page, rel)
+
+    def test_the_page_that_computes_in_the_browser(self):
+        page = (self.SRC / "components/statistics/AdvancedStatisticalTests.jsx").read_text(encoding="utf-8")
+        self.assertIn("const performMannWhitney = (data1, data2) => {", page)
+        self.assertIn("const sU = Math.sqrt(n1 * n2 * (n1 + n2 + 1) / 12);", page)        # no correction for ties
+        self.assertIn("const z = (U - mU) / sU;", page)                                   # no continuity correction
+        body = page[page.index("const performMannWhitney = (data1, data2) => {"):]
+        self.assertNotIn("api", body[:body.index("return {")].lower())
+        statistics = (self.SRC / "pages/StatisticsPage.jsx").read_text(encoding="utf-8")
+        self.assertIn('<Route path="/advanced-tests" element={<AdvancedStatisticalTests />} />', statistics)
+        self.assertIn("{ path: '/statistics/*', component: StatisticsPage,", (self.SRC / "routes/routeConfig.js").read_text(encoding="utf-8"))
+        self.assertIn("- **Where:** `/statistics/advanced-tests`.", FILE.read_text(encoding="utf-8"))
+

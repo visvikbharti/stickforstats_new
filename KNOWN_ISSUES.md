@@ -4,6 +4,74 @@ This file lists results that StickForStats can return and that should not be rel
 endpoints that do not work. It belongs to version 1.3.0. Each entry says what the code does today,
 where, and what to do until it is fixed.
 
+## The Wilcoxon signed-rank test and the Mann-Whitney test
+
+These two tests are Guardian procedures. The entries of this section say where their results
+differ from version 1.2.0 and what is not finished.
+
+### Results on tied or decimal data, with pairs that do not differ, and one-sided results differ from version 1.2.0
+
+- **Where:** `POST /api/v1/nonparametric/wilcoxon/`, `POST /api/v1/nonparametric/mann-whitney/`,
+  the engine behind `/api/v1/autonomous/`, and the pages that call them.
+- **What changed:** both tests are computed in one place now
+  (`backend/core/utils/rank_tests.py`).
+  - Seven pairs that each differ by 0.3 on paper (before 5.1, 6.3, 7.2, 4.4, 8.0, 5.5, 6.1; after
+    5.4, 6.0, 7.5, 4.7, 8.3, 5.2, 6.4): the code of version 1.2.0 returns p = 0.15625 from the
+    signed-rank route and, with SciPy 1.17.1, 0.171875 from the engine; for the same pairs
+    written in tenths, 0.375 and 0.453125. Differences that are equal up to rounding are ranked
+    as ties now, and both return 0.453125 ("exact, given the ties") in every unit.
+  - Pairs that do not differ are left out. The signed-rank route ranked them with the others
+    unless the request said otherwise: nine pairs that do not differ and five that rise got
+    p = 0.000122 and get 0.0625.
+  - With ties, every arrangement is counted when there are at most 10,000: [1, 1, 2] against
+    [3, 3, 3, 4] got 0.0416 from the Mann-Whitney route and gets 0.0571.
+  - A one-sided signed-rank request follows the direction of the data. For ten pairs in which the
+    first sample lies above the second, "greater" returned p = 1.
+  - The two routes answer 400 to an option that asks for another computation: `zero_method`
+    "pratt" or "zsplit", `correction` true, `use_continuity` false.
+- **What to do:** compute again any result of version 1.2.0 for these two tests that came from
+  data with ties, from pairs that do not differ, or from a one-sided signed-rank request. The
+  answer names how the p-value was computed (`p_value_method`, or `additional.method` in an
+  answer of the engine).
+
+### Two groups of 9 to 19 values without ties: the route and the engine use different methods
+
+- **Where:** `POST /api/v1/nonparametric/mann-whitney/` and the engine behind
+  `/api/v1/autonomous/`.
+- **What happens:** without ties the route uses the exact distribution when both groups have
+  fewer than 20 values, as it did in version 1.2.0; the engine uses it when a group has at most 8
+  values, and the normal approximation otherwise. For ten values against ten without overlap the
+  route returns 0.000011 ("exact") and the engine 0.00018 ("normal approximation").
+- **Until it is fixed:** read the method next to the p-value. For a small sample without ties the
+  exact value is the one to report.
+
+### Many tied differences: the normal approximation of the signed-rank test can be too small
+
+- **Where:** every result of the signed-rank test whose method reads "normal approximation with
+  the correction for ties": 14 or more non-zero differences, some of them of one size.
+- **What happens:** the approximation can lie below the exact value. For 6 positive and 15
+  negative differences that all have one size the result is p = 0.0495, where the exact value,
+  that of a sign test, is 0.0784.
+- **Until it is fixed:** when most of the differences share a few sizes, do not read a p-value
+  near the level as a decision. A sign test on the same differences is exact.
+
+### The method of the p-value is shown on one page only
+
+- **Where:** the pages that show a result of these two tests.
+- **What happens:** the Non-Parametric Tests tab of the analysis hub prints the method. The page
+  `/modules/nonparametric-real` and the question page do not, and the hub's code-export and
+  debugger panels are handed the method and do not print it. It is in the answer of the server.
+- **Until it is fixed:** take the method from the answer (`p_value_method`, or
+  `additional.method`).
+
+### A page that computes the Mann-Whitney test in the browser
+
+- **Where:** `/statistics/advanced-tests`.
+- **What happens:** the page computes U and a p-value in the browser, by a normal approximation
+  without a correction for ties and without a continuity correction. It does not ask the server,
+  so its result can differ from every other result of the test in this software.
+- **Until it is fixed:** use the Non-Parametric Tests tab of the analysis hub.
+
 ## What Guardian assesses, and what it does not
 
 Guardian has rules for 18 procedures (`backend/core/guardian/procedures.py`):
@@ -27,7 +95,7 @@ Guardian has rules for 18 procedures (`backend/core/guardian/procedures.py`):
 - Fisher's exact test
 - Ordinary least squares
 
-**No analysis named in this file is one of them. Each entry below is marked "not assessed by
+**No analysis named in the sections below is one of them. Each entry below is marked "not assessed by
 Guardian": no assumption behind the result is checked by Guardian, and no Guardian score, badge or
 verdict applies to it.** This holds for mixed models and the intraclass correlation, Bayesian
 tests, causal inference, survival analysis, meta-analysis, the handling of missing data and the
