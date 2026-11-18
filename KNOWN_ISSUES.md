@@ -50,18 +50,21 @@ yet.
   `preference_criterion` and `interpretation`; and the function behind
   `POST /api/mixed/lmm/compare/`, fields `comparison.prefer_complex` and `comparison.conclusion`
   (that route cannot answer at present, see "Routes that do not answer").
-- **What happens:** the "preferred" model and the sentence about the evidence come from a
-  likelihood-ratio p-value below 0.05. The models are fitted by REML unless the fitter is told
-  otherwise, and the views do not tell it. REML likelihoods of two models with different fixed
-  effects are not comparable, and the AIC and BIC of a REML fit are not numbers. When the p-value
-  is not below 0.05, the first route compares two AICs that are not numbers and names the model it
-  holds in second place, which is the one with the higher log-likelihood, with the criterion
-  "Lower AIC (Δ = nan)".
+- **What happens:** the models are fitted by REML unless the fitter is told otherwise, and the
+  views do not tell it. REML likelihoods of two models with different fixed effects are not
+  comparable, so the likelihood-ratio test has no p-value for such a pair; nor has it one for a
+  random slope, which comes with a covariance. The reason is in `lrt_not_evaluated`, and the
+  statistic is reported as computed. The function gives a p-value for one more variance component
+  with the same fixed effects, and for more fixed effects on maximum-likelihood fits; the fits
+  this platform makes are neither, so the first route returns no p-value at present. It then
+  compares two AICs, and the AIC and BIC of a REML fit are not numbers: it names the second model,
+  with the criterion "Lower AIC (Δ = nan)".
 - **Also:** a random slope adds two parameters, its variance and its covariance with the
   intercept. The comparison counts one, so its test has one degree of freedom too few for such a
   pair.
-- **Until it is fixed:** do not use these fields. The log-likelihoods and the test statistic are
-  reported as computed.
+- **Until it is fixed:** do not use `preferred_model`, `preference_criterion`, or what
+  `interpretation` says about AIC and BIC. The log-likelihoods and the test statistic are reported
+  as computed.
 
 ### Diagnostics that report checks they did not make (not assessed by Guardian)
 

@@ -761,10 +761,13 @@ class ARequestedRandomSlopeIsFittedTest(SimpleTestCase):
             fit.assert_not_called()
 
 
-def _fitted(log_likelihood, fixed, aic=200.0, bic=210.0):
-    """What the comparison reads from a fitted model."""
+def _fitted(log_likelihood, fixed, aic=200.0, bic=210.0, variances=("Intercept",), covariances=0, reml=None):
+    """What the comparison reads from a fitted model. `reml` None: the fit does not say how it was fitted."""
     return SimpleNamespace(log_likelihood=log_likelihood, aic=aic, bic=bic, deviance=-2 * log_likelihood, n_obs=60,
-                           fixed_effects={name: {} for name in fixed}, random_effects_variance={"Intercept": 1.0})
+                           fixed_effects={name: {} for name in fixed},
+                           random_effects_variance={name: 1.0 for name in variances},
+                           random_effects_correlation={f"c{i}": 0.1 for i in range(covariances)} or None,
+                           _model_result=None if reml is None else SimpleNamespace(reml=reml))
 
 
 @override_settings(SECURE_SSL_REDIRECT=False, RATE_LIMIT_ENABLED=False)
@@ -789,20 +792,58 @@ class TwoModelsOfTheSameSizeTest(SimpleTestCase):
         self.assertEqual((test["p_value"], test["significant"], test["df"]), (None, None, 0))
         self.assertEqual(test["not_evaluated"], "not evaluated: the models have the same number of parameters")
 
-    def test_a_larger_model_is_tested_as_before(self):
-        result = compare_models(_fitted(-110.0, ["Intercept", "x"]), _fitted(-103.0, ["Intercept", "x", "z"]), "small", "large")
+    def test_one_more_fixed_effect_on_maximum_likelihood_fits_is_tested(self):
+        small, large = _fitted(-110.0, ["Intercept", "x"], reml=False), _fitted(-103.0, ["Intercept", "x", "z"], reml=False)
+        result = compare_models(small, large, "small", "large")
 
         self.assertEqual((result.lrt_statistic, result.lrt_df), (14.0, 1))
-        self.assertEqual(result.lrt_p_value, stats.chi2.sf(14.0, 1))
+        self.assertEqual(result.lrt_p_value, float(stats.chi2.sf(14.0, 1)))
         self.assertIsNone(result.lrt_not_evaluated)
         self.assertIn("The likelihood ratio test is significant", result.interpretation)
+        self.assertIn("suggesting large provides a significantly better fit", result.interpretation)
         test = result.to_dict()["likelihood_ratio_test"]
         self.assertEqual((test["p_value"], test["significant"], test["not_evaluated"]), (float(stats.chi2.sf(14.0, 1)), True, None))
 
+    def test_the_larger_model_may_be_given_first(self):
+        small, large = _fitted(-110.0, ["Intercept", "x"], reml=False), _fitted(-103.0, ["Intercept", "x", "z"], reml=False)
+        result = compare_models(large, small, "large", "small")
+        # The models used to be put in the order of their likelihoods; the names were exchanged
+        # and the AICs were not.
+        self.assertEqual(result.models, ["large", "small"])
+        self.assertEqual((result.lrt_statistic, result.lrt_p_value), (14.0, float(stats.chi2.sf(14.0, 1))))
+        self.assertEqual(result.preferred_model, "large")
+        self.assertIn("suggesting large provides a significantly better fit", result.interpretation)
+
     def test_a_larger_model_that_fits_no_better_is_not_significant(self):
-        result = compare_models(_fitted(-110.0, ["Intercept", "x"]), _fitted(-109.9, ["Intercept", "x", "z"]), "small", "large")
+        small, large = _fitted(-110.0, ["Intercept", "x"], reml=False), _fitted(-109.9, ["Intercept", "x", "z"], reml=False)
+        result = compare_models(small, large, "small", "large")
         self.assertIs(result.to_dict()["likelihood_ratio_test"]["significant"], False)
         self.assertIn("The likelihood ratio test is not significant", result.interpretation)
+        self.assertIn("the simpler model (small) is adequate", result.interpretation)
+
+    def test_fixed_effects_on_reml_fits_get_no_p_value(self):
+        # One fit by REML is enough: the two likelihoods are then not likelihoods of one kind.
+        for methods in ((True, True), (True, False), (False, True)):
+            with self.subTest(methods=methods):
+                small = _fitted(-110.0, ["Intercept", "x"], reml=methods[0])
+                large = _fitted(-103.0, ["Intercept", "x", "z"], reml=methods[1])
+                result = compare_models(small, large, "small", "large")
+                self.assertIsNone(result.lrt_p_value)
+                self.assertEqual(result.lrt_statistic, 14.0)             # the statistic is reported as computed
+                self.assertIn("were fitted by REML", result.lrt_not_evaluated)
+                self.assertIn("fit both by maximum likelihood", result.lrt_not_evaluated)
+                self.assertNotIn("is significant", result.interpretation)
+                self.assertNotEqual(result.preference_criterion, "LRT (p < 0.05)")
+
+    def test_fits_that_do_not_say_how_they_were_fitted_get_no_p_value_for_a_fixed_effect(self):
+        result = compare_models(_fitted(-110.0, ["Intercept", "x"]), _fitted(-103.0, ["Intercept", "x", "z"]), "small", "large")
+        self.assertIsNone(result.lrt_p_value)
+        self.assertIn("the fits do not say whether they are REML or maximum-likelihood fits", result.lrt_not_evaluated)
+
+    def test_models_of_different_size_that_are_not_nested_get_no_p_value(self):
+        result = compare_models(_fitted(-110.0, ["Intercept", "x"], reml=False), _fitted(-103.0, ["Intercept", "w", "z"], reml=False))
+        self.assertIsNone(result.lrt_p_value)
+        self.assertEqual(result.lrt_not_evaluated, "not evaluated: the smaller model is not contained in the larger one")
 
     def test_the_endpoint_answers_with_a_null(self):
         frame = _clustered()
@@ -818,47 +859,124 @@ class TwoModelsOfTheSameSizeTest(SimpleTestCase):
         self.assertEqual(results["lrt_not_evaluated"], "not evaluated: the models have the same number of parameters")
         self.assertIn("was not evaluated", results["interpretation"])
 
+    def test_the_endpoint_gives_no_p_value_for_a_fixed_effect_added_to_a_reml_fit(self):
+        # Every fit of this platform is a REML fit. For y ~ x against y ~ x + z on these data the
+        # statistic is negative: the larger model has the lower REML likelihood.
+        frame = _clustered()
+        model = {"outcome": "y", "grouping_var": "g"}
+        response = APIClient().post("/api/v1/core/mixed/lmm/compare/", {
+            "data": _columns(frame, "y", "x", "z", "g"),
+            "model1": {**model, "name": "with_x", "fixed_effects": ["x"]},
+            "model2": {**model, "name": "with_x_and_z", "fixed_effects": ["x", "z"]},
+        }, format="json")
+        self.assertEqual(response.status_code, 200, response.content[:300])
+        results = response.json()["results"]
+        self.assertIsNone(results["lrt_p_value"])
+        self.assertLess(results["lrt_statistic"], 0.0)
+        self.assertIn("the statistic is negative", results["lrt_not_evaluated"])
+        self.assertIn("REML fits with different fixed effects are such a pair", results["lrt_not_evaluated"])
+        self.assertTrue(results["interpretation"].startswith("The likelihood ratio test was not evaluated: the statistic is negative"))
+
 
 class TheBoundaryCorrectedTestTest(SimpleTestCase):
     """The likelihood ratio test for one extra parameter that is a variance: its null distribution
-    is an equal mixture of a point mass at zero and a chi-square with one degree of freedom."""
+    is an equal mixture of a point mass at zero and a chi-square with one degree of freedom. Whether
+    the extra parameter is a variance is read from the two fits."""
 
-    def test_one_extra_parameter_has_a_p_value(self):
-        result = likelihood_ratio_test(_fitted(-110.0, ["Intercept", "x"]), _fitted(-103.0, ["Intercept", "x", "z"]))
+    @staticmethod
+    def pair(alternative, **larger):
+        fixed = ["Intercept", "x"]
+        return _fitted(-110.0, fixed), _fitted(alternative, fixed, variances=("Intercept", "Slope"), **larger)
+
+    def test_one_more_variance_component_has_half_the_chi_square_tail(self):
+        result = likelihood_ratio_test(*self.pair(-103.0))
 
         # It was NaN: the point mass was computed as a chi-square with zero degrees of freedom.
         self.assertEqual((result["statistic"], result["df"]), (14.0, 1))
         self.assertEqual(result["p_value"], 0.5 * stats.chi2.sf(14.0, 1))
         self.assertIs(result["boundary_correction"], True)
+        self.assertIn("half the chi-square(1) tail", result["reference"])
+        self.assertIsNone(result["not_evaluated"])
+        self.assertIs(result["prefer_complex"], True)
 
-    def test_a_statistic_at_or_below_zero_has_a_tail_of_one(self):
-        for alternative in (-110.0, -111.5):
+    def test_a_statistic_of_zero_has_a_tail_of_one(self):
+        for alternative in (-110.0, -110.0 - 1e-10, -110.0 + 1e-10):          # zero, and zero up to an optimizer's noise
             with self.subTest(alternative=alternative):
-                result = likelihood_ratio_test(_fitted(-110.0, ["Intercept", "x"]), _fitted(alternative, ["Intercept", "x", "z"]))
+                result = likelihood_ratio_test(*self.pair(alternative))
                 self.assertEqual(result["p_value"], 1.0)
+                self.assertIsNone(result["not_evaluated"])
+
+    def test_a_negative_statistic_has_no_p_value(self):
+        result = likelihood_ratio_test(*self.pair(-111.5))
+        # It was given p = 1 and "No significant improvement from the more complex model".
+        self.assertIsNone(result["p_value"])
+        self.assertEqual(result["statistic"], -3.0)
+        self.assertTrue(result["not_evaluated"].startswith("not evaluated: the statistic is negative (-3): the larger model has the lower likelihood"))
+        self.assertEqual((result["significance"], result["prefer_complex"]), (None, None))
+        self.assertTrue(result["conclusion"].startswith("The likelihood ratio test was not evaluated: the statistic is negative"))
 
     def test_a_small_positive_statistic_is_half_the_chi_square_tail(self):
-        result = likelihood_ratio_test(_fitted(-110.0, ["Intercept", "x"]), _fitted(-109.9, ["Intercept", "x", "z"]))
+        result = likelihood_ratio_test(*self.pair(-109.9))
         self.assertAlmostEqual(result["p_value"], 0.5 * stats.chi2.sf(0.2, 1), places=12)
         self.assertLess(result["p_value"], 0.5)
 
     def test_without_the_correction_it_is_the_chi_square_tail(self):
-        result = likelihood_ratio_test(_fitted(-110.0, ["Intercept", "x"]), _fitted(-103.0, ["Intercept", "x", "z"]),
-                                       boundary_correction=False)
+        result = likelihood_ratio_test(*self.pair(-103.0), boundary_correction=False)
         self.assertEqual(result["p_value"], stats.chi2.sf(14.0, 1))
+        self.assertIn("without the correction", result["reference"])
 
-    def test_two_extra_parameters_are_not_corrected(self):
-        result = likelihood_ratio_test(_fitted(-110.0, ["Intercept"]), _fitted(-103.0, ["Intercept", "x", "z"]))
-        self.assertEqual((result["df"], result["p_value"]), (2, stats.chi2.sf(14.0, 2)))
+    def test_a_slope_that_comes_with_a_covariance_has_no_p_value(self):
+        # two parameters; the reference distribution is a mixture of chi-square(1) and chi-square(2)
+        result = likelihood_ratio_test(*self.pair(-103.0, covariances=1))
+        self.assertIsNone(result["p_value"])
+        self.assertEqual((result["statistic"], result["df"]), (14.0, 2))
+        self.assertIn("adds 1 variance component(s) and 1 covariance(s)", result["not_evaluated"])
 
-    def test_on_two_fitted_models_the_p_value_is_a_number(self):
+    def test_an_extra_fixed_effect_is_not_given_the_tail_of_a_variance(self):
+        # The correction was applied to every pair one parameter apart, whatever the parameter was.
+        fixed_only = (_fitted(-110.0, ["Intercept", "x"], reml=False), _fitted(-103.0, ["Intercept", "x", "z"], reml=False))
+        result = likelihood_ratio_test(*fixed_only)
+        self.assertEqual(result["p_value"], stats.chi2.sf(14.0, 1))
+        self.assertIn("chi-square(1): 1 fixed effect(s) added, maximum-likelihood fits", result["reference"])
+        two = likelihood_ratio_test(_fitted(-110.0, ["Intercept"], reml=False), _fitted(-103.0, ["Intercept", "x", "z"], reml=False))
+        self.assertEqual((two["df"], two["p_value"]), (2, stats.chi2.sf(14.0, 2)))
+
+    def test_fixed_and_random_effects_added_together_have_no_p_value(self):
+        result = likelihood_ratio_test(_fitted(-110.0, ["Intercept"], reml=False),
+                                       _fitted(-103.0, ["Intercept", "x"], variances=("Intercept", "Slope"), reml=False))
+        self.assertIsNone(result["p_value"])
+        self.assertIn("differ in their fixed effects and in their random effects", result["not_evaluated"])
+
+    def test_on_fitted_models_the_function_reads_what_was_added(self):
         frame = _clustered()
         small = fit_linear_mixed_model(frame, "y", ["x"], "g")
-        large = fit_linear_mixed_model(frame, "y", ["x", "z"], "g")
-        result = likelihood_ratio_test(small, large)
-        self.assertEqual(result["df"], 1)
-        self.assertTrue(np.isfinite(result["p_value"]))
-        self.assertTrue(0.0 <= result["p_value"] <= 1.0)
+        with_z = fit_linear_mixed_model(frame, "y", ["x", "z"], "g")
+        with_slope = fit_linear_mixed_model(frame, "y", ["x"], "g", random_slopes={"g": "x"})
+        self.assertIs(small._model_result.reml, True)            # the fitter is not told otherwise
+
+        fixed = likelihood_ratio_test(small, with_z)
+        self.assertIsNone(fixed["p_value"])
+        self.assertLess(fixed["statistic"], 0.0)
+        self.assertIn("the statistic is negative", fixed["not_evaluated"])
+
+        slope = likelihood_ratio_test(small, with_slope)
+        self.assertIsNone(slope["p_value"])
+        self.assertGreater(slope["statistic"], 10.0)             # reported as computed
+        self.assertEqual(slope["df"], 2)                          # the slope's variance and its covariance with the intercept
+        self.assertIn("adds 1 variance component(s) and 1 covariance(s)", slope["not_evaluated"])
+
+    def test_the_hierarchy_recommends_nothing_without_a_p_value(self):
+        from core.services.mixed_models.model_comparison import build_model_hierarchy
+
+        base = _fitted(-120.0, ["Intercept", "x"], variances=())
+        intercept = _fitted(-110.0, ["Intercept", "x"])
+        slope = _fitted(-103.0, ["Intercept", "x"], variances=("Intercept", "Slope"), covariances=1)
+        with_p = build_model_hierarchy(base, intercept)
+        self.assertEqual((with_p["recommended_model"], with_p["comparisons"][0]["conclusion"]), ("Random intercept", "Random intercept justified"))
+        without = build_model_hierarchy(base, intercept, slope)
+        self.assertIsNone(without["recommended_model"])
+        self.assertTrue(without["interpretation"].startswith("No model is recommended: The likelihood ratio test was not evaluated"))
+        self.assertTrue(without["comparisons"][1]["conclusion"].startswith("The likelihood ratio test was not evaluated"))
 
 
 PAGE_FIXTURE = Path(settings.BASE_DIR).parent / "frontend" / "src" / "modules" / "__tests__" / "fixtures" / "mixedModelsFit.json"

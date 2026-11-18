@@ -22,6 +22,8 @@ Created: December 26, 2025
 from dataclasses import dataclass
 from typing import Dict, Any, List, Optional
 import numpy as np
+import math
+
 from scipy import stats
 
 
@@ -90,6 +92,85 @@ class ModelComparisonResult:
         return result
 
 
+def _fitted_by_reml(model) -> Optional[bool]:
+    """Whether a fit is a REML fit: True, False, or None when the fit does not say."""
+    reml = getattr(getattr(model, "_model_result", None), "reml", None)
+    return reml if isinstance(reml, bool) else None
+
+
+def lrt_p_value(model_null, model_alt, boundary_correction: bool = True) -> Dict[str, Any]:
+    """The likelihood ratio statistic of two fits and its p-value, or the reason why it has none.
+
+    Which distribution the statistic is referred to depends on what the larger model adds, and
+    that is read from the two fits: their fixed effects, their variance components, whether a
+    covariance between random effects was estimated, and whether each is a REML fit.
+
+    - One more variance component, the same fixed effects, no covariance: half the chi-square(1)
+      tail above zero and 1 at zero. (The null value of a variance is on the boundary of what it
+      can be; the reference distribution is an equal mixture of a point mass at zero and
+      chi-square(1).) With `boundary_correction=False`, the chi-square(1) tail.
+    - More fixed effects, the same random part, both fits by maximum likelihood: the
+      chi-square tail with as many degrees of freedom as fixed effects were added.
+    - Anything else has no p-value here, and `not_evaluated` says why: REML fits with different
+      fixed effects (their likelihoods are not comparable), a random slope that comes with a
+      covariance (two parameters, a mixture this function does not compute), models that are not
+      nested, the same number of parameters, and a negative statistic.
+
+    Returns a dict with `statistic`, `df`, `p_value`, `reference` and `not_evaluated`.
+    """
+    ll_null, ll_alt = float(model_null.log_likelihood), float(model_alt.log_likelihood)
+    statistic = 2 * (ll_alt - ll_null)
+    fixed_null, fixed_alt = set(model_null.fixed_effects), set(model_alt.fixed_effects)
+    var_null, var_alt = set(model_null.random_effects_variance), set(model_alt.random_effects_variance)
+    cov_null = len(getattr(model_null, "random_effects_correlation", None) or {})
+    cov_alt = len(getattr(model_alt, "random_effects_correlation", None) or {})
+    more_fixed, more_variances, more_covariances = len(fixed_alt - fixed_null), len(var_alt - var_null), cov_alt - cov_null
+    df = more_fixed + more_variances + more_covariances
+    out = {"statistic": statistic, "df": df, "p_value": None, "reference": None, "not_evaluated": None}
+
+    def not_evaluated(reason):
+        out["not_evaluated"] = f"not evaluated: {reason}"
+        return out
+
+    if len(fixed_null) + len(var_null) + cov_null == len(fixed_alt) + len(var_alt) + cov_alt:
+        return not_evaluated("the models have the same number of parameters")
+    if not (fixed_null <= fixed_alt and var_null <= var_alt) or more_covariances < 0:
+        return not_evaluated("the smaller model is not contained in the larger one")
+    if not math.isfinite(statistic):
+        return not_evaluated("a log-likelihood is not a finite number")
+    # The statistic of a nested pair fitted by one method cannot be negative. An optimizer leaves
+    # noise in the last digits of a log-likelihood, so a value within that noise of zero is zero.
+    noise = 1e-8 * max(1.0, abs(ll_null), abs(ll_alt))
+    if statistic < -noise:
+        return not_evaluated(
+            f"the statistic is negative ({statistic:.4g}): the larger model has the lower likelihood, which two "
+            "nested fits of one likelihood cannot have. REML fits with different fixed effects are such a pair")
+    if more_fixed:
+        methods = (_fitted_by_reml(model_null), _fitted_by_reml(model_alt))
+        if more_variances or more_covariances:
+            return not_evaluated("the models differ in their fixed effects and in their random effects")
+        if True in methods:
+            return not_evaluated("the models differ in their fixed effects and were fitted by REML, and the likelihoods "
+                                 "of REML fits with different fixed effects cannot be compared; fit both by maximum likelihood")
+        if None in methods:
+            return not_evaluated("the models differ in their fixed effects, and the fits do not say whether they are "
+                                 "REML or maximum-likelihood fits")
+        out["p_value"] = float(stats.chi2.sf(max(statistic, 0.0), more_fixed))
+        out["reference"] = f"chi-square({more_fixed}): {more_fixed} fixed effect(s) added, maximum-likelihood fits"
+        return out
+    if more_variances == 1 and more_covariances == 0:
+        if boundary_correction:
+            out["p_value"] = float(0.5 * stats.chi2.sf(statistic, 1)) if statistic > noise else 1.0
+            out["reference"] = "half the chi-square(1) tail: one variance component added, the same fixed effects"
+        else:
+            out["p_value"] = float(stats.chi2.sf(max(statistic, 0.0), 1))
+            out["reference"] = "chi-square(1), without the correction for a variance on its boundary"
+        return out
+    return not_evaluated(
+        f"the larger model adds {more_variances} variance component(s) and {more_covariances} covariance(s); the "
+        "statistic is then referred to a mixture of chi-square distributions that this function does not compute")
+
+
 def compare_models(
     model1, model2, model1_name: str = "Model 1", model2_name: str = "Model 2", nested: bool = True
 ) -> ModelComparisonResult:
@@ -132,30 +213,26 @@ def compare_models(
     lrt_df = None
     lrt_p = None
     lrt_not_evaluated = None
+    smaller_name, larger_name = model1_name, model2_name
 
     if nested:
-        # Ensure model1 is the simpler model
-        if ll1 > ll2:
-            # Swap if needed
-            ll1, ll2 = ll2, ll1
-            n_params1, n_params2 = n_params2, n_params1
-            model1_name, model2_name = model2_name, model1_name
-
-        lrt_stat = 2 * (ll2 - ll1)
-        lrt_df = abs(n_params2 - n_params1)
-
-        if lrt_df > 0:
-            lrt_p = stats.chi2.sf(lrt_stat, lrt_df)
+        # The test is between the model with fewer parameters and the one with more. (The models
+        # used to be put in the order of their likelihoods, which made every statistic positive,
+        # and the names were exchanged while the AICs and BICs stayed where they were.) Two models
+        # with the same number of parameters are not such a pair; that was reported as p = 1.0.
+        if n_params1 > n_params2:
+            test = lrt_p_value(model2, model1)
+            smaller_name, larger_name = model2_name, model1_name
         else:
-            # The test compares a model with a larger one that contains it. Two models with the
-            # same number of parameters are not such a pair. This was reported as p = 1.0: "not
-            # significant, the simpler model is adequate".
-            lrt_p = None
-            lrt_not_evaluated = "not evaluated: the models have the same number of parameters"
+            test = lrt_p_value(model1, model2)
+        lrt_stat = test["statistic"]
+        lrt_df = abs(n_params2 - n_params1)
+        lrt_p = test["p_value"]
+        lrt_not_evaluated = test["not_evaluated"]
 
     # Determine preferred model
     if nested and lrt_p is not None and lrt_p < 0.05:
-        preferred = model2_name
+        preferred = larger_name
         criterion = "LRT (p < 0.05)"
     elif aic1 < aic2:
         preferred = model1_name
@@ -166,7 +243,8 @@ def compare_models(
 
     # Generate interpretation
     interpretation = _generate_comparison_interpretation(
-        model1_name, model2_name, aic1, aic2, bic1, bic2, lrt_stat, lrt_df, lrt_p, n_params1, n_params2, lrt_not_evaluated
+        model1_name, model2_name, aic1, aic2, bic1, bic2, lrt_stat, lrt_df, lrt_p, n_params1, n_params2, lrt_not_evaluated,
+        smaller_name, larger_name,
     )
 
     return ModelComparisonResult(
@@ -214,34 +292,18 @@ def likelihood_ratio_test(model_null, model_alt, boundary_correction: bool = Tru
     """
     ll_null = model_null.log_likelihood
     ll_alt = model_alt.log_likelihood
-
-    # Calculate test statistic
-    lrt = 2 * (ll_alt - ll_null)
-
-    # Degrees of freedom
     n_params_null = len(model_null.fixed_effects) + len(model_null.random_effects_variance) + 1
     n_params_alt = len(model_alt.fixed_effects) + len(model_alt.random_effects_variance) + 1
-    df = n_params_alt - n_params_null
 
-    if df <= 0:
-        return {
-            "error": "Alternative model must have more parameters than null model",
-            "n_params_null": n_params_null,
-            "n_params_alt": n_params_alt,
-        }
+    test = lrt_p_value(model_null, model_alt, boundary_correction)
+    lrt, p_value = test["statistic"], test["p_value"]
 
-    # P-value
-    if boundary_correction and df == 1:
-        # 50:50 mixture of chi2(0) and chi2(1) for variance at boundary. chi2(0) is a point mass at
-        # zero: it has nothing above a positive statistic, so the tail there is half the chi2(1)
-        # tail, and at or below zero the tail is 1. It was computed with `stats.chi2.sf(lrt, 0)`,
-        # which is NaN, so this p-value was NaN for every pair of models one parameter apart.
-        p_value = 0.5 * stats.chi2.sf(lrt, 1) if lrt > 0 else 1.0
-    else:
-        p_value = stats.chi2.sf(lrt, df)
-
-    # Interpretation
-    if p_value < 0.001:
+    if p_value is None:
+        # No p-value, and no sentence about significance. A negative statistic used to be given
+        # p = 1 ("no significant improvement from the more complex model").
+        sig_level = None
+        conclusion = f"The likelihood ratio test was {test['not_evaluated']}."
+    elif p_value < 0.001:
         sig_level = "highly significant (p < 0.001)"
         conclusion = "Strong evidence for the more complex model"
     elif p_value < 0.01:
@@ -256,15 +318,17 @@ def likelihood_ratio_test(model_null, model_alt, boundary_correction: bool = Tru
 
     return {
         "test": "Likelihood Ratio Test",
-        "statistic": round(lrt, 4),
-        "df": df,
-        "p_value": float(p_value),
+        "statistic": round(lrt, 4) if math.isfinite(lrt) else None,
+        "df": test["df"],
+        "p_value": p_value,
+        "reference": test["reference"],
+        "not_evaluated": test["not_evaluated"],
         "significance": sig_level,
         "conclusion": conclusion,
         "null_model": {"log_likelihood": round(ll_null, 4), "n_parameters": n_params_null},
         "alternative_model": {"log_likelihood": round(ll_alt, 4), "n_parameters": n_params_alt},
         "boundary_correction": boundary_correction,
-        "prefer_complex": p_value < 0.05,
+        "prefer_complex": None if p_value is None else bool(p_value < 0.05),
     }
 
 
@@ -421,8 +485,11 @@ def _generate_comparison_interpretation(
     n_params1: int,
     n_params2: int,
     lrt_not_evaluated: Optional[str] = None,
+    smaller_name: Optional[str] = None,
+    larger_name: Optional[str] = None,
 ) -> str:
     """Generate human-readable comparison interpretation."""
+    smaller_name, larger_name = smaller_name or model1_name, larger_name or model2_name
     parts = []
 
     # LRT result
@@ -432,14 +499,14 @@ def _generate_comparison_interpretation(
         if lrt_p < 0.05:
             parts.append(
                 f"The likelihood ratio test is significant (χ² = {lrt_stat:.2f}, "
-                f"df = {lrt_df}, p = {lrt_p:.4f}), suggesting {model2_name} "
+                f"df = {lrt_df}, p = {lrt_p:.4f}), suggesting {larger_name} "
                 "provides a significantly better fit."
             )
         else:
             parts.append(
                 f"The likelihood ratio test is not significant (χ² = {lrt_stat:.2f}, "
                 f"df = {lrt_df}, p = {lrt_p:.4f}), suggesting the simpler model "
-                f"({model1_name}) is adequate."
+                f"({smaller_name}) is adequate."
             )
 
     # AIC comparison
@@ -496,7 +563,7 @@ def build_model_hierarchy(
         {
             "comparison": f"{base_name} vs {ri_name}",
             "test": comp1,
-            "conclusion": "Random intercept justified" if comp1["p_value"] < 0.05 else "Random intercept not needed",
+            "conclusion": _hierarchy_conclusion(comp1, "Random intercept"),
         }
     )
 
@@ -507,30 +574,35 @@ def build_model_hierarchy(
             {
                 "comparison": f"{ri_name} vs {rs_name}",
                 "test": comp2,
-                "conclusion": "Random slope justified" if comp2["p_value"] < 0.05 else "Random slope not needed",
+                "conclusion": _hierarchy_conclusion(comp2, "Random slope"),
             }
         )
 
-    # Determine final recommendation
-    if len(comparisons) == 1:
-        if comparisons[0]["test"]["p_value"] < 0.05:
-            recommended = ri_name
-        else:
-            recommended = base_name
+    # Determine final recommendation. A test without a p-value recommends nothing.
+    p_values = [c["test"]["p_value"] for c in comparisons]
+    if any(p is None for p in p_values):
+        recommended = None
+        interpretation = "No model is recommended: " + " ".join(
+            c["test"]["conclusion"] for c in comparisons if c["test"]["p_value"] is None)
     else:
-        if comparisons[1]["test"]["p_value"] < 0.05:
+        if len(comparisons) == 2 and p_values[1] < 0.05:
             recommended = rs_name
-        elif comparisons[0]["test"]["p_value"] < 0.05:
+        elif p_values[0] < 0.05:
             recommended = ri_name
         else:
             recommended = base_name
+        interpretation = (f"Based on the model hierarchy, {recommended} is recommended. "
+                          "More complex random effects should only be included if justified by LRT.")
 
     return {
         "hierarchy": [base_name, ri_name] + ([rs_name] if random_slope_result else []),
         "comparisons": comparisons,
         "recommended_model": recommended,
-        "interpretation": (
-            f"Based on the model hierarchy, {recommended} is recommended. "
-            "More complex random effects should only be included if justified by LRT."
-        ),
+        "interpretation": interpretation,
     }
+
+
+def _hierarchy_conclusion(test: Dict[str, Any], what: str) -> str:
+    if test["p_value"] is None:
+        return test["conclusion"]
+    return f"{what} justified" if test["p_value"] < 0.05 else f"{what} not needed"
