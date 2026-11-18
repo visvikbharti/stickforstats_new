@@ -965,6 +965,25 @@ class TheBoundaryCorrectedTestTest(SimpleTestCase):
         self.assertEqual(slope["df"], 2)                          # the slope's variance and its covariance with the intercept
         self.assertIn("adds 1 variance component(s) and 1 covariance(s)", slope["not_evaluated"])
 
+    def test_a_covariance_is_counted_as_a_parameter(self):
+        # A random slope adds its variance and its covariance with the intercept. The covariance
+        # was not counted: the comparison showed one parameter more and one degree of freedom.
+        intercept = _fitted(-110.0, ["Intercept", "x"], reml=True)
+        slope = _fitted(-103.0, ["Intercept", "x"], variances=("Intercept", "Slope"), covariances=1, reml=True)
+        result = compare_models(intercept, slope, "intercept", "slope")
+        self.assertEqual((result.n_parameters, result.lrt_df), ([4, 6], 2))
+        self.assertIn("intercept is more parsimonious (4 vs 6 parameters)", result.interpretation)
+        first = compare_models(slope, intercept, "slope", "intercept")         # the larger model given first
+        self.assertEqual((first.n_parameters, first.lrt_df), ([6, 4], 2))
+        test = likelihood_ratio_test(intercept, slope)
+        self.assertEqual((test["null_model"]["n_parameters"], test["alternative_model"]["n_parameters"], test["df"]), (4, 6, 2))
+
+        frame = _clustered()
+        fitted = compare_models(fit_linear_mixed_model(frame, "y", ["x"], "g"),
+                                fit_linear_mixed_model(frame, "y", ["x"], "g", random_slopes={"g": "x"}))
+        self.assertEqual((fitted.n_parameters, fitted.lrt_df), ([4, 6], 2))
+        self.assertIsNone(fitted.lrt_p_value)
+
     def test_the_hierarchy_recommends_nothing_without_a_p_value(self):
         from core.services.mixed_models.model_comparison import build_model_hierarchy
 

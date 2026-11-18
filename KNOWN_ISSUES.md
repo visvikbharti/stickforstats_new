@@ -59,9 +59,6 @@ yet.
   this platform makes are neither, so the first route returns no p-value at present. It then
   compares two AICs, and the AIC and BIC of a REML fit are not numbers: it names the second model,
   with the criterion "Lower AIC (Δ = nan)".
-- **Also:** a random slope adds two parameters, its variance and its covariance with the
-  intercept. The comparison counts one, so its test has one degree of freedom too few for such a
-  pair.
 - **Until it is fixed:** do not use `preferred_model`, `preference_criterion`, or what
   `interpretation` says about AIC and BIC. The log-likelihoods and the test statistic are reported
   as computed.

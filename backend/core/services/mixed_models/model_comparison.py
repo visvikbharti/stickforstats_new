@@ -125,7 +125,7 @@ def lrt_p_value(model_null, model_alt, boundary_correction: bool = True) -> Dict
     cov_null = len(getattr(model_null, "random_effects_correlation", None) or {})
     cov_alt = len(getattr(model_alt, "random_effects_correlation", None) or {})
     more_fixed, more_variances, more_covariances = len(fixed_alt - fixed_null), len(var_alt - var_null), cov_alt - cov_null
-    df = more_fixed + more_variances + more_covariances
+    df = (len(fixed_alt) + len(var_alt) + cov_alt) - (len(fixed_null) + len(var_null) + cov_null)
     out = {"statistic": statistic, "df": df, "p_value": None, "reference": None, "not_evaluated": None}
 
     def not_evaluated(reason):
@@ -198,12 +198,15 @@ def compare_models(
     dev2 = model2.deviance
 
     # Count parameters
+    # Fixed effects, variance components, the covariances between random effects, and the
+    # residual variance. (A random slope adds two parameters, its variance and its covariance
+    # with the intercept; the covariance was not counted.)
     n_fixed1 = len(model1.fixed_effects)
-    n_random1 = len(model1.random_effects_variance)
-    n_params1 = n_fixed1 + n_random1 + 1  # +1 for residual variance
+    n_random1 = len(model1.random_effects_variance) + len(getattr(model1, "random_effects_correlation", None) or {})
+    n_params1 = n_fixed1 + n_random1 + 1
 
     n_fixed2 = len(model2.fixed_effects)
-    n_random2 = len(model2.random_effects_variance)
+    n_random2 = len(model2.random_effects_variance) + len(getattr(model2, "random_effects_correlation", None) or {})
     n_params2 = n_fixed2 + n_random2 + 1
 
     n_obs = model1.n_obs
@@ -292,8 +295,10 @@ def likelihood_ratio_test(model_null, model_alt, boundary_correction: bool = Tru
     """
     ll_null = model_null.log_likelihood
     ll_alt = model_alt.log_likelihood
-    n_params_null = len(model_null.fixed_effects) + len(model_null.random_effects_variance) + 1
-    n_params_alt = len(model_alt.fixed_effects) + len(model_alt.random_effects_variance) + 1
+    n_params_null = (len(model_null.fixed_effects) + len(model_null.random_effects_variance)
+                     + len(getattr(model_null, "random_effects_correlation", None) or {}) + 1)
+    n_params_alt = (len(model_alt.fixed_effects) + len(model_alt.random_effects_variance)
+                    + len(getattr(model_alt, "random_effects_correlation", None) or {}) + 1)
 
     test = lrt_p_value(model_null, model_alt, boundary_correction)
     lrt, p_value = test["statistic"], test["p_value"]
