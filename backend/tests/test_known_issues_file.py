@@ -125,6 +125,19 @@ class WhatTheFileSaysIsStillTrueTest(SimpleTestCase):
         self.assertEqual(_compute_correlation_bf(1.0, 2), float("inf"))
         self.assertEqual(_compute_correlation_bf(-0.9999, 2), float("inf"))
 
+    def test_an_average_measures_icc_carries_the_interval_of_the_single_measure(self):
+        from core.services.mixed_models.icc import calculate_icc
+
+        rng = np.random.default_rng(11)
+        table = rng.normal(5, 1, (8, 1)) + rng.normal(0, 0.4, (8, 3))
+        self.assertIn("reported with the interval of the single-measure\n  coefficient of the same model", self.text)
+        for model in ("1", "2", "3"):
+            with self.subTest(model=model):
+                single = calculate_icc(table, icc_type=f"ICC({model},1)")
+                average = calculate_icc(table, icc_type=f"ICC({model},k)")
+                self.assertGreater(average.icc_value, single.icc_value)
+                self.assertEqual((average.ci_lower, average.ci_upper), (single.ci_lower, single.ci_upper))
+
     def test_the_icc_names_the_page_offers_and_the_server_refuses(self):
         from core.services.mixed_models.icc import ICC_TYPES
 

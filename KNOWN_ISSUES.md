@@ -83,6 +83,15 @@ yet.
   the sizes of the groups are.
 - **Until it is fixed:** do not use this field.
 
+### The interval of an average-measures ICC (not assessed by Guardian)
+
+- **Where:** `POST /api/v1/core/mixed/icc/` with `icc_type` `ICC(1,k)`, `ICC(2,k)` or `ICC(3,k)`, fields
+  `ci_lower` and `ci_upper`. The Mixed Models page shows them.
+- **What happens:** the interval is computed with the expression for a single measure. An
+  average-measures coefficient is therefore reported with the interval of the single-measure
+  coefficient of the same model, which is not an interval for it.
+- **Until it is fixed:** do not report the interval of these three types.
+
 ### Routes that do not answer (not assessed by Guardian)
 
 - `POST /api/mixed/icc/` fails on every request: it imports two names that the package does not
