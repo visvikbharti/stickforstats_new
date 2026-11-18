@@ -1133,7 +1133,7 @@ def _build_paths() -> dict:  # noqa: C901  (intentionally large for completeness
         "post": {
             "tags": [_tag],
             "operationId": "multipleImputation",
-            "summary": "Multiple imputation with pooled estimates",
+            "summary": "Multiple imputation by chained equations: the completed tables, with no pooled estimates",
             "requestBody": _json_body({"type": "object", "additionalProperties": True}),
             "responses": {
                 "200": _json_response({"type": "object", "additionalProperties": True}),
