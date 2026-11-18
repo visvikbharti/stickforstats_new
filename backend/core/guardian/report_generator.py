@@ -267,6 +267,9 @@ class GuardianReportGenerator:
 
         return elements
 
+    # Printed where a report has no ruleset: the test is not one of the registry's procedures.
+    NO_RULESET = "none (this test is not one of the procedures of the registry)"
+
     def _build_test_information(self, report: GuardianReport) -> List:
         """Build test information section"""
         elements = []
@@ -286,10 +289,16 @@ class GuardianReportGenerator:
 
         test_full_name = test_names.get(report.test_type, report.test_type)
 
+        # The ruleset names the rules that made this decision. The check and the JSON export carry
+        # the same value for the same request, so a reader of the PDF can tell which rules decided.
+        ruleset = getattr(report, "ruleset", None)
+        ruleset_text = self._escape(ruleset) if ruleset else self.NO_RULESET
+
         test_info = f"""
         <b>Test Type:</b> {test_full_name}<br/>
         <b>Test Code:</b> {report.test_type}<br/>
-        <b>Assumptions Checked:</b> {', '.join(report.assumptions_checked)}
+        <b>Assumptions Checked:</b> {', '.join(report.assumptions_checked)}<br/>
+        <b>Ruleset:</b> {ruleset_text}
         """
 
         elements.append(Paragraph(test_info, self.styles["GuardianBodyText"]))
