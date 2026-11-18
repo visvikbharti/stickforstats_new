@@ -378,6 +378,17 @@ class TheEndpointsTest(SimpleTestCase):
         self.assertEqual(body["guardian_status"]["message"], body["notes"][0])
         self.assertIn("needs two groups", body["notes"][0])
 
+    def test_the_identifiers_of_a_request_are_read(self):
+        # The same subjects in both columns. The identifiers say that the rows are matched; without
+        # them, and with nothing declared, a paired test does not run.
+        ids = [f"s{i}" for i in range(20)]
+        request = {"data": [self.a, self.wide], "test_type": "paired_t"}
+        with_ids = self._post(CHECK, {**request, "unit_ids": [ids, ids]}).json()
+        self.assertEqual(with_ids["selected"], "paired_t")
+        self.assertEqual([d["basis"] for d in with_ids["design"] if d["assumption"] == "matching_complete"], ["identifiers"])
+        without = self._post(CHECK, request).json()
+        self.assertEqual((without["status"], without["selected"]), ("blocked", None))
+
     def test_the_null_value_of_a_one_sample_test_is_read(self):
         shifted = (np.array(self.a) + 5.0).tolist()
         body = self._post(CHECK, {"data": [shifted], "test_type": "one_sample_t", "mu0": 5.0, "declared_independent": True}).json()
