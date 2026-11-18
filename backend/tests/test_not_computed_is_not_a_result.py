@@ -6,6 +6,7 @@ convergence that nobody checked, an interval of [1, 1] around a coefficient that
 """
 
 import json
+import warnings
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -21,6 +22,7 @@ from scipy import stats
 from core.meta_analysis import MetaAnalysisEngine, StudyData, run_meta_analysis
 from core.missing_data_handler import MissingDataHandler
 from core.services.analytics.survival.survival_service import SurvivalService
+from core.services.causal.matching import assess_balance, estimate_effect_matched
 from core.services.causal.propensity import _calculate_balance, estimate_propensity_scores
 from core.services.mixed_models import fit_linear_mixed_model
 from core.services.mixed_models.icc import calculate_icc
@@ -470,6 +472,111 @@ class IccOnIncompleteRatingsTest(SimpleTestCase):
         self.assertAlmostEqual(results["icc_value"], calculate_icc(table, icc_type="ICC(2,1)").icc_value, places=12)
         self.assertIsNone(results["not_evaluated"])
         self.assertIsInstance(results["ci_lower"], float)
+
+
+def _matched(n=12, seed=7):
+    """Treated and control units with a covariate that varies (age), one that is constant in each group at
+    another value (site), and one that is the same constant everywhere (batch)."""
+    rng = np.random.default_rng(seed)
+    return pd.DataFrame({"t": [1] * n + [0] * n, "age": rng.normal(50, 8, 2 * n), "site": [2.0] * n + [1.0] * n,
+                         "batch": [3.0] * (2 * n), "y": rng.normal(10, 2, 2 * n)})
+
+
+@override_settings(SECURE_SSL_REDIRECT=False, RATE_LIMIT_ENABLED=False)
+class TheBalanceTableAfterMatchingTest(SimpleTestCase):
+    """The standardized difference of a covariate is its difference in means over a pooled standard deviation.
+    Without that standard deviation it is not a number."""
+
+    REASON = ("not evaluated: the standardized difference needs two or more values of the covariate in each group and "
+              "some variation within them (treated: 12 values, control: 12 values)")
+
+    def test_a_covariate_without_spread_has_no_standardized_difference(self):
+        balance = assess_balance(_matched(), "t", ["age", "site", "batch"])
+        # "site" was infinite, which a JSON response cannot hold; "batch" was 0 and "balanced".
+        for name, means in (("site", (2.0, 1.0)), ("batch", (3.0, 3.0))):
+            with self.subTest(covariate=name):
+                row = balance[name]
+                self.assertEqual((row["standardized_mean_diff"], row["abs_smd"], row["balanced"]), (None, None, None))
+                self.assertEqual(row["not_evaluated"], self.REASON)
+                self.assertEqual((row["treated_mean"], row["control_mean"]), means)
+        json.dumps(balance, allow_nan=False)
+
+    def test_a_covariate_with_spread_keeps_its_numbers(self):
+        frame = _matched()
+        row = assess_balance(frame, "t", ["age", "site"])["age"]
+        treated, control = frame.age[:12].to_numpy(), frame.age[12:].to_numpy()
+        expected = (treated.mean() - control.mean()) / np.sqrt((treated.var(ddof=1) + control.var(ddof=1)) / 2)
+        self.assertAlmostEqual(row["standardized_mean_diff"], expected, places=12)
+        self.assertAlmostEqual(row["abs_smd"], abs(expected), places=12)
+        self.assertIs(row["balanced"], bool(abs(expected) < 0.1))
+        self.assertNotIn("not_evaluated", row)
+
+    def test_one_unit_in_a_group_is_not_enough(self):
+        single = pd.DataFrame({"t": [1, 0, 0, 0], "age": [40.0, 50.0, 52.0, 47.0]})
+        row = assess_balance(single, "t", ["age"])["age"]
+        self.assertIsNone(row["standardized_mean_diff"])          # it was infinite
+        self.assertIn("(treated: 1 values, control: 3 values)", row["not_evaluated"])
+
+    def test_the_summary_counts_what_was_computed_and_lists_what_was_not(self):
+        summary = assess_balance(_matched(), "t", ["age", "site", "batch", "no_such_column"])["_summary"]
+        age = assess_balance(_matched(), "t", ["age"])["age"]["abs_smd"]
+        self.assertEqual((summary["n_covariates"], summary["n_balanced"], summary["n_imbalanced"]), (4, 0, 1))
+        self.assertEqual(summary["imbalanced_covariates"], ["age"])
+        self.assertEqual((summary["max_smd"], summary["mean_smd"]), (age, age))          # they were infinite
+        self.assertEqual(summary["n_not_evaluated"], 3)
+        self.assertEqual(summary["not_evaluated_covariates"], ["site", "batch", "no_such_column"])
+
+    def test_a_balanced_covariate_is_counted_as_balanced(self):
+        frame = _matched()
+        frame["level"] = np.tile(np.arange(12.0), 2)             # the same values in both groups
+        summary = assess_balance(frame, "t", ["level", "site"])["_summary"]
+        self.assertEqual((summary["n_balanced"], summary["n_imbalanced"], summary["max_smd"]), (1, 0, 0.0))
+        self.assertEqual(summary["not_evaluated_covariates"], ["site"])
+
+    def test_the_matching_route_answers_with_the_reason(self):
+        frame = _matched()
+        body = {"data": {c: [float(v) for v in frame[c]] for c in ("t", "age", "batch", "y")},
+                "treatment": "t", "outcome": "y", "covariates": ["age", "batch"]}
+        response = APIClient().post("/api/v1/core/causal/match/", body, format="json")
+        self.assertEqual(response.status_code, 200, response.content[:300])
+        balance = response.json()["results"]["balance_after"]
+        self.assertGreater(response.json()["results"]["match_quality"]["n_pairs"], 0)
+        self.assertEqual((balance["batch"]["standardized_mean_diff"], balance["batch"]["balanced"]), (None, None))
+        self.assertTrue(balance["batch"]["not_evaluated"].startswith("not evaluated: the standardized difference needs"))
+        self.assertEqual(balance["_summary"]["not_evaluated_covariates"], ["batch"])
+        self.assertIsInstance(balance["age"]["standardized_mean_diff"], float)
+
+
+class TheEffectOfMatchedUnitsTest(SimpleTestCase):
+    """The test of the effect divides it by its standard error."""
+
+    def test_identical_outcomes_in_each_group_give_no_test(self):
+        frame = pd.DataFrame({"t": [1] * 5 + [0] * 5, "y": [12.0] * 5 + [10.0] * 5})
+        result = estimate_effect_matched(frame, "t", "y")
+        # It was t = infinity and p = 0.
+        self.assertEqual((result["effect"], result["se"]), (2.0, 0.0))
+        self.assertEqual((result["t_statistic"], result["p_value"], result["ci_lower"], result["ci_upper"]), (None, None, None, None))
+        self.assertEqual(result["not_evaluated"], "not evaluated: the standard error of the effect is zero or could not be computed")
+        json.dumps(result, allow_nan=False)
+
+    def test_one_unit_in_a_group_gives_no_test(self):
+        frame = pd.DataFrame({"t": [1, 0, 0, 0], "y": [12.0, 10.0, 11.0, 9.5]})
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            result = estimate_effect_matched(frame, "t", "y")
+        self.assertEqual((result["se"], result["t_statistic"], result["p_value"]), (None, None, None))
+        self.assertIn("could not be computed", result["not_evaluated"])
+        json.dumps(result, allow_nan=False)
+
+    def test_an_effect_with_a_standard_error_is_tested_as_before(self):
+        frame = _matched()
+        result = estimate_effect_matched(frame, "t", "y")
+        treated, control = frame.y[:12].to_numpy(), frame.y[12:].to_numpy()
+        se = np.sqrt(treated.var(ddof=1) / 12 + control.var(ddof=1) / 12)
+        self.assertAlmostEqual(result["t_statistic"], (treated.mean() - control.mean()) / se, places=12)
+        self.assertAlmostEqual(result["p_value"], 2 * stats.t.sf(abs(result["t_statistic"]), 22), places=12)
+        self.assertIsNone(result["not_evaluated"])
+        self.assertLess(result["ci_lower"], result["effect"])
 
 
 def _icc_tables():
