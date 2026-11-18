@@ -15,6 +15,8 @@ import pandas as pd
 import numpy as np
 from scipy import stats
 from typing import Dict, Any, List
+
+from core.utils import rank_tests
 import logging
 
 # Guardian integration
@@ -399,8 +401,9 @@ class StatisticalTestService:
             group1_data = data[data[group] == unique_groups[0]][var].dropna()
             group2_data = data[data[group] == unique_groups[1]][var].dropna()
 
-            # Run Mann-Whitney U test
-            u_stat, p_value = stats.mannwhitneyu(group1_data, group2_data, alternative="two-sided")
+            # Run Mann-Whitney U test: computed in one place for the whole backend, which names the method
+            ranked = rank_tests.mann_whitney(group1_data, group2_data)
+            u_stat, p_value = ranked.statistic, ranked.pvalue
 
             # Calculate effect size (r = Z / sqrt(N))
             n1, n2 = len(group1_data), len(group2_data)
@@ -416,6 +419,7 @@ class StatisticalTestService:
                 "group2": str(unique_groups[1]),
                 "u_statistic": u_stat,
                 "p_value": p_value,
+                "p_value_method": ranked.method,
                 "effect_size": effect_size,
                 "effect_size_type": "r (Z / sqrt(N))",
                 "n1": n1,
@@ -439,8 +443,11 @@ class StatisticalTestService:
             if len(paired_data) == 0:
                 raise ValueError("No valid pairs found for Wilcoxon test")
 
-            # Run Wilcoxon test
-            w_stat, p_value = stats.wilcoxon(paired_data[var1], paired_data[var2])
+            # Run Wilcoxon test: on the pairs that differ, computed in one place for the whole backend.
+            # SciPy called on the two columns leaves the zero differences in what it is given, and
+            # then does not use its exact method.
+            ranked = rank_tests.signed_rank(paired_data[var1], paired_data[var2])
+            w_stat, p_value = ranked.statistic, ranked.pvalue
 
             # Calculate effect size (r = Z / sqrt(N))
             n = len(paired_data)
@@ -454,6 +461,8 @@ class StatisticalTestService:
                 "variable2": var2,
                 "w_statistic": w_stat,
                 "p_value": p_value,
+                "p_value_method": ranked.method,
+                "n_nonzero_differences": ranked.n_nonzero,
                 "effect_size": effect_size,
                 "effect_size_type": "r (Z / sqrt(N))",
                 "n_pairs": n,

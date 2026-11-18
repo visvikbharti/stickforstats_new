@@ -24,6 +24,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 from scipy import stats
+from core.utils import rank_tests
 from core.utils.normality_statistic import shapiro_wilk
 
 logger = logging.getLogger(__name__)
@@ -483,14 +484,15 @@ class DifferentialExpressionService:
             test_used = "mann_whitney"
             cascaded = True
             try:
-                stat, p_val = stats.mannwhitneyu(group1, group2, alternative="two-sided")
+                ranked = rank_tests.mann_whitney(group1, group2)
+                stat, p_val = ranked.statistic, ranked.pvalue
                 test_failed_local = False
                 failure_reason = ""
             except ValueError as exc:
                 stat = float("nan")
                 p_val = float("nan")
                 test_failed_local = True
-                failure_reason = f"mannwhitneyu raised ValueError: {exc}"
+                failure_reason = f"the Mann-Whitney test raised ValueError: {exc}"
                 logger.debug(
                     "mannwhitneyu failed for %s: %s", gene_name, exc, exc_info=False
                 )

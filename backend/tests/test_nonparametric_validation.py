@@ -5,8 +5,10 @@ Guards three defects that were shipping wrong p-values:
 
   * Mann-Whitney U: the hand-rolled exact CDF returned wrong p-values for small
     samples (the default path) -- p=0 on the module's own example, and a
-    significance flip vs scipy on a large fraction of inputs. Now delegated to
-    scipy (exact when no ties, tie/continuity-corrected asymptotic otherwise).
+    significance flip vs scipy on a large fraction of inputs. Now computed in
+    one place for the whole backend (core/utils/rank_tests.py): exact when no
+    ties and both groups below 20, every allocation counted for a tied sample
+    with at most 10,000 of them, tie/continuity-corrected asymptotic otherwise.
   * Mann-Whitney U: the tie-corrected variance (z-score) omitted the n1*n2
     factor, so ties were effectively ignored.
   * Friedman: reported the chi-square statistic but a p-value from the
@@ -16,6 +18,7 @@ Guards three defects that were shipping wrong p-values:
 Expected values are scipy, not a prior run of this module.
 """
 
+import itertools
 from decimal import Decimal
 
 import numpy as np
@@ -29,6 +32,15 @@ def _f(x):
     return float(x)
 
 
+def _counted(x, y):
+    """Exact two-sided Mann-Whitney p with ties: every allocation of the pooled midranks, twice the smaller tail."""
+    ranks = stats.rankdata(list(x) + list(y))
+    observed = ranks[:len(x)].sum()
+    sums = [ranks[list(chosen)].sum() for chosen in itertools.combinations(range(len(ranks)), len(x))]
+    lower, upper = sum(s <= observed for s in sums), sum(s >= observed for s in sums)
+    return min(1.0, 2 * min(lower, upper) / len(sums))
+
+
 class MannWhitneyValidation(SimpleTestCase):
     def setUp(self):
         self.hp = HighPrecisionNonParametric()
@@ -40,11 +52,17 @@ class MannWhitneyValidation(SimpleTestCase):
         self.assertAlmostEqual(_f(r.p_value), _f(expected), places=10)
 
     def test_audit_false_positive_case_is_no_longer_significant(self):
-        # Previously the module reported p=0.0290 (SIGNIFICANT); scipy says ~0.16.
+        # Previously the module reported p=0.0290 (SIGNIFICANT). The sample has ties and 2,002
+        # allocations of its midranks, so the p-value is counted: 0.156. scipy's normal
+        # approximation, which this test compared with before, gives 0.161.
         x, y = [3, 15, 6, 1, 0], [17, 13, 19, 3, 8, 2, 7, 2, 20]
         r = self.hp.mann_whitney_u(x, y)
-        expected = stats.mannwhitneyu(x, y, alternative="two-sided", method="asymptotic").pvalue
-        self.assertAlmostEqual(_f(r.p_value), _f(expected), places=9)
+        self.assertEqual(r.p_value_method, "exact, given the ties")
+        self.assertEqual(len(list(itertools.combinations(range(14), 5))), 2002)
+        self.assertAlmostEqual(_f(r.p_value), _counted(x, y), places=12)
+        self.assertEqual((round(_f(r.p_value), 3),
+                          round(float(stats.mannwhitneyu(x, y, alternative="two-sided", method="asymptotic").pvalue), 3)),
+                         (0.156, 0.161))
         self.assertGreater(_f(r.p_value), 0.05)  # not significant
 
     def test_clearly_separated_groups_are_not_reported_as_p_zero(self):

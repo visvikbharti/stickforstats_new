@@ -23,6 +23,7 @@ from core.hp_nonparametric_comprehensive import (
     canonical_alternative,
     canonical_ordered_alternative,
 )
+from core.utils.rank_tests import NotOffered
 from .parameter_adapter import parameter_adapter
 
 # Set up logging
@@ -160,7 +161,7 @@ def mann_whitney_u_test(request):
             status=status.HTTP_200_OK,
         )
 
-    except InvalidAlternative as e:
+    except (InvalidAlternative, NotOffered) as e:
         return Response({"error": str(e)}, status=status.HTTP_400_BAD_REQUEST)
 
     except Exception as e:
@@ -178,10 +179,12 @@ def wilcoxon_signed_rank_test(request):
     {
         "x": [1.2, 2.3, 3.4, 4.5],
         "y": [1.5, 2.1, 3.6, 4.2],
-        "alternative": "two-sided",
-        "zero_method": "pratt",
-        "correction": false
+        "alternative": "two-sided"
     }
+
+    The test is computed on the pairs that differ. "zero_method" may be sent as "wilcox" and
+    "correction" as false, which is what is computed; another value is answered 400 with the reason.
+    The answer names how the p-value was computed ("p_value_method").
     """
     try:
         # For Wilcoxon, we need x/y specifically, so handle this specially
@@ -211,7 +214,7 @@ def wilcoxon_signed_rank_test(request):
         x = np.array(data.get("x"))
         y = data.get("y", None)
         alternative = pop_alternative(data)
-        zero_method = data.get("zero_method", "pratt")
+        zero_method = data.get("zero_method", "wilcox")
         correction = data.get("correction", False)
 
         if y is not None:
@@ -236,7 +239,7 @@ def wilcoxon_signed_rank_test(request):
             status=status.HTTP_200_OK,
         )
 
-    except InvalidAlternative as e:
+    except (InvalidAlternative, NotOffered) as e:
         return Response({"error": str(e)}, status=status.HTTP_400_BAD_REQUEST)
 
     except Exception as e:

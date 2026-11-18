@@ -231,7 +231,6 @@ const NonParametricTestsRealProfessional = () => {
             pairedData.after,
             {
               alternative: 'two-sided',
-              correction: true,
               include_effect_size: true,
               include_hodges_lehmann: true
             }

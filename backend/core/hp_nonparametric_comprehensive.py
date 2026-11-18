@@ -29,6 +29,8 @@ import numpy as np
 from scipy import stats
 import logging
 
+from core.utils import rank_tests
+
 # Configure high precision
 getcontext().prec = 50
 
@@ -79,6 +81,7 @@ class NonParametricResult:
     ties_correction_applied: bool = False
     exact_p_value: Optional[Decimal] = None
     asymptotic_p_value: Optional[Decimal] = None
+    p_value_method: Optional[str] = None  # how the p-value was computed, for the two tests that name it
 
     # Interpretation
     interpretation: Optional[str] = None
@@ -126,6 +129,8 @@ class NonParametricResult:
             result["exact_p_value"] = str(self.exact_p_value)
         if self.asymptotic_p_value is not None:
             result["asymptotic_p_value"] = str(self.asymptotic_p_value)
+        if self.p_value_method is not None:
+            result["p_value_method"] = self.p_value_method
 
         return result
 
@@ -308,6 +313,10 @@ class HighPrecisionNonParametric:
 
         return group_ranks
 
+    # Without ties, the Mann-Whitney p-value is the exact distribution when both groups have fewer
+    # values than this. The router's own limit is a group of at most 8.
+    EXACT_WITHOUT_TIES_BELOW = 20
+
     def mann_whitney_u(
         self,
         x: Union[List, np.ndarray],
@@ -330,6 +339,10 @@ class HighPrecisionNonParametric:
             NonParametricResult with test statistics and interpretation
         """
         alternative = canonical_alternative(alternative)
+        if not use_continuity:
+            raise rank_tests.NotOffered(
+                "use_continuity false is not offered: when the p-value is a normal approximation, it is the one with "
+                "the continuity correction, and the answer names the method that was used")
         x_arr = np.array(x)
         y_arr = np.array(y)
         n1, n2 = len(x_arr), len(y_arr)
@@ -389,27 +402,16 @@ class HighPrecisionNonParametric:
         else:  # greater
             z = (u_stat - mu_u - continuity) / sigma_u
 
-        # P-value: delegate to scipy. It builds the exact null distribution when
-        # there are no ties (valid only then, small samples), and otherwise uses
-        # the tie- and continuity-corrected normal approximation. The previous
-        # hand-rolled exact CDF was wrong for small n -- it returned p-values that
-        # flipped the significance decision on a large fraction of inputs, and p=0
-        # on the module's own default example.
-        if not ties["has_ties"] and n1 < 20 and n2 < 20:
-            p_method = "exact"
-        else:
-            p_method = "asymptotic"
-        p_value = self._to_decimal(
-            float(
-                stats.mannwhitneyu(
-                    x_arr,
-                    y_arr,
-                    use_continuity=use_continuity,
-                    alternative=alternative,
-                    method=p_method,
-                ).pvalue
-            )
-        )
+        # The p-value and its method come from one place for the whole backend
+        # (core/utils/rank_tests.py): the exact distribution without ties when a group has at most
+        # 8 values, every allocation of the midranks counted when there are ties and at most
+        # 10,000 allocations, and the tie- and continuity-corrected normal approximation otherwise.
+        # The answer names the method. One thing is kept from this function's own rule: without
+        # ties it used the exact distribution whenever both groups had fewer than 20 values, and
+        # it still does (EXACT_WITHOUT_TIES_BELOW), because the approximation is far from the exact
+        # value in the tail at those sizes.
+        ranked = rank_tests.mann_whitney(x_arr, y_arr, alternative, exact_without_ties_below=self.EXACT_WITHOUT_TIES_BELOW)
+        p_value = self._to_decimal(ranked.pvalue)
 
         # Rank-biserial correlation (Kerby 2014): r = 2*U1/(n1*n2) - 1, in [-1, +1].
         # r > 0 means the first group tends to score HIGHER. Computed from min(U1, U2) as it
@@ -429,7 +431,8 @@ class HighPrecisionNonParametric:
             mean_ranks={"group1": self._to_decimal(np.mean(x_ranks)), "group2": self._to_decimal(np.mean(y_ranks))},
             sum_ranks={"group1": r1, "group2": r2},
             ties_present=ties["has_ties"],
-            ties_correction_applied=ties["has_ties"],
+            ties_correction_applied=ranked.method == rank_tests.NORMAL_TIED,
+            p_value_method=ranked.method,
             interpretation=self._interpret_mann_whitney(u_stat, p_value, effect_size),
         )
 
@@ -460,37 +463,27 @@ class HighPrecisionNonParametric:
             NonParametricResult with test statistics
         """
         alternative = canonical_alternative(alternative)
-        # Calculate differences
-        if y is not None:
-            if len(x) != len(y):
-                raise ValueError("Samples must have the same length for paired test")
-            differences = np.array(x) - np.array(y)
-        else:
-            differences = np.array(x)
+        if zero_method != "wilcox":
+            raise rank_tests.NotOffered(
+                f"zero_method {zero_method!r} is not offered: the signed-rank test is computed on the pairs that differ "
+                '("wilcox"), which is Wilcoxon\'s own method')
+        if correction:
+            raise rank_tests.NotOffered(
+                "correction true is not offered: when the p-value is a normal approximation, it is the one without a "
+                "continuity correction, and the answer names the method that was used")
+        if y is not None and len(x) != len(y):
+            raise ValueError("Samples must have the same length for paired test")
+        n = len(x)
 
-        n = len(differences)
-
-        # Handle zeros based on method
-        if zero_method == "wilcox":
-            # Remove zeros
-            differences = differences[differences != 0]
-        elif zero_method == "pratt":
-            # Include zeros in ranking
-            pass
-        elif zero_method == "zsplit":
-            # Split zeros between positive and negative
-            n_zeros = np.sum(differences == 0)
-            if n_zeros > 0:
-                differences = differences[differences != 0]
-                # Add half zeros as positive, half as negative (small values)
-                eps = 1e-10
-                differences = np.concatenate(
-                    [differences, np.full(n_zeros // 2, eps), np.full(n_zeros - n_zeros // 2, -eps)]
-                )
-
-        n_reduced = len(differences)
-
-        if n_reduced == 0:
+        # The differences, their ties, the method and the p-value come from one place for the whole
+        # backend (core/utils/rank_tests.py): the pairs that do not differ are left out, differences
+        # that are equal up to rounding are ranked as ties, and with ties the p-value is exact up to
+        # 13 differences. This function computed its own p-value before: from the distribution for
+        # untied ranks whenever fewer than 25 pairs were ranked, tied or not, and with "pratt" or
+        # "zsplit" for as many ranks as there were pairs, the pairs that do not differ included.
+        try:
+            ranked = rank_tests.signed_rank(x, y, alternative)
+        except rank_tests.NotDefined:
             # All differences are zero
             return NonParametricResult(
                 test_name="Wilcoxon Signed-Rank Test",
@@ -499,20 +492,15 @@ class HighPrecisionNonParametric:
                 sample_sizes=[n],
                 interpretation="All differences are zero; no evidence of difference",
             )
-
-        # Get absolute values and signs
+        differences = ranked.differences
+        n_reduced = ranked.n_nonzero
         abs_diff = np.abs(differences)
-        signs = np.sign(differences)
 
-        # Rank absolute differences
-        ranks = stats.rankdata(abs_diff, method="average")
-
-        # Calculate W+ and W-
-        w_plus = self._to_decimal(np.sum(ranks[signs > 0]))
-        w_minus = self._to_decimal(np.sum(ranks[signs < 0]))
-
-        # Test statistic is the smaller of W+ and W-
-        w_stat = min(w_plus, w_minus)
+        # W+ and W-. Two-sided, the statistic is the smaller of the two; a one-sided request is
+        # about a direction, and its statistic is W+.
+        w_plus = self._to_decimal(ranked.w_plus)
+        w_minus = self._to_decimal(ranked.w_minus)
+        w_stat = self._to_decimal(ranked.statistic)
 
         # Calculate expected value and variance
         n_r = self._to_decimal(n_reduced)
@@ -530,31 +518,16 @@ class HighPrecisionNonParametric:
 
         sigma_w = var_w.sqrt()
 
-        # Calculate z-score with continuity correction
-        if correction:
-            continuity = self._to_decimal(0.5)
+        # The z-score of the normal approximation, without a continuity correction: the one the
+        # p-value is computed from when the method is a normal approximation.
+        if sigma_w == 0:
+            z = self._to_decimal(0)
+        elif alternative == "two-sided":
+            z = abs(w_stat - mu_w) / sigma_w
         else:
-            continuity = self._to_decimal(0)
+            z = (w_stat - mu_w) / sigma_w
 
-        if alternative == "two-sided":
-            z = (abs(w_stat - mu_w) - continuity) / sigma_w
-        elif alternative == "less":
-            z = (w_stat - mu_w + continuity) / sigma_w
-        else:  # greater
-            z = (w_stat - mu_w - continuity) / sigma_w
-
-        # Calculate p-value
-        if n_reduced < 25:
-            # Use exact p-value for small samples
-            p_value = self._wilcoxon_exact_p(w_stat, n_reduced, alternative)
-        else:
-            # Use normal approximation
-            if alternative == "two-sided":
-                p_value = self._to_decimal(2 * (stats.norm.sf(abs(float(z)))))
-            elif alternative == "less":
-                p_value = self._to_decimal(stats.norm.cdf(float(z)))
-            else:  # greater
-                p_value = self._to_decimal(stats.norm.sf(float(z)))
+        p_value = self._to_decimal(ranked.pvalue)
 
         # Calculate effect size (matched-pairs rank-biserial correlation)
         effect_size = (w_plus - w_minus) / (w_plus + w_minus) if (w_plus + w_minus) > 0 else self._to_decimal(0)
@@ -570,7 +543,8 @@ class HighPrecisionNonParametric:
             w_statistic=w_stat,
             sum_ranks={"positive": w_plus, "negative": w_minus},
             ties_present=ties["has_ties"],
-            ties_correction_applied=ties["has_ties"],
+            ties_correction_applied=ranked.method == rank_tests.NORMAL_TIED,
+            p_value_method=ranked.method,
             interpretation=self._interpret_wilcoxon(w_stat, p_value, effect_size),
         )
 
@@ -1361,92 +1335,6 @@ class HighPrecisionNonParametric:
         u1 = r1 - n1 * (n1 + 1) / 2
 
         return self._to_decimal(u1)
-
-    def _wilcoxon_exact_p(self, w: Decimal, n: int, alternative: str) -> Decimal:
-        """
-        Calculate exact p-value for Wilcoxon signed-rank test.
-
-        For small samples (n < 25), we calculate the exact p-value by
-        using the exact distribution of the signed-rank statistic W under H0.
-        This uses dynamic programming to efficiently compute the distribution.
-
-        Args:
-            w: Wilcoxon signed-rank statistic (sum of positive ranks)
-            n: Number of non-zero differences
-            alternative: 'two-sided', 'less', or 'greater'
-
-        Returns:
-            Exact p-value as Decimal
-        """
-        # Convert W to integer
-        w_int = int(float(w))
-
-        # Maximum possible W value (sum of all ranks)
-        max_w = n * (n + 1) // 2
-
-        # Calculate exact p-value using the distribution of W
-        # Under H0, each rank has probability 0.5 of being positive or negative
-        # Total number of possible sign assignments: 2^n
-
-        if alternative == "two-sided":
-            # Two-tailed: use the minimum of w and max_w - w for symmetry
-            w_lower = min(w_int, max_w - w_int)
-
-            # Calculate P(W <= w_lower)
-            prob = self._wilcoxon_cdf(w_lower, n)
-
-            # Two-tailed probability
-            p_value = 2.0 * min(prob, 0.5)
-
-        elif alternative == "less":
-            # P(W <= w)
-            p_value = self._wilcoxon_cdf(w_int, n)
-
-        else:  # 'greater'
-            # P(W >= w) = 1 - P(W < w) = 1 - P(W <= w-1)
-            if w_int > 0:
-                p_value = 1.0 - self._wilcoxon_cdf(w_int - 1, n)
-            else:
-                p_value = 1.0
-
-        return self._to_decimal(p_value)
-
-    def _wilcoxon_cdf(self, w: int, n: int) -> float:
-        """
-        Calculate P(W <= w) for Wilcoxon signed-rank statistic using DP.
-
-        The distribution of W can be computed using dynamic programming.
-        W is the sum of ranks that are positive. Each rank i has probability 0.5
-        of being included in W.
-
-        We use DP: dp[i][s] = number of ways to get sum s using first i ranks
-        """
-        # Total number of possible sign assignments
-        total = 2**n
-
-        # Count number of sign assignments giving W <= w
-        # DP table: dp[s] = number of ways to get sum exactly s
-        # We iterate through ranks 1, 2, ..., n
-
-        # Initialize DP table
-        dp = {0: 1}  # Base case: sum 0 with no ranks
-
-        # Iterate through each rank
-        for rank in range(1, n + 1):
-            new_dp = {}
-            for current_sum, count in dp.items():
-                # Don't include this rank (assign negative sign)
-                new_dp[current_sum] = new_dp.get(current_sum, 0) + count
-                # Include this rank (assign positive sign)
-                new_sum = current_sum + rank
-                new_dp[new_sum] = new_dp.get(new_sum, 0) + count
-
-            dp = new_dp
-
-        # Count all sums <= w
-        favorable = sum(count for s, count in dp.items() if s <= w)
-
-        return float(favorable) / float(total)
 
     def _apply_multiple_comparison_correction(self, p_values: List[float], method: str) -> List[float]:
         """Apply multiple comparison correction to p-values"""
