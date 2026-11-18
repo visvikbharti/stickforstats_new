@@ -286,12 +286,18 @@ class GuardianReport:
             if self.can_proceed:
                 return {"level": "warning", "message": "Findings were reported by the assumption checks."}
             return {"level": "danger", "message": "Critical findings were reported by the assumption checks."}
+
+        def note_that_says(marker: str, otherwise: str) -> str:
+            """The note that states the decision. What was removed for missing values is noted
+            before it, and that is not why a test stops."""
+            return next((note for note in self.notes if marker in note), self.notes[0] if self.notes else otherwise)
+
         if self.status == "blocked":
             return {"level": "danger",
-                    "message": self.notes[0] if self.notes else "The requested test does not run on this request."}
+                    "message": note_that_says(" does not run: ", "The requested test does not run on this request.")}
         if self.rerouted:
             return {"level": "warning",
-                    "message": self.notes[0] if self.notes else "Another test runs in place of the requested one."}
+                    "message": note_that_says(" was not used: ", "Another test runs in place of the requested one.")}
         if self.critical_findings:
             return {"level": "danger",
                     "message": ("The test runs. A critical finding was reported for: "
