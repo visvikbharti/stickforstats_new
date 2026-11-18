@@ -370,7 +370,7 @@ def _shapiro(x: np.ndarray) -> Tuple[float, float]:
     z = (x - float(np.median(x))) / float(np.ptp(x))
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        if z.size > 5000:
+        if z.size > SHAPIRO_WILK_LARGEST_N:
             from core.utils.anderson_darling import anderson_pvalue_continuous
 
             statistic = float(stats.anderson(z, dist="norm").statistic)
@@ -379,13 +379,36 @@ def _shapiro(x: np.ndarray) -> Tuple[float, float]:
     return float(w), float(p)
 
 
+SHAPIRO_WILK_LARGEST_N = 5000
+# core.utils.anderson_darling.anderson_pvalue_continuous returns no value below this one.
+ANDERSON_DARLING_SMALLEST_P = 1e-12
+
+
+def _normality_test_for(n: int) -> Tuple[str, str]:
+    """The test that _shapiro computes for a sample of n values, and the symbol of its statistic.
+    An answer names the statistic it carries: an Anderson-Darling statistic was reported under
+    the name "Shapiro-Wilk" and printed as "W = 122.8"."""
+    return ("Shapiro-Wilk", "W") if n <= SHAPIRO_WILK_LARGEST_N else ("Anderson-Darling", "A²")
+
+
+def _normality_p_text(test: str, p: float) -> str:
+    """The p-value of a normality test for a sentence. The Anderson-Darling p-value comes from an
+    approximation with a smallest value: there it is a bound, and is written as one."""
+    if test == "Anderson-Darling" and p <= ANDERSON_DARLING_SMALLEST_P:
+        return f"p < {ANDERSON_DARLING_SMALLEST_P:g}"
+    return _p_text(p)
+
+
 def _normality_outcome(assumption: str, samples: Sequence[np.ndarray], labels: Sequence[str],
                        ctx: CheckContext, n_for_grading: Optional[int] = None) -> CheckOutcome:
-    diagnostic = "Shapiro-Wilk"
+    diagnostic, symbol = _normality_test_for(0)
+    computed: Dict[str, Tuple[str, str]] = {}    # per sample: the test for its size, and its symbol
     per_sample: Dict[str, Any] = {}
     evaluable: List[Tuple[float, float, str]] = []
     blocked: List[Tuple[Reason, str, str]] = []
     for x, label in zip(samples, labels):
+        computed[label] = _normality_test_for(int(x.size))
+        name = computed[label][0]
         guard = _normality_guard(x, ctx.policy)
         if guard is not None:
             blocked.append((guard[0], guard[1], label))
@@ -398,18 +421,18 @@ def _normality_outcome(assumption: str, samples: Sequence[np.ndarray], labels: S
             per_sample[label] = {"status": "not_evaluable", "reason": Reason.DIAGNOSTIC_ERROR.value}
             continue
         if not (math.isfinite(w) and math.isfinite(p)):
-            blocked.append((Reason.NON_FINITE_RESULT, "Shapiro-Wilk returned a non-finite value", label))
+            blocked.append((Reason.NON_FINITE_RESULT, f"{name} returned a non-finite value", label))
             per_sample[label] = {"status": "not_evaluable", "reason": Reason.NON_FINITE_RESULT.value}
             continue
         if not -1e-9 <= p <= 1.0 + 1e-9:
             # Not a probability, so not a result. (Rounding just past 0 or 1 is taken as 0 or 1.)
-            blocked.append((Reason.NON_FINITE_RESULT, f"Shapiro-Wilk returned p = {p:.6g}, which is not a probability",
+            blocked.append((Reason.NON_FINITE_RESULT, f"{name} returned p = {p:.6g}, which is not a probability",
                             label))
             per_sample[label] = {"status": "not_evaluable", "reason": Reason.NON_FINITE_RESULT.value}
             continue
         p = min(1.0, max(0.0, p))
         evaluable.append((p, w, label))
-        per_sample[label] = {"status": "assessed", "p_value": p, "statistic": w, "n": int(x.size)}
+        per_sample[label] = {"status": "assessed", "test": name, "p_value": p, "statistic": w, "n": int(x.size)}
     # The n that decides the large-sample downgrade is the number of independent units, which is
     # not the length of the vector tested when that vector holds model residuals.
     n_min = min(int(x.size) for x in samples) if n_for_grading is None else int(n_for_grading)
@@ -417,17 +440,19 @@ def _normality_outcome(assumption: str, samples: Sequence[np.ndarray], labels: S
     code = 0
     if evaluable:
         p_min, w_at_min, worst = min(evaluable)
+        diagnostic, symbol = computed[worst]
         code = normality_severity_code(p_min, n_min, ctx.alpha, ctx.policy)
     # Precedence: critical violation > not evaluable > lesser violation > satisfied.
     if code == 3 or (code > 0 and not blocked):
         return CheckOutcome(
             assumption, diagnostic, Status.VIOLATED, severity=SEVERITIES[code], p_value=p_min,
             statistic=w_at_min, details=details,
-            message=f"Normality rejected in {worst} (W = {w_at_min:.4f}, {_p_text(p_min)}); smallest n = {n_min}.",
+            message=(f"Normality rejected in {worst} ({symbol} = {w_at_min:.4f}, "
+                     f"{_normality_p_text(diagnostic, p_min)}); smallest n = {n_min}."),
             recommendation="Consider a transformation, or a rank-based test if a rank-based question is acceptable.")
     if blocked:
         reason, why, label = blocked[0]
-        return _not_evaluable(assumption, diagnostic, reason,
+        return _not_evaluable(assumption, computed[label][0], reason,
                               f"Normality was not assessed for {label}: {why}.", **details)
     p_min, w_at_min, _ = min(evaluable)
     return CheckOutcome(assumption, diagnostic, Status.SATISFIED, p_value=p_min, statistic=w_at_min, details=details)

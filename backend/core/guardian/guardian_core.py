@@ -1450,11 +1450,11 @@ class NormalityValidator:
             # both, on the values after centring and scaling to a range of 1: neither statistic
             # depends on the unit of measurement, but SciPy's Shapiro-Wilk code does, and returned
             # W = 1, p = 1 for a skewed sample whose range was below 1e-19.
-            from .router import _shapiro
+            from .router import _normality_p_text, _normality_test_for, _shapiro
 
             values = np.asarray(arr, dtype=float).ravel()
             stat, p_value = _shapiro(values)
-            test_name = "Shapiro-Wilk" if values.size <= 5000 else "Anderson-Darling"
+            test_name = _normality_test_for(int(values.size))[0]
 
             if not (np.isfinite(stat) and np.isfinite(p_value)):
                 not_assessed.append((Reason.NON_FINITE_RESULT, f"{test_name} returned a non-finite value", index))
@@ -1483,26 +1483,32 @@ class NormalityValidator:
             # non-normal group to a mere 'warning' whenever any co-group was
             # normal, letting can_proceed stay True on grossly non-normal data.
             severity = "critical" if any(r["p_value"] < alpha / 10 for r in violations) else "warning"
-            # The message cites the reported p-value, the smallest; it used to cite the first
-            # violating group's, which could differ from the p_value field beside it.
-            min_p = min(r["p_value"] for r in violations)
+            # The name of the test, its statistic, its p-value and the message all describe one
+            # group: the one with the smallest p-value. The name and the statistic were those of
+            # the first violating group, next to the p-value of another.
+            worst = min(violations, key=lambda r: r["p_value"])
+            min_p = worst["p_value"]
             return {
                 "violated": True,
-                "test_name": violations[0]["test_name"],
+                "test_name": worst["test_name"],
                 "severity": severity,
                 "p_value": min_p,
-                "statistic": violations[0]["statistic"],
-                "message": f"Normality assumption violated ({p_clause(min_p)})",
+                "statistic": worst["statistic"],
+                "message": f"Normality assumption violated ({_normality_p_text(worst['test_name'], min_p)})",
                 "recommendation": "Consider transformation (log, sqrt) or use non-parametric tests",
                 "visual_data": self._generate_visual_data(data_arrays),
             }
 
-        # Return test statistics even when assumption is satisfied
+        # Satisfied: the group that came closest to a violation is reported, name, statistic and
+        # p-value together. (The largest p-value was reported next to the first group's statistic.)
+        if not results:
+            return {"violated": False, "test_name": "Shapiro-Wilk", "p_value": None, "statistic": None}
+        closest = min(results, key=lambda r: r["p_value"])
         return {
             "violated": False,
-            "test_name": results[0]["test_name"] if results else "Shapiro-Wilk",
-            "p_value": max(r["p_value"] for r in results) if results else None,
-            "statistic": results[0]["statistic"] if results else None,
+            "test_name": closest["test_name"],
+            "p_value": closest["p_value"],
+            "statistic": closest["statistic"],
         }
 
     def _generate_visual_data(self, data_arrays: List[np.ndarray]) -> Dict:
