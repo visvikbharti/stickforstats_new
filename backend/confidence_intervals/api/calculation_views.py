@@ -362,9 +362,9 @@ class ConfidenceIntervalCalculationViewSet(viewsets.ViewSet):
 
         # Check for normality (for mean CI)
         if calculation_type == "mean" and n >= 8:
-            from scipy import stats
+            from core.utils.normality_statistic import shapiro_wilk
 
-            _, p_value = stats.shapiro(data_array)
+            _, p_value = shapiro_wilk(data_array)
             validation_result["statistics"]["normality_p_value"] = float(p_value)
             if p_value < 0.05:
                 validation_result["warnings"].append(

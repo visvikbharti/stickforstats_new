@@ -15,6 +15,7 @@ Quality: Publication-grade
 import numpy as np
 import pandas as pd
 from scipy import stats
+from core.utils.normality_statistic import shapiro_wilk
 from typing import Dict, List, Optional, Any, Union
 from dataclasses import dataclass, field
 from enum import Enum
@@ -214,7 +215,7 @@ class AssumptionCheckingService:
 
         # Perform normality test
         if method == "shapiro":
-            stat, p_value = stats.shapiro(series)
+            stat, p_value = shapiro_wilk(series)
             test_name = "Shapiro-Wilk test"
             test_ref = "Shapiro & Wilk (1965)"
 

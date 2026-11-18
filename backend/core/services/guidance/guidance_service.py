@@ -2,6 +2,7 @@ import pandas as pd
 from typing import List, Dict, Any, Optional
 import logging
 from scipy import stats
+from core.utils.normality_statistic import shapiro_wilk
 from dataclasses import dataclass
 
 # from ...models import Dataset, Analysis, GuidanceRecommendation  # Models don't exist yet
@@ -116,7 +117,7 @@ class GuidanceService:
                     if len(sample) > 5000:
                         sample = sample.sample(5000)
 
-                    shapiro_test = stats.shapiro(sample)
+                    shapiro_test = shapiro_wilk(sample)
                     characteristics["distribution_summary"][col] = {
                         "shapiro_statistic": float(shapiro_test[0]),
                         "shapiro_pvalue": float(shapiro_test[1]),

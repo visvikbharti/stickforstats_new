@@ -28,7 +28,8 @@ from dataclasses import dataclass, field
 from enum import Enum
 import logging
 from scipy import stats
-from scipy.stats import shapiro, normaltest, anderson, levene, bartlett, fligner, jarque_bera, chi2_contingency
+from scipy.stats import normaltest, anderson, levene, bartlett, fligner, jarque_bera, chi2_contingency
+from core.utils.normality_statistic import shapiro_wilk
 from statsmodels.stats.outliers_influence import variance_inflation_factor
 from statsmodels.stats.stattools import durbin_watson
 
@@ -190,7 +191,7 @@ class AssumptionChecker:
         # Shapiro-Wilk test (best for small samples, n < 50)
         if method in ["shapiro", "combined"] and len(data) <= 5000:
             try:
-                stat, p_value = shapiro(data)
+                stat, p_value = shapiro_wilk(data)
                 results["shapiro_wilk"] = {"statistic": stat, "p_value": p_value, "is_normal": p_value > self.alpha}
             except:
                 logger.warning("Shapiro-Wilk test failed")

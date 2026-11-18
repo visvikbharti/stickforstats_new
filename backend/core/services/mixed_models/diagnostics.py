@@ -25,6 +25,7 @@ from dataclasses import dataclass
 from typing import Dict, Any, List, Optional
 import numpy as np
 from scipy import stats
+from core.utils.normality_statistic import shapiro_wilk
 
 
 @dataclass
@@ -178,7 +179,7 @@ def residual_diagnostics(lmm_result, data=None, outcome_var: str = None) -> Dict
     if n >= 20:
         # Shapiro-Wilk for smaller samples
         if n <= 5000:
-            shapiro_stat, shapiro_p = stats.shapiro(residuals)
+            shapiro_stat, shapiro_p = shapiro_wilk(residuals)
             normality_test = "Shapiro-Wilk"
         else:
             # Use Anderson-Darling for larger samples
@@ -406,7 +407,7 @@ def full_diagnostics(lmm_result, data=None, grouping_var: str = None) -> LMMDiag
                 intercept_blups.append(values["Group"])
 
         if len(intercept_blups) >= 8:
-            _, p = stats.shapiro(intercept_blups)
+            _, p = shapiro_wilk(intercept_blups)
             re_normality = {
                 "test": "Shapiro-Wilk",
                 "p_value": float(p),

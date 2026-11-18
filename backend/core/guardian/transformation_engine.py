@@ -10,6 +10,7 @@ Date: October 2025
 
 import numpy as np
 from scipy import stats
+from core.utils.normality_statistic import shapiro_wilk
 
 from core.utils.anderson_darling import anderson_pvalue_continuous
 from typing import Dict, Any, Optional
@@ -86,7 +87,7 @@ class TransformationEngine:
         # anderson_pvalue_continuous is the real thing (Stephens' fitted curves), and it is
         # already what guardian_core uses.
         if len(data_clean) <= 5000:
-            _, current_p = stats.shapiro(data_clean)
+            _, current_p = shapiro_wilk(data_clean)
         else:
             anderson_result = stats.anderson(data_clean)
             current_p = anderson_pvalue_continuous(float(anderson_result.statistic), len(data_clean))
@@ -317,7 +318,7 @@ class TransformationEngine:
                 best_p = 0
                 for test_lambda in [0, 0.5, 1.0, -0.5, -1.0]:
                     test_transformed = self._boxcox_transform(data_shifted, test_lambda)
-                    _, p = stats.shapiro(test_transformed)
+                    _, p = shapiro_wilk(test_transformed)
                     if p > best_p:
                         best_p = p
                         best_lambda = test_lambda
@@ -421,7 +422,7 @@ class TransformationEngine:
         # of any kind.
         if len(orig_clean) <= 5000:
             orig_test = "Shapiro-Wilk"
-            orig_stat, orig_p = stats.shapiro(orig_clean)
+            orig_stat, orig_p = shapiro_wilk(orig_clean)
         else:
             orig_test = "Anderson-Darling"
             anderson_orig = stats.anderson(orig_clean)
@@ -430,7 +431,7 @@ class TransformationEngine:
 
         if len(trans_clean) <= 5000:
             trans_test = "Shapiro-Wilk"
-            trans_stat, trans_p = stats.shapiro(trans_clean)
+            trans_stat, trans_p = shapiro_wilk(trans_clean)
         else:
             trans_test = "Anderson-Darling"
             anderson_trans = stats.anderson(trans_clean)

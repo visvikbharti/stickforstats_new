@@ -24,6 +24,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 from scipy import stats
+from core.utils.normality_statistic import shapiro_wilk
 
 logger = logging.getLogger(__name__)
 
@@ -409,7 +410,7 @@ class DifferentialExpressionService:
         for label, data in [("group1", group1), ("group2", group2)]:
             if len(data) >= 3:
                 try:
-                    w, p = stats.shapiro(data)
+                    w, p = shapiro_wilk(data)
                 except Exception as exc:
                     violations.append(
                         f"Normality test could not be computed ({label}): {exc}"
@@ -535,7 +536,7 @@ class DifferentialExpressionService:
         for i, data in enumerate(groups):
             if len(data) >= 3:
                 try:
-                    w, p = stats.shapiro(data)
+                    w, p = shapiro_wilk(data)
                 except Exception as exc:
                     violations.append(
                         f"Normality test could not be computed (group {i+1}): {exc}"

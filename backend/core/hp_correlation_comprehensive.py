@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from enum import Enum
 import numpy as np
 from scipy import stats
+from core.utils.normality_statistic import shapiro_wilk
 import logging
 
 from core.high_precision_calculator import HighPrecisionCalculator
@@ -159,7 +160,7 @@ class HighPrecisionCorrelation:
 
         # Shapiro-Wilk test (best for small samples)
         if n <= 5000:
-            stat, p_value = stats.shapiro(data)
+            stat, p_value = shapiro_wilk(data)
             results["tests"]["shapiro_wilk"] = {
                 "statistic": float(stat),
                 "p_value": float(p_value),

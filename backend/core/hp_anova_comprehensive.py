@@ -45,6 +45,7 @@ from dataclasses import dataclass
 from enum import Enum
 import mpmath
 import scipy.stats as stats
+from core.utils.normality_statistic import shapiro_wilk
 import logging
 
 from core.high_precision_calculator import hp_sqrt, hp_f_sf
@@ -286,7 +287,7 @@ class HighPrecisionANOVA:
         shapiro_p_values = {}
         for i, group in enumerate(decimal_groups):
             if len(group) >= 3:
-                _, p = stats.shapiro([float(x) for x in group])
+                _, p = shapiro_wilk([float(x) for x in group])
                 shapiro_p_values[f"Group_{i+1}"] = Decimal(str(p))
 
         # Create result object

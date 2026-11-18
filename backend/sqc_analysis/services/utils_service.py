@@ -9,6 +9,7 @@ Streamlit implementation to work with Django/React architecture.
 import numpy as np
 import pandas as pd
 import scipy.stats as stats
+from core.utils.normality_statistic import shapiro_wilk
 from typing import Dict, List, Optional, Tuple, Union
 
 # Type aliases
@@ -541,7 +542,7 @@ def is_normal(data: DataSeries, alpha: float = 0.05) -> Tuple[bool, float]:
         data = np.array(data)
 
     # Perform Shapiro-Wilk test
-    stat, p_value = stats.shapiro(data)
+    stat, p_value = shapiro_wilk(data)
 
     # Determine if normal based on p-value
     is_normal = p_value > alpha

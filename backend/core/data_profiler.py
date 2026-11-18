@@ -16,6 +16,7 @@ Coverage Target: 95%
 import numpy as np
 import pandas as pd
 from scipy import stats
+from core.utils.normality_statistic import shapiro_wilk
 
 from core.utils.anderson_darling import anderson_pvalue_continuous
 from typing import Dict, List, Tuple, Optional, Any, Union
@@ -373,7 +374,7 @@ class DataProfiler:
 
         # Normality testing (Shapiro-Wilk for n < 5000, Anderson-Darling otherwise)
         if len(series) < 5000:
-            stat, p_value = stats.shapiro(series)
+            stat, p_value = shapiro_wilk(series)
         else:
             # Anderson-Darling returns a statistic and a table of critical values, not a
             # p-value. The old code invented one: exactly 0.05 if the statistic cleared the

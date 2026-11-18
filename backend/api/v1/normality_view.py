@@ -28,6 +28,8 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from scipy import stats
+from core.guardian.router import _flat
+from core.utils.normality_statistic import shapiro_wilk
 
 from core.utils.anderson_darling import anderson_pvalue_continuous
 
@@ -82,14 +84,17 @@ class NormalityTestView(APIView):
             return Response({"error": "`alpha` must be between 0 and 1."}, status=status.HTTP_400_BAD_REQUEST)
 
         # Constant data: every normality test is degenerate here (zero variance). Say so
-        # rather than returning a statistic computed from a division by zero.
-        if np.allclose(values, values[0]):
+        # rather than returning a statistic computed from a division by zero. "Constant" is judged
+        # relative to the size of the values (the Guardian router's rule). np.allclose compares
+        # with an absolute tolerance of 1e-8, so every sample recorded in small units was called
+        # constant, with its first value reported as its mean.
+        if _flat(values):
             return Response(
                 {
                     "n": n,
                     "alpha": alpha,
                     "tests": [],
-                    "descriptives": {"mean": float(values[0]), "std": 0.0, "skewness": None, "kurtosis": None},
+                    "descriptives": {"mean": float(np.mean(values)), "std": 0.0, "skewness": None, "kurtosis": None},
                     "is_normal": None,
                     "summary": (
                         "Every observation is identical, so the sample has zero variance. Normality is "
@@ -103,7 +108,7 @@ class NormalityTestView(APIView):
 
         # --- Shapiro-Wilk (the reference test for n <= 5000) ---
         if n <= SHAPIRO_MAX_N:
-            w, p = stats.shapiro(values)
+            w, p = shapiro_wilk(values)
             tests.append(
                 {
                     "name": "Shapiro-Wilk",

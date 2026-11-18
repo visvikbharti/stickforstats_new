@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from enum import Enum
 import numpy as np
 from scipy import stats
+from core.utils.normality_statistic import shapiro_wilk
 import logging
 
 logger = logging.getLogger(__name__)
@@ -512,7 +513,7 @@ class AutomaticTestSelector:
 
         # Shapiro-Wilk test
         if len(data) <= 5000:
-            _, p_value = stats.shapiro(data)
+            _, p_value = shapiro_wilk(data)
             return p_value > 0.05
 
         # Kolmogorov-Smirnov for larger samples
