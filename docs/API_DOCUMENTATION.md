@@ -267,7 +267,7 @@ The Guardian Statistical Protection System validates assumptions before tests ex
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | POST | `/api/guardian/check/` | Full Guardian validation for a test |
-| POST | `/api/guardian/validate/normality/` | Validate normality assumption |
+| POST | `/api/guardian/validate/normality/` | Normality of one column: a diagnostic, not a decision about a test |
 | POST | `/api/guardian/detect/outliers/` | Detect outliers in data |
 | GET | `/api/guardian/requirements/` | List all test requirements |
 | GET | `/api/guardian/requirements/<test_type>/` | Requirements for a specific test |
@@ -323,6 +323,123 @@ POST /api/guardian/check/
   ]
 }
 ```
+
+<!-- normality-endpoint:start -->
+#### POST `/api/guardian/validate/normality/`
+
+A normality check of one column. It is a diagnostic: it names no test to run, makes no decision about a test and returns no confidence score. To ask whether a test may run on some data, send the data and the name of the test to `/api/guardian/check/`.
+
+| Field | Type | Required | Meaning |
+|-------|------|----------|---------|
+| `data` | list of numbers | yes | One column. Values that are missing (`null`) or not finite are left out and counted in `missing_removed`. |
+| `alpha` | number between 0 and 1 | no (default 0.05) | The level at which normality is rejected. |
+
+| Field of the answer | Meaning |
+|---------------------|---------|
+| `status` | `"satisfied"`, `"violated"` or `"not_evaluable"` |
+| `is_normal` | `true`, `false`, or `null` when the check could not be made |
+| `assessed` | `false` when the check could not be made |
+| `reason` | why the check could not be made: `"too_few_observations"` (fewer than 3 values), `"zero_variance"` (all values identical), `"heavily_tied"` (too few distinct values), `"non_finite_result"` or `"diagnostic_error"` (the test returned no usable number, or raised); otherwise `null` |
+| `test_name` | `"Shapiro-Wilk"` for up to 5,000 values, `"Anderson-Darling"` above |
+| `statistic`, `p_value` | the statistic of that test (W or A²) and its p-value; `null` when the check could not be made. The Anderson-Darling p-value comes from an approximation that returns nothing below 1e-12: at that value it is an upper bound. |
+| `severity`, `message`, `recommendation` | the finding in words |
+| `n`, `missing_removed` | the number of values used, and the number left out |
+
+A column on which the test cannot be computed is neither normal nor non-normal: the answer is `"not_evaluable"` with the reason, and it is not an error. A request that cannot be read (no data, more than one column, values that are not numbers, an `alpha` outside 0 to 1) is answered with 400.
+
+**A skewed column**
+
+```json
+POST /api/guardian/validate/normality/
+{"data": [1.0, 1.1, 1.2, 1.3, 1.5, 1.8, 2.4, 3.9, 7.5, 19.0, 44.0, 120.0]}
+```
+
+**Response** (200):
+```json
+{
+  "assumption": "normality",
+  "status": "violated",
+  "is_normal": false,
+  "assessed": true,
+  "test_name": "Shapiro-Wilk",
+  "statistic": 0.5411089022483628,
+  "p_value": 3.610537459864511e-05,
+  "severity": "critical",
+  "reason": null,
+  "message": "Normality rejected in the column (W = 0.5411, p = 3.61e-5); smallest n = 12.",
+  "recommendation": "Consider a transformation, or a rank-based test if a rank-based question is acceptable.",
+  "n": 12,
+  "missing_removed": 0
+}
+```
+
+**A column that looks normal, with one missing value, at the 1% level**
+
+```json
+POST /api/guardian/validate/normality/
+{"data": [4.1, 4.8, null, 5.2, 5.5, 5.9, 6.1, 6.3, 6.8, 7.4], "alpha": 0.01}
+```
+
+**Response** (200):
+```json
+{
+  "assumption": "normality",
+  "status": "satisfied",
+  "is_normal": true,
+  "assessed": true,
+  "test_name": "Shapiro-Wilk",
+  "statistic": 0.9959082796413373,
+  "p_value": 0.9998627150307907,
+  "severity": "none",
+  "reason": null,
+  "message": "",
+  "recommendation": "",
+  "n": 9,
+  "missing_removed": 1
+}
+```
+
+**Too few values to assess**
+
+```json
+POST /api/guardian/validate/normality/
+{"data": [1.0, 2.0]}
+```
+
+**Response** (200):
+```json
+{
+  "assumption": "normality",
+  "status": "not_evaluable",
+  "is_normal": null,
+  "assessed": false,
+  "test_name": "Shapiro-Wilk",
+  "statistic": null,
+  "p_value": null,
+  "severity": "none",
+  "reason": "too_few_observations",
+  "message": "Normality was not assessed for the column: n = 2 is below 3.",
+  "recommendation": "",
+  "n": 2,
+  "missing_removed": 0
+}
+```
+
+**A request that cannot be read**
+
+```json
+POST /api/guardian/validate/normality/
+{"data": [[1.0, 2.0, 3.0], [2.0, 3.0, 4.5]]}
+```
+
+**Response** (400):
+```json
+{
+  "error": "A normality check takes one column of numbers.",
+  "error_type": "GuardianInputError"
+}
+```
+<!-- normality-endpoint:end -->
 
 ---
 
