@@ -13,6 +13,16 @@ ICC Types (Shrout & Fleiss, 1979):
 - ICC(3,1): Two-way mixed effects, single rater
 - ICC(3,k): Two-way mixed effects, average of k raters
 
+How the coefficient and its interval are computed here:
+- The coefficient is built from estimated variance components, and an estimate that comes out
+  negative is set to zero. The coefficient is therefore never negative, and ICC(2,1) and ICC(2,k)
+  equal ICC(3,1) and ICC(3,k) whenever the raters' means differ by less than chance would make
+  them. Shrout and Fleiss's formulas, and packages that follow them, do not do this: where a
+  component is negative their coefficient differs from the one returned here.
+- The interval is the one Shrout and Fleiss (1979) and McGraw and Wong (1996) give for each form,
+  computed from the mean squares. It is the interval of the population coefficient and is not
+  truncated: its lower bound can be negative, and for average measures below -1.
+
 Interpretation (Cicchetti, 1994):
 - < 0.40: Poor
 - 0.40 - 0.59: Fair
@@ -284,7 +294,7 @@ def calculate_icc(
     p_value = stats.f.sf(f_value, df1, df2)
 
     # Calculate confidence interval
-    ci_lower, ci_upper = _calculate_icc_ci(icc, f_value, n, k, df1, df2, confidence_level, icc_type)
+    ci_lower, ci_upper = _calculate_icc_ci(icc_type, n, k, confidence_level, ms_between, ms_within, ms_raters, ms_residual)
 
     # Interpretation
     interpretation_label, interpretation = _interpret_icc(icc)
@@ -381,32 +391,57 @@ def _icc_two_way_mixed(
 
 
 def _calculate_icc_ci(
-    icc: float, f_value: float, n: int, k: int, df1: int, df2: int, confidence_level: float, icc_type: str
+    icc_type: str, n: int, k: int, confidence_level: float,
+    ms_between: float, ms_within: float, ms_raters: float, ms_residual: float,
 ) -> Tuple[Optional[float], Optional[float]]:
-    """Calculate confidence interval for ICC using F distribution."""
+    """The interval of one ICC form, from the mean squares (Shrout and Fleiss 1979; McGraw and Wong 1996).
+
+    Every form has its own interval. (All six used to get the single-measures interval of the
+    one-way or of the mixed model: an average-measures coefficient of 0.95 was printed with an
+    interval of [0.62, 0.97], and on Shrout and Fleiss's own table ICC(2,1) = 0.29 was printed
+    with [0.34, 0.95], an interval that does not contain it.)
+
+    A bound that cannot be computed is None.
+    """
     alpha = 1 - confidence_level
+    average = icc_type.endswith("k)")
+    try:
+        with np.errstate(all="ignore"):
+            if icc_type.startswith("ICC(2"):
+                # Two-way random, absolute agreement. The denominator's degrees of freedom are
+                # Satterthwaite's, which need the coefficient as Shrout and Fleiss define it.
+                rho = (ms_between - ms_residual) / (ms_between + (k - 1) * ms_residual + k * (ms_raters - ms_residual) / n)
+                f_raters = ms_raters / ms_residual
+                b = n * (1 + (k - 1) * rho) - k * rho
+                v = ((k - 1) * (n - 1) * (k * rho * f_raters + b) ** 2
+                     / ((n - 1) * k ** 2 * rho ** 2 * f_raters ** 2 + b ** 2))
+                f_u = stats.f.ppf(1 - alpha / 2, n - 1, v)
+                f_l = stats.f.ppf(1 - alpha / 2, v, n - 1)
+                other = k * ms_raters + (k * n - k - n) * ms_residual
+                lower = n * (ms_between - f_u * ms_residual) / (f_u * other + n * ms_between)
+                upper = n * (f_l * ms_between - ms_residual) / (other + n * f_l * ms_between)
+                if average:
+                    lower, upper = lower * k / (1 + lower * (k - 1)), upper * k / (1 + upper * (k - 1))
+            else:
+                # One-way random: against the within-subject mean square. Two-way mixed: against the residual.
+                error, df_error = (ms_within, n * (k - 1)) if icc_type.startswith("ICC(1") else (ms_residual, (n - 1) * (k - 1))
+                f_value = ms_between / error
+                f_l = f_value / stats.f.ppf(1 - alpha / 2, n - 1, df_error)
+                f_u = f_value * stats.f.ppf(1 - alpha / 2, df_error, n - 1)
+                if average:
+                    lower, upper = 1 - 1 / f_l, 1 - 1 / f_u
+                else:
+                    lower, upper = (f_l - 1) / (f_l + k - 1), (f_u - 1) / (f_u + k - 1)
+    except ZeroDivisionError:
+        return None, None
 
-    # Get critical F values
-    f_lower = stats.f.ppf(alpha / 2, df1, df2)
-    f_upper = stats.f.ppf(1 - alpha / 2, df1, df2)
+    # A bound that is not a number stays missing. (`max(-1, min(1, nan))` is 1, so an interval that
+    # could not be computed used to come out as [1, 1].) A bound is not cut off at -1 either: for
+    # average measures the formula goes below it, and -1 would be a number nobody computed.
+    def number(value):
+        return float(value) if np.isfinite(value) else None
 
-    # Transform to ICC scale
-    # Using the relationship between F and ICC
-    if icc_type.endswith("k)"):
-        # Average measures
-        ci_lower = (f_value / f_upper - 1) / (f_value / f_upper + k - 1)
-        ci_upper = (f_value / f_lower - 1) / (f_value / f_lower + k - 1)
-    else:
-        # Single measures
-        ci_lower = (f_value / f_upper - 1) / (f_value / f_upper + k - 1)
-        ci_upper = (f_value / f_lower - 1) / (f_value / f_lower + k - 1)
-
-    # Bound the CI. A bound that is not a number stays missing: `max(-1, min(1, nan))` is 1, so
-    # an interval that could not be computed used to come out as [1, 1].
-    def bounded(value):
-        return float(max(-1, min(1, value))) if np.isfinite(value) else None
-
-    return bounded(ci_lower), bounded(ci_upper)
+    return number(lower), number(upper)
 
 
 def _interpret_icc(icc: float) -> Tuple[str, str]:

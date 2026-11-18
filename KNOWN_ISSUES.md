@@ -83,14 +83,18 @@ yet.
   the sizes of the groups are.
 - **Until it is fixed:** do not use this field.
 
-### The interval of an average-measures ICC (not assessed by Guardian)
+### An ICC when a variance component is estimated as negative (not assessed by Guardian)
 
-- **Where:** `POST /api/v1/core/mixed/icc/` with `icc_type` `ICC(1,k)`, `ICC(2,k)` or `ICC(3,k)`, fields
-  `ci_lower` and `ci_upper`. The Mixed Models page shows them.
-- **What happens:** the interval is computed with the expression for a single measure. An
-  average-measures coefficient is therefore reported with the interval of the single-measure
-  coefficient of the same model, which is not an interval for it.
-- **Until it is fixed:** do not report the interval of these three types.
+- **Where:** `POST /api/v1/core/mixed/icc/`, field `icc_value`, for every `icc_type`.
+- **What happens:** the coefficient is built from estimated variance components, and an estimate
+  that comes out negative is set to zero. The coefficient is therefore never negative, and
+  `ICC(2,1)` and `ICC(2,k)` equal `ICC(3,1)` and `ICC(3,k)` whenever the raters' means differ by
+  less than chance would make them. The formulas of Shrout and Fleiss (1979), and packages that
+  follow them, do not do this, so in those cases they give another coefficient. The interval
+  (`ci_lower`, `ci_upper`) is the one of Shrout and Fleiss for each form and is not truncated; it
+  can lie partly below zero next to a coefficient of zero.
+- **Until it is changed:** when comparing with other software, check whether a component was
+  negative (the F statistic is below 1, or the rater mean square is below the error mean square).
 
 ### Routes that do not answer (not assessed by Guardian)
 

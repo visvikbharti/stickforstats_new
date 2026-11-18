@@ -458,6 +458,168 @@ class IccOnIncompleteRatingsTest(SimpleTestCase):
         self.assertIsInstance(results["ci_lower"], float)
 
 
+def _icc_tables():
+    """Five tables of ratings: raters who agree, Shrout and Fleiss's own table, raters with different levels,
+    raters closer than chance (their mean square is below the error mean square), and no reliability at all."""
+    first = np.random.default_rng(11)
+    agree = first.normal(5, 1, (8, 1)) + first.normal(0, 0.4, (8, 3)) + np.array([0.0, 0.3, -0.2])
+    shrout_fleiss = np.array([[9, 2, 5, 8], [6, 1, 3, 2], [8, 4, 6, 8], [7, 1, 2, 6], [10, 5, 6, 9], [6, 2, 4, 7]], dtype=float)
+    third = np.random.default_rng(20261118)
+    levels = third.normal(50, 6, (20, 1)) + third.normal(0, 3, (1, 5)) + third.normal(0, 7, (20, 5))
+    fourth = np.random.default_rng(1)
+    closer = fourth.normal(10, 2, (12, 1)) + fourth.normal(0, 1.5, (12, 4))
+    closer = closer - closer.mean(axis=0) * 0.97
+    fifth = np.random.default_rng(3)
+    none = fifth.normal(0, 1, (10, 3))
+    return {"agree": agree, "shrout_fleiss": shrout_fleiss, "levels": levels, "closer": closer, "none": none}
+
+
+def _icc_by_the_formulas(x, level=0.95):
+    """Coefficient and interval of each form as Shrout and Fleiss (1979) and McGraw and Wong (1996) give them,
+    written out from the mean squares, with nothing set to zero. Returns ({form: (coefficient, lower, upper)}, mean squares)."""
+    n, k = x.shape
+    grand = x.mean()
+    subjects = k * np.sum((x.mean(axis=1) - grand) ** 2) / (n - 1)
+    raters = n * np.sum((x.mean(axis=0) - grand) ** 2) / (k - 1)
+    within = np.sum((x - x.mean(axis=1, keepdims=True)) ** 2) / (n * (k - 1))
+    error = (np.sum((x - grand) ** 2) - (n - 1) * subjects - (k - 1) * raters) / ((n - 1) * (k - 1))
+    a = 1 - level
+    out = {}
+    low, high = (subjects / within) / stats.f.ppf(1 - a / 2, n - 1, n * (k - 1)), (subjects / within) * stats.f.ppf(1 - a / 2, n * (k - 1), n - 1)
+    out["ICC(1,1)"] = ((subjects - within) / (subjects + (k - 1) * within), (low - 1) / (low + k - 1), (high - 1) / (high + k - 1))
+    out["ICC(1,k)"] = ((subjects - within) / subjects, 1 - 1 / low, 1 - 1 / high)
+    low, high = ((subjects / error) / stats.f.ppf(1 - a / 2, n - 1, (n - 1) * (k - 1)),
+                 (subjects / error) * stats.f.ppf(1 - a / 2, (n - 1) * (k - 1), n - 1))
+    out["ICC(3,1)"] = ((subjects - error) / (subjects + (k - 1) * error), (low - 1) / (low + k - 1), (high - 1) / (high + k - 1))
+    out["ICC(3,k)"] = ((subjects - error) / subjects, 1 - 1 / low, 1 - 1 / high)
+    rho = (subjects - error) / (subjects + (k - 1) * error + k * (raters - error) / n)
+    fj = raters / error
+    b = n * (1 + (k - 1) * rho) - k * rho
+    v = (k - 1) * (n - 1) * (k * rho * fj + b) ** 2 / ((n - 1) * k ** 2 * rho ** 2 * fj ** 2 + b ** 2)
+    fu, fl = stats.f.ppf(1 - a / 2, n - 1, v), stats.f.ppf(1 - a / 2, v, n - 1)
+    lower = n * (subjects - fu * error) / (fu * (k * raters + (k * n - k - n) * error) + n * subjects)
+    upper = n * (fl * subjects - error) / (k * raters + (k * n - k - n) * error + n * fl * subjects)
+    out["ICC(2,1)"] = (rho, lower, upper)
+    out["ICC(2,k)"] = ((subjects - error) / (subjects + (raters - error) / n), lower * k / (1 + lower * (k - 1)), upper * k / (1 + upper * (k - 1)))
+    return out, {"subjects": subjects, "raters": raters, "error": error, "within": within}
+
+
+class EachIccFormHasItsOwnIntervalTest(SimpleTestCase):
+    """Six forms of the coefficient, six intervals. All six were printed with the single-measures interval of the
+    one-way or of the mixed model: an average-measures coefficient of 0.95 with [0.62, 0.97], and on Shrout and
+    Fleiss's own table ICC(2,1) = 0.29 with [0.34, 0.95], an interval that does not contain it."""
+
+    FORMS = {"ICC(1,1)": "ICC1", "ICC(2,1)": "ICC2", "ICC(3,1)": "ICC3", "ICC(1,k)": "ICC1k", "ICC(2,k)": "ICC2k", "ICC(3,k)": "ICC3k"}
+
+    def test_the_tables_are_what_their_names_say(self):
+        tables = _icc_tables()
+        squares = {name: _icc_by_the_formulas(x)[1] for name, x in tables.items()}
+        self.assertEqual([tables[name].shape for name in ("agree", "shrout_fleiss", "levels", "closer", "none")],
+                         [(8, 3), (6, 4), (20, 5), (12, 4), (10, 3)])
+        self.assertLess(squares["closer"]["raters"], squares["closer"]["error"])
+        self.assertLess(squares["none"]["subjects"], squares["none"]["error"])
+        self.assertGreater(squares["levels"]["raters"], 10 * squares["levels"]["error"])
+
+    def test_the_published_coefficients_of_shrout_and_fleiss_s_table(self):
+        published = {"ICC(1,1)": 0.17, "ICC(2,1)": 0.29, "ICC(3,1)": 0.71, "ICC(1,k)": 0.44, "ICC(2,k)": 0.62, "ICC(3,k)": 0.91}
+        table = _icc_tables()["shrout_fleiss"]
+        for form, value in published.items():
+            with self.subTest(form=form):
+                self.assertEqual(round(calculate_icc(table, icc_type=form).icc_value, 2), value)
+
+    def test_every_interval_is_the_one_of_its_form(self):
+        for name, table in _icc_tables().items():
+            expected, _ = _icc_by_the_formulas(table)
+            for form in self.FORMS:
+                with self.subTest(table=name, form=form):
+                    result = calculate_icc(table, icc_type=form)
+                    self.assertAlmostEqual(result.ci_lower, expected[form][1], places=10)
+                    self.assertAlmostEqual(result.ci_upper, expected[form][2], places=10)
+
+    def test_the_intervals_are_pingouin_s_to_the_two_decimals_it_prints(self):
+        import pingouin
+
+        for name, table in _icc_tables().items():
+            n, k = table.shape
+            long = pd.DataFrame({"subject": np.repeat(np.arange(n), k), "rater": np.tile(np.arange(k), n), "rating": table.ravel()})
+            theirs = pingouin.intraclass_corr(data=long, targets="subject", raters="rater", ratings="rating").set_index("Type")
+            for form, their_name in self.FORMS.items():
+                with self.subTest(table=name, form=form):
+                    result = calculate_icc(table, icc_type=form)
+                    lower, upper = (float(v) for v in theirs.loc[their_name, "CI95%"])
+                    self.assertLessEqual(abs(result.ci_lower - lower), 0.005 + 1e-9)
+                    self.assertLessEqual(abs(result.ci_upper - upper), 0.005 + 1e-9)
+
+    def test_a_coefficient_lies_inside_its_interval(self):
+        for name in ("shrout_fleiss", "levels"):       # no variance component is negative in these two
+            for form in self.FORMS:
+                with self.subTest(table=name, form=form):
+                    result = calculate_icc(_icc_tables()[name], icc_type=form)
+                    self.assertLess(result.ci_lower, result.icc_value)
+                    self.assertLess(result.icc_value, result.ci_upper)
+
+    def test_an_average_measures_interval_is_not_the_single_measures_one(self):
+        table = _icc_tables()["agree"]
+        for single, average in (("ICC(1,1)", "ICC(1,k)"), ("ICC(2,1)", "ICC(2,k)"), ("ICC(3,1)", "ICC(3,k)")):
+            one, mean = calculate_icc(table, icc_type=single), calculate_icc(table, icc_type=average)
+            self.assertGreater(mean.ci_lower, one.ci_lower + 0.1, average)
+            self.assertGreater(mean.ci_upper, one.ci_upper, average)
+
+    def test_the_two_way_random_interval_is_not_the_mixed_model_s(self):
+        # raters with very different levels: absolute agreement is far below consistency
+        table = _icc_tables()["shrout_fleiss"]
+        random, mixed = calculate_icc(table, icc_type="ICC(2,1)"), calculate_icc(table, icc_type="ICC(3,1)")
+        self.assertLess(random.ci_lower, mixed.ci_lower - 0.2)
+        self.assertLess(random.ci_upper, mixed.ci_upper - 0.1)
+
+    def test_what_is_set_to_zero_is_the_coefficient_and_not_the_interval(self):
+        table = _icc_tables()["none"]
+        expected, _ = _icc_by_the_formulas(table)
+        for form in self.FORMS:
+            with self.subTest(form=form):
+                result = calculate_icc(table, icc_type=form)
+                self.assertLess(expected[form][0], 0.0)                  # the formula's coefficient is negative
+                self.assertEqual(result.icc_value, 0.0)                  # the one returned here is zero
+                self.assertLess(result.ci_lower, 0.0)                    # the interval is the formula's
+                self.assertAlmostEqual(result.ci_lower, expected[form][1], places=10)
+
+    def test_a_bound_below_minus_one_is_reported_as_computed(self):
+        result = calculate_icc(_icc_tables()["none"], icc_type="ICC(1,k)")
+        self.assertLess(result.ci_lower, -2.0)
+        self.assertEqual(result.to_dict()["confidence_interval"]["lower"], round(result.ci_lower, 4))
+
+    def test_raters_closer_than_chance(self):
+        # their variance is estimated as negative and set to zero: ICC(2,.) is then ICC(3,.), and
+        # differs from the coefficient of Shrout and Fleiss's formula
+        table = _icc_tables()["closer"]
+        expected, _ = _icc_by_the_formulas(table)
+        for random, mixed in (("ICC(2,1)", "ICC(3,1)"), ("ICC(2,k)", "ICC(3,k)")):
+            got = calculate_icc(table, icc_type=random)
+            self.assertAlmostEqual(got.icc_value, calculate_icc(table, icc_type=mixed).icc_value, places=12)
+            self.assertGreater(expected[random][0] - got.icc_value, 0.005)
+            self.assertAlmostEqual(got.ci_lower, expected[random][1], places=10)
+
+    def test_another_confidence_level(self):
+        table = _icc_tables()["levels"]
+        expected, _ = _icc_by_the_formulas(table, level=0.90)
+        for form in self.FORMS:
+            result = calculate_icc(table, icc_type=form, confidence_level=0.90)
+            self.assertAlmostEqual(result.ci_lower, expected[form][1], places=10)
+            self.assertAlmostEqual(result.ci_upper, expected[form][2], places=10)
+
+    def test_the_endpoint_returns_the_interval_of_the_form_asked_for(self):
+        table = _icc_tables()["shrout_fleiss"]
+        expected, _ = _icc_by_the_formulas(table)
+        columns = {f"rater{j}": [float(v) for v in table[:, j]] for j in range(table.shape[1])}
+        for form in self.FORMS:
+            with self.subTest(form=form):
+                response = APIClient().post("/api/v1/core/mixed/icc/", {"data": columns, "icc_type": form}, format="json")
+                self.assertEqual(response.status_code, 200, response.content[:300])
+                results = response.json()["results"]
+                self.assertAlmostEqual(results["ci_lower"], expected[form][1], places=3)
+                self.assertAlmostEqual(results["ci_upper"], expected[form][2], places=3)
+
+
 def _clustered(seed=5, groups=12, per_group=6):
     """Rows in groups, with a group-level intercept and a group-level slope of x."""
     rng = np.random.default_rng(seed)

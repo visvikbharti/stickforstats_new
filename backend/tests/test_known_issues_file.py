@@ -125,18 +125,29 @@ class WhatTheFileSaysIsStillTrueTest(SimpleTestCase):
         self.assertEqual(_compute_correlation_bf(1.0, 2), float("inf"))
         self.assertEqual(_compute_correlation_bf(-0.9999, 2), float("inf"))
 
-    def test_an_average_measures_icc_carries_the_interval_of_the_single_measure(self):
+    def test_a_negative_variance_component_is_set_to_zero_in_the_icc(self):
         from core.services.mixed_models.icc import calculate_icc
 
-        rng = np.random.default_rng(11)
-        table = rng.normal(5, 1, (8, 1)) + rng.normal(0, 0.4, (8, 3))
-        self.assertIn("reported with the interval of the single-measure\n  coefficient of the same model", self.text)
-        for model in ("1", "2", "3"):
-            with self.subTest(model=model):
-                single = calculate_icc(table, icc_type=f"ICC({model},1)")
-                average = calculate_icc(table, icc_type=f"ICC({model},k)")
-                self.assertGreater(average.icc_value, single.icc_value)
-                self.assertEqual((average.ci_lower, average.ci_upper), (single.ci_lower, single.ci_upper))
+        # raters closer than chance: the rater mean square is below the error mean square
+        rng = np.random.default_rng(1)
+        table = rng.normal(10, 2, (12, 1)) + rng.normal(0, 1.5, (12, 4))
+        table = table - table.mean(axis=0) * 0.97
+        n, k = table.shape
+        subjects = k * np.sum((table.mean(axis=1) - table.mean()) ** 2) / (n - 1)
+        raters = n * np.sum((table.mean(axis=0) - table.mean()) ** 2) / (k - 1)
+        error = (np.sum((table - table.mean()) ** 2) - (n - 1) * subjects - (k - 1) * raters) / ((n - 1) * (k - 1))
+        self.assertLess(raters, error)
+        self.assertIn("an estimate\n  that comes out negative is set to zero", self.text)
+        self.assertIn("`ICC(2,1)` and `ICC(2,k)` equal `ICC(3,1)` and `ICC(3,k)`", self.text)
+        shrout_fleiss = (subjects - error) / (subjects + (k - 1) * error + k * (raters - error) / n)
+        returned = calculate_icc(table, icc_type="ICC(2,1)").icc_value
+        self.assertAlmostEqual(returned, calculate_icc(table, icc_type="ICC(3,1)").icc_value, places=12)
+        self.assertGreater(shrout_fleiss - returned, 0.005)
+        # no reliability: the coefficient is zero, and its interval reaches below zero
+        none = calculate_icc(np.random.default_rng(3).normal(0, 1, (10, 3)), icc_type="ICC(1,1)")
+        self.assertEqual(none.icc_value, 0.0)
+        self.assertLess(none.ci_lower, 0.0)
+        self.assertIn("can lie partly below zero next to a coefficient of zero", self.text)
 
     def test_the_icc_names_the_page_offers_and_the_server_refuses(self):
         from core.services.mixed_models.icc import ICC_TYPES
