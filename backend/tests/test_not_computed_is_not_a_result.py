@@ -347,6 +347,20 @@ class LogRankForThreeOrMoreGroupsTest(SimpleTestCase):
         self.assertEqual(sorted(results["groups"]), ["a", "b", "c"])
         self.assertIsInstance(results["logrank_test"]["p_value"], float)
 
+    def test_the_endpoint_s_numbers_for_three_groups_are_the_library_s(self):
+        # the library called directly on the same three arms, with nothing of this platform in between
+        expected = multivariate_logrank_test(THREE_ARMS["time"], THREE_ARMS["arm"], event_observed=THREE_ARMS["event"])
+        body = {"data": THREE_ARMS.values.tolist(), "column_names": ["time", "event", "arm"],
+                "duration_col": "time", "event_col": "event", "group_col": "arm"}
+        test = APIClient().post("/api/v1/survival/kaplan-meier/", body, format="json").json()["results"]["logrank_test"]
+        self.assertAlmostEqual(test["test_statistic"], float(expected.test_statistic), places=10)
+        self.assertAlmostEqual(test["p_value"], float(expected.p_value), places=12)
+        self.assertEqual(test["degrees_of_freedom"], 2)
+        self.assertIs(test["is_significant"], bool(expected.p_value < 0.05))
+        # and it is not the test of two of the arms
+        two = logrank_test(THREE_ARMS.time[:4], THREE_ARMS.time[4:8], THREE_ARMS.event[:4], THREE_ARMS.event[4:8])
+        self.assertNotAlmostEqual(test["test_statistic"], float(two.test_statistic), places=3)
+
 
 def _ratings(seed=11, subjects=8, raters=3):
     rng = np.random.default_rng(seed)
