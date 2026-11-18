@@ -471,10 +471,14 @@ class TheInputGateTest(SimpleTestCase):
         self.assertEqual(R.make_context([self.a, self.b], alpha=0.01).alpha, 0.01)
 
     def test_values_and_identifiers(self):
-        with self.assertRaisesRegex(GuardianInputError, "one column of numbers"):
+        with self.assertRaisesRegex(GuardianInputError, "the data hold values that are not numbers"):
             R.make_context([["low", "high", "low"], [1, 2, 3]])
-        with self.assertRaisesRegex(GuardianInputError, "one column of numbers"):
+        with self.assertRaisesRegex(GuardianInputError, "the data hold values that are not numbers"):
             R.make_context([[1.0, 2.0, object()], [1, 2, 3]])
+        with self.assertRaisesRegex(GuardianInputError, "group 1 is not one column of numbers"):
+            R.make_context([[[1.0, 2.0], [3.0, 4.0]], [1, 2, 3]])            # a table sent as one group
+        with self.assertRaisesRegex(GuardianInputError, "group 2 is not one column of numbers"):
+            R.make_context([[1, 2, 3], 4.0])                                 # a single number
         with self.assertRaisesRegex(GuardianInputError, "unit_ids"):
             R.make_context([self.a, self.b], unit_ids=[[["x"]] * 8, [["y"]] * 8])      # identifiers that cannot be compared
         with self.assertRaisesRegex(GuardianInputError, "unit_ids"):
@@ -511,7 +515,7 @@ class NamingEndsTest(SimpleTestCase):
 
 class TheFingerprintCoversTheNewRulesTest(SimpleTestCase):
     def test_the_ruleset_and_the_rules(self):
-        self.assertEqual(R.ruleset_hash(), "8b23fe8f3967")
+        self.assertEqual(R.ruleset_hash(), "8afd41e7d7df")
         self.assertEqual(set(R.NOT_DEFINED_WHEN), set(P.UNDEFINED_RULES))
         with_a_rule = sorted(s.key for s in P.REGISTRY.values() if s.undefined is not None)
         self.assertEqual(with_a_rule, ["chi_square_independence", "fisher_exact", "friedman", "kendall", "paired_t", "pearson",

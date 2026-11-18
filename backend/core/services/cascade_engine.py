@@ -272,6 +272,10 @@ class AutonomousCascadeEngine:
             # Against the null value itself. Subtracting it first would lose the variation of a column
             # whose values are small next to it.
             executor = functools.partial(executor, mu0=run.mu0)
+        if decision.selected in ("wilcoxon_signed_rank", "mann_whitney_u"):
+            # The router computes these two tests on the cleaned data: it judges ties against the
+            # size of the data the differences came from, chooses the method and names it.
+            executor = functools.partial(executor, run=run)
         try:
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore")
@@ -484,8 +488,17 @@ class AutonomousCascadeEngine:
             degrees_of_freedom=float(len(arrays[0]) - 1),
         )
 
-    def _exec_mann_whitney(self, arrays: List[np.ndarray], alpha: float) -> TestResult:
-        stat, p = stats.mannwhitneyu(arrays[0], arrays[1], alternative="two-sided")
+    @staticmethod
+    def _as_context(arrays: List[np.ndarray]) -> router.CheckContext:
+        """The columns as the router's rank tests read them, for a caller that has no context."""
+        return router.CheckContext(groups=tuple(np.asarray(a, dtype=float) for a in arrays))
+
+    def _exec_mann_whitney(self, arrays: List[np.ndarray], alpha: float,
+                           run: Optional[router.CheckContext] = None) -> TestResult:
+        # The p-value and its method come from the router: the exact distribution without ties when
+        # a group has at most 8 values, every allocation of the midranks counted when there are ties
+        # and at most 10,000 allocations, the normal approximation otherwise. The result names it.
+        stat, p, _, details = router._run_mann_whitney(run if run is not None else self._as_context(arrays))
         n1, n2 = len(arrays[0]), len(arrays[1])
         r = 1 - (2 * stat) / (n1 * n2)  # rank-biserial correlation
         return TestResult(
@@ -494,21 +507,23 @@ class AutonomousCascadeEngine:
             p_value=float(p),
             effect_size=float(r),
             effect_size_name="Rank-biserial correlation",
-            additional={"n_group1": n1, "n_group2": n2},
+            additional={"n_group1": n1, "n_group2": n2, **details},
         )
 
-    def _exec_wilcoxon(self, arrays: List[np.ndarray], alpha: float) -> TestResult:
+    def _exec_wilcoxon(self, arrays: List[np.ndarray], alpha: float,
+                       run: Optional[router.CheckContext] = None) -> TestResult:
         # On the differences: two columns, or one column (the one-sample use of the test).
         diffs = np.asarray(self._differences(arrays), dtype=float)
-        # On the non-zero differences, which is Wilcoxon's own method. SciPy drops the zeros too
-        # (zero_method='wilcox'), but with zeros in what it is given it does not compute the exact
-        # p-value: 9 zeros and 5 positive differences gave the normal approximation, 0.043, on SciPy
-        # 1.17.1, where the exact value is 0.0625, the smallest that 5 differences can give.
-        nonzero = diffs[diffs != 0]
-        stat, p = stats.wilcoxon(nonzero)
+        # The router computes the test, on the non-zero differences, which is Wilcoxon's own method.
+        # Differences that are equal up to rounding are ranked as ties there, so the result does not
+        # depend on the unit the data were typed in; with ties the p-value is exact up to 13
+        # differences; and the result names the method. SciPy 1.17.1 called on the differences as
+        # computed gave p = 0.17 for seven pairs that each differ by 0.3 on paper, and 0.45 for
+        # the same pairs in tenths.
+        stat, p, _, details = router._run_wilcoxon(run if run is not None else self._as_context(arrays))
         # The moments of the normal approximation and the denominator of the effect size use the
         # number of non-zero differences as well (n_eff), not the number of pairs.
-        n_eff = int(nonzero.size)
+        n_eff = int(details["non_zero_differences"])
         n_zero = int(diffs.size - n_eff)
         # Effect size r = |Z| / sqrt(n_eff) (Rosenthal 1991; Fritz, Morris &
         # Richler 2012 J Exp Psychol). Z is recovered from the Wilcoxon test
@@ -533,8 +548,7 @@ class AutonomousCascadeEngine:
             p_value=float(p),
             effect_size=float(r),
             effect_size_name="r (|Z|/sqrt(N), Rosenthal 1991)",
-            additional={"z_approx": float(z), "n_pairs": n_eff, "n_zero_diffs": n_zero,
-                        "non_zero_differences": n_eff},
+            additional={"z_approx": float(z), "n_pairs": n_eff, "n_zero_diffs": n_zero, **details},
         )
 
     def _exec_sign_test(self, arrays: List[np.ndarray], alpha: float) -> TestResult:

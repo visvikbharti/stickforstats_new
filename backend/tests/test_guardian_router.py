@@ -623,14 +623,18 @@ class ContextTest(SimpleTestCase):
             "an identifier that is NaN": dict(groups=[a, b], unit_ids=[[float("nan")] + ids[1:], ids]),
             "an identifier that is a list": dict(groups=[a, b], unit_ids=[[[1]] + ids[1:], ids]),
             "a table with text": dict(groups=(), table=[["a", 1], [2, 5]]),
+            # A group is one column of numbers. A column vector and a row vector have two dimensions:
+            # reading them as a column would be flattening what was sent.
+            "a column vector for a group": dict(groups=[a.reshape(-1, 1), b]),
+            "a row vector for a group": dict(groups=[a, b.reshape(1, -1)]),
         }
         for what, arguments in refused.items():
             with self.subTest(what):
                 groups = arguments.pop("groups")
                 with self.assertRaises(GuardianInputError):
                     R.make_context(groups, **arguments)
-        # A column or a row vector is one column of numbers, and numbers may be identifiers.
-        ctx = R.make_context([a.reshape(-1, 1), b.reshape(1, -1)], unit_ids=[list(range(12)), list(range(12, 24))])
+        # Numbers may be identifiers.
+        ctx = R.make_context([a, b], unit_ids=[list(range(12)), list(range(12, 24))])
         self.assertEqual(ctx.sizes, (12, 12))
         np.testing.assert_array_equal(ctx.groups[0], a)
         self.assertEqual(R.make_context([a, b], alpha=0.01).alpha, 0.01)

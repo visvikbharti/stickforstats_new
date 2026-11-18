@@ -339,10 +339,25 @@ class ThePairedDesignInTheGuardianCheckTest(APITestCase):
         self.assertEqual(response.status_code, 200, response.content)
         self.assertNotIn("with a missing value were removed", response.content.decode())
 
-    def test_too_few_complete_pairs_are_refused(self):
+    def test_too_few_complete_pairs_stop_the_test_and_the_answer_says_why(self):
+        # Each column holds two values of its own, so the request is read. One row is complete: the
+        # test does not run, and that is a decision with its reason, not an error of the request.
         response = self.post([1.0, None, 3.0, None], [None, 2.0, 3.5, None])
+        self.assertEqual(response.status_code, 200, response.content)
+        answer = response.json()
+        self.assertEqual((answer["status"], answer["can_proceed"], answer["selected"]), ("blocked", False, None))
+        self.assertEqual(answer["notes"], [
+            "3 unit(s) with a missing value were removed",
+            "Paired t-test does not run: This test needs at least 2 complete rows. 1 remained after the rows with a "
+            "missing value were removed."])
+        self.assertEqual(answer["data_summary"]["group_1"]["n"], 1)
+        # no complete row at all: the same decision
+        none = self.post([1.0, None, 3.0, None], [None, 2.0, None, 4.0]).json()
+        self.assertEqual(none["status"], "blocked")
+        self.assertIn("0 remained after the rows with a missing value were removed.", none["notes"][-1])
+        # a column with one value of its own is refused when the request is read
+        response = self.post([1.0, None, None, None], [1.5, 2.0, 3.5, 4.0])
         self.assertEqual(response.status_code, 400, response.content)
-        # one complete pair: the two columns hold one usable observation each, as pairs
         self.assertEqual(response.json()["error"], "group 1 has 1 usable observation(s); at least 2 are required")
 
 

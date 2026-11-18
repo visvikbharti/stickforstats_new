@@ -286,10 +286,11 @@ class EveryAnswerSaysWhenThePValueIsABoundTest(SimpleTestCase):
 
 
 class TheAndersonDarlingPValueIsComputedInOnePlaceTest(SimpleTestCase):
-    # The helper and the router compute the p-value. Three older modules read SciPy's 5% critical value and
-    # return no p-value; they are named here with the number of their calls, so that a new call fails.
-    P_VALUE = {"core/utils/normality_statistic.py", "core/guardian/router.py"}
-    STATISTIC = {"core/utils/normality_statistic.py": 1, "core/guardian/router.py": 1, "core/assumption_checker.py": 1,
+    # The helper computes the p-value, and the router's normality check calls the helper. Three older modules
+    # read SciPy's 5% critical value and return no p-value; they are named here with the number of their
+    # calls, so that a new call fails.
+    P_VALUE = {"core/utils/normality_statistic.py"}
+    STATISTIC = {"core/utils/normality_statistic.py": 1, "core/assumption_checker.py": 1,
                  "core/comprehensive_visualization_system.py": 1, "core/hp_correlation_comprehensive.py": 1}
     DEFINES_IT = {"core/utils/anderson_darling.py", "core/utils/__init__.py"}
 
@@ -321,7 +322,7 @@ class TheAndersonDarlingPValueIsComputedInOnePlaceTest(SimpleTestCase):
                 continue
             yield path.relative_to(BACKEND).as_posix(), path
 
-    def test_only_the_helper_and_the_router_compute_the_p_value(self):
+    def test_only_the_helper_computes_the_p_value(self):
         statistic, p_value = {}, {}
         for rel, path in self._source_files():
             calls, names = self._uses(path)

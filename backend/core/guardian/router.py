@@ -23,6 +23,7 @@ already exist as validators in guardian_core.py are bound to the registry's name
 this file. The tests themselves are run by the engine that calls `route()`.
 """
 import hashlib
+import itertools
 import json
 import math
 import numbers
@@ -32,6 +33,13 @@ from typing import Any, Callable, Dict, Hashable, List, Mapping, Optional, Seque
 
 import numpy as np
 from scipy import stats
+
+from core.utils.normality_statistic import (
+    ANDERSON_DARLING_SMALLEST_P,
+    SHAPIRO_WILK_LARGEST_N,
+    anderson_darling,
+    normality_test_for,
+)
 
 from .guardian_core import (
     GuardianInputError,
@@ -126,10 +134,12 @@ class UnboundDiagnosticError(RuntimeError):
 
 
 OUTCOME_TYPES = (None, "continuous", "ordinal", "count", "binary")
-# Where a matched declaration came from, and what the outcome then says. "declared": the caller stated
-# that row i is the same unit in every column. The other two: nobody stated it; it was read from the
-# test, which is a paired or blocked one. A check of a manuscript reads it from the test the authors
-# reported; the interface reads it from the test the user chose.
+
+
+# Where a matched declaration came from, and what the outcome then says. "declared": the caller
+# stated that row i is the same unit in every column. The other two: nobody stated it; it was read
+# from the test, which is a paired or blocked one. A check of a manuscript reads it from the test
+# the authors reported; the interface reads it from the test the user chose.
 MATCHED_SOURCES = {
     "declared": ("declared", "Matching was declared by the user; it was not verified."),
     "reported_test": ("declared, read from the reported test, not verified",
@@ -139,7 +149,29 @@ MATCHED_SOURCES = {
                        "Matching was read from the requested test, which is a paired or blocked test. "
                        "It was not declared separately and it was not verified."),
 }
-
+# Said when the rows a procedure analyses hold no variation in any group.
+NOTHING_VARIES = "every group is constant in the rows analysed; there is no within-group variation to test."
+# Rank tests. With ties a rank test is exact when the sample has at most this many
+# arrangements: 2 ** n patterns of signs for the signed-rank test (so up to 13 differences, which
+# is also where scipy 1.13 and later stop enumerating), and C(n1 + n2, n1) allocations for the
+# Mann-Whitney test (2 against 139, 3 against 37, 4 against 19, 5 against 13, 6 against 10, 7
+# against 8). Above it: the normal approximation with the correction for ties.
+EXACT_ARRANGEMENTS = 10_000
+SIGNED_RANK_EXACT_UP_TO = 50      # without ties: differences up to which the exact distribution is used
+MANN_WHITNEY_EXACT_UP_TO = 8      # without ties: exact when a sample has at most this many values
+# Rules that change a result and no decision. Part of the fingerprint, like CODE_RULES.
+RESULT_RULES = (
+    "differences that are equal up to rounding are ranked as ties",
+    "with ties a rank test is exact up to EXACT_ARRANGEMENTS arrangements",
+    "the method of a rank test is chosen here and named in the result",
+)
+# Rules that can change a decision and live in the code, not in the registry or the policy. They
+# are part of the fingerprint: a decision made before one of them existed carries another ruleset.
+CODE_RULES = (
+    "rows without variation stop the request in the router",
+    "a variance statistic without a denominator is not evaluable",
+    "a check that returns no outcome is not evaluable",
+)
 
 ROW_ALIGNED = ("matched", "blocked", "correlation", "regression")   # families whose columns share rows
 # Two rows always give a correlation of exactly +1 or -1, and scipy returns no p-value for a rank
@@ -169,18 +201,64 @@ def _flat(values: Any, scale: Optional[float] = None) -> bool:
     return float(np.ptp(x)) <= max(RELATIVE_TOLERANCE * size, SMALLEST_SPREAD)
 
 
-def _distinct(values: Any) -> int:
+def _pieces(x: np.ndarray, tolerance: float) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Sorted values cut where a value lies beyond the tolerance of its neighbour: the first and
+    the last index of every piece, and which pieces are wider than the tolerance."""
+    cuts = np.flatnonzero(x[1:] > x[:-1] + tolerance)
+    first, last = np.concatenate(([0], cuts + 1)), np.concatenate((cuts, [x.size - 1]))
+    return first, last, np.flatnonzero(x[last] > x[first] + tolerance)
+
+
+def _as_one_value(values: Any, scale: float) -> np.ndarray:
+    """The values, each replaced by the value that opened its cluster (the rule of `_distinct`), so
+    that values which differ by rounding only come back equal. `scale` is the size of the numbers
+    the values were computed from: the rounding noise of 5.4 - 5.1 has the size of 5.4, not of 0.3."""
+    v = np.asarray(values, dtype=float).ravel()
+    if v.size == 0:
+        return v.copy()
+    order = np.argsort(v, kind="stable")
+    x = v[order]
+    tolerance = max(RELATIVE_TOLERANCE * float(scale), SMALLEST_SPREAD)
+    first, last, wide = _pieces(x, tolerance)
+    opener = np.repeat(first, last - first + 1)        # for every value: where its piece begins
+    for a, b in zip(first[wide], last[wide]):          # a chain is cut into clusters, as _distinct does
+        start = int(a)
+        while start <= b:
+            stop = int(np.searchsorted(x, float(x[start]) + tolerance, side="right"))
+            opener[start:stop] = start
+            start = stop
+    out = np.empty_like(x)
+    out[order] = x[opener]
+    return out
+
+
+def _distinct(values: Any, stop_at: Optional[int] = None) -> int:
     """How many different values there are, where values that differ by rounding only are one
-    value. 0.1 + 0.2 and 0.3 are one value. `_flat(x)` is `_distinct(x) <= 1`."""
+    value. 0.1 + 0.2 and 0.3 are one value. `_flat(x)` is `_distinct(x) <= 1`.
+
+    A value belongs to the value that opened its cluster when it lies within the tolerance of it.
+    With `stop_at` the answer is min(count, stop_at): a caller that asks "fewer than 3?" does not
+    need the rest.
+
+    The sorted values are cut where a value lies beyond the tolerance of its neighbour; such a
+    value always opens a cluster. A piece no wider than the tolerance is one value. Only a wider
+    piece (a chain of values, each within the tolerance of the next) is walked, by bisection from
+    the first value of one cluster to the first value of the next. Data without such chains cost
+    no step in Python."""
     x = np.sort(np.asarray(values, dtype=float).ravel())
     if x.size == 0:
         return 0
     tolerance = max(RELATIVE_TOLERANCE * float(np.max(np.abs(x))), SMALLEST_SPREAD)
-    count, first = 1, float(x[0])
-    for value in x[1:]:
-        if float(value) - first > tolerance:
-            count, first = count + 1, float(value)
-    return count
+    first, last, wide = _pieces(x, tolerance)
+    count = int(first.size)
+    for a, b in zip(first[wide], last[wide]):
+        if stop_at is not None and count >= stop_at:
+            break
+        opened = int(np.searchsorted(x, float(x[a]) + tolerance, side="right"))
+        while opened <= b:          # x[b + 1] lies beyond a cut, so the walk never leaves the piece
+            count += 1
+            opened = int(np.searchsorted(x, float(x[opened]) + tolerance, side="right"))
+    return count if stop_at is None else min(count, stop_at)
 
 
 def _size_of(*arrays: np.ndarray) -> float:
@@ -237,28 +315,30 @@ def make_context(groups: Sequence[Any] = (), *, alpha: float = 0.05, unit_ids=No
     that share rows (a correlation, a regression, a paired or blocked design) are cleaned row by
     row instead: for a declared matched design here, otherwise by `_prepare`, once the procedure
     says which kind of data it has.
+
+    What is refused here is refused for what was supplied: a group with fewer than 2 values of its
+    own, or data in which no group varies. What the rows that remain allow, once incomplete rows
+    are gone, is judged by the router, in one place for every way of conveying the design.
     """
     if outcome_type not in OUTCOME_TYPES:
         raise GuardianInputError(f"outcome_type must be one of {OUTCOME_TYPES[1:]}")
     if matched and declared_independent:
         raise GuardianInputError("declare the design as matched or the rows as independent, not both")
-    if matched_source not in MATCHED_SOURCES:
-        raise GuardianInputError(f"matched_source must be one of {sorted(MATCHED_SOURCES)}")
-    if not isinstance(alpha, numbers.Real) or not 0.0 < alpha < 1.0:
-        raise GuardianInputError("alpha must be a number between 0 and 1")
+    # numbers.Real: a Python or a numpy number. True is a number to Python and not to a reader
+    # (numpy's own bool is not a Real, so it needs no clause).
+    if isinstance(alpha, bool) or not isinstance(alpha, numbers.Real) or not 0.0 < float(alpha) < 1.0:
+        raise GuardianInputError("alpha must be a number strictly between 0 and 1")
     if isinstance(mu0, bool) or not isinstance(mu0, numbers.Real) or not math.isfinite(mu0):
         raise GuardianInputError("the null value (mu0) must be a finite number")
-    arrays = []
-    for i, g in enumerate(groups):
-        try:
-            a = np.asarray(g, dtype=float)
-        except (TypeError, ValueError):
-            raise GuardianInputError(f"group {i + 1} must be one column of numbers") from None
-        # A column or a row vector is one column of numbers. A table is not: flattening it would
-        # make one group of what the caller sent as several.
-        if a.size != max(a.shape, default=0):
-            raise GuardianInputError(f"group {i + 1} must be one column of numbers")
-        arrays.append(a.ravel())
+    if matched_source not in MATCHED_SOURCES:
+        raise GuardianInputError(f"matched_source must be one of {tuple(MATCHED_SOURCES)}")
+    try:
+        arrays = [np.asarray(g, dtype=float) for g in groups]
+    except (TypeError, ValueError):
+        raise GuardianInputError("the data hold values that are not numbers") from None
+    for i, a in enumerate(arrays):
+        if a.ndim != 1:   # a table sent as one group, or a single number
+            raise GuardianInputError(f"group {i + 1} is not one column of numbers")
     raw = tuple(a.copy() for a in arrays)
     missing: List[str] = []
     ids = None
@@ -283,6 +363,7 @@ def make_context(groups: Sequence[Any] = (), *, alpha: float = 0.05, unit_ids=No
             raise GuardianInputError(unreadable) from None
     if any(np.isinf(a).any() for a in arrays):
         raise GuardianInputError("infinite values in the data; no assumption can be assessed")
+    own = [a[np.isfinite(a)] for a in arrays]   # each group without its own missing values
     if matched:
         if len(arrays) < 2 or len({a.size for a in arrays}) != 1:
             raise GuardianInputError("a matched design needs two or more groups of equal length")
@@ -296,10 +377,10 @@ def make_context(groups: Sequence[Any] = (), *, alpha: float = 0.05, unit_ids=No
             if not keep.all():
                 missing.append(f"{int((~keep).sum())} missing value(s) were removed from group {i + 1}")
                 arrays[i] = a[keep]
-    for i, a in enumerate(arrays):
+    for i, a in enumerate(own):
         if a.size < 2:
             raise GuardianInputError(f"group {i + 1} has {a.size} usable observation(s); at least 2 are required")
-    largest = _size_of(*arrays)
+    largest = _size_of(*own)
     if largest > MAGNITUDE_LIMITS[1] or 0.0 < largest < MAGNITUDE_LIMITS[0]:
         raise GuardianInputError("the values are too large or too small in magnitude for double-precision "
                                  "arithmetic; express them in another unit")
@@ -308,8 +389,11 @@ def make_context(groups: Sequence[Any] = (), *, alpha: float = 0.05, unit_ids=No
     # return can_proceed = True with a confidence score of 1.0.) Data that do vary are never refused here: whether a
     # statistic is defined on them is a question for the procedure (ProcedureSpec.undefined). Two
     # columns that differ by a constant stop a paired t-test and not a sign test, whichever way the
-    # pairing was conveyed.
-    if arrays and all(_flat(a) for a in arrays):
+    # pairing was conveyed. The rule is applied to what was supplied; the router applies it again
+    # to the rows a procedure analyses (NOTHING_VARIES), because removing an incomplete unit can
+    # leave constant columns behind, and that must end the same way for a declared design and for
+    # one read from identifiers.
+    if own and all(_flat(a) for a in own):
         raise GuardianInputError("every group is constant; there is no within-group variation to test")
     tab = None
     if table is not None:
@@ -331,7 +415,8 @@ def make_context(groups: Sequence[Any] = (), *, alpha: float = 0.05, unit_ids=No
                         unit_ids=None if ids is None else tuple(ids), raw=raw, listwise=bool(matched),
                         missing=tuple(missing), matched=matched, matched_source=matched_source,
                         declared_independent=declared_independent, outcome_type=outcome_type,
-                        sequential=sequential, mu0=mu0, table=tab, check_assumptions=bool(check_assumptions))
+                        sequential=sequential, mu0=float(mu0), table=tab,
+                        check_assumptions=bool(check_assumptions))
 
 
 def _p_text(p: float) -> str:
@@ -352,43 +437,36 @@ def _normality_guard(x: np.ndarray, policy: SeverityPolicy) -> Optional[Tuple[Re
         return Reason.TOO_FEW_OBSERVATIONS, f"n = {x.size} is below {policy.min_n_normality}"
     if _flat(x):
         return Reason.ZERO_VARIANCE, "all values are identical"
-    if _distinct(x) < policy.min_distinct_normality:
-        return Reason.HEAVILY_TIED, f"only {_distinct(x)} distinct values"
+    found = _distinct(x, stop_at=policy.min_distinct_normality)
+    if found < policy.min_distinct_normality:
+        return Reason.HEAVILY_TIED, f"only {found} distinct values"
     return None
 
 
 def _shapiro(x: np.ndarray) -> Tuple[float, float]:
     """The normality statistic and its p-value, on the values after centring and scaling to a
-    range of 1: Shapiro-Wilk, and above 5,000 observations the Anderson-Darling statistic with a
-    continuous p-value, as NormalityValidator has always done (SciPy's Shapiro-Wilk p-value is not
-    reliable there).
+    range of 1: Shapiro-Wilk up to 5,000 values, and the Anderson-Darling statistic above (SciPy
+    documents that its Shapiro-Wilk p-value may not be accurate there).
 
     Neither statistic depends on the unit of measurement, but SciPy's Shapiro-Wilk code does: when
     the range of the data is below 1e-19, SciPy 1.11.3 and 1.17.1 return W = 1, p = 1, so a skewed
     sample in small units was reported as normal. The caller has already refused a sample without
     variation."""
+    if x.size > SHAPIRO_WILK_LARGEST_N:
+        result = anderson_darling(x)      # centres and scales, as below
+        return result.statistic, result.pvalue
     z = (x - float(np.median(x))) / float(np.ptp(x))
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        if z.size > SHAPIRO_WILK_LARGEST_N:
-            from core.utils.anderson_darling import anderson_pvalue_continuous
-
-            statistic = float(stats.anderson(z, dist="norm").statistic)
-            return statistic, float(anderson_pvalue_continuous(statistic, z.size))
         w, p = stats.shapiro(z)
     return float(w), float(p)
-
-
-SHAPIRO_WILK_LARGEST_N = 5000
-# core.utils.anderson_darling.anderson_pvalue_continuous returns no value below this one.
-ANDERSON_DARLING_SMALLEST_P = 1e-12
 
 
 def _normality_test_for(n: int) -> Tuple[str, str]:
     """The test that _shapiro computes for a sample of n values, and the symbol of its statistic.
     An answer names the statistic it carries: an Anderson-Darling statistic was reported under
     the name "Shapiro-Wilk" and printed as "W = 122.8"."""
-    return ("Shapiro-Wilk", "W") if n <= SHAPIRO_WILK_LARGEST_N else ("Anderson-Darling", "A²")
+    return normality_test_for(n)
 
 
 def _normality_p_text(test: str, p: float) -> str:
@@ -482,6 +560,10 @@ def _no_residual_variation(ctx: CheckContext) -> bool:
 def diag_normality_of_block_residuals(ctx: CheckContext) -> CheckOutcome:
     """Repeated-measures ANOVA: normality is assessed on the residuals, not on the raw columns,
     and graded by the number of units."""
+    if not ctx.groups or min(ctx.sizes) < 2:
+        # A design declared matched can arrive here with no complete unit left.
+        return _not_evaluable("normality_of_residuals", "Shapiro-Wilk", Reason.TOO_FEW_OBSERVATIONS,
+                              "Normality of the residuals was not assessed: fewer than 2 complete units.")
     residuals = block_residuals(ctx).ravel()
     if _no_residual_variation(ctx):
         # Guard the input: Shapiro-Wilk on rounding noise returns a p-value that means nothing.
@@ -508,6 +590,15 @@ def diag_equal_variance(ctx: CheckContext) -> CheckOutcome:
     flat = [_flat(g) for g in groups]
     variances = [0.0 if is_flat else float(np.var(g, ddof=1)) for g, is_flat in zip(groups, flat)]
     tested = [np.full(g.size, float(np.median(g))) if is_flat else g for g, is_flat in zip(groups, flat)]
+    # The statistic compares the distances from the group medians between groups with their
+    # variation within groups. When those distances do not vary within any group ([1, 1, 3, 3]: all
+    # at distance 1), the denominator is zero. scipy then returns infinity, or 4e33 and p = 1e-99
+    # once one value moves in its last place. Neither is a result. Each group's distances are
+    # judged against the size of that group, where their rounding noise comes from.
+    if all(_flat(np.abs(g - float(np.median(g))), _size_of(g)) for g in tested):
+        return _not_evaluable(assumption, diagnostic, Reason.NON_FINITE_RESULT,
+                              "Equality of variances was not assessed: within every group the values lie at "
+                              "one distance from the group median, so the statistic has no denominator.")
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
@@ -732,7 +823,7 @@ def diag_outcome_type(ctx: CheckContext) -> CheckOutcome:
     if kind is None:
         pooled = np.concatenate(ctx.groups)
         hint = ""
-        if _distinct(pooled) == 2:
+        if _distinct(pooled, stop_at=3) == 2:
             hint = " The data take two values only; if the outcome is binary, declare it."
         elif np.all(pooled >= 0) and np.all(pooled == np.round(pooled)):
             hint = " All values are non-negative whole numbers; if they are counts, declare it."
@@ -754,7 +845,8 @@ def diag_outcome_type(ctx: CheckContext) -> CheckOutcome:
 
 
 def min_attainable_p_mann_whitney(n1: int, n2: int) -> float:
-    """Smallest two-sided exact p-value a Mann-Whitney test can return (no ties)."""
+    """Smallest two-sided exact p-value a Mann-Whitney test can return. With ties the exact
+    p-value cannot go below it either: one allocation of n1 + n2 midranks is one in C(n1 + n2, n1)."""
     return min(1.0, 2 / math.comb(n1 + n2, n1))   # whole numbers: 2.0 / comb(1030, 515) raises OverflowError
 
 
@@ -779,10 +871,18 @@ def diag_rank_resolution_two_sample(ctx: CheckContext) -> CheckOutcome:
 
 
 def signed_differences(ctx: CheckContext) -> np.ndarray:
-    """The differences a signed test ranks or counts. One that is zero up to rounding is a tie:
-    (5.9 + 0.1) - 0.1 is not 5.9 in the last bit, and that is not a positive difference."""
+    """The differences a signed test ranks or counts, as they are on paper.
+
+    One that is zero up to rounding is zero: (5.9 + 0.1) - 0.1 is not 5.9 in the last bit, and that
+    is not a positive difference. Two that are equal up to rounding are equal: 5.4 - 5.1 is
+    0.3000000000000007 and 6.3 - 6.0 is 0.2999999999999998, and the signed-rank test ranks sizes.
+    Left as computed, seven pairs that all differ by 0.3 get p = 0.17 from SciPy 1.17.1, and
+    p = 0.45 once the same data are written in tenths. Both rules use one tolerance, taken
+    against the size of the data the differences were computed from."""
     d = ctx.differences()
-    return np.where(np.abs(d) <= RELATIVE_TOLERANCE * _size_of(*ctx.groups), 0.0, d)
+    size = _size_of(*ctx.groups)
+    d = np.where(np.abs(d) <= RELATIVE_TOLERANCE * size, 0.0, d)
+    return np.sign(d) * _as_one_value(np.abs(d), size)
 
 
 def diag_rank_resolution_paired(ctx: CheckContext) -> CheckOutcome:
@@ -1036,6 +1136,11 @@ def ruleset_hash(registry: Mapping[str, ProcedureSpec] = REGISTRY, policy: Sever
         "magnitude_limits": list(MAGNITUDE_LIMITS),
         "smallest_spread": SMALLEST_SPREAD,
         "fisher_largest_total": FISHER_LARGEST_TOTAL,
+        "code_rules": list(CODE_RULES),
+        "result_rules": list(RESULT_RULES),
+        "exact_arrangements": EXACT_ARRANGEMENTS,
+        "exact_without_ties": [SIGNED_RANK_EXACT_UP_TO, MANN_WHITNEY_EXACT_UP_TO],
+        "matched_sources": {key: basis for key, (basis, _) in sorted(MATCHED_SOURCES.items())},
     }
     return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()[:12]
 
@@ -1208,6 +1313,10 @@ def _evaluate_one(spec: ProcedureSpec, a: AssumptionSpec, ctx: CheckContext,
         return _not_evaluable(a.name, a.diagnostic, Reason.DIAGNOSTIC_ERROR,
                               f"{a.name.replace('_', ' ')} was not assessed: the check failed "
                               f"({type(error).__name__}: {error}).")
+    if not isinstance(outcome, CheckOutcome):   # None, a word, a number: no outcome, so no pass
+        return _not_evaluable(a.name, a.diagnostic, Reason.DIAGNOSTIC_ERROR,
+                              f"{a.name.replace('_', ' ')} was not assessed: the check returned "
+                              f"{type(outcome).__name__}, not an outcome.")
     return outcome if outcome.assumption == a.name else replace(outcome, assumption=a.name)
 
 
@@ -1406,6 +1515,14 @@ def route(requested: str, ctx: CheckContext, *, registry: Mapping[str, Procedure
         # test stops here with the reason, and no check is reported for a test that cannot run.
         # (Left to the executor, such a test was selected or named first and refused afterwards.)
         reason = NOT_DEFINED_WHEN[spec.undefined](ctx) if spec.undefined is not None else None
+        if ctx.groups and all(_flat(g) for g in ctx.groups):
+            # For every procedure: the gate refuses data in which no group varies, and this is the
+            # same rule for the rows the procedure analyses. All 5s against all 7s plus one
+            # incomplete unit passes the gate, and once that unit is removed nothing varies. Left
+            # to the gate alone, that was refused for a declared design and ran for the same
+            # design by identifiers. It comes after the design gate, like every other rule that
+            # looks at the data: an undeclared request is told to declare its design first.
+            reason = NOTHING_VARIES
         if reason is not None:
             trace.append(TraceStep(current, tuple(outcomes_so_far), tuple(actions_so_far), "stopped", reason))
             caveats.append(f"{spec.label} does not run: {reason}")
@@ -1476,7 +1593,98 @@ def route(requested: str, ctx: CheckContext, *, registry: Mapping[str, Procedure
 
 
 # ---------------------------------------------------------------------------
-# 5. The checks that already exist as validators, under the names the registry uses
+# 6. The signed-rank and the Mann-Whitney test: the method is chosen here, by the data
+# ---------------------------------------------------------------------------
+def _tied(values: np.ndarray) -> bool:
+    return int(np.unique(values).size) < int(values.size)
+
+
+def _doubled_midranks(values: np.ndarray) -> np.ndarray:
+    """Midranks times 2. They are whole numbers, so sums of them are compared exactly."""
+    return np.rint(2.0 * stats.rankdata(values)).astype(np.int64)
+
+
+def _two_sided_exact(sums: np.ndarray, observed: int) -> float:
+    """Twice the smaller tail, at most 1. This is the convention of scipy's exact methods, and the
+    one for which the smallest attainable p-value is 2 / (number of arrangements)."""
+    lower, upper = int(np.count_nonzero(sums <= observed)), int(np.count_nonzero(sums >= observed))
+    return min(1.0, 2.0 * min(lower, upper) / int(sums.size))
+
+
+def exact_p_signed_rank(d: np.ndarray) -> float:
+    """Exact two-sided p-value of the signed-rank test for non-zero differences `d`, ties included:
+    under the null every pattern of signs is equally likely, and all 2 ** n are counted."""
+    d = np.asarray(d, dtype=float)
+    doubled = _doubled_midranks(np.abs(d))
+    patterns = (np.arange(2 ** d.size, dtype=np.int64)[:, None] >> np.arange(d.size, dtype=np.int64)) & 1
+    return _two_sided_exact(patterns @ doubled, int(doubled[d > 0].sum()))
+
+
+def exact_p_rank_sum(x: np.ndarray, y: np.ndarray) -> float:
+    """Exact two-sided p-value of the Mann-Whitney test, ties included: under the null every
+    allocation of the pooled midranks to the first group is equally likely, and all are counted."""
+    pooled = np.concatenate([np.asarray(x, dtype=float), np.asarray(y, dtype=float)])
+    n1 = int(np.asarray(x).size)
+    doubled = _doubled_midranks(pooled)
+    chosen = np.array(list(itertools.combinations(range(pooled.size), n1)), dtype=np.intp)
+    return _two_sided_exact(doubled[chosen].sum(axis=1), int(doubled[:n1].sum()))
+
+
+def _allocations_at_most(n1: int, n2: int, limit: int) -> bool:
+    """Is C(n1 + n2, n1) <= limit? Without computing a number of 12,000 digits for large samples."""
+    k, count = min(n1, n2), 1
+    for i in range(1, k + 1):
+        count = count * (n1 + n2 - k + i) // i
+        if count > limit:
+            return False
+    return True
+
+
+def _run_wilcoxon(c: CheckContext):
+    # On the non-zero differences, which is Wilcoxon's own method. Left in, zeros change the
+    # p-value scipy computes: with 9 zeros and 5 positive differences scipy 1.17.1 returns the
+    # normal approximation, 0.043, where the exact value is 0.0625.
+    d = signed_differences(c)
+    d = d[d != 0]
+    n = int(d.size)
+    tied = _tied(np.abs(d))
+    # The method is chosen here, by the data alone, and named in the result. scipy's own choice
+    # depends on its version when there are ties: 1.11.3 uses the distribution for untied ranks.
+    if not tied:
+        exact = n <= SIGNED_RANK_EXACT_UP_TO
+        r = stats.wilcoxon(d, method="exact" if exact else "approx")
+        statistic, p = float(r.statistic), float(r.pvalue)
+        method = "exact" if exact else "normal approximation"
+    elif 2 ** n <= EXACT_ARRANGEMENTS:
+        ranks = stats.rankdata(np.abs(d))
+        statistic = float(min(ranks[d > 0].sum(), ranks[d < 0].sum()))
+        p, method = exact_p_signed_rank(d), "exact, given the ties"
+    else:
+        r = stats.wilcoxon(d, method="approx")
+        statistic, p = float(r.statistic), float(r.pvalue)
+        method = "normal approximation with the correction for ties"
+    return statistic, p, None, {"non_zero_differences": n, "tied_differences": tied, "method": method}
+
+
+def _run_mann_whitney(c: CheckContext):
+    x, y = c.groups[0], c.groups[1]
+    tied = _tied(np.concatenate([x, y]))
+    if tied and _allocations_at_most(int(x.size), int(y.size), EXACT_ARRANGEMENTS):
+        # scipy has no exact method for tied samples and returns the normal approximation at any
+        # size: 0.0416 for [1, 1, 2] against [3, 3, 3, 4], where no exact test can go below 0.0571.
+        statistic = float(stats.mannwhitneyu(x, y, alternative="two-sided", method="asymptotic").statistic)
+        p, method = exact_p_rank_sum(x, y), "exact, given the ties"
+    else:
+        exact = not tied and min(int(x.size), int(y.size)) <= MANN_WHITNEY_EXACT_UP_TO
+        r = stats.mannwhitneyu(x, y, alternative="two-sided", method="exact" if exact else "asymptotic")
+        statistic, p = float(r.statistic), float(r.pvalue)
+        method = ("exact" if exact else
+                  "normal approximation with the correction for ties" if tied else "normal approximation")
+    return statistic, p, None, {"tied_values": tied, "method": method}
+
+
+# ---------------------------------------------------------------------------
+# 7. The checks that already exist as validators, under the names the registry uses
 # ---------------------------------------------------------------------------
 def _graded_like_the_engine(outcome: CheckOutcome, policy: SeverityPolicy) -> CheckOutcome:
     """A critical finding whose p-value is above `borderline_p` is reported as a warning.
