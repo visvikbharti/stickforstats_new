@@ -110,7 +110,8 @@ class MixedModelsService {
   /**
    * Calculate Intraclass Correlation Coefficient
    * @param {Object} data - Data matrix or DataFrame
-   * @param {string} iccType - ICC type ('ICC(1)', 'ICC(2,1)', etc.)
+   * @param {string} iccType - ICC form as the server names it: 'ICC(1,1)', 'ICC(2,1)', 'ICC(3,1)',
+   *   'ICC(1,k)', 'ICC(2,k)' or 'ICC(3,k)'
    * @param {Object} options - Additional options
    */
   async calculateICC(data, iccType = 'ICC(2,1)', options = {}) {
@@ -127,7 +128,7 @@ class MixedModelsService {
    * @param {Object} data - Data matrix
    */
   async calculateAllICCs(data) {
-    const iccTypes = ['ICC(1)', 'ICC(2)', 'ICC(3)', 'ICC(1,k)', 'ICC(2,k)', 'ICC(3,k)'];
+    const iccTypes = ['ICC(1,1)', 'ICC(2,1)', 'ICC(3,1)', 'ICC(1,k)', 'ICC(2,k)', 'ICC(3,k)'];
     const results = {};
 
     for (const iccType of iccTypes) {

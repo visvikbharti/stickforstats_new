@@ -16,9 +16,8 @@ import captured from './fixtures/mixedModelsFit.json';
 
 jest.mock('../../services/MixedModelsService', () => ({
   __esModule: true,
-  default: { fitLMM: jest.fn(), extractRandomEffects: jest.fn(), processCaterpillarData: () => [], calculateICC: jest.fn() },
+  default: { fitLMM: jest.fn(), extractRandomEffects: jest.fn(), calculateICC: jest.fn() },
 }));
-jest.mock('../../components/mixed_models/CaterpillarPlot', () => () => null);
 jest.mock('../../components/Guardian', () => ({ GuardianReportDisplay: () => null, GuardianBadge: () => null }));
 
 // what the service's response interceptor hands to the page
@@ -31,9 +30,9 @@ const choose = (index, option) => {
 };
 
 // (not called `fit`: that name is Jest's alias for a focused test)
-const fitTheModel = async (response) => {
+const fitTheModel = async (response, randomEffects = { success: true, results: {} }) => {
   mixedModelsService.fitLMM.mockResolvedValue(asThePageReceivesIt(response));
-  mixedModelsService.extractRandomEffects.mockResolvedValue({});
+  mixedModelsService.extractRandomEffects.mockResolvedValue(asThePageReceivesIt(randomEffects));
   render(<MixedModelsModule />);
   fireEvent.change(screen.getByPlaceholderText(/Paste data here/), { target: { value: 'y,x,g\n1,2,a\n2,3,a\n4,5,b\n5,7,b' } });
   fireEvent.click(screen.getByRole('button', { name: 'Parse Data' }));
@@ -118,4 +117,44 @@ test('a fit that failed shows what the fitter said and no table rows', async () 
   expect(screen.getByText(/Model may not have converged/)).toBeInTheDocument();
   expect(screen.queryByRole('cell', { name: 'Intercept' })).not.toBeInTheDocument();
   expect(screen.queryByText(/of variance is between groups/)).not.toBeInTheDocument();
+});
+
+describe('the Random Effects tab', () => {
+  // The tab read `effects.intercept` and `effects.slopes`. The server sends `blups`, keyed by
+  // group, so the tab said "Fit a mixed model first" after every fit.
+  const openTheTab = async () => {
+    fireEvent.click(screen.getByRole('tab', { name: 'Random Effects' }));
+    return screen.findByRole('table', { name: 'Predicted random effects' });
+  };
+  const tableRows = (table) =>
+    within(table).getAllByRole('row').map((row) => within(row).getAllByRole(/cell|columnheader/).map((cell) => cell.textContent));
+
+  test('lists the prediction of every group the server sends', async () => {
+    await fitTheModel(captured.fit, captured.random_effects);
+    const sent = captured.random_effects.results.blups;
+    const rows = tableRows(await openTheTab());
+
+    expect(Object.keys(sent)).toHaveLength(12);
+    expect(rows[0]).toEqual(['Group', 'Intercept']);
+    expect(rows.slice(1)).toEqual(Object.entries(sent).map(([group, effects]) => [group, effects.Group.toFixed(4)]));
+    expect(screen.getByText(/without standard errors, so no intervals are shown/)).toBeInTheDocument();
+  });
+
+  test('has a column for the random slope when the model has one', async () => {
+    await fitTheModel(captured.fit_with_slope, captured.random_effects_with_slope);
+    const sent = captured.random_effects_with_slope.results.blups;
+    const rows = tableRows(await openTheTab());
+
+    expect(rows[0]).toEqual(['Group', 'Intercept', 'x']);
+    expect(rows.slice(1)).toEqual(
+      Object.entries(sent).map(([group, effects]) => [group, effects.Group.toFixed(4), effects.x.toFixed(4)])
+    );
+  });
+
+  test('says that a model has to be fitted when the answer holds no prediction', async () => {
+    await fitTheModel(captured.fit);
+    fireEvent.click(screen.getByRole('tab', { name: 'Random Effects' }));
+    expect(await screen.findByText('Fit a mixed model first to visualize random effects')).toBeInTheDocument();
+    expect(screen.queryByRole('table', { name: 'Predicted random effects' })).not.toBeInTheDocument();
+  });
 });

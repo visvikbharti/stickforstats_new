@@ -57,7 +57,6 @@ import {
 import { styled } from '@mui/material/styles';
 
 // Import components
-import CaterpillarPlot from '../components/mixed_models/CaterpillarPlot';
 import mixedModelsService from '../services/MixedModelsService';
 
 // Guardian Design Contract compliance
@@ -65,7 +64,7 @@ import useGuardianReport from '../hooks/useGuardianReport';
 import { GuardianReportDisplay, GuardianBadge } from '../components/Guardian';
 import { significanceStars, isSignificant, formatPValue, formatNumber } from '../utils/formatStats';
 import { iccVerdict, iccInterval } from './iccPanel';
-import { fixedEffectRows, varianceComponentRows, betweenGroupShare, convergenceNote } from './lmmPanel';
+import { fixedEffectRows, varianceComponentRows, betweenGroupShare, convergenceNote, randomEffectRows } from './lmmPanel';
 
 // Styled components
 const StyledCard = styled(Card)(({ theme }) => ({
@@ -101,14 +100,14 @@ function TabPanel({ children, value, index, ...other }) {
   );
 }
 
-// ICC type descriptions
+// The ICC forms this page offers, under the names the server accepts. 'ICC(1)', 'ICC(2)' and
+// 'ICC(3)' were offered too; the server has no forms of those names and answered each with an
+// error. 'ICC(2,1)' is the form the page starts with, and it was not in the list.
 const ICC_TYPES = {
-  'ICC(1)': 'Single rater, absolute agreement',
-  'ICC(2)': 'Single rater, consistency (two-way random)',
-  'ICC(3)': 'Single rater, consistency (two-way mixed)',
-  'ICC(1,k)': 'Average of k raters, absolute agreement',
-  'ICC(2,k)': 'Average of k raters, consistency (two-way random)',
-  'ICC(3,k)': 'Average of k raters, consistency (two-way mixed)'
+  'ICC(2,1)': 'Two-way random, single measures (absolute agreement)',
+  'ICC(1,k)': 'One-way random, average measures',
+  'ICC(2,k)': 'Two-way random, average measures (absolute agreement)',
+  'ICC(3,k)': 'Two-way mixed, average measures (consistency)'
 };
 
 const MixedModelsModule = () => {
@@ -237,7 +236,7 @@ const MixedModelsModule = () => {
         groupingVar
       );
 
-      setRandomEffects(mixedModelsService.processCaterpillarData(reResult));
+      setRandomEffects(randomEffectRows(reResult));
     } catch (err) {
       setError(formatApiError(err));
     } finally {
@@ -729,13 +728,40 @@ const MixedModelsModule = () => {
 
       {/* Random Effects Tab */}
       <TabPanel value={activeTab} index={2}>
-        {randomEffects && randomEffects.length > 0 ? (
-          <CaterpillarPlot
-            data={randomEffects}
-            title="Random Effects (BLUPs)"
-            effectType="Intercept"
-            showShrinkage={true}
-          />
+        {randomEffects && randomEffects.rows.length > 0 ? (
+          <Card>
+            <CardContent>
+              <Typography variant="h6" gutterBottom>
+                Predicted random effects (BLUPs)
+              </Typography>
+              <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+                Each group&apos;s predicted deviation from the overall estimate. The server sends
+                these predictions without standard errors, so no intervals are shown.
+              </Typography>
+              <TableContainer>
+                <Table size="small" aria-label="Predicted random effects">
+                  <TableHead>
+                    <TableRow>
+                      <TableCell>Group</TableCell>
+                      {randomEffects.columns.map((column) => (
+                        <TableCell key={column} align="right">{column}</TableCell>
+                      ))}
+                    </TableRow>
+                  </TableHead>
+                  <TableBody>
+                    {randomEffects.rows.map((row) => (
+                      <TableRow key={row.group}>
+                        <TableCell>{row.group}</TableCell>
+                        {randomEffects.columns.map((column) => (
+                          <TableCell key={column} align="right">{formatNumber(row.values[column], 4)}</TableCell>
+                        ))}
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </TableContainer>
+            </CardContent>
+          </Card>
         ) : (
           <Paper sx={{ p: 4, textAlign: 'center' }}>
             <Typography color="text.secondary">
@@ -777,7 +803,7 @@ const MixedModelsModule = () => {
           <Typography variant="body2">
             <strong>Random Effects:</strong> Random intercepts allow each group to have its own
             baseline level. Random slopes allow the effect of a predictor to vary across groups.
-            The caterpillar plot shows group-specific deviations from the overall mean (BLUPs).
+            The Random Effects tab lists each group&apos;s predicted deviation from the overall estimate (BLUPs).
           </Typography>
         </AccordionDetails>
       </Accordion>

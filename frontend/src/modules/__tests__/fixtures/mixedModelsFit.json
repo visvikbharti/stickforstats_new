@@ -1,5 +1,5 @@
 {
- "about": "What POST /api/v1/core/mixed/lmm/fit/ answers for `request`, without a random slope (`fit`) and with `random_effects: {intercept: true, slopes: ['x']}` (`fit_with_slope`). Captured from the server, not written by hand; the backend test ThePagesFixtureIsWhatTheServerSendsTest posts the request again and compares.",
+ "about": "What POST /api/v1/core/mixed/lmm/fit/ answers for `request`, without a random slope (`fit`) and with `random_effects: {intercept: true, slopes: ['x']}` (`fit_with_slope`). Captured from the server, not written by hand; the backend test ThePagesFixtureIsWhatTheServerSendsTest posts the request again and compares. The two random_effects entries are the answers of POST /api/v1/core/mixed/lmm/random-effects/ for the same request, without and with a random slope of x.",
  "request": {
   "data": {
    "y": [
@@ -403,5 +403,161 @@
    "warnings": []
   },
   "method": "linear_mixed_model"
+ },
+ "random_effects": {
+  "method": "random_effects",
+  "results": {
+   "blup_summary": {
+    "intercept": {
+     "max": 1.5032,
+     "mean": -0.0,
+     "min": -1.1401,
+     "range": 2.6433,
+     "std": 0.7893
+    }
+   },
+   "blups": {
+    "0": {
+     "Group": -0.8440674672614843
+    },
+    "1": {
+     "Group": 0.7889544369711807
+    },
+    "10": {
+     "Group": -0.9505420930703402
+    },
+    "11": {
+     "Group": -0.10482155046980698
+    },
+    "2": {
+     "Group": -0.7429881542888988
+    },
+    "3": {
+     "Group": 0.2348218745229473
+    },
+    "4": {
+     "Group": 0.35397077343409944
+    },
+    "5": {
+     "Group": 0.3678260217286537
+    },
+    "6": {
+     "Group": 0.3961578106745253
+    },
+    "7": {
+     "Group": 1.5031850207410544
+    },
+    "8": {
+     "Group": 0.13764352509821334
+    },
+    "9": {
+     "Group": -1.1401401980801615
+    }
+   },
+   "correlation": null,
+   "intercept_variance": 0.6801568437843089,
+   "n_groups": 12,
+   "residual_variance": 0.3683031033873218,
+   "shrinkage_factors": {
+    "0": 0.9486,
+    "1": 0.9486,
+    "10": 0.9486,
+    "11": 0.9486,
+    "2": 0.9486,
+    "3": 0.9486,
+    "4": 0.9486,
+    "5": 0.9486,
+    "6": 0.9486,
+    "7": 0.9486,
+    "8": 0.9486,
+    "9": 0.9486
+   },
+   "slope_variance": null
+  },
+  "success": true
+ },
+ "random_effects_with_slope": {
+  "method": "random_effects",
+  "results": {
+   "blup_summary": {
+    "intercept": {
+     "max": 1.3437,
+     "mean": -0.0,
+     "min": -1.0677,
+     "range": 2.4114,
+     "std": 0.7448
+    }
+   },
+   "blups": {
+    "0": {
+     "Group": -0.8319540458786506,
+     "x": 0.1837432825543562
+    },
+    "1": {
+     "Group": 0.8469785490419013,
+     "x": 0.12426531127915308
+    },
+    "10": {
+     "Group": -1.0677046153089453,
+     "x": 0.4539795907019537
+    },
+    "11": {
+     "Group": -0.03361957518084144,
+     "x": -0.3463411158698303
+    },
+    "2": {
+     "Group": -0.532341001687563,
+     "x": 0.7305899637883204
+    },
+    "3": {
+     "Group": 0.21324741100197947,
+     "x": -0.11892166827688018
+    },
+    "4": {
+     "Group": 0.2506354464893816,
+     "x": -0.45140311393156773
+    },
+    "5": {
+     "Group": 0.14466510867735602,
+     "x": -0.479423244859679
+    },
+    "6": {
+     "Group": 0.5713961942862681,
+     "x": 0.7087581592238288
+    },
+    "7": {
+     "Group": 1.3436755691401783,
+     "x": -0.2358867769554781
+    },
+    "8": {
+     "Group": 0.09410792374337562,
+     "x": -0.4331954992795604
+    },
+    "9": {
+     "Group": -0.9990869643244404,
+     "x": -0.1361648883746143
+    }
+   },
+   "correlation": -0.2094696054546952,
+   "intercept_variance": 0.5891678035098078,
+   "n_groups": 12,
+   "residual_variance": 0.18457952594826987,
+   "shrinkage_factors": {
+    "0": 0.9696,
+    "1": 0.9696,
+    "10": 0.9696,
+    "11": 0.9696,
+    "2": 0.9696,
+    "3": 0.9696,
+    "4": 0.9696,
+    "5": 0.9696,
+    "6": 0.9696,
+    "7": 0.9696,
+    "8": 0.9696,
+    "9": 0.9696
+   },
+   "slope_variance": 0.2428864573744432
+  },
+  "success": true
  }
 }

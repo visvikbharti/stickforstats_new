@@ -149,11 +149,30 @@ class WhatTheFileSaysIsStillTrueTest(SimpleTestCase):
         self.assertLess(none.ci_lower, 0.0)
         self.assertIn("can lie partly below zero next to a coefficient of zero", self.text)
 
-    def test_the_icc_names_the_page_offers_and_the_server_refuses(self):
+    def test_the_icc_forms_the_page_offers_are_forms_the_server_has(self):
         from core.services.mixed_models.icc import ICC_TYPES
 
         page = (Path(settings.BASE_DIR).parent / "frontend" / "src" / "modules" / "MixedModelsModule.jsx").read_text(encoding="utf-8")
         block = page[page.index("const ICC_TYPES = {"):]
         offered = re.findall(r"'(ICC\([^']*\))':", block[:block.index("};")])
-        self.assertIn("offers `ICC(1)`, `ICC(2)` and `ICC(3)`", self.text)
-        self.assertEqual([name for name in offered if name not in ICC_TYPES], ["ICC(1)", "ICC(2)", "ICC(3)"])
+        self.assertIn("offers `ICC(2,1)`, `ICC(1,k)`, `ICC(2,k)` and `ICC(3,k)`", self.text)
+        self.assertEqual(offered, ["ICC(2,1)", "ICC(1,k)", "ICC(2,k)", "ICC(3,k)"])
+        self.assertEqual([name for name in offered if name not in ICC_TYPES], [])
+        self.assertIn("computes `ICC(1,1)` and `ICC(3,1)`; the page does not offer them", self.text)
+        self.assertEqual(sorted(set(ICC_TYPES) - set(offered)), ["ICC(1,1)", "ICC(3,1)"])
+
+    def test_the_random_effects_route_sends_no_standard_error(self):
+        from rest_framework.test import APIClient
+
+        rng = np.random.default_rng(5)
+        groups = np.repeat(np.arange(8), 6)
+        x = rng.normal(size=48)
+        y = 1.0 + 0.5 * x + rng.normal(0, 0.8, 8)[groups] + rng.normal(0, 0.5, 48)
+        body = {"data": {"y": [float(v) for v in y], "x": [float(v) for v in x], "g": [int(v) for v in groups]},
+                "outcome": "y", "fixed_effects": ["x"], "grouping_var": "g", "random_effects": {"intercept": True, "slopes": []}}
+        response = APIClient().post("/api/v1/core/mixed/lmm/random-effects/", body, format="json")
+        self.assertEqual(response.status_code, 200, response.content[:300])
+        results = response.json()["results"]
+        self.assertIn("without a standard error and\n  without an interval: the server sends neither", self.text)
+        self.assertEqual({tuple(v) for v in results["blups"].values()}, {("Group",)})
+        self.assertEqual([key for key in results if "se" == key or "std" in key or key.startswith("ci")], [])

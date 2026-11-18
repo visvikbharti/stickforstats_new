@@ -4,16 +4,15 @@
  */
 import React from 'react';
 import '@testing-library/jest-dom';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, within } from '@testing-library/react';
 import MixedModelsModule from '../MixedModelsModule';
 import mixedModelsService from '../../services/MixedModelsService';
 import { iccVerdict, iccInterval } from '../iccPanel';
 
 jest.mock('../../services/MixedModelsService', () => ({
   __esModule: true,
-  default: { calculateICC: jest.fn(), formatVarianceComponents: () => [], processCaterpillarData: () => [] },
+  default: { calculateICC: jest.fn(), formatVarianceComponents: () => [] },
 }));
-jest.mock('../../components/mixed_models/CaterpillarPlot', () => () => null);
 jest.mock('../../components/Guardian', () => ({ GuardianReportDisplay: () => null, GuardianBadge: () => null }));
 
 const NOT_EVALUATED = 'not evaluated: 1 of the 24 ratings are missing or not numbers; this coefficient needs every subject rated by every rater';
@@ -56,6 +55,47 @@ test('a computed coefficient keeps its numbers, its interval and its band', asyn
   expect(screen.getByText('[0.55, 0.95]')).toBeInTheDocument();
   expect(screen.getByText('Excellent reliability (ICC ≥ 0.75)')).toBeInTheDocument();
   expect(screen.queryByText(/Not evaluated/)).not.toBeInTheDocument();
+});
+
+describe('the ICC forms the page offers', () => {
+  // The page offered 'ICC(1)', 'ICC(2)' and 'ICC(3)'. The server has no forms of those names and
+  // answered each with an error. The form the page starts with, 'ICC(2,1)', was not in its list.
+  const ACCEPTED = ['ICC(1,1)', 'ICC(2,1)', 'ICC(3,1)', 'ICC(1,k)', 'ICC(2,k)', 'ICC(3,k)'];
+  // the only list box of the ICC tab (its label is not tied to it, so it has no accessible name)
+  const iccTypeBox = () => screen.getAllByRole('combobox')[0];
+
+  const offered = () => {
+    render(<MixedModelsModule />);
+    fireEvent.mouseDown(iccTypeBox());
+    return within(screen.getByRole('listbox')).getAllByRole('option').map((option) => option.textContent);
+  };
+
+  test('are forms the server accepts, the starting one among them', () => {
+    const names = offered().map((text) => text.split(' - ')[0]);
+    expect(names).toEqual(['ICC(2,1)', 'ICC(1,k)', 'ICC(2,k)', 'ICC(3,k)']);
+    names.forEach((name) => expect(ACCEPTED).toContain(name));
+    expect(within(screen.getByRole('listbox')).getByRole('option', { selected: true })).toHaveTextContent(/^ICC\(2,1\) - /);
+  });
+
+  test('describe the two-way random forms as absolute agreement and the mixed form as consistency', () => {
+    const text = offered().join(' | ');
+    expect(text).toContain('ICC(2,1) - Two-way random, single measures (absolute agreement)');
+    expect(text).toContain('ICC(2,k) - Two-way random, average measures (absolute agreement)');
+    expect(text).toContain('ICC(3,k) - Two-way mixed, average measures (consistency)');
+    expect(text).toContain('ICC(1,k) - One-way random, average measures');
+  });
+
+  test('the form chosen is the form sent', async () => {
+    mixedModelsService.calculateICC.mockResolvedValue({ ...computed, icc_type: 'ICC(3,k)' });
+    render(<MixedModelsModule />);
+    fireEvent.change(screen.getByPlaceholderText(/Paste data here/), { target: { value: 'r1,r2,r3\n1,2,3\n2,3,4\n4,5,6' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Parse Data' }));
+    fireEvent.mouseDown(iccTypeBox());
+    fireEvent.click(within(screen.getByRole('listbox')).getByText(/^ICC\(3,k\) - /));
+    fireEvent.click(screen.getByRole('button', { name: 'Calculate ICC' }));
+    await screen.findByText('ICC Results');
+    expect(mixedModelsService.calculateICC.mock.calls[0][1]).toBe('ICC(3,k)');
+  });
 });
 
 describe('iccVerdict', () => {

@@ -1033,6 +1033,23 @@ class ThePagesFixtureIsWhatTheServerSendsTest(SimpleTestCase):
                 self.assertEqual(response.status_code, 200, response.content[:300])
                 self._compare(self.saved[name], response.json())
 
+    def test_the_saved_random_effects_are_the_endpoint_s_answers(self):
+        for name, random_effects in (("random_effects", {"intercept": True, "slopes": []}),
+                                     ("random_effects_with_slope", {"intercept": True, "slopes": ["x"]})):
+            with self.subTest(saved=name):
+                response = APIClient().post("/api/v1/core/mixed/lmm/random-effects/",
+                                            {**self.saved["request"], "random_effects": random_effects}, format="json")
+                self.assertEqual(response.status_code, 200, response.content[:300])
+                self._compare(self.saved[name], response.json())
+
+    def test_the_saved_random_effects_hold_one_prediction_for_each_group_and_no_interval(self):
+        plain, with_slope = self.saved["random_effects"]["results"], self.saved["random_effects_with_slope"]["results"]
+        self.assertEqual(len(plain["blups"]), 12)
+        self.assertEqual({tuple(sorted(v)) for v in plain["blups"].values()}, {("Group",)})
+        self.assertEqual({tuple(sorted(v)) for v in with_slope["blups"].values()}, {("Group", "x")})
+        self.assertNotIn("effects", plain)                  # the field the page used to read
+        self.assertFalse([key for key in plain if "se" == key or "std" in key or "ci" in key.split("_")])
+
     def test_the_two_saved_answers_differ_by_the_slope(self):
         without, with_slope = self.saved["fit"]["results"], self.saved["fit_with_slope"]["results"]
         self.assertEqual(sorted(without["random_effects_variance"]), ["Intercept"])

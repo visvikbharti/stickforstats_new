@@ -56,6 +56,32 @@ export const betweenGroupShare = (fit) => {
   return intercept && residual ? intercept.percentOfTotal : null;
 };
 
+/**
+ * The predicted random effects of each group (BLUPs), read from the answer of
+ * POST /api/v1/core/mixed/lmm/random-effects/ as the server sends it:
+ *
+ *   blups  { group: { Group: number, <slope variable>?: number } }
+ *
+ * "Group" is the name the fitter gives the random intercept. The server sends no standard error
+ * and no interval for a prediction, so there is none to show. (The tab read `effects.intercept`
+ * and `effects.slopes`, which the server never sent, and stayed empty after every fit.)
+ */
+export const randomEffectRows = (answer) => {
+  const blups = answer ? answer.blups : null;
+  if (!blups || typeof blups !== 'object' || Array.isArray(blups)) return { columns: [], rows: [] };
+  const columns = [];
+  const rows = Object.entries(blups).map(([group, effects]) => {
+    const values = {};
+    Object.entries(effects && typeof effects === 'object' ? effects : {}).forEach(([name, value]) => {
+      const column = name === 'Group' ? 'Intercept' : name;
+      if (!columns.includes(column)) columns.push(column);
+      values[column] = isNumber(value) ? value : null;
+    });
+    return { group, values };
+  });
+  return { columns, rows };
+};
+
 /** What is said about convergence: never a success while the fitter left a warning. */
 export const convergenceNote = (fit) => {
   const warnings = fit && Array.isArray(fit.warnings) ? fit.warnings.filter((text) => typeof text === 'string' && text) : [];

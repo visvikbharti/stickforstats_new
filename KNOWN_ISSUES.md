@@ -108,10 +108,10 @@ yet.
 
 ### The Mixed Models page (not assessed by Guardian)
 
-- The "Random Effects" tab stays empty after a model is fitted: the page reads a field (`effects`)
-  that the server does not send.
-- The list of ICC types offers `ICC(1)`, `ICC(2)` and `ICC(3)`. The server knows them as
-  `ICC(1,1)`, `ICC(2,1)` and `ICC(3,1)` and refuses the three names of the list with an error.
+- The "Random Effects" tab lists each group's predicted random effect without a standard error and
+  without an interval: the server sends neither.
+- The list of ICC forms offers `ICC(2,1)`, `ICC(1,k)`, `ICC(2,k)` and `ICC(3,k)`. The server also
+  computes `ICC(1,1)` and `ICC(3,1)`; the page does not offer them.
 - The page words reliability in bands at 0.75, 0.5 and 0.25. The server's own interpretation uses
   0.75, 0.60 and 0.40. They are two rules of thumb; neither is a test.
 
