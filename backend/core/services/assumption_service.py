@@ -15,7 +15,7 @@ Quality: Publication-grade
 import numpy as np
 import pandas as pd
 from scipy import stats
-from core.utils.normality_statistic import shapiro_wilk
+from core.utils.normality_statistic import anderson_darling, shapiro_wilk
 from typing import Dict, List, Optional, Any, Union
 from dataclasses import dataclass, field
 from enum import Enum
@@ -214,6 +214,7 @@ class AssumptionCheckingService:
                 method = "dagostino"
 
         # Perform normality test
+        p_is_upper_bound = False
         if method == "shapiro":
             stat, p_value = shapiro_wilk(series)
             test_name = "Shapiro-Wilk test"
@@ -229,12 +230,9 @@ class AssumptionCheckingService:
             # continuous approximation. See
             # backend/core/utils/anderson_darling.py and
             # docs/CRITICAL_REVIEW_2026-05-06.md §P1-8.
-            from core.utils.anderson_darling import (
-                anderson_pvalue_continuous,
-            )
-            result = stats.anderson(series, dist="norm")
-            stat = float(result.statistic)
-            p_value = anderson_pvalue_continuous(stat, len(series))
+            anderson = anderson_darling(series)
+            stat, p_value = anderson.statistic, anderson.pvalue
+            p_is_upper_bound = anderson.p_is_upper_bound
 
             test_name = "Anderson-Darling test"
             test_ref = "Anderson & Darling (1952); p-value via D'Agostino & Stephens (1986)"
@@ -307,6 +305,8 @@ class AssumptionCheckingService:
             sample_size=n,
             details={
                 "test_name": test_name,
+                # the p-value is the smallest one the Anderson-Darling approximation returns: p lies below it
+                "p_value_is_upper_bound": p_is_upper_bound,
                 "skewness": float(skew),
                 "kurtosis": float(kurt),
                 "mean": float(series.mean()),

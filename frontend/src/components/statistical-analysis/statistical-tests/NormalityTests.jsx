@@ -55,7 +55,7 @@ import GuardianWarning from '../../Guardian/GuardianWarning';
 import { normalityOutcomeAsReport } from './normalityOutcome';
 import { CodeExportPanel } from '../../common';
 import { DebuggerPanel } from '../../statistical-debugger';
-import { formatPValue } from '../../../utils/formatStats';
+import { formatPValue, formatPValueOrBound } from '../../../utils/formatStats';
 
 /**
  * A statistic the backend reports as null does not exist -- the test was not applicable to
@@ -226,6 +226,7 @@ const NormalityTests = ({ data }) => {
     return {
       statistic: test.statistic,
       pValue: test.pValue,
+      pValueIsUpperBound: test.pValueIsUpperBound === true,
       isNormal: test.normal,
       note: test.note,
       ran: test.pValue !== null,
@@ -578,7 +579,9 @@ const NormalityTests = ({ data }) => {
                     <TableRow>
                       <TableCell>Anderson-Darling</TableCell>
                       <TableCell align="right">{fmtStat(andersonResult.statistic)}</TableCell>
-                      <TableCell align="right">{formatPValue(andersonResult.pValue)}</TableCell>
+                      <TableCell align="right">
+                        {formatPValueOrBound(andersonResult.pValue, andersonResult.pValueIsUpperBound)}
+                      </TableCell>
                       <TableCell align="center">
                         {andersonResult.isNormal ? (
                           <Chip

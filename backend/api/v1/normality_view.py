@@ -29,14 +29,13 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 from scipy import stats
 from core.guardian.router import _flat
-from core.utils.normality_statistic import shapiro_wilk
+from core.utils.normality_statistic import SHAPIRO_WILK_LARGEST_N, anderson_darling, p_clause, shapiro_wilk
 
-from core.utils.anderson_darling import anderson_pvalue_continuous
 
 logger = logging.getLogger(__name__)
 
 # Above this n, scipy.stats.shapiro's p-value is unreliable and scipy itself warns.
-SHAPIRO_MAX_N = 5000
+SHAPIRO_MAX_N = SHAPIRO_WILK_LARGEST_N
 
 
 class NormalityTestView(APIView):
@@ -115,6 +114,7 @@ class NormalityTestView(APIView):
                     "statistic": float(w),
                     "statistic_label": "W",
                     "p_value": float(p),
+                    "p_value_is_upper_bound": False,
                     "normal": bool(p > alpha),
                     "note": "The most powerful general test of normality for small to moderate samples.",
                 }
@@ -126,6 +126,7 @@ class NormalityTestView(APIView):
                     "statistic": None,
                     "statistic_label": "W",
                     "p_value": None,
+                    "p_value_is_upper_bound": None,
                     "normal": None,
                     "note": (
                         f"Not run: Shapiro-Wilk's p-value is unreliable above n = {SHAPIRO_MAX_N} "
@@ -135,18 +136,18 @@ class NormalityTestView(APIView):
             )
 
         # --- Anderson-Darling, with a real p-value ---
-        anderson = stats.anderson(values, dist="norm")
-        anderson_p = anderson_pvalue_continuous(float(anderson.statistic), n)
+        anderson = anderson_darling(values)
         tests.append(
             {
                 "name": "Anderson-Darling",
-                "statistic": float(anderson.statistic),
+                "statistic": anderson.statistic,
                 "statistic_label": "A²",
-                "p_value": float(anderson_p),
-                "normal": bool(anderson_p > alpha),
+                "p_value": anderson.pvalue,
+                # True: the approximation returned its smallest value, and the p-value lies below it.
+                "p_value_is_upper_bound": anderson.p_is_upper_bound,
+                "normal": bool(anderson.pvalue > alpha),
                 "critical_values": {
-                    f"{level}%": float(cv)
-                    for level, cv in zip(anderson.significance_level, anderson.critical_values)
+                    f"{level}%": cv for level, cv in zip(anderson.significance_level, anderson.critical_values)
                 },
                 "note": "Sensitive to departures in the tails. Valid at any sample size.",
             }
@@ -161,6 +162,7 @@ class NormalityTestView(APIView):
                     "statistic": float(k2),
                     "statistic_label": "K²",
                     "p_value": float(k2_p),
+                    "p_value_is_upper_bound": False,
                     "normal": bool(k2_p > alpha),
                     "note": "Combines skewness and kurtosis. Requires n >= 20.",
                 }
@@ -172,6 +174,7 @@ class NormalityTestView(APIView):
                     "statistic": None,
                     "statistic_label": "K²",
                     "p_value": None,
+                    "p_value_is_upper_bound": None,
                     "normal": None,
                     "note": f"Not run: needs n >= 20 (this sample has n = {n}).",
                 }
@@ -186,6 +189,7 @@ class NormalityTestView(APIView):
                     "statistic": float(jb),
                     "statistic_label": "JB",
                     "p_value": float(jb_p),
+                    "p_value_is_upper_bound": False,
                     "normal": bool(jb_p > alpha),
                     "note": "Asymptotic test based on skewness and kurtosis. Requires a large sample.",
                 }
@@ -215,7 +219,7 @@ class NormalityTestView(APIView):
                 },
                 "summary": (
                     f"{primary['name']} (the appropriate test at n = {n}) gives "
-                    f"p = {primary['p_value']:.4g}, so at alpha = {alpha} the data are "
+                    f"{p_clause(primary['p_value'], primary['p_value_is_upper_bound'])}, so at alpha = {alpha} the data are "
                     f"{'consistent with' if is_normal else 'NOT consistent with'} a normal distribution."
                 ),
             },

@@ -48,6 +48,7 @@ import {
 } from 'recharts';
 import { calculateDescriptiveStats, createHistogramBins } from '../utils/statisticalUtils';
 import { runNormalityTests } from '../utils/hubTestService';
+import { formatPValueOrBound } from '../../../utils/formatStats';
 import jStat from 'jstat';
 
 /**
@@ -112,6 +113,7 @@ const DistributionAnalysis = ({ data }) => {
                 name: primary.name,
                 statistic: primary.statistic,
                 pValue: primary.pValue,
+                pValueIsUpperBound: primary.pValueIsUpperBound === true,
                 isNormal: primary.normal,
               }
             : null
@@ -782,15 +784,11 @@ const DistributionAnalysis = ({ data }) => {
                 sx={{ mt: 2 }}
               >
                 <Typography variant="body2">
-                  <strong>Shapiro-Wilk Normality Test:</strong>
+                  <strong>Normality test ({normalityTest.name}):</strong>
                   <br />
                   {normalityTest.name} statistic: {Number.isFinite(normalityTest.statistic) ? normalityTest.statistic.toFixed(4) : '\u2014'}
                   <br />
-                  P-value: {!Number.isFinite(normalityTest.pValue)
-                    ? '\u2014'
-                    : normalityTest.pValue < 0.0001
-                      ? normalityTest.pValue.toExponential(2)
-                      : normalityTest.pValue.toFixed(4)}
+                  P-value: {formatPValueOrBound(normalityTest.pValue, normalityTest.pValueIsUpperBound)}
                   <br />
                   <br />
                   {normalityTest.isNormal ? (

@@ -77,6 +77,8 @@ export const runNormalityTests = async (data, alpha = 0.05) => {
       statistic: num(test.statistic),
       statisticLabel: test.statistic_label,
       pValue: num(test.p_value),
+      // true: pValue is the smallest value the approximation returns, and the p-value lies below it
+      pValueIsUpperBound: test.p_value_is_upper_bound === true,
       normal: test.normal,
       note: test.note,
       criticalValues: test.critical_values || null,

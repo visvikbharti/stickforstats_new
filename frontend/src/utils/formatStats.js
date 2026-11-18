@@ -76,6 +76,26 @@ export function formatPClause(p, symbol = 'p') {
 }
 
 /**
+ * A p-value that may be a bound. The Anderson-Darling p-value comes from an approximation with a
+ * smallest value (1e-12); the server then sends that value with a flag, and the p-value lies below
+ * it. It prints as "< 1e-12". Printed through formatPValue it read "1.00e-12", a value nobody computed.
+ */
+export function formatPValueOrBound(p, isUpperBound) {
+  if (isUpperBound === true && typeof p === 'number' && Number.isFinite(p) && p > 0) {
+    return `< ${p.toExponential()}`;
+  }
+  return formatPValue(p);
+}
+
+/**
+ * formatPValueOrBound as a clause for running text: "p = 0.0312", "p < 1e-12".
+ */
+export function formatPClauseOrBound(p, isUpperBound, symbol = 'p') {
+  const text = formatPValueOrBound(p, isUpperBound);
+  return text.startsWith('<') ? `${symbol} ${text}` : `${symbol} = ${text}`;
+}
+
+/**
  * A p-value capped at 1 (a Bonferroni product can exceed it), with a missing one kept missing.
  * `Math.min(null, 1)` is 0, which turned a p-value a calculation could not resolve into the
  * most significant result there is.
