@@ -23,7 +23,7 @@ from django.test import Client, SimpleTestCase, override_settings
 from rest_framework.test import APIRequestFactory, force_authenticate
 from scipy import stats
 
-from core.api_views import _create_guardian_enriched_response
+from core.api_views import _result_marked_not_assessed
 from core.guardian import procedures as P
 from core.guardian.guardian_core import GuardianCore, GuardianInputError, UnknownTestTypeError
 from core.guardian.report_generator import GuardianReportGenerator
@@ -562,14 +562,11 @@ class EverySerialiserTest(SimpleTestCase):
     def test_the_service_wrapper(self):
         self._check(GuardianServiceWrapper()._report_to_dict(self.report))
 
-    def test_the_enriched_response_of_the_other_endpoints(self):
-        # This helper sends no declaration, so the unit of analysis is not assessed either.
-        response = _create_guardian_enriched_response({"statistic": 1.0}, self.data, "spearman")
-        names = ["independence", "monotonic_relationship"]
-        self.assertEqual([e["assumption"] for e in response["guardian_report"]["not_evaluable"]], names)
-        self.assertEqual(response["guardian_report"]["procedure"], "spearman")
-        self.assertEqual([e["assumption"] for e in response["not_evaluable"]], names)
-        self.assertIsNone(response["confidence_score"])
+    def test_the_other_endpoints_carry_no_report(self):
+        # Their helper marks an analysis outside the registry as not assessed by Guardian. A
+        # procedure of the registry, as here, does not go through it.
+        with self.assertRaisesRegex(RuntimeError, "is a procedure of the Guardian registry"):
+            _result_marked_not_assessed({"statistic": 1.0}, self.data, "spearman")
 
     def test_the_json_export(self):
         exported = GuardianReportGenerator().generate_json(self.report)

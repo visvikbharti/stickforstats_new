@@ -19,7 +19,7 @@ import numpy as np
 from django.test import Client, SimpleTestCase, override_settings
 from scipy import stats
 
-from core.api_views import _create_guardian_enriched_response
+from core.api_views import _result_marked_not_assessed
 from core.guardian import procedures as P
 from core.guardian import router as R
 from core.guardian.guardian_core import (
@@ -607,9 +607,9 @@ class ADiagnosticOnlyRequestTest(SimpleTestCase):
 
 
 class OtherResponsesTest(SimpleTestCase):
-    def test_the_helper_of_the_other_endpoints_cannot_override_a_decision_of_the_router(self):
-        blocked = _create_guardian_enriched_response({"statistic": 1.0}, [_scores(20)], "welch_t", expert_mode=True)
-        self.assertEqual(blocked["guardian_report"]["status"], "blocked")
-        self.assertFalse(blocked["can_proceed"])
-        self.assertFalse(blocked["expert_mode_override"])
-        self.assertIn("needs two groups", blocked["guardian_report"]["notes"][0])
+    def test_the_helper_of_the_other_endpoints_takes_no_procedure_of_the_registry(self):
+        # It attached a report to a statistic that was already computed, and `expert_mode` could
+        # override that report. A procedure's check runs before its statistic; the helper now marks
+        # analyses outside the registry and refuses the others, in any mode.
+        with self.assertRaisesRegex(RuntimeError, "is a procedure of the Guardian registry"):
+            _result_marked_not_assessed({"statistic": 1.0}, [_scores(20)], "welch_t", expert_mode=True)

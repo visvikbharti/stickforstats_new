@@ -28,6 +28,7 @@ from .effect_sizes import EffectSizeCalculator
 # Guardian integration for Design Contract compliance
 # "No statistical result may exist without an explicit, traceable assumption context."
 from .guardian import GuardianServiceWrapper, resolve_test_type
+from .guardian import scope as guardian_scope
 from core.utils.request_flags import read_optional_boolean
 
 # Import serializers
@@ -621,81 +622,32 @@ class PowerAnalysisView(APIView):
 # ===============================
 # Bayesian Statistics Views
 # ===============================
-# DESIGN CONTRACT: All Bayesian views include Guardian assumption context
-# "No statistical result may exist without an explicit, traceable assumption context."
+# Guardian has no procedure for a Bayesian test. These views return their result with the
+# statement that Guardian did not assess it (core.guardian.scope).
 
 
-def _create_guardian_enriched_response(
+def _result_marked_not_assessed(
     statistical_result: Dict, guardian_data: Any, test_type: str, expert_mode: bool = False
 ) -> Dict[str, Any]:
     """
-    Helper function to create Guardian-enriched response for Bayesian tests.
+    The answer of an analysis endpoint that is not one of Guardian's procedures.
 
-    This ensures Design Contract compliance by adding assumption context
-    to all statistical results.
+    Guardian assesses the procedures of its registry and nothing else. None of the analyses that
+    call this function is one of them (Bayesian tests, mixed models, propensity scores, mediation,
+    difference in differences), so the answer is the statistical result and the statement that
+    Guardian did not assess it (see core.guardian.scope). `guardian_data` and `expert_mode` are
+    not used: there is no check to run and none to override.
+
+    A procedure of the registry must not come through here. Its check has to run before the
+    statistic is computed (GuardianServiceWrapper.execute_with_guardian); this function is called
+    after.
     """
-    guardian_wrapper = GuardianServiceWrapper()
-
-    # Run Guardian check on the data
-    guardian_report = guardian_wrapper.guardian.check(guardian_data, test_type, 0.05)
-
-    # Create enriched response
-    return {
-        # Statistical results
-        **statistical_result,
-        # GUARDIAN CONTEXT (DESIGN CONTRACT REQUIREMENT)
-        "guardian_report": {
-            "test_type": guardian_report.test_type,
-            "data_summary": guardian_report.data_summary,
-            "assumptions_checked": guardian_report.assumptions_checked,
-            "violations": [
-                {
-                    "assumption": v.assumption,
-                    "test_name": v.test_name,
-                    "severity": v.severity,
-                    "p_value": v.p_value,
-                    "statistic": v.statistic,
-                    "message": v.message,
-                    "recommendation": v.recommendation,
-                }
-                for v in guardian_report.violations
-            ],
-            "can_proceed": guardian_report.can_proceed,
-            "alternative_tests": guardian_report.alternative_tests,
-            "confidence_score": guardian_report.confidence_score,
-            # confidence_score is None when a check could not be made; these say which, and for
-            # which procedure the checks were chosen.
-            "not_evaluable": guardian_report.not_evaluable,
-            "information": guardian_report.information,
-            "procedure": guardian_report.procedure,
-            # What the router decided; all null or empty for a test type outside the registry.
-            "status": guardian_report.status,
-            "selected": guardian_report.selected,
-            "critical_findings": guardian_report.critical_findings,
-            "recommendations": guardian_report.recommendations,
-            "notes": guardian_report.notes,
-            "design": guardian_report.design,
-        },
-        "assumptions_checked": guardian_report.assumptions_checked,
-        "not_evaluable": guardian_report.not_evaluable,
-        "violations": [
-            {
-                "assumption": v.assumption,
-                "severity": v.severity,
-                "message": v.message,
-                "recommendation": v.recommendation,
-            }
-            for v in guardian_report.violations
-        ],
-        "confidence_score": guardian_report.confidence_score,
-        "can_proceed": guardian_report.can_proceed,
-        "alternative_tests": guardian_report.alternative_tests,
-        # Only a test type outside the registry can still be overridden; a decision of the router cannot.
-        "expert_mode_override": expert_mode and not guardian_report.can_proceed and guardian_report.status is None,
-        # Contract compliance flags
-        "_guardian_context": True,
-        "_contract_compliant": True,
-    }
+    if guardian_scope.is_procedure(test_type):
+        raise RuntimeError(
+            f"'{test_type}' is a procedure of the Guardian registry: compute it through "
+            "GuardianServiceWrapper.execute_with_guardian, which checks before it computes."
+        )
+    return {**statistical_result, **guardian_scope.not_assessed(test_type)}
 
 
 class BayesianTTestView(APIView):
@@ -705,9 +657,8 @@ class BayesianTTestView(APIView):
     Uses JZS (Jeffreys-Zellner-Siow) priors for effect sizes.
     Returns Bayes Factor, posterior distribution, ROPE analysis, and more.
 
-    DESIGN CONTRACT COMPLIANCE:
-    - All results include Guardian assumption context
-    - Supports expert_mode to proceed despite violations
+    Guardian does not assess this analysis: it is not one of the procedures Guardian has
+    rules for. The response says so under "guardian" and carries no Guardian report.
     """
 
     parser_classes = (JSONParser,)
@@ -778,8 +729,8 @@ class BayesianTTestView(APIView):
             else:
                 return Response({"error": f"Unknown test type: {test_type}"}, status=status.HTTP_400_BAD_REQUEST)
 
-            # Create Guardian-enriched response (DESIGN CONTRACT COMPLIANCE)
-            enriched_response = _create_guardian_enriched_response(
+            # The result, marked as not assessed by Guardian
+            enriched_response = _result_marked_not_assessed(
                 statistical_result=result.to_dict(),
                 guardian_data=guardian_data,
                 test_type="bayesian_t_test",
@@ -801,9 +752,8 @@ class BayesianAnovaView(APIView):
     Compares multiple group means using JZS approach.
     Returns Bayes Factor, effect sizes, and optional pairwise comparisons.
 
-    DESIGN CONTRACT COMPLIANCE:
-    - All results include Guardian assumption context
-    - Supports expert_mode to proceed despite violations
+    Guardian does not assess this analysis: it is not one of the procedures Guardian has
+    rules for. The response says so under "guardian" and carries no Guardian report.
     """
 
     parser_classes = (JSONParser,)
@@ -839,8 +789,8 @@ class BayesianAnovaView(APIView):
                 robustness_check=data.get("robustness_check", True),
             )
 
-            # Create Guardian-enriched response (DESIGN CONTRACT COMPLIANCE)
-            enriched_response = _create_guardian_enriched_response(
+            # The result, marked as not assessed by Guardian
+            enriched_response = _result_marked_not_assessed(
                 statistical_result=result.to_dict(),
                 guardian_data=groups,  # List of arrays for ANOVA
                 test_type="bayesian_anova",
@@ -860,9 +810,8 @@ class BayesianCorrelationView(APIView):
     Tests H0: rho = 0 vs H1: rho != 0 using stretched beta prior.
     Returns Bayes Factor, posterior distribution, and credible interval.
 
-    DESIGN CONTRACT COMPLIANCE:
-    - All results include Guardian assumption context
-    - Supports expert_mode to proceed despite violations
+    Guardian does not assess this analysis: it is not one of the procedures Guardian has
+    rules for. The response says so under "guardian" and carries no Guardian report.
     """
 
     parser_classes = (JSONParser,)
@@ -896,8 +845,8 @@ class BayesianCorrelationView(APIView):
                 robustness_check=data.get("robustness_check", True),
             )
 
-            # Create Guardian-enriched response (DESIGN CONTRACT COMPLIANCE)
-            enriched_response = _create_guardian_enriched_response(
+            # The result, marked as not assessed by Guardian
+            enriched_response = _result_marked_not_assessed(
                 statistical_result=result.to_dict(),
                 guardian_data=[x_array, y_array],  # Two arrays for correlation
                 test_type="bayesian_correlation",
@@ -1335,8 +1284,8 @@ class PCurveVisualizationView(APIView):
 # ===============================
 # Mixed Effects Models Views
 # ===============================
-# DESIGN CONTRACT: All Mixed Models views include Guardian assumption context
-# "No statistical result may exist without an explicit, traceable assumption context."
+# Guardian has no procedure for a mixed model or an ICC. These views return their result with
+# the statement that Guardian did not assess it (core.guardian.scope).
 
 
 class ICCCalculationView(APIView):
@@ -1346,9 +1295,8 @@ class ICCCalculationView(APIView):
     ICC measures the proportion of variance at different levels
     in hierarchical/nested data structures.
 
-    DESIGN CONTRACT COMPLIANCE:
-    - All results include Guardian assumption context
-    - Supports expert_mode to proceed despite violations
+    Guardian does not assess this analysis: it is not one of the procedures Guardian has
+    rules for. The response says so under "guardian" and carries no Guardian report.
     """
 
     parser_classes = (JSONParser,)
@@ -1379,7 +1327,7 @@ class ICCCalculationView(APIView):
                     guardian_data = [df[values_var].values]
                     result_dict = icc_for_multilevel_decision(df[values_var].values, df[grouping_var].values)
                     # Add Guardian context to long-format result
-                    enriched_response = _create_guardian_enriched_response(
+                    enriched_response = _result_marked_not_assessed(
                         statistical_result=result_dict,
                         guardian_data=guardian_data,
                         test_type="mixed_model",
@@ -1403,9 +1351,9 @@ class ICCCalculationView(APIView):
             design_effect = calculate_design_effect(result.icc_value, result.n_raters)
             response_data["design_effect_analysis"] = design_effect
 
-            # Add Guardian context (DESIGN CONTRACT COMPLIANCE)
+            # The result, marked as not assessed by Guardian
             guardian_data = [data_array.flatten()]  # Flatten for Guardian validation
-            enriched_response = _create_guardian_enriched_response(
+            enriched_response = _result_marked_not_assessed(
                 statistical_result=response_data,
                 guardian_data=guardian_data,
                 test_type="mixed_model",
@@ -1426,10 +1374,8 @@ class LMMFitView(APIView):
 
     Supports random intercepts and random slopes for hierarchical data.
 
-    DESIGN CONTRACT COMPLIANCE:
-    - All results include Guardian assumption context
-    - Validates LMM assumptions (normality, independence, etc.)
-    - Supports expert_mode to proceed despite violations
+    Guardian does not assess this analysis: it is not one of the procedures Guardian has
+    rules for. The response says so under "guardian" and carries no Guardian report.
     """
 
     parser_classes = (JSONParser,)
@@ -1476,10 +1422,10 @@ class LMMFitView(APIView):
                 outcome=outcome, fixed_effects=fixed_effects, grouping_var=grouping_var, random_slope=random_slope_var
             )
 
-            # Add Guardian context (DESIGN CONTRACT COMPLIANCE)
+            # The result, marked as not assessed by Guardian
             # Prepare outcome data for Guardian validation
             guardian_data = [df[outcome].dropna().values]
-            enriched_response = _create_guardian_enriched_response(
+            enriched_response = _result_marked_not_assessed(
                 statistical_result=response_data, guardian_data=guardian_data, test_type="lmm", expert_mode=expert_mode
             )
 
@@ -1493,8 +1439,8 @@ class LMMCompareView(APIView):
     """
     Compare two nested Linear Mixed Models using LRT.
 
-    DESIGN CONTRACT COMPLIANCE:
-    - All results include Guardian assumption context
+    Guardian does not assess this analysis: it is not one of the procedures Guardian has
+    rules for. The response says so under "guardian" and carries no Guardian report.
     """
 
     parser_classes = (JSONParser,)
@@ -1545,9 +1491,9 @@ class LMMCompareView(APIView):
             # Perform LRT
             lrt_result = likelihood_ratio_test(model1, model2)
 
-            # Add Guardian context (DESIGN CONTRACT COMPLIANCE)
+            # The result, marked as not assessed by Guardian
             guardian_data = [df[outcome].dropna().values]
-            enriched_response = _create_guardian_enriched_response(
+            enriched_response = _result_marked_not_assessed(
                 statistical_result={"model1": model1.to_dict(), "model2": model2.to_dict(), "comparison": lrt_result},
                 guardian_data=guardian_data,
                 test_type="lmm",
@@ -1566,9 +1512,8 @@ class LMMDiagnosticsView(APIView):
     """
     Get diagnostics for a fitted Linear Mixed Model.
 
-    DESIGN CONTRACT COMPLIANCE:
-    - All results include Guardian assumption context
-    - Diagnostics complement Guardian's assumption validation
+    Guardian does not assess this analysis: it is not one of the procedures Guardian has
+    rules for. The response says so under "guardian" and carries no Guardian report.
     """
 
     parser_classes = (JSONParser,)
@@ -1605,9 +1550,9 @@ class LMMDiagnosticsView(APIView):
             # Get diagnostics
             diagnostics = full_diagnostics(result, df, grouping_var)
 
-            # Add Guardian context (DESIGN CONTRACT COMPLIANCE)
+            # The result, marked as not assessed by Guardian
             guardian_data = [df[outcome].dropna().values]
-            enriched_response = _create_guardian_enriched_response(
+            enriched_response = _result_marked_not_assessed(
                 statistical_result={"model_summary": result.to_dict(), "diagnostics": diagnostics.to_dict()},
                 guardian_data=guardian_data,
                 test_type="lmm",
@@ -1624,8 +1569,8 @@ class LMMRandomEffectsView(APIView):
     """
     Get random effects (BLUPs) and visualization data.
 
-    DESIGN CONTRACT COMPLIANCE:
-    - All results include Guardian assumption context
+    Guardian does not assess this analysis: it is not one of the procedures Guardian has
+    rules for. The response says so under "guardian" and carries no Guardian report.
     """
 
     parser_classes = (JSONParser,)
@@ -1673,9 +1618,9 @@ class LMMRandomEffectsView(APIView):
             # Variance partition
             variance = random_effects_variance(result)
 
-            # Add Guardian context (DESIGN CONTRACT COMPLIANCE)
+            # The result, marked as not assessed by Guardian
             guardian_data = [df[outcome].dropna().values]
-            enriched_response = _create_guardian_enriched_response(
+            enriched_response = _result_marked_not_assessed(
                 statistical_result={
                     "random_effects": re_result.to_dict(),
                     "caterpillar_plot": caterpillar,
@@ -1697,7 +1642,8 @@ class LMMRandomEffectsView(APIView):
 # ============================================================================
 # CAUSAL INFERENCE VIEWS
 # ============================================================================
-# DESIGN CONTRACT: Statistical causal inference views include Guardian context
+# Guardian has no procedure for these analyses. The views that estimate something return their
+# result with the statement that Guardian did not assess it (core.guardian.scope).
 # DAG structural views (DAGCreateView, DAGAnalyzeView) are logical/structural
 # analysis and don't require Guardian statistical assumption validation.
 # Statistical views (Propensity, Matching, Effects, Mediation, DiD) DO require it.
@@ -1866,8 +1812,8 @@ class PropensityScoreView(APIView):
     """
     Estimate propensity scores.
 
-    DESIGN CONTRACT COMPLIANCE:
-    - All results include Guardian assumption context
+    Guardian does not assess this analysis: it is not one of the procedures Guardian has
+    rules for. The response says so under "guardian" and carries no Guardian report.
     """
 
     parser_classes = [JSONParser]
@@ -1881,8 +1827,7 @@ class PropensityScoreView(APIView):
             "data": [...],
             "treatment": "treatment_var",
             "covariates": ["cov1", "cov2"],
-            "regularization": 0.0  (optional),
-            "expert_mode": false (optional)
+            "regularization": 0.0  (optional)
         }
         """
         from .services.causal.propensity import estimate_propensity_scores
@@ -1917,9 +1862,9 @@ class PropensityScoreView(APIView):
                 }
                 response_data["scores"] = response_data["scores"][:100]  # First 100
 
-            # Add Guardian context (DESIGN CONTRACT COMPLIANCE)
+            # The result, marked as not assessed by Guardian
             guardian_data = [df[treatment].values]
-            enriched_response = _create_guardian_enriched_response(
+            enriched_response = _result_marked_not_assessed(
                 statistical_result=response_data,
                 guardian_data=guardian_data,
                 test_type="propensity_score",
@@ -1938,8 +1883,8 @@ class MatchingView(APIView):
     """
     Perform propensity score matching.
 
-    DESIGN CONTRACT COMPLIANCE:
-    - All results include Guardian assumption context
+    Guardian does not assess this analysis: it is not one of the procedures Guardian has
+    rules for. The response says so under "guardian" and carries no Guardian report.
     """
 
     parser_classes = [JSONParser]
@@ -1956,8 +1901,7 @@ class MatchingView(APIView):
             "outcome": "outcome_var" (optional),
             "method": "nearest" (or "optimal"),
             "ratio": 1,
-            "caliper": null (optional),
-            "expert_mode": false (optional)
+            "caliper": null (optional)
         }
         """
         from .services.causal.propensity import estimate_propensity_scores
@@ -2003,11 +1947,11 @@ class MatchingView(APIView):
                 effect = estimate_effect_matched(match_result.matched_data, treatment, outcome)
                 response["treatment_effect"] = effect
 
-            # Add Guardian context (DESIGN CONTRACT COMPLIANCE)
+            # The result, marked as not assessed by Guardian
             guardian_data = [df[treatment].values]
             if outcome:
                 guardian_data.append(df[outcome].dropna().values)
-            enriched_response = _create_guardian_enriched_response(
+            enriched_response = _result_marked_not_assessed(
                 statistical_result=response,
                 guardian_data=guardian_data,
                 test_type="propensity_score",
@@ -2024,8 +1968,8 @@ class TreatmentEffectView(APIView):
     """
     Estimate causal treatment effects.
 
-    DESIGN CONTRACT COMPLIANCE:
-    - All results include Guardian assumption context
+    Guardian does not assess this analysis: it is not one of the procedures Guardian has
+    rules for. The response says so under "guardian" and carries no Guardian report.
     """
 
     parser_classes = [JSONParser]
@@ -2041,8 +1985,7 @@ class TreatmentEffectView(APIView):
             "outcome": "outcome_var",
             "covariates": ["cov1", "cov2"],
             "estimand": "ate" (or "att"),
-            "method": "doubly_robust" (or "regression", "ipw", "unadjusted"),
-            "expert_mode": false (optional)
+            "method": "doubly_robust" (or "regression", "ipw", "unadjusted")
         }
         """
         from .services.causal.effects import estimate_ate, estimate_att, doubly_robust_estimator
@@ -2068,9 +2011,9 @@ class TreatmentEffectView(APIView):
             else:
                 result = estimate_att(df, treatment, outcome, covariates, method)
 
-            # Add Guardian context (DESIGN CONTRACT COMPLIANCE)
+            # The result, marked as not assessed by Guardian
             guardian_data = [df[outcome].dropna().values]
-            enriched_response = _create_guardian_enriched_response(
+            enriched_response = _result_marked_not_assessed(
                 statistical_result=result.to_dict(),
                 guardian_data=guardian_data,
                 test_type="difference_in_differences",  # Use DiD type for treatment effects
@@ -2138,8 +2081,8 @@ class MediationBaronKennyView(APIView):
     """
     Perform Baron-Kenny mediation analysis.
 
-    DESIGN CONTRACT COMPLIANCE:
-    - All results include Guardian assumption context
+    Guardian does not assess this analysis: it is not one of the procedures Guardian has
+    rules for. The response says so under "guardian" and carries no Guardian report.
     """
 
     parser_classes = [JSONParser]
@@ -2156,8 +2099,7 @@ class MediationBaronKennyView(APIView):
             "outcome": "Y",
             "covariates": ["cov1", "cov2"] (optional),
             "bootstrap": true,
-            "n_bootstrap": 5000,
-            "expert_mode": false (optional)
+            "n_bootstrap": 5000
         }
         """
         from .services.causal.mediation import baron_kenny_mediation
@@ -2191,9 +2133,9 @@ class MediationBaronKennyView(APIView):
                 n_bootstrap=n_bootstrap,
             )
 
-            # Add Guardian context (DESIGN CONTRACT COMPLIANCE)
+            # The result, marked as not assessed by Guardian
             guardian_data = [df[outcome].dropna().values]
-            enriched_response = _create_guardian_enriched_response(
+            enriched_response = _result_marked_not_assessed(
                 statistical_result=result.to_dict(),
                 guardian_data=guardian_data,
                 test_type="mediation",
@@ -2372,8 +2314,8 @@ class DiDView(APIView):
     """
     Perform Difference-in-Differences analysis.
 
-    DESIGN CONTRACT COMPLIANCE:
-    - All results include Guardian assumption context
+    Guardian does not assess this analysis: it is not one of the procedures Guardian has
+    rules for. The response says so under "guardian" and carries no Guardian report.
     """
 
     parser_classes = [JSONParser]
@@ -2389,8 +2331,7 @@ class DiDView(APIView):
             "treatment_group": "treated",
             "post_period": "post",
             "covariates": [],
-            "cluster_var": "unit_id" (optional),
-            "expert_mode": false (optional)
+            "cluster_var": "unit_id" (optional)
         }
         """
         from .services.causal.did import difference_in_differences
@@ -2421,9 +2362,9 @@ class DiDView(APIView):
                 cluster_var=cluster_var,
             )
 
-            # Add Guardian context (DESIGN CONTRACT COMPLIANCE)
+            # The result, marked as not assessed by Guardian
             guardian_data = [df[outcome].dropna().values]
-            enriched_response = _create_guardian_enriched_response(
+            enriched_response = _result_marked_not_assessed(
                 statistical_result=result.to_dict(),
                 guardian_data=guardian_data,
                 test_type="difference_in_differences",

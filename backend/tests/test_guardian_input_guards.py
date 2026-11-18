@@ -24,7 +24,7 @@ import numpy as np
 from django.test import Client, SimpleTestCase, override_settings
 from scipy import stats
 
-from core.api_views import _create_guardian_enriched_response
+from core.api_views import _result_marked_not_assessed
 from core.guardian import guardian_core
 from core.guardian.guardian_core import (
     GuardianCore,
@@ -228,13 +228,13 @@ class RegressionChecksGuardTest(SimpleTestCase):
         self.assertEqual((report.assumptions_checked, report.violations, report.confidence_score), ([], [], None))
         self.assertIsNone(report.effect_size_report)
 
-    def test_the_endpoints_that_send_one_array_no_longer_report_the_check_as_made(self):
-        # The mixed-model endpoints send the outcome alone under "lmm", whose list names the
-        # constant-variance check. Until v1.3.0 that check was listed as made and passed.
-        response = _create_guardian_enriched_response({"statistic": 1.0}, [self.y], "lmm")
-        entries = {e["assumption"]: e["reason"] for e in response["guardian_report"]["not_evaluable"]}
-        self.assertEqual(entries, {"homoscedasticity": "diagnostic_error"})
-        self.assertIsNone(response["confidence_score"])
+    def test_the_endpoints_that_send_one_array_report_no_check_at_all(self):
+        # The mixed-model endpoints sent the outcome alone under "lmm", whose list names the
+        # constant-variance check. Until v1.3.0 that check was listed as made and passed. A mixed
+        # model is not a procedure of the registry: the answer says that Guardian did not assess it.
+        response = _result_marked_not_assessed({"statistic": 1.0}, [self.y], "lmm")
+        self.assertEqual(response["guardian"]["status"], "not assessed by Guardian")
+        self.assertEqual(set(response), {"statistic", "guardian"})
 
 
 class EngineWithGuardsTest(SimpleTestCase):
