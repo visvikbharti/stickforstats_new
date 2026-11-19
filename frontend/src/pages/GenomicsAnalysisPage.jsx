@@ -561,6 +561,13 @@ const GenomicsAnalysisPage = () => {
           <Alert severity="warning" sx={{ mb: 2 }} data-testid="nothing-tested-reason">
             {guardian.reason}
           </Alert>
+          {/* The reason is the server's, in Guardian's words for any kind of data. On this page the
+              observations are the samples, and the units are the subjects that were given. */}
+          {guardian.design && guardian.design.n_units != null && (
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }} data-testid="nothing-tested-words">
+              In this message an observation is a sample, and a unit is a subject.
+            </Typography>
+          )}
           {guardian.independence === 'not_evaluable' && (
             <Typography variant="body2" sx={{ mb: 2 }} data-testid="nothing-tested-declare">
               Go back to the settings and say where the samples come from.

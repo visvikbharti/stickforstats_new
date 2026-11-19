@@ -116,6 +116,10 @@ describe('where the samples come from', () => {
     expect(within(stopped).getByText('No gene was tested')).toBeInTheDocument();
     expect(screen.getByTestId('nothing-tested-reason')).toHaveTextContent(captured.shared_subjects.answer.guardian_summary.reason);
     expect(screen.getByTestId('nothing-tested-reason')).toHaveTextContent('12 observations come from 9 units');
+    // the server's words are those of any kind of data; the page says what they are here
+    expect(screen.getByTestId('nothing-tested-words')).toHaveTextContent(
+      'In this message an observation is a sample, and a unit is a subject.'
+    );
     expect(screen.queryByTestId('nothing-tested-declare')).not.toBeInTheDocument();
     // no result of any kind
     expect(screen.queryByText(/Gene Results/)).not.toBeInTheDocument();
@@ -143,6 +147,8 @@ describe('where the samples come from', () => {
       'The outcome was declared as count; a test of means does not apply. Use a count model'
     );
     expect(screen.queryByText(/Gene Results/)).not.toBeInTheDocument();
+    // nothing in this reason speaks of units or observations
+    expect(screen.queryByTestId('nothing-tested-words')).not.toBeInTheDocument();
   });
 
   test('an answer that says the unit was not declared sends the reader back to the settings', async () => {
