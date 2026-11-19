@@ -47,6 +47,8 @@ class TheFirstRecommenderIsGoneTest(SimpleTestCase):
         notes = " ".join((ROOT / "docs/RELEASE_NOTES_v1.3.0.md").read_text(encoding="utf-8").split())
         self.assertIn("`POST /api/v1/stats/recommend/` is removed, with the module behind it.", notes)
         self.assertIn("keeps the key `recommendations`, which that module filled: it is an empty list now", notes)
+        self.assertIn('With `"auto_select": true` among its options it used to run normality tests and an outlier rule', notes)
+        self.assertIn('Such a request is answered 400 now: "This route does not choose a correlation method from the data."', notes)
 
 
 @override_settings(SECURE_SSL_REDIRECT=False)
@@ -63,3 +65,44 @@ class TheProfileOfAnUploadTest(APITestCase):
         # the profile itself is as it was: the questions it infers and the variables it describes
         self.assertTrue(answer["inferred_questions"])
         self.assertEqual(set(answer["variables"]), {"group", "value"})
+
+
+@override_settings(SECURE_SSL_REDIRECT=False)
+class TheCorrelationRouteTest(APITestCase):
+    """The route computed Pearson's, Spearman's or Kendall's correlation as named, and with "auto_select" it chose one
+    of the three from normality tests and an outlier rule on the two columns. It does not choose any more."""
+
+    X = [1.2, 2.3, 2.9, 4.1, 5.2, 6.1, 6.8, 8.3, 9.1, 10.4, 11.0, 12.6]
+    Y = [2.0, 2.9, 4.2, 4.8, 6.5, 6.9, 8.4, 9.0, 10.8, 11.1, 12.9, 13.2]
+
+    def _post(self, **extra):
+        response = self.client.post("/api/v1/stats/correlation/", {"x": self.X, "y": self.Y, **extra}, format="json")
+        return response.status_code, response.json()
+
+    def test_correlation_auto_select_is_refused(self):
+        for method in ("pearson", "spearman", "kendall"):
+            status, answer = self._post(method=method, options={"auto_select": True})
+            self.assertEqual(status, 400, answer)
+            self.assertEqual(answer, {"error": "This route does not choose a correlation method from the data. Name one in "
+                                               '"method": pearson, spearman or kendall.'})
+        status, answer = self._post(method="auto")
+        self.assertEqual(status, 400, answer)
+
+    def test_each_of_the_three_methods_is_computed_as_it_is_named(self):
+        for method in ("pearson", "spearman", "kendall"):
+            for options in ({}, {"auto_select": False}):
+                status, answer = self._post(method=method, options=options)
+                self.assertEqual(status, 200, answer)
+                self.assertEqual(answer["method"], method)
+                for gone in ("recommendation", "all_results", "comparison"):
+                    self.assertNotIn(gone, answer)
+        status, answer = self._post()
+        self.assertEqual((status, answer["method"]), (200, "pearson"))
+
+    def test_the_functions_that_chose_are_gone(self):
+        from core import hp_correlation_comprehensive as module
+
+        for name in ("auto_correlation", "recommend_correlation_test", "analyze_distribution", "_test_normality"):
+            self.assertFalse(hasattr(module.HighPrecisionCorrelation, name), name)
+        self.assertEqual([kind.value for kind in module.CorrelationType], ["pearson", "spearman", "kendall"])
+        self.assertFalse(hasattr(module, "TestRecommendation"))

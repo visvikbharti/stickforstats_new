@@ -125,7 +125,6 @@ class ThePlacesThatCallItTest(SimpleTestCase):
         from core.comprehensive_visualization_system import ComprehensiveVisualizationSystem
         from core.data_profiler import DataProfiler
         from core.guardian.transformation_engine import TransformationEngine
-        from core.hp_correlation_comprehensive import HighPrecisionCorrelation
         from core.services.assumption_service import AssumptionCheckingService
         from probability_distributions.services.distribution_service import DistributionService
         from sqc_analysis.services.utils_service import is_normal
@@ -137,7 +136,6 @@ class ThePlacesThatCallItTest(SimpleTestCase):
                 with self.subTest(unit=unit):
                     self.assertFalse(AssumptionChecker().check_normality(x, "shapiro").is_met)
                     self.assertFalse(ComprehensiveVisualizationSystem()._check_normality(x)["overall_normal"])
-                    self.assertFalse(HighPrecisionCorrelation()._test_normality(x)["is_normal"])
                     self.assertFalse(is_normal(x, 0.05)[0])
                     self.assertLess(DataProfiler().profile_dataset(pd.DataFrame({"x": x})).variables["x"].normality_p_value, 0.001)
                     self.assertLess(TransformationEngine().suggest_transformation(x, "normality")["current_p_value"], 0.001)

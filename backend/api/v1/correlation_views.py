@@ -1,7 +1,7 @@
 """
-Correlation and Test Selection API Views
-========================================
-High-precision correlation analysis and automatic test selection endpoints.
+Correlation API Views
+=====================
+High-precision correlation analysis: Pearson's, Spearman's or Kendall's correlation, as the request names it.
 """
 
 from rest_framework.views import APIView
@@ -20,20 +20,21 @@ logger = logging.getLogger(__name__)
 
 class HighPrecisionCorrelationView(APIView):
     """
-    High-precision correlation analysis with automatic test selection.
+    High-precision correlation analysis.
 
     Supports:
-    - Pearson, Spearman, Kendall's Tau correlations
-    - Automatic test selection based on data distribution
-    - Comprehensive user guidance
+    - Pearson, Spearman, Kendall's Tau correlations, as the request names one in "method"
     - 50 decimal precision
+
+    The route does not choose among the three. It used to, on request ("auto_select"), from normality
+    tests and an outlier rule applied to the two columns; such a request is refused now.
     """
 
     permission_classes = [AllowAny]
 
     def post(self, request):
         """
-        Perform correlation analysis with automatic test selection
+        Perform the correlation analysis the request names
         """
         from core.hp_correlation_comprehensive import HighPrecisionCorrelation
 
@@ -56,7 +57,7 @@ class HighPrecisionCorrelationView(APIView):
             # Extract data
             x = validated_data["x"]
             y = validated_data["y"]
-            method = validated_data.get("method", "auto")
+            method = validated_data["method"]
             confidence_level = validated_data.get("parameters", {}).get("confidence_level", 0.95)
             options = validated_data.get("options", {})
 
@@ -66,51 +67,33 @@ class HighPrecisionCorrelationView(APIView):
                 "metadata": {"precision": 50, "algorithm": "high_precision_decimal", "version": "1.0.0"},
             }
 
-            # Auto correlation with all methods
-            if method == "auto" or options.get("auto_select", False):
-                logger.info("Performing automatic correlation test selection")
-
-                # Get automatic test selection
-                result = correlation.auto_correlation(x, y, confidence_level)
-
-                # Store primary result in high_precision_result
-                response_data["high_precision_result"] = self._serialize_correlation_result(result["primary_result"])
-
-                response_data.update(
-                    {
-                        "recommendation": result["recommendation"],
-                        "primary_result": self._serialize_correlation_result(result["primary_result"]),
-                        "all_results": {
-                            k: self._serialize_correlation_result(v) if v else None
-                            for k, v in result["all_results"].items()
-                        },
-                        "comparison": result["comparison"],
-                        "interpretation_guide": result["interpretation_guide"],
-                        "visualization_data": result["visualization_data"],
-                    }
+            if options.get("auto_select"):
+                return Response(
+                    {"error": "This route does not choose a correlation method from the data. Name one in \"method\": "
+                              "pearson, spearman or kendall."},
+                    status=status.HTTP_400_BAD_REQUEST,
                 )
 
+            # Specific correlation method
+            logger.info(f"Performing {method} correlation")
+
+            if method == "pearson":
+                result = correlation.pearson_correlation(x, y, confidence_level)
+            elif method == "spearman":
+                result = correlation.spearman_correlation(x, y, confidence_level)
+            elif method == "kendall":
+                result = correlation.kendall_tau(x, y, confidence_level)
             else:
-                # Specific correlation method
-                logger.info(f"Performing {method} correlation")
+                return Response(
+                    {"error": f"Unknown correlation method: {method}"}, status=status.HTTP_400_BAD_REQUEST
+                )
 
-                if method == "pearson":
-                    result = correlation.pearson_correlation(x, y, confidence_level)
-                elif method == "spearman":
-                    result = correlation.spearman_correlation(x, y, confidence_level)
-                elif method == "kendall":
-                    result = correlation.kendall_tau(x, y, confidence_level)
-                else:
-                    return Response(
-                        {"error": f"Unknown correlation method: {method}"}, status=status.HTTP_400_BAD_REQUEST
-                    )
+            # Store result in high_precision_result
+            response_data["high_precision_result"] = self._serialize_correlation_result(result)
+            response_data["primary_result"] = self._serialize_correlation_result(result)
 
-                # Store result in high_precision_result
-                response_data["high_precision_result"] = self._serialize_correlation_result(result)
-                response_data["primary_result"] = self._serialize_correlation_result(result)
-
-                # Generate interpretation
-                response_data["interpretation"] = result.interpretation
+            # Generate interpretation
+            response_data["interpretation"] = result.interpretation
 
             # Check assumptions
             if options.get("check_assumptions", True):

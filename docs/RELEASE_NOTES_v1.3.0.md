@@ -91,6 +91,11 @@ for small samples. Another order of the rows, or of the two groups, changes no b
   test by the outcome. No page of the site called it. The answer of
   `POST /api/v1/autonomous/profile/` keeps the key `recommendations`, which that module filled: it
   is an empty list now, and the key goes with the next release.
+- **The choice of a correlation method from the data.** `POST /api/v1/stats/correlation/` computes
+  Pearson's, Spearman's or Kendall's correlation as the request names it in `method`. With
+  `"auto_select": true` among its options it used to run normality tests and an outlier rule on the
+  two columns and to choose one of the three. Such a request is answered 400 now: "This route does
+  not choose a correlation method from the data." No page of the site sent the option.
 
 ## Answers that say "not assessed by Guardian"
 
