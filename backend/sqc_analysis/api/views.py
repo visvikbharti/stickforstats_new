@@ -54,8 +54,6 @@ from sqc_analysis.services.msa_service import MSAService
 from sqc_analysis.services.economic_design_service import EconomicDesignService
 from sqc_analysis.services.spc_implementation_service import SPCImplementationService
 
-# from core.tasks.notification_tasks import send_notification  # Module does not exist
-
 # Get logger
 logger = logging.getLogger(__name__)
 
@@ -250,15 +248,6 @@ class ControlChartViewSet(viewsets.ModelViewSet):
             session.status = "completed"
             session.save()
 
-            # Send notification
-            send_notification.delay(
-                user_id=str(request.user.id),
-                title="Control Chart Analysis Completed",
-                message=f"Your {chart_type.upper()} chart analysis has been completed.",
-                notification_type="success",
-                related_object_type="ControlChartAnalysis",
-                related_object_id=str(control_chart.id),
-            )
 
             # Return serialized data
             serializer = self.get_serializer(control_chart)
@@ -495,15 +484,6 @@ class ProcessCapabilityViewSet(viewsets.ModelViewSet):
             session.status = "completed"
             session.save()
 
-            # Send notification
-            send_notification.delay(
-                user_id=str(request.user.id),
-                title="Process Capability Analysis Completed",
-                message="Your process capability analysis has been completed.",
-                notification_type="success",
-                related_object_type="ProcessCapabilityAnalysis",
-                related_object_id=str(process_capability.id),
-            )
 
             # Return serialized data
             serializer = self.get_serializer(process_capability)
@@ -652,15 +632,6 @@ class AcceptanceSamplingViewSet(viewsets.ModelViewSet):
             session.status = "completed"
             session.save()
 
-            # Send notification
-            send_notification.delay(
-                user_id=str(request.user.id),
-                title="Acceptance Sampling Plan Created",
-                message=f"Your {plan_type.upper()} sampling plan has been created.",
-                notification_type="success",
-                related_object_type="AcceptanceSamplingPlan",
-                related_object_id=str(sampling_plan.id),
-            )
 
             # Return serialized data
             serializer = self.get_serializer(sampling_plan)
@@ -1001,15 +972,6 @@ class MeasurementSystemAnalysisViewSet(viewsets.ModelViewSet):
             session.status = "completed"
             session.save()
 
-            # Send notification
-            send_notification.delay(
-                user_id=str(request.user.id),
-                title="MSA Analysis Completed",
-                message=f"Your {msa_type.upper()} analysis has been completed.",
-                notification_type="success",
-                related_object_type="MeasurementSystemAnalysis",
-                related_object_id=str(msa_analysis.id),
-            )
 
             # Return serialized data
             serializer = self.get_serializer(msa_analysis)
@@ -1137,15 +1099,6 @@ class EconomicDesignViewSet(viewsets.ModelViewSet):
             session.status = "completed"
             session.save()
 
-            # Send notification
-            send_notification.delay(
-                user_id=str(request.user.id),
-                title="Economic Design Analysis Completed",
-                message="Your economic design analysis has been completed.",
-                notification_type="success",
-                related_object_type="EconomicDesignAnalysis",
-                related_object_id=str(design_analysis.id),
-            )
 
             # Return serialized data
             serializer = self.get_serializer(design_analysis)
@@ -1454,15 +1407,6 @@ class SPCImplementationViewSet(viewsets.ModelViewSet):
             session.status = "completed"
             session.save()
 
-            # Send notification
-            send_notification.delay(
-                user_id=str(request.user.id),
-                title="SPC Implementation Plan Created",
-                message=f"Your {plan_type} plan has been created.",
-                notification_type="success",
-                related_object_type="SPCImplementationPlan",
-                related_object_id=str(implementation_plan.id),
-            )
 
             # Return serialized data
             serializer = self.get_serializer(implementation_plan)

@@ -69,7 +69,9 @@ class RegressionOptionsSerializer(serializers.Serializer):
     """Options for regression output."""
 
     include_diagnostics = serializers.BooleanField(default=True, help_text="Include diagnostic statistics")
-    include_visualization = serializers.BooleanField(default=False, help_text="Include visualization data")
+    include_visualization = serializers.BooleanField(
+        default=False, help_text="No plot is made; the answer says so when this is true"
+    )
     compare_with_standard = serializers.BooleanField(default=False, help_text="Compare with standard precision")
 
 

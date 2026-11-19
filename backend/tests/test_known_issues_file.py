@@ -7,14 +7,17 @@ message says which sentence to look at.
 """
 
 import importlib
+import json
 import re
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 from django.conf import settings
-from django.test import SimpleTestCase
+from django.contrib.auth import get_user_model
+from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import Resolver404, resolve
+from rest_framework.test import APIClient
 
 from core.guardian import procedures, scope
 
@@ -190,6 +193,130 @@ class WhatTheFileSaysIsStillTrueTest(SimpleTestCase):
         self.assertIn("without a standard error and\n  without an interval: the server sends neither", self.text)
         self.assertEqual({tuple(v) for v in results["blups"].values()}, {("Group",)})
         self.assertEqual([key for key in results if "se" == key or "std" in key or key.startswith("ci")], [])
+
+
+@override_settings(SECURE_SSL_REDIRECT=False, RATE_LIMIT_ENABLED=False)
+class TheSixViewSetsOfQualityControlTest(TestCase):
+    """One request to every route of the six view sets, with every method the route has. When one
+    of them is answered otherwise than the entry says, the entry is out of date."""
+    SIX = ("control-charts", "process-capability", "acceptance-sampling", "msa", "economic-design", "spc-implementation")
+    DATASET = "00000000-0000-4000-8000-000000000001"
+    ONE = "00000000-0000-4000-8000-000000000002"
+    BODIES = {
+        ("control-charts", "create"): {"dataset_id": DATASET, "chart_type": "i_mr", "parameter_column": "value"},
+        ("process-capability", "create"): {"dataset_id": DATASET, "parameter_column": "value", "lower_spec_limit": 1.0,
+                                           "upper_spec_limit": 9.0},
+        ("acceptance-sampling", "create"): {"plan_type": "single", "lot_size": 1000, "aql": 1.0, "ltpd": 5.0},
+        ("msa", "create"): {"dataset_id": DATASET, "msa_type": "gage_rr", "parameter_column": "value", "part_column": "part",
+                            "operator_column": "operator"},
+        ("economic-design", "create"): {"chart_type": "xbar"},
+        ("spc-implementation", "create"): {"plan_type": "roadmap"},
+        ("acceptance-sampling", "compare_plans"): [ONE, ONE],
+        ("economic-design", "compare_alternatives"): {
+            "process_parameters": {"mean_time_to_failure": 100, "shift_size": 2.0, "std_dev": 1.0, "hourly_production": 100},
+            "cost_parameters": {"sampling_cost": 5.0, "fixed_sampling_cost": 10.0, "false_alarm_cost": 200.0,
+                                "hourly_defect_cost": 500.0, "finding_cost": 250.0},
+            "alternatives": [{"sample_size": 3, "sampling_interval": 1.0, "k_factor": 3.0},
+                             {"sample_size": 5, "sampling_interval": 0.5, "k_factor": 2.5}]},
+        ("economic-design", "calculate_roi"): {"initial_investment": 10000, "monthly_costs": [500] * 24,
+                                               "monthly_benefits": [1500] * 24, "time_horizon": 24},
+    }
+    # The actions that the entry says do answer, and the one that is answered 400.
+    ANSWERED = {("economic-design", "calculate_roi"), ("economic-design", "compare_alternatives"),
+                ("economic-design", "cost_of_quality"), ("spc-implementation", "industry_recommendations")}
+    ANSWERED_400 = {("acceptance-sampling", "compare_plans")}
+    ON_ONE_KEPT_ANALYSIS = {"plot_data", "recommendations", "oc_curve", "assessment_report"}
+    QUICK = {
+        "quick-control-chart": {"measurements": [10.1, 9.8, 10.3, 10.0, 9.7, 10.2, 10.4, 9.9, 10.1, 10.0, 9.6, 10.2]},
+        "quick-capability": {"measurements": [10.1, 9.8, 10.3, 10.0, 9.7, 10.2, 10.4, 9.9, 10.1, 10.0, 9.6, 10.2],
+                             "lower_spec_limit": 9.0, "upper_spec_limit": 11.0},
+        "quick-sampling": {"lot_size": 1000, "aql": 1.0, "ltpd": 5.0},
+        "quick-msa": {"msa_type": "gage_rr", "measurements": {
+            f"part{p}": {f"operator{o}": [10.0 + p + 0.1 * o + 0.05 * r for r in range(3)] for o in range(3)}
+            for p in range(5)}},
+    }
+
+    def setUp(self):
+        self.text = FILE.read_text(encoding="utf-8")
+        self.entry = self.text[self.text.index("### The routes that keep an analysis do not work"):]
+        user = get_user_model().objects.create_user(username="reader", email="reader@example.org", password="x" * 14)
+        # the answer a visitor gets, not the exception the test client would raise in its place
+        self.client = APIClient(raise_request_exception=False)
+        self.client.force_authenticate(user=user)
+
+    def _every_request(self):
+        """(view set, action, method) -> the answer, for every route the router makes for the six."""
+        from sqc_analysis.api.urls import router
+
+        answers = {}
+        for pattern in router.urls:
+            text = str(pattern.pattern)
+            if pattern.callback.cls.__name__ == "APIRootView" or "format" in text:
+                continue
+            name = text.strip("^$").split("/")[0]
+            path = "/api/v1/sqc-analysis/" + text.strip("^$").replace("(?P<pk>[^/.]+)", self.ONE)
+            # a copy: answering a request adds "head" and "options" to the mapping
+            for method, action in list(pattern.callback.actions.items()):
+                if method in ("head", "options"):
+                    continue
+                if method in ("post", "put", "patch"):
+                    body = json.dumps(self.BODIES.get((name, action), {}))
+                    answers[name, action, method] = getattr(self.client, method)(path, body, content_type="application/json")
+                else:
+                    answers[name, action, method] = getattr(self.client, method)(path)
+        return answers
+
+    def test_the_entry_names_the_six_and_they_need_a_sign_in(self):
+        self.assertIn("which need\n  a sign-in.", self.entry)
+        for name in self.SIX:
+            route = f"/api/v1/sqc-analysis/{name}/"
+            self.assertIn(f"`{route}`", self.entry)
+            self.assertEqual(APIClient().get(route).status_code, 401, route)
+
+    def test_what_every_request_to_the_six_is_answered(self):
+        self.assertIn("creating an analysis, listing the analyses, reading, changing and deleting\n  one are answered 500, "
+                      "and so are the four actions on one kept analysis (`plot_data`,\n  `recommendations`, `oc_curve`, "
+                      "`assessment_report`). `acceptance-sampling/compare_plans/` is\n  answered 400 with the text of an "
+                      "internal error.", self.entry)
+        self.assertIn("- **What does answer:** four actions that take everything from the request:\n  "
+                      "`economic-design/calculate_roi/`, `economic-design/compare_alternatives/`,\n  "
+                      "`economic-design/cost_of_quality/` and `spc-implementation/industry_recommendations/`.", self.entry)
+        answers = self._every_request()
+        self.assertEqual({name for name, _, _ in answers}, set(self.SIX))
+        expected = {key: 200 if key[:2] in self.ANSWERED else 400 if key[:2] in self.ANSWERED_400 else 500 for key in answers}
+        self.assertEqual({key: answer.status_code for key, answer in answers.items()}, expected)
+        # what the entry counts and names
+        standard = {"create", "list", "retrieve", "update", "partial_update", "destroy"}
+        others = {key[:2] for key in answers if key[1] not in standard}
+        self.assertEqual({action for _, action in others - self.ANSWERED - self.ANSWERED_400}, self.ON_ONE_KEPT_ANALYSIS)
+        self.assertEqual(len(self.ANSWERED), 4)
+        self.assertEqual(sum(status == 500 for status in expected.values()), 40)
+        self.assertIn("Cannot resolve keyword", answers["acceptance-sampling", "compare_plans", "post"].content.decode())
+
+    def test_nothing_is_kept(self):
+        from sqc_analysis import models
+
+        self.assertIn("Nothing is computed and nothing is kept.", self.entry)
+        self._every_request()
+        for model in (models.ControlChartAnalysis, models.ProcessCapabilityAnalysis, models.AcceptanceSamplingPlan,
+                      models.MeasurementSystemAnalysis, models.EconomicDesignAnalysis, models.SPCImplementationPlan):
+            self.assertEqual(model.objects.count(), 0, model.__name__)
+
+    def test_the_three_records_the_views_were_written_for_are_not_models(self):
+        from sqc_analysis.api import views
+
+        self.assertIn("a data set, a\n  session and a result record that this module does not have", self.entry)
+        for name in ("Dataset", "AnalysisSession", "AnalysisResult"):
+            self.assertFalse(hasattr(getattr(views, name), "objects"), name)
+
+    def test_the_four_routes_it_points_to_compute(self):
+        for name, body in self.QUICK.items():
+            route = f"/api/v1/sqc-analysis/{name}/"
+            self.assertIn(f"`POST {route}`", self.entry)
+            # without a sign-in: they are open
+            answer = APIClient().post(route, json.dumps(body), content_type="application/json")
+            self.assertEqual(answer.status_code, 200, (route, answer.content[:300]))
+            self.assertEqual(answer.json()["status"], "success", route)
 
 
 class TheTwoRankTestsTest(SimpleTestCase):

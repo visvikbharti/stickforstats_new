@@ -101,8 +101,8 @@ Guardian has rules for 18 procedures (`backend/core/guardian/procedures.py`):
 **No analysis named in the sections below is one of them. Each entry below is marked "not assessed by
 Guardian": no assumption behind the result is checked by Guardian, and no Guardian score, badge or
 verdict applies to it.** This holds for mixed models and the intraclass correlation, Bayesian
-tests, causal inference, survival analysis, meta-analysis, the handling of missing data and the
-interval calculators.
+tests, causal inference, survival analysis, meta-analysis, the handling of missing data, the
+interval calculators and quality control.
 
 The routes under `/api/bayesian/`, `/api/mixed/` and `/api/causal/` say so in every answer:
 
@@ -239,3 +239,25 @@ yet.
   or not a number gets a Bayes factor computed from a t statistic of 0.
 - **Until it is fixed:** do not use a Bayes factor from fewer than three observations or from
   groups without variation.
+
+## Quality control
+
+### The routes that keep an analysis do not work (not assessed by Guardian)
+
+- **Where:** `/api/v1/sqc-analysis/control-charts/`, `/api/v1/sqc-analysis/process-capability/`,
+  `/api/v1/sqc-analysis/acceptance-sampling/`, `/api/v1/sqc-analysis/msa/`,
+  `/api/v1/sqc-analysis/economic-design/` and `/api/v1/sqc-analysis/spc-implementation/`, which need
+  a sign-in.
+- **What happens:** creating an analysis, listing the analyses, reading, changing and deleting
+  one are answered 500, and so are the four actions on one kept analysis (`plot_data`,
+  `recommendations`, `oc_curve`, `assessment_report`). `acceptance-sampling/compare_plans/` is
+  answered 400 with the text of an internal error. The views were written for a data set, a
+  session and a result record that this module does not have, so each stops at the first line
+  that touches one of them. Nothing is computed and nothing is kept.
+- **What does answer:** four actions that take everything from the request:
+  `economic-design/calculate_roi/`, `economic-design/compare_alternatives/`,
+  `economic-design/cost_of_quality/` and `spc-implementation/industry_recommendations/`.
+- **Until it is fixed:** no analysis can be kept. Four routes of the same API compute without
+  keeping the analysis: `POST /api/v1/sqc-analysis/quick-control-chart/`,
+  `POST /api/v1/sqc-analysis/quick-capability/`, `POST /api/v1/sqc-analysis/quick-sampling/` and
+  `POST /api/v1/sqc-analysis/quick-msa/`.
