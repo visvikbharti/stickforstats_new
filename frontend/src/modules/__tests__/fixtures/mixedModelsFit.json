@@ -308,7 +308,13 @@
    "df_residual": 69,
    "warnings": []
   },
-  "method": "linear_mixed_model"
+  "method": "linear_mixed_model",
+  "guardian": {
+   "assessed": false,
+   "status": "not assessed by Guardian",
+   "analysis": "mixed_model",
+   "message": "Guardian did not assess this analysis. It is not one of the procedures Guardian has rules for, so none of its assumptions was checked."
+  }
  },
  "fit_with_slope": {
   "success": true,
@@ -402,32 +408,23 @@
    "df_residual": 68,
    "warnings": []
   },
-  "method": "linear_mixed_model"
+  "method": "linear_mixed_model",
+  "guardian": {
+   "assessed": false,
+   "status": "not assessed by Guardian",
+   "analysis": "mixed_model",
+   "message": "Guardian did not assess this analysis. It is not one of the procedures Guardian has rules for, so none of its assumptions was checked."
+  }
  },
  "random_effects": {
-  "method": "random_effects",
+  "success": true,
   "results": {
-   "blup_summary": {
-    "intercept": {
-     "max": 1.5032,
-     "mean": -0.0,
-     "min": -1.1401,
-     "range": 2.6433,
-     "std": 0.7893
-    }
-   },
    "blups": {
     "0": {
      "Group": -0.8440674672614843
     },
     "1": {
      "Group": 0.7889544369711807
-    },
-    "10": {
-     "Group": -0.9505420930703402
-    },
-    "11": {
-     "Group": -0.10482155046980698
     },
     "2": {
      "Group": -0.7429881542888988
@@ -452,17 +449,21 @@
     },
     "9": {
      "Group": -1.1401401980801615
+    },
+    "10": {
+     "Group": -0.9505420930703402
+    },
+    "11": {
+     "Group": -0.10482155046980698
     }
    },
-   "correlation": null,
    "intercept_variance": 0.6801568437843089,
-   "n_groups": 12,
+   "slope_variance": null,
+   "correlation": null,
    "residual_variance": 0.3683031033873218,
    "shrinkage_factors": {
     "0": 0.9486,
     "1": 0.9486,
-    "10": 0.9486,
-    "11": 0.9486,
     "2": 0.9486,
     "3": 0.9486,
     "4": 0.9486,
@@ -470,24 +471,32 @@
     "6": 0.9486,
     "7": 0.9486,
     "8": 0.9486,
-    "9": 0.9486
+    "9": 0.9486,
+    "10": 0.9486,
+    "11": 0.9486
    },
-   "slope_variance": null
-  },
-  "success": true
- },
- "random_effects_with_slope": {
-  "method": "random_effects",
-  "results": {
+   "n_groups": 12,
    "blup_summary": {
     "intercept": {
-     "max": 1.3437,
      "mean": -0.0,
-     "min": -1.0677,
-     "range": 2.4114,
-     "std": 0.7448
+     "std": 0.7893,
+     "min": -1.1401,
+     "max": 1.5032,
+     "range": 2.6433
     }
-   },
+   }
+  },
+  "method": "random_effects",
+  "guardian": {
+   "assessed": false,
+   "status": "not assessed by Guardian",
+   "analysis": "mixed_model",
+   "message": "Guardian did not assess this analysis. It is not one of the procedures Guardian has rules for, so none of its assumptions was checked."
+  }
+ },
+ "random_effects_with_slope": {
+  "success": true,
+  "results": {
    "blups": {
     "0": {
      "Group": -0.8319540458786506,
@@ -496,14 +505,6 @@
     "1": {
      "Group": 0.8469785490419013,
      "x": 0.12426531127915308
-    },
-    "10": {
-     "Group": -1.0677046153089453,
-     "x": 0.4539795907019537
-    },
-    "11": {
-     "Group": -0.03361957518084144,
-     "x": -0.3463411158698303
     },
     "2": {
      "Group": -0.532341001687563,
@@ -536,17 +537,23 @@
     "9": {
      "Group": -0.9990869643244404,
      "x": -0.1361648883746143
+    },
+    "10": {
+     "Group": -1.0677046153089453,
+     "x": 0.4539795907019537
+    },
+    "11": {
+     "Group": -0.03361957518084144,
+     "x": -0.3463411158698303
     }
    },
-   "correlation": -0.2094696054546952,
    "intercept_variance": 0.5891678035098078,
-   "n_groups": 12,
+   "slope_variance": 0.2428864573744432,
+   "correlation": -0.2094696054546952,
    "residual_variance": 0.18457952594826987,
    "shrinkage_factors": {
     "0": 0.9696,
     "1": 0.9696,
-    "10": 0.9696,
-    "11": 0.9696,
     "2": 0.9696,
     "3": 0.9696,
     "4": 0.9696,
@@ -554,10 +561,27 @@
     "6": 0.9696,
     "7": 0.9696,
     "8": 0.9696,
-    "9": 0.9696
+    "9": 0.9696,
+    "10": 0.9696,
+    "11": 0.9696
    },
-   "slope_variance": 0.2428864573744432
+   "n_groups": 12,
+   "blup_summary": {
+    "intercept": {
+     "mean": -0.0,
+     "std": 0.7448,
+     "min": -1.0677,
+     "max": 1.3437,
+     "range": 2.4114
+    }
+   }
   },
-  "success": true
+  "method": "random_effects",
+  "guardian": {
+   "assessed": false,
+   "status": "not assessed by Guardian",
+   "analysis": "mixed_model",
+   "message": "Guardian did not assess this analysis. It is not one of the procedures Guardian has rules for, so none of its assumptions was checked."
+  }
  }
 }
