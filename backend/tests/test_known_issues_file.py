@@ -45,7 +45,11 @@ class TheFileAndTheRegistryTest(SimpleTestCase):
         for entry in entries:
             self.assertTrue(entry.endswith(f"({scope.NOT_ASSESSED})"), entry)
         rank_tests, rest = ours.split("\n## Differential expression (the genomics page)\n")
-        expression, repeated = rest.split("\n## Repeated-measures ANOVA\n")
+        expression, rest = rest.split("\n## Repeated-measures ANOVA\n")
+        repeated, routes = rest.split("\n## The routes of the tests\n")
+        self.assertEqual(re.findall(r"^### (.+)$", routes, re.M),
+                         ["Routes that compute a procedure of the registry and do not ask Guardian themselves"])
+        self.assertIn("\nThe tests of this section are Guardian procedures.", routes)
         about_the_two_tests = re.findall(r"^### (.+)$", rank_tests, re.M)
         self.assertEqual(about_the_two_tests, [
             "Results on tied or decimal data, with pairs that do not differ, and one-sided results differ from version 1.2.0",
@@ -80,9 +84,9 @@ class TheFileAndTheRegistryTest(SimpleTestCase):
     def test_the_families_whose_routes_carry_the_statement(self):
         from tests.test_the_other_routes_carry_the_marker import FAMILIES, every_route, of_the_families, writes_the_marker_itself
 
-        self.assertIn("The routes of the Bayesian tests, the p-curve, the mixed models and the intraclass correlation,\n"
-                      "causal inference, survival analysis, meta-analysis, missing data, the normality tests on request\n"
-                      "and the interval calculators say so in every result they return:", self.text)
+        self.assertIn("**What counts as an analysis:** a result that a reader could report in a paper, as a finding or as\n"
+                      "a planning number, and that rests on assumptions about data. Every route that answers with an\n"
+                      "analysis that is not one of the procedures above says so in every result it returns:", self.text)
         # one family of routes for each analysis the sentence names, and no other
         named = {"api/bayesian/": "Bayesian tests", "api/pcurve/": "p-curve", "api/mixed/": "mixed models",
                  "api/v1/core/mixed/": "mixed models", "api/causal/": "causal inference", "api/v1/core/causal/": "causal inference",
@@ -91,15 +95,70 @@ class TheFileAndTheRegistryTest(SimpleTestCase):
                  "api/v1/confidence-intervals/calculate/": "interval calculators",
                  "api/v1/stats/comparison/": None}        # a route that compares nothing yet; not an analysis of its own
         self.assertEqual(set(named), set(FAMILIES))
+        flat = " ".join(self.text.split())
         for words in filter(None, named.values()):
-            self.assertIn(words, self.text)
+            self.assertIn(words, flat)
         for path, callback in of_the_families():
             self.assertTrue(scope.marked_analysis(callback) or writes_the_marker_itself(callback), path)
-        # and what it says of quality control
-        self.assertIn("The routes of quality control return no\nGuardian field and do not carry the statement.", self.text)
-        quality_control = [callback for path, callback in every_route() if path.startswith("api/v1/sqc-analysis/")]
+        # and what it says of quality control: the four routes that compute from the request carry it
+        self.assertIn("and four routes of quality control\n(a control chart, process capability, a measurement-system analysis, "
+                      "an acceptance-sampling plan).", self.text)
+        quality_control = {path: scope.marked_analysis(callback) for path, callback in every_route() if path.startswith("api/v1/sqc-analysis/")}
         self.assertEqual(len(quality_control), 6)        # four that compute from the request, a simulation, demonstration data
-        self.assertEqual([callback for callback in quality_control if scope.marked_analysis(callback)], [])
+        self.assertEqual(sorted(filter(None, quality_control.values())),
+                         ["acceptance_sampling", "control_chart", "measurement_system_analysis", "process_capability"])
+
+    def test_the_analyses_the_paragraph_names_are_marked_and_what_it_leaves_out_is_not(self):
+        from tests.test_every_route_is_sorted import MARKED, NOT_AN_ANALYSIS
+
+        analyses = set(MARKED.values())
+        # one word of the paragraph for each kind of analysis that a route is marked with outside the first families
+        for words, analysis in (("power and sample-size\ncalculations", "power_analysis"), ("corrections for multiple testing", "multiplicity_correction"),
+                                ("factor analysis", "factor_analysis"), ("principal components", "principal_component_analysis"),
+                                ("the fit of\na distribution", "distribution_fit"), ("process capability", "process_capability"),
+                                ("analysis of covariance", "ancova"), ("goodness-of-fit", "goodness_of_fit_test"), ("McNemar", "mcnemar_test"),
+                                ("Cochran's Q", "cochran_q_test"), ("binomial", "binomial_test"), ("multinomial", "multinomial_test"),
+                                ("Mood's median test", "mood_median_test"), ("Jonckheere-Terpstra", "jonckheere_terpstra_test"),
+                                ("Page trend tests", "page_trend_test"), ("the post-hoc comparisons on ranks", "nonparametric_post_hoc"),
+                                ("effect sizes of both families", "effect_size"), ("G,", "g_test")):
+            self.assertIn(" ".join(words.split()), " ".join(self.text.split()))
+            self.assertIn(analysis, analyses)
+        self.assertIn("It does not stand on a probability read from a distribution, a random sample, a simulation,\n"
+                      "descriptive statistics or a recommendation in words.", self.text)
+        for reason in ("probability calculators, random samples and simulations",
+                       "descriptive statistics: values that describe the data and rest on no assumption about them",
+                       "advice in words: a recommendation, a plan, a translation of a result; none is a result"):
+            self.assertTrue(NOT_AN_ANALYSIS[reason], reason)
+        self.assertIn("`POST /api/v1/stats/anova/` answers a\ntwo-way design and a MANOVA with the statement, and a one-way or a "
+                      "repeated-measures ANOVA without\nit.", self.text)
+        self.assertIn("answer\nordinary least squares without it, and a polynomial, logistic, ridge, lasso, robust, quantile or\n"
+                      "stepwise regression with it.", self.text)
+
+    @override_settings(SECURE_SSL_REDIRECT=False, RATE_LIMIT_ENABLED=False)
+    def test_the_check_knows_the_name_of_the_goodness_of_fit_test(self):
+        from django.test import Client
+
+        self.assertIn("### Guardian's check knows the name of the goodness-of-fit test and reads it as a test of independence "
+                      "(not assessed by Guardian)", self.text)
+
+        def check(data):
+            answer = Client().post("/api/guardian/check/", json.dumps({"test_type": "chi_square_goodness_of_fit", "data": data}),
+                                   content_type="application/json")
+            return answer.status_code, answer.json()
+
+        self.assertTrue(scope.is_procedure("chi_square_goodness_of_fit"))
+        status, answer = check([[18, 22], [20, 40]])
+        self.assertEqual((status, answer["requested"]), (200, "chi_square_independence"))
+        self.assertIn("assumptions_checked", answer)
+        status, answer = check([[18, 22, 20, 40]])
+        self.assertEqual(status, 400)
+        self.assertEqual(answer["error"], "A chi-square or Fisher's exact test needs a table of counts, or two columns of category "
+                                          "labels of equal length.")
+        self.assertIn(f'"{answer["error"]}"', " ".join(self.text.split()))
+        from tests.test_the_other_routes_carry_the_marker import every_route
+
+        goodness = [callback for path, callback in every_route() if path == "api/v1/categorical/chi-square/goodness/"]
+        self.assertEqual([scope.marked_analysis(callback) for callback in goodness], ["goodness_of_fit_test"])
 
     @override_settings(SECURE_SSL_REDIRECT=False, RATE_LIMIT_ENABLED=False)
     def test_the_check_answers_such_an_analysis_with_that_statement_and_nothing_else(self):

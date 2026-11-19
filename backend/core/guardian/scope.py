@@ -20,7 +20,8 @@ from . import procedures
 from .guardian_core import GuardianCore, NotAssessedByGuardian, UnknownTestTypeError
 
 __all__ = ["NOT_ASSESSED", "GUARDIAN_FIELDS", "NotAssessedByGuardian", "is_procedure", "not_assessed",
-           "NotAssessedByGuardianMixin", "not_assessed_view", "marked_analysis"]
+           "NotAssessedByGuardianMixin", "not_assessed_view", "not_assessed_action", "MarksItsOtherAnalysesMixin",
+           "marked_analysis", "other_analyses"]
 
 NOT_ASSESSED = "not assessed by Guardian"
 
@@ -66,8 +67,8 @@ def not_assessed(analysis: str) -> Dict[str, Any]:
 # The marker on every answer of a view
 # ---------------------------------------------------------------------------
 # A view of an analysis outside the registry says so in every result it returns. It does not write
-# the marker itself: it is given one of the two forms below, and a test walks the URL configuration
-# and fails for a route of these analyses that has neither.
+# the marker itself: it is given one of the forms below, and a test walks the URL configuration
+# and fails for a route that answers with such an analysis and has none of them.
 
 
 def _refuse_a_procedure(analysis: str) -> None:
@@ -132,13 +133,86 @@ def not_assessed_view(analysis: str) -> Callable:
     return decorate
 
 
+def not_assessed_action(analysis: str) -> Callable:
+    """For one action of a view set whose other actions are not analyses. It goes under @action:
+
+        @action(detail=False, methods=["post"])
+        @not_assessed_action("distribution_fit")
+        def fit_distribution(self, request): ...
+    """
+    _refuse_a_procedure(analysis)
+
+    def decorate(method: Callable) -> Callable:
+        @functools.wraps(method)
+        def marked(self: Any, request: Any, *args: Any, **kwargs: Any) -> Any:
+            return _marked(method(self, request, *args, **kwargs), analysis)
+
+        marked.guardian_analysis = analysis
+        return marked
+
+    return decorate
+
+
+class MarksItsOtherAnalysesMixin:
+    """For a view that computes a procedure of the registry for some requests and another analysis
+    for others: a one-way and a two-way ANOVA, an ordinary and a ridge regression. It goes first
+    among the base classes. The class says what a request names, and which of the names are
+    analyses outside the registry:
+
+        class HighPrecisionANOVAView(MarksItsOtherAnalysesMixin, APIView):
+            guardian_other_analyses = {"two_way": "two_way_anova", "manova": "manova"}
+
+            def guardian_named(self, request):
+                return request.data.get("anova_type")
+
+    An answer to a request that names one of them carries the marker. An answer that computes a
+    procedure of the registry carries none. The name is read from the request and not set by the
+    handler, so that an answer taken from the cache is marked as well.
+    """
+
+    guardian_other_analyses: Dict[str, str] = {}
+
+    def __init_subclass__(cls, **kwargs: Any) -> None:
+        super().__init_subclass__(**kwargs)
+        for analysis in cls.guardian_other_analyses.values():
+            _refuse_a_procedure(analysis)
+
+    def guardian_named(self, request: Any) -> Any:
+        raise NotImplementedError("the view says where a request names what it asks for")
+
+    def finalize_response(self, request: Any, response: Any, *args: Any, **kwargs: Any) -> Any:
+        try:
+            named = self.guardian_named(request)
+        except Exception:      # a body that cannot be read names nothing, and the handler has refused it
+            named = None
+        analysis = self.guardian_other_analyses.get(named) if isinstance(named, str) else None
+        if analysis is not None:
+            response = _marked(response, analysis)
+        return super().finalize_response(request, response, *args, **kwargs)
+
+
 def marked_analysis(callback: Any) -> Optional[str]:
-    """The analysis a view was marked with by one of the two forms above, or None.
+    """The analysis that every answer of a route is marked with, or None.
 
     A class counts only when it carries the mixin: the name of an analysis on a class that does not
-    is a label and marks nothing. On a function view the name is set by the decorator alone.
+    is a label and marks nothing. A route of a view set whose class does not carry the mixin counts
+    when every action it leads to was marked, with one analysis. On a function view the name is set
+    by the decorator alone.
     """
     view = getattr(callback, "cls", None) or getattr(callback, "view_class", None)
     if isinstance(view, type) and issubclass(view, NotAssessedByGuardianMixin):
         return view.guardian_analysis
+    actions = getattr(callback, "actions", None)
+    if isinstance(view, type) and actions:
+        named = {getattr(getattr(view, action, None), "guardian_analysis", None) for action in actions.values()}
+        return named.pop() if len(named) == 1 else None
     return callback.__dict__.get("guardian_analysis") if hasattr(callback, "__dict__") else None
+
+
+def other_analyses(callback: Any) -> Dict[str, str]:
+    """What a view of both kinds marks: {what a request names: the analysis in the marker}. Empty for
+    every other view."""
+    view = getattr(callback, "cls", None) or getattr(callback, "view_class", None)
+    if isinstance(view, type) and issubclass(view, MarksItsOtherAnalysesMixin):
+        return dict(view.guardian_other_analyses)
+    return {}

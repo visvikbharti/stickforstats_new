@@ -1,4 +1,5 @@
 from rest_framework import viewsets, status, permissions
+from core.guardian import scope as guardian_scope
 from rest_framework.response import Response
 
 from django.shortcuts import get_object_or_404
@@ -48,7 +49,9 @@ class IntervalDataViewSet(viewsets.ModelViewSet):
         serializer.save(project=project)
 
 
-class IntervalResultViewSet(viewsets.ModelViewSet):
+class IntervalResultViewSet(guardian_scope.NotAssessedByGuardianMixin, viewsets.ModelViewSet):
+    guardian_analysis = "confidence_interval"
+
     serializer_class = IntervalResultSerializer
     permission_classes = [permissions.IsAuthenticated]
 

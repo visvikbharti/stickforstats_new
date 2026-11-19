@@ -11,6 +11,7 @@ Version: 1.1.0
 
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
+from core.guardian import scope as guardian_scope
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 import numpy as np
@@ -392,6 +393,7 @@ def sign_test(request):
         return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
+@guardian_scope.not_assessed_view("mood_median_test")
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def moods_median_test(request):
@@ -432,6 +434,7 @@ def moods_median_test(request):
         return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
+@guardian_scope.not_assessed_view("jonckheere_terpstra_test")
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def jonckheere_terpstra_test(request):
@@ -478,6 +481,7 @@ def jonckheere_terpstra_test(request):
         return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
+@guardian_scope.not_assessed_view("page_trend_test")
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def pages_trend_test(request):
@@ -523,6 +527,7 @@ def pages_trend_test(request):
         return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
+@guardian_scope.not_assessed_view("nonparametric_post_hoc")
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def nonparametric_post_hoc(request):
@@ -578,6 +583,7 @@ def nonparametric_post_hoc(request):
         return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
+@guardian_scope.not_assessed_view("effect_size")
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def nonparametric_effect_sizes(request):

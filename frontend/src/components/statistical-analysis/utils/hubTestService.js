@@ -72,6 +72,8 @@ export const runNormalityTests = async (data, alpha = 0.05) => {
     isNormal: response.is_normal,
     summary: response.summary,
     descriptives: response.descriptives,
+    // the server's statement that these tests are not assessed by Guardian; the page shows it under their table
+    guardian: response.guardian ?? null,
     tests: (response.tests || []).map((test) => ({
       name: test.name,
       statistic: num(test.statistic),

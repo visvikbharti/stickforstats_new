@@ -10,6 +10,7 @@ Version: 1.0.0
 
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
+from core.guardian import scope as guardian_scope
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 import numpy as np
@@ -119,6 +120,7 @@ def chi_square_independence_test(request):
         return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
+@guardian_scope.not_assessed_view("goodness_of_fit_test")
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def chi_square_goodness_of_fit(request):
@@ -220,6 +222,7 @@ def fishers_exact_test(request):
         return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
+@guardian_scope.not_assessed_view("mcnemar_test")
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def mcnemar_test(request):
@@ -271,6 +274,7 @@ def mcnemar_test(request):
         return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
+@guardian_scope.not_assessed_view("cochran_q_test")
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def cochrans_q_test(request):
@@ -309,6 +313,7 @@ def cochrans_q_test(request):
         return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
+@guardian_scope.not_assessed_view("g_test")
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def g_test(request):
@@ -349,6 +354,7 @@ def g_test(request):
         return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
+@guardian_scope.not_assessed_view("binomial_test")
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def binomial_test(request):
@@ -393,6 +399,7 @@ def binomial_test(request):
         return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
+@guardian_scope.not_assessed_view("multinomial_test")
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def multinomial_test(request):
@@ -441,6 +448,7 @@ def multinomial_test(request):
         return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
+@guardian_scope.not_assessed_view("effect_size")
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def categorical_effect_sizes(request):

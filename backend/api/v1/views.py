@@ -590,7 +590,7 @@ class ValidationDashboardView(APIView):
         return Response(info, status=status.HTTP_200_OK)
 
 
-class HighPrecisionANOVAView(APIView):
+class HighPrecisionANOVAView(guardian_scope.MarksItsOtherAnalysesMixin, APIView):
     """
     High-precision ANOVA implementation with comprehensive features.
 
@@ -609,6 +609,18 @@ class HighPrecisionANOVAView(APIView):
     # there as everywhere: a request to the repeated-measures route without a type got a one-way
     # ANOVA of independent groups.
     route_anova_type = None
+
+    # A one-way and a repeated-measures ANOVA are procedures of the Guardian registry. A two-way
+    # design and a MANOVA are not, and an answer to a request for one of them says so.
+    guardian_other_analyses = {"two_way": "two_way_anova", "manova": "manova"}
+
+    def guardian_named(self, request):
+        """The design a request asks for, read as the serializer reads it. (A route that is named
+        after one design has refused, in `initial`, a body that names another or none.)"""
+        named = request.data.get("anova_type", "one_way") if hasattr(request.data, "get") else None
+        if isinstance(named, str):
+            named = ANOVARequestSerializer.ANOVA_TYPE_ALIASES.get(named.lower(), named.lower())
+        return named
 
     def initial(self, request, *args, **kwargs):
         """The refusal stands here, before the handler: the handler's answers are cached by the

@@ -206,6 +206,41 @@ version 1.2.0, and what is not finished.
   the computation of the server.
 - **Until it is fixed:** use the Repeated Measures design of `/modules/anova`.
 
+## The routes of the tests
+
+The tests of this section are Guardian procedures.
+
+### Routes that compute a procedure of the registry and do not ask Guardian themselves
+
+- **Where:** 19 routes:
+  `POST /api/v1/anova/repeated-measures/`,
+  `POST /api/v1/categorical/chi-square/independence/`,
+  `POST /api/v1/categorical/fishers/`,
+  `POST /api/v1/nonparametric/friedman/`,
+  `POST /api/v1/nonparametric/kruskal-wallis/`,
+  `POST /api/v1/nonparametric/mann-whitney/`,
+  `POST /api/v1/nonparametric/sign/`,
+  `POST /api/v1/nonparametric/wilcoxon/`,
+  `POST /api/v1/regression/`,
+  `POST /api/v1/regression/lasso/`,
+  `POST /api/v1/regression/linear/`,
+  `POST /api/v1/regression/logistic/`,
+  `POST /api/v1/regression/multiple/`,
+  `POST /api/v1/regression/polynomial/`,
+  `POST /api/v1/regression/ridge/`,
+  `POST /api/v1/stats/anova/`,
+  `POST /api/v1/stats/correlation/`,
+  `POST /api/v1/stats/regression/`,
+  `POST /api/v1/stats/ttest/`.
+- **What happens:** each computes one of Guardian's procedures (the list is in the next section)
+  and returns the result without putting the request to Guardian. Nothing in the answer says
+  whether an assumption was checked. A page of the site that shows a Guardian panel beside such a
+  result gets the panel from a request of its own to `POST /api/guardian/check/`. The route of the
+  ANOVA and the routes of the regressions also compute analyses that are not Guardian procedures;
+  the answers of those say "not assessed by Guardian" (next section).
+- **What to do:** send the same data and the name of the test to `POST /api/guardian/check/`, and
+  read its answer beside the result.
+
 ## What Guardian assesses, and what it does not
 
 Guardian has rules for 18 procedures (`backend/core/guardian/procedures.py`):
@@ -231,24 +266,61 @@ Guardian has rules for 18 procedures (`backend/core/guardian/procedures.py`):
 
 **No analysis named in the sections below is one of them. Each entry below is marked "not assessed by
 Guardian": no assumption behind the result is checked by Guardian, and no Guardian score, badge or
-verdict applies to it.** This holds for mixed models and the intraclass correlation, Bayesian
-tests, causal inference, survival analysis, meta-analysis, the handling of missing data, the
-interval calculators and quality control.
+verdict applies to it.**
 
-The routes of the Bayesian tests, the p-curve, the mixed models and the intraclass correlation,
-causal inference, survival analysis, meta-analysis, missing data, the normality tests on request
-and the interval calculators say so in every result they return:
+**What counts as an analysis:** a result that a reader could report in a paper, as a finding or as
+a planning number, and that rests on assumptions about data. Every route that answers with an
+analysis that is not one of the procedures above says so in every result it returns:
 
 ```json
 "guardian": {"assessed": false, "status": "not assessed by Guardian"}
 ```
 
-An answer that is an error carries no such statement. The routes of quality control return no
-Guardian field and do not carry the statement.
+An answer that is an error carries no such statement.
+
+The statement stands on the answers of mixed models and the intraclass correlation, Bayesian
+tests, the p-curve, causal inference, survival analysis, meta-analysis, the handling of missing
+data, the normality tests on request, the interval calculators, power and sample-size
+calculations, corrections for multiple testing, factor analysis, principal components, the fit of
+a distribution, process capability, analysis of covariance, and four routes of quality control
+(a control chart, process capability, a measurement-system analysis, an acceptance-sampling plan).
+It stands on the tests on ranks and on categories that are not among the procedures above: the
+binomial, multinomial, goodness-of-fit, G, McNemar and Cochran's Q tests; Mood's median test, the
+Jonckheere-Terpstra and Page trend tests, the post-hoc comparisons on ranks; and the
+effect sizes of both families.
+
+It does not stand on a probability read from a distribution, a random sample, a simulation,
+descriptive statistics or a recommendation in words. None of these is an analysis in the sense
+above.
+
+Two views compute both kinds, by what the request names. `POST /api/v1/stats/anova/` answers a
+two-way design and a MANOVA with the statement, and a one-way or a repeated-measures ANOVA without
+it. `POST /api/v1/regression/`, the routes under it and `POST /api/v1/stats/regression/` answer
+ordinary least squares without it, and a polynomial, logistic, ridge, lasso, robust, quantile or
+stepwise regression with it.
+
+`backend/tests/test_every_route_is_sorted.py` holds every route of the API, sorted into those
+Guardian assesses, those whose answers carry the statement, and those that are not an analysis. A
+route that is in none of the three lists fails that test.
 
 `POST /api/guardian/check/` answers a request that names one of these analyses with the same
 statement and nothing else: no list of checks, no finding and no score. Until version 1.3.0 it
 answered with checks borrowed from the tests on means and, where they found nothing, a full score.
+
+## Tests on categories
+
+### Guardian's check knows the name of the goodness-of-fit test and reads it as a test of independence (not assessed by Guardian)
+
+- **Where:** `POST /api/guardian/check/` with `"test_type": "chi_square_goodness_of_fit"`.
+- **What happens:** the check has rules for the chi-square test of independence and none for a
+  goodness-of-fit test, but it accepts this name and reads it as the test of independence. Sent
+  with a table of two rows, it answers with the checks of that test. Sent with one row of observed
+  counts, which is what a goodness-of-fit test has, it refuses: "A chi-square or Fisher's exact
+  test needs a table of counts, or two columns of category labels of equal length." The route that
+  computes the goodness-of-fit test, `POST /api/v1/categorical/chi-square/goodness/`, says "not
+  assessed by Guardian" in its answers.
+- **What to do:** do not send that name to the check. No assumption of a goodness-of-fit test is
+  assessed by Guardian.
 
 ## Mixed models
 

@@ -18,6 +18,7 @@ Version: 1.0.0
 
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
+from core.guardian import scope as guardian_scope
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 import numpy as np
@@ -75,6 +76,7 @@ def check_factor_availability(request):
         return Response({"success": False, "error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
+@guardian_scope.not_assessed_view("factor_analysis")
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def test_adequacy(request):
@@ -150,6 +152,7 @@ def test_adequacy(request):
         )
 
 
+@guardian_scope.not_assessed_view("factor_analysis")
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def determine_factors(request):
@@ -233,6 +236,7 @@ def determine_factors(request):
         )
 
 
+@guardian_scope.not_assessed_view("factor_analysis")
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def exploratory_factor_analysis(request):
@@ -317,6 +321,7 @@ def exploratory_factor_analysis(request):
         )
 
 
+@guardian_scope.not_assessed_view("factor_analysis")
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def transform_factors(request):

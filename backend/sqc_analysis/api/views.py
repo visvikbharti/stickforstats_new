@@ -31,14 +31,17 @@ logger = logging.getLogger(__name__)
 # ======================= SIMPLIFIED API VIEWS =======================
 
 from rest_framework.views import APIView
+from core.guardian import scope as guardian_scope
 import numpy as np
 import warnings
 
 warnings.filterwarnings("ignore")
 
 
-class QuickControlChartView(APIView):
+class QuickControlChartView(guardian_scope.NotAssessedByGuardianMixin, APIView):
     """Quick control chart analysis without project setup"""
+
+    guardian_analysis = "control_chart"
 
     permission_classes = [AllowAny]  # Public for educational platform
 
@@ -283,8 +286,10 @@ class QuickControlChartView(APIView):
         return status
 
 
-class QuickProcessCapabilityView(APIView):
+class QuickProcessCapabilityView(guardian_scope.NotAssessedByGuardianMixin, APIView):
     """Quick process capability analysis"""
+
+    guardian_analysis = "process_capability"
 
     permission_classes = [AllowAny]  # Public for educational platform
 
@@ -469,8 +474,10 @@ class QuickProcessCapabilityView(APIView):
         return f"Process is {level} with Cpk={cpk:.3f}. {action}."
 
 
-class QuickAcceptanceSamplingView(APIView):
+class QuickAcceptanceSamplingView(guardian_scope.NotAssessedByGuardianMixin, APIView):
     """Quick acceptance sampling plan generation"""
+
+    guardian_analysis = "acceptance_sampling"
 
     permission_classes = [AllowAny]  # Public for educational platform
 
@@ -642,8 +649,10 @@ class QuickAcceptanceSamplingView(APIView):
             return f"Sampling plan generated with n={n}, c={c}"
 
 
-class QuickMSAView(APIView):
+class QuickMSAView(guardian_scope.NotAssessedByGuardianMixin, APIView):
     """Quick measurement system analysis"""
+
+    guardian_analysis = "measurement_system_analysis"
 
     permission_classes = [AllowAny]  # Public for educational platform
 

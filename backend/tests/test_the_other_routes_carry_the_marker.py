@@ -6,8 +6,11 @@ missing-data tests and imputations, normality tests on request and confidence in
 them is assessed by Guardian, and every answer of theirs says so under the key "guardian".
 
 Thirteen of these views write the marker themselves (core.api_views._result_marked_not_assessed).
-The others are given one of the two forms of core.guardian.scope. The first test walks the URL
+The others are given one of the forms of core.guardian.scope. The first test walks the URL
 configuration, so a route added to one of these families without the marker fails it.
+
+These are the families that carried the marker first. tests/test_every_route_is_sorted.py sorts
+every route of the API, these among them, and holds the other routes that carry it.
 """
 import inspect
 import json
@@ -83,11 +86,7 @@ class EveryRouteOfTheseAnalysesIsMarkedTest(SimpleTestCase):
             with self.assertRaisesRegex(ValueError, "is a procedure of the Guardian registry"):
                 scope.not_assessed_view(key)
 
-    def test_no_route_outside_the_families_is_marked(self):
-        outside = [(path, scope.marked_analysis(callback)) for path, callback in every_route()
-                   if not path.startswith(FAMILIES) and scope.marked_analysis(callback)]
-        self.assertEqual(outside, [])
-        # and the routes that compute a procedure of the registry are among them
+    def test_the_routes_that_compute_a_procedure_are_outside_the_families(self):
         paths = {path for path, _ in every_route()}
         for path in ("api/v1/stats/ttest/", "api/v1/stats/anova/", "api/v1/stats/correlation/", "api/v1/nonparametric/mann-whitney/",
                      "api/v1/nonparametric/wilcoxon/", "api/v1/categorical/chi-square/independence/", "api/guardian/check/",

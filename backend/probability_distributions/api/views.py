@@ -1,4 +1,5 @@
 from rest_framework import viewsets, status
+from core.guardian import scope as guardian_scope
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.permissions import AllowAny
@@ -218,6 +219,7 @@ class DistributionUtilityViewSet(viewsets.ViewSet):
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
     @action(detail=False, methods=["post"])
+    @guardian_scope.not_assessed_action("distribution_fit")
     def fit_distribution(self, request):
         """
         Fit a distribution to provided data.
@@ -251,6 +253,7 @@ class DistributionUtilityViewSet(viewsets.ViewSet):
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
     @action(detail=False, methods=["post"])
+    @guardian_scope.not_assessed_action("process_capability")
     def process_capability(self, request):
         """
         Calculate process capability indices.

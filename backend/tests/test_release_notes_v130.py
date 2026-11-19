@@ -6,6 +6,7 @@ that version, which cannot be run from this branch. The figures of the known lim
 KNOWN_ISSUES.md, which tests/test_known_issues_file.py computes.
 """
 import json
+import re
 from pathlib import Path
 
 from django.conf import settings
@@ -160,3 +161,46 @@ class TheRoutesThatAreGoneTest(SimpleTestCase):
         table = table[:table.index("#### ", 5)]
         self.assertEqual(re.findall(r"^\| `([a-z-]+/)` \|", table, re.M), [str(pattern.pattern) for pattern in urls.urlpatterns])
         self.assertIn("were removed in version 1.3.0", " ".join(table.split()))
+
+
+class TheAnswersThatGainedTheStatementTest(SimpleTestCase):
+    """The section 'Answers that say "not assessed by Guardian"' against the list of every route."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        from tests.test_every_route_is_sorted import MARKED, NOT_YET
+
+        cls.marked, cls.not_yet = MARKED, NOT_YET
+        text = (Path(settings.BASE_DIR).parent / "docs/RELEASE_NOTES_v1.3.0.md").read_text(encoding="utf-8")
+        cls.section = text[text.index('## Answers that say "not assessed by Guardian"'):]
+        cls.changes = cls.section[cls.section.index("**What changes for a caller of the API.**"):cls.section.index("Two views compute both kinds")]
+
+    def test_every_route_it_names_as_changed_is_marked(self):
+        named = set(re.findall(r"`POST /(api/[^`]+)`", self.changes))
+        self.assertEqual(len(named), 34)
+        self.assertEqual(sorted(named - set(self.marked)), [])
+        self.assertIn("the seventeen `POST` routes under `/api/v1/power/`", self.changes)
+        self.assertEqual(sum(1 for path in self.marked if path.startswith("api/v1/power/")), 17)
+
+    def test_it_leaves_out_no_family_that_gained_the_statement(self):
+        before = ("api/bayesian/", "api/pcurve/", "api/mixed/", "api/causal/", "api/v1/core/", "api/v1/survival/", "api/v1/meta-analysis/",
+                  "api/v1/missing-data/", "api/v1/stats/normality/", "api/v1/stats/comparison/", "api/v1/confidence-intervals/calculate/")
+        gained = sorted(path for path in self.marked if not path.startswith(before))
+        named = set(re.findall(r"`POST /(api/[^`]+)`", self.section))
+        by_words = ("api/v1/power/", "api/v1/pca-analysis/projects/", "api/v1/pca-analysis/results/", "api/v1/confidence-intervals/results/")
+        left_out = [path for path in gained if path not in named and not path.startswith(by_words)]
+        self.assertEqual(left_out, [])
+        for words in ("the seventeen `POST` routes under `/api/v1/power/`", "the routes of its results and its two actions `run_pca` and `latest_result`",
+                      "the routes under `/api/v1/confidence-intervals/results/`"):
+            self.assertIn(words, self.section)
+
+    def test_the_two_views_of_both_kinds_and_the_line_of_the_normality_tab(self):
+        named = set(re.findall(r"`POST /(api/[^`]+)`", self.section[self.section.index("Two views compute both kinds"):]))
+        self.assertEqual(named - {"api/v1/multivariate/manova/"}, {"api/v1/stats/anova/", "api/v1/regression/", "api/v1/stats/regression/"})
+        self.assertLessEqual(named - {"api/v1/multivariate/manova/"}, self.not_yet)
+        self.assertEqual(self.marked["api/v1/multivariate/manova/"], "manova")
+        tab = (Path(settings.BASE_DIR).parent / "frontend/src/components/Guardian/NotAssessedByGuardian.jsx").read_text(encoding="utf-8")
+        self.assertIn("The tests in this table are {NOT_ASSESSED_BY_GUARDIAN}.", tab)
+        self.assertIn('says "The tests in this table are not assessed by Guardian."', self.section)
+

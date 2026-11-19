@@ -16,6 +16,7 @@ from typing import Dict, Any
 import traceback
 
 from . import procedures
+from . import scope as guardian_scope
 from .guardian_core import (
     GuardianCore,
     GuardianInputError,
@@ -636,12 +637,14 @@ class TransformationApplyView(APIView):
             return Response({"error": f"Transformation failed: {str(e)}"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
-class TransformationValidateView(APIView):
+class TransformationValidateView(guardian_scope.NotAssessedByGuardianMixin, APIView):
     """
     Validate transformation effectiveness
 
     POST /api/guardian/transformation/validate/
     """
+
+    guardian_analysis = "normality_test"
 
     permission_classes = [AllowAny]
 

@@ -21,6 +21,7 @@ from core.missing_data_handler import MissingDataHandler, ImputationMethod
 from .serializers import RegressionRequestSerializer, MissingDataRequestSerializer
 from .parameter_adapter import parameter_adapter
 from .cache_utils import cache_statistical_result
+from core.guardian import scope as guardian_scope
 
 
 # What a request for plots is told. No plotting for regression results exists on the server.
@@ -30,13 +31,23 @@ NO_PLOT_IS_MADE = (
 )
 
 
-class HighPrecisionRegressionView(APIView):
+class HighPrecisionRegressionView(guardian_scope.MarksItsOtherAnalysesMixin, APIView):
     """
     API endpoint for high-precision regression analysis.
     Supports multiple regression types with comprehensive diagnostics.
     """
 
     permission_classes = [AllowAny]
+
+    # Ordinary least squares, with one predictor or with several, is the procedure of the Guardian
+    # registry. Every other kind of regression this view fits is not, and an answer to a request for
+    # one of them says so.
+    guardian_other_analyses = {kind: f"{kind}_regression" for kind in RegressionRequestSerializer.REGRESSION_TYPES
+                               if kind not in ("simple_linear", "multiple_linear")}
+
+    def guardian_named(self, request):
+        """The kind of regression a request asks for, read as the handler reads it."""
+        return parameter_adapter.adapt_parameters("regression", request.data).get("type")
 
     @cache_statistical_result(timeout=3600)  # Cache for 1 hour
     def post(self, request):

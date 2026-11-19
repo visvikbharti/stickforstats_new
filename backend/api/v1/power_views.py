@@ -18,6 +18,7 @@ Version: 1.0.0
 
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
+from core.guardian import scope as guardian_scope
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from django.views.decorators.cache import cache_page
@@ -315,6 +316,7 @@ def canonical_t_test_type(value):
     return canonical
 
 
+@guardian_scope.not_assessed_view("power_analysis")
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def calculate_power_t_test(request):
@@ -365,6 +367,7 @@ def calculate_power_t_test(request):
         return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
+@guardian_scope.not_assessed_view("power_analysis")
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def calculate_sample_size_t_test(request):
@@ -413,6 +416,7 @@ def calculate_sample_size_t_test(request):
         return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
+@guardian_scope.not_assessed_view("power_analysis")
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def calculate_effect_size_t_test(request):
@@ -461,6 +465,7 @@ def calculate_effect_size_t_test(request):
         return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
+@guardian_scope.not_assessed_view("power_analysis")
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def calculate_sample_size_chi_square(request):
@@ -494,6 +499,7 @@ def calculate_sample_size_chi_square(request):
         return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
+@guardian_scope.not_assessed_view("power_analysis")
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def calculate_power_nonparametric(request):
@@ -539,6 +545,7 @@ def calculate_power_nonparametric(request):
         return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
+@guardian_scope.not_assessed_view("power_analysis")
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def calculate_sample_size_nonparametric(request):
@@ -571,6 +578,7 @@ def calculate_sample_size_nonparametric(request):
         return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
+@guardian_scope.not_assessed_view("power_analysis")
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def minimum_detectable_effect(request):
@@ -619,6 +627,7 @@ def minimum_detectable_effect(request):
         return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
+@guardian_scope.not_assessed_view("power_analysis")
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def power_curve(request):
@@ -671,6 +680,7 @@ def power_curve(request):
         return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
+@guardian_scope.not_assessed_view("power_analysis")
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def calculate_sample_size_anova(request):
@@ -718,6 +728,7 @@ def calculate_sample_size_anova(request):
         return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
+@guardian_scope.not_assessed_view("power_analysis")
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def calculate_sample_size_correlation(request):
@@ -759,6 +770,7 @@ def calculate_sample_size_correlation(request):
         return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
+@guardian_scope.not_assessed_view("power_analysis")
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def calculate_power_anova(request):
@@ -805,6 +817,7 @@ def calculate_power_anova(request):
         return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
+@guardian_scope.not_assessed_view("power_analysis")
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def calculate_power_correlation(request):
@@ -851,6 +864,7 @@ def calculate_power_correlation(request):
         return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
+@guardian_scope.not_assessed_view("power_analysis")
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def calculate_power_chi_square(request):
@@ -897,6 +911,7 @@ def calculate_power_chi_square(request):
         return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
+@guardian_scope.not_assessed_view("power_analysis")
 @api_view(["POST"])
 @permission_classes([AllowAny])
 @cache_page(60 * 15)  # Cache for 15 minutes
@@ -952,6 +967,7 @@ def create_power_curves(request):
         return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
+@guardian_scope.not_assessed_view("power_analysis")
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def optimal_allocation(request):
@@ -998,6 +1014,7 @@ def optimal_allocation(request):
         return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
+@guardian_scope.not_assessed_view("power_analysis")
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def sensitivity_analysis(request):
@@ -1063,6 +1080,7 @@ def sensitivity_analysis(request):
         return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
+@guardian_scope.not_assessed_view("power_analysis")
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def comprehensive_power_report(request):

@@ -38,4 +38,28 @@ const NotAssessedByGuardian = ({ analysis, answer, sx }) => {
   );
 };
 
+/**
+ * The line under a table of tests that Guardian does not assess. It shows only when the answer the
+ * table was made from carries the marker. A page may show a Guardian panel for one result (Guardian's
+ * own check of a column) and this line for another (a table of normality tests on request): they are
+ * two results, and each says what holds for it.
+ *
+ * @param {Object} answer - the answer of the server behind the table
+ */
+export const TestsOfThisTableNotAssessed = ({ answer, sx }) => {
+  if (!isNotAssessed(answer)) {
+    return null;
+  }
+  return (
+    <Typography
+      variant="caption"
+      color="text.secondary"
+      sx={{ display: 'block', mt: 1, ...sx }}
+      data-testid="table-not-assessed-by-guardian"
+    >
+      The tests in this table are {NOT_ASSESSED_BY_GUARDIAN}.
+    </Typography>
+  );
+};
+
 export default NotAssessedByGuardian;

@@ -135,8 +135,10 @@ class DataUploadView(APIView):
             )
 
 
-class AssumptionCheckView(APIView):
+class AssumptionCheckView(guardian_scope.NotAssessedByGuardianMixin, APIView):
     """Check statistical assumptions for the data"""
+
+    guardian_analysis = "assumption_tests"
 
     parser_classes = (JSONParser,)
 
@@ -474,8 +476,10 @@ class TestExecutionView(APIView):
         return [df[dependent_var].dropna().values]
 
 
-class MultiplicityCorrectionView(APIView):
+class MultiplicityCorrectionView(guardian_scope.NotAssessedByGuardianMixin, APIView):
     """Apply multiplicity correction to p-values"""
+
+    guardian_analysis = "multiplicity_correction"
 
     # Every statistics endpoint under api/v1/ is explicitly AllowAny; this module sets no
     # permission_classes at all and so inherits the project default of IsAuthenticated, which
@@ -550,8 +554,10 @@ class MultiplicityCorrectionView(APIView):
             )
 
 
-class PowerAnalysisView(APIView):
+class PowerAnalysisView(guardian_scope.NotAssessedByGuardianMixin, APIView):
     """Calculate statistical power or required sample size"""
+
+    guardian_analysis = "power_analysis"
 
     parser_classes = (JSONParser,)
 
@@ -1108,10 +1114,12 @@ class HypothesisFormulatorView(APIView):
             )
 
 
-class SampleSizeJustificationView(APIView):
+class SampleSizeJustificationView(guardian_scope.NotAssessedByGuardianMixin, APIView):
     """
     Create sample size justification.
     """
+
+    guardian_analysis = "power_analysis"
 
     parser_classes = (JSONParser,)
 

@@ -86,3 +86,62 @@ for small samples. Another order of the rows, or of the two groups, changes no b
   `confidence_intervals/api/views.py` and were mounted by no URL configuration. They are removed
   from the code. Nothing changes for a caller: the routes under
   `/api/v1/confidence-intervals/calculate/` are those of `calculation_views.py`, as before.
+
+## Answers that say "not assessed by Guardian"
+
+Guardian has rules for 18 procedures. From this version on, every route that answers with another
+analysis says so in each result it returns:
+
+```json
+"guardian": {"assessed": false, "status": "not assessed by Guardian"}
+```
+
+What counts as an analysis: a result that a reader could report in a paper, as a finding or as a
+planning number, and that rests on assumptions about data.
+
+**What changes for a caller of the API.** The results of the routes below gain the key `guardian`.
+No other field of their answers changes, and an answer that is an error is as it was.
+
+- Power and sample size: `POST /api/power/calculate/`, `POST /api/preregistration/sample-size/`,
+  and the seventeen `POST` routes under `/api/v1/power/`.
+- Corrections for multiple testing: `POST /api/multiplicity/correct/`.
+- Tests of assumptions on request: `POST /api/test-recommender/check-assumptions/` and
+  `POST /api/guardian/transformation/validate/`.
+- Tests on ranks: `POST /api/v1/nonparametric/jonckheere/`, `POST /api/v1/nonparametric/mood/`,
+  `POST /api/v1/nonparametric/page/`, `POST /api/v1/nonparametric/post-hoc/`,
+  `POST /api/v1/nonparametric/effect-sizes/`.
+- Tests on categories: `POST /api/v1/categorical/binomial/`,
+  `POST /api/v1/categorical/chi-square/goodness/`, `POST /api/v1/categorical/cochran-q/`,
+  `POST /api/v1/categorical/g-test/`, `POST /api/v1/categorical/mcnemar/`,
+  `POST /api/v1/categorical/multinomial/`, `POST /api/v1/categorical/effect-sizes/`.
+- Analysis of covariance: `POST /api/v1/stats/ancova/`.
+- Factor analysis: `POST /api/v1/factor/efa/`, `POST /api/v1/factor/adequacy/`,
+  `POST /api/v1/factor/determine/`, `POST /api/v1/factor/transform/`.
+- Quality control: `POST /api/v1/sqc-analysis/quick-control-chart/`,
+  `POST /api/v1/sqc-analysis/quick-capability/`, `POST /api/v1/sqc-analysis/quick-msa/`,
+  `POST /api/v1/sqc-analysis/quick-sampling/`.
+- Principal components: `POST /api/v1/pca-analysis/quick/`, `POST /api/v1/pca-analysis/interactive/`,
+  `POST /api/v1/pca-analysis/comparison/`, `POST /api/v1/pca-analysis/gene-contribution/`, and, for a
+  stored project, the routes of its results and its two actions `run_pca` and `latest_result`.
+- Distributions: `POST /api/v1/probability-distributions/fit/`,
+  `POST /api/v1/probability-distributions/process-capability/`,
+  `POST /api/v1/probability-distributions/utilities/fit_distribution/` and
+  `POST /api/v1/probability-distributions/utilities/process_capability/`.
+- Stored interval results: the routes under `/api/v1/confidence-intervals/results/`.
+
+Two views compute both kinds, by what the request names. `POST /api/v1/stats/anova/` answers a
+two-way design and a MANOVA with the key, and so does `POST /api/v1/multivariate/manova/`. The
+regression routes (`POST /api/v1/regression/`, the routes under it and
+`POST /api/v1/stats/regression/`) answer a polynomial, logistic, ridge, lasso, robust, quantile or
+stepwise regression with it. A one-way or a repeated-measures ANOVA and ordinary least squares are
+Guardian procedures, and their answers carry no such key.
+
+The answers of mixed models, Bayesian tests, the p-curve, causal inference, survival analysis,
+meta-analysis, missing data, the normality tests on request and the interval calculators carried
+the key before; nothing changes for them.
+
+`backend/tests/test_every_route_is_sorted.py` lists every route of the API and how it is sorted.
+
+One page shows the statement where it did not: under its table of normality tests, the Normality
+tab of the analysis hub says "The tests in this table are not assessed by Guardian." The panel
+above the table is Guardian's own check of the column and is unchanged.

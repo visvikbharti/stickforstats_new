@@ -52,6 +52,7 @@ import { calculateDescriptiveStats } from '../utils/statisticalUtils';
 import { runNormalityTests } from '../utils/hubTestService';
 import guardianService from '../../../services/GuardianService';
 import GuardianWarning from '../../Guardian/GuardianWarning';
+import { TestsOfThisTableNotAssessed } from '../../Guardian/NotAssessedByGuardian';
 import { normalityOutcomeAsReport } from './normalityOutcome';
 import { CodeExportPanel } from '../../common';
 import { DebuggerPanel } from '../../statistical-debugger';
@@ -638,6 +639,10 @@ const NormalityTests = ({ data }) => {
                 </TableBody>
               </Table>
             </TableContainer>
+            {/* The panel above is Guardian's own check of the column. The tests of this table are
+                another result, computed on request, and the server says of them that Guardian does
+                not assess them. */}
+            <TestsOfThisTableNotAssessed answer={normality} />
 
             <Box sx={{ mt: 2 }}>
               <Divider sx={{ mb: 2 }} />
