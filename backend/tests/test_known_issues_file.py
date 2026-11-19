@@ -46,7 +46,11 @@ class TheFileAndTheRegistryTest(SimpleTestCase):
             self.assertTrue(entry.endswith(f"({scope.NOT_ASSESSED})"), entry)
         rank_tests, rest = ours.split("\n## Differential expression (the genomics page)\n")
         expression, rest = rest.split("\n## Repeated-measures ANOVA\n")
-        repeated, routes = rest.split("\n## The routes of the tests\n")
+        repeated, rest = rest.split("\n## The question page (`/smart-analysis`)\n")
+        question_page, routes = rest.split("\n## The routes of the tests\n")
+        self.assertEqual(re.findall(r"^### (.+)$", question_page, re.M),
+                         ["The question page runs the first test the data suggest, whatever the question says"])
+        self.assertIn("\nThe tests this page runs are Guardian procedures.", question_page)
         self.assertEqual(re.findall(r"^### (.+)$", routes, re.M),
                          ["Routes that compute a procedure of the registry and do not ask Guardian themselves"])
         self.assertIn("\nThe tests of this section are Guardian procedures.", routes)
@@ -841,4 +845,42 @@ class RepeatedMeasuresTest(TestCase):
         self.assertIn("the tab \"Repeated Measures ANOVA\" under Advanced Statistics in the analysis hub", self.flat)
         hub = (self.SRC / "components/statistical-analysis/advanced-stats/AdvancedStatistics.jsx").read_text(encoding="utf-8")
         self.assertIn("name: 'Repeated Measures ANOVA',", hub)
+
+
+@override_settings(SECURE_SSL_REDIRECT=False, RATE_LIMIT_ENABLED=False)
+class TheQuestionIsNotReadTest(TestCase):
+    """The entry on the question page. It fails on the day the part that reads a question is loaded."""
+
+    GROUP = ["a"] * 12 + ["b"] * 12
+    WEIGHT = [5.1, 4.8, 6.0, 5.5, 4.9, 5.7, 6.2, 5.0, 5.3, 5.8, 4.7, 6.1, 6.9, 7.4, 6.6, 7.8, 7.1, 6.8, 7.5, 7.0, 7.3, 6.7, 7.9, 7.2]
+    HEIGHT = [150 + 2.1 * i + (3 if i % 2 else -3) for i in range(24)]
+    QUESTIONS = ("Is weight different between the two groups?", "Is there a relationship between weight and height?",
+                 "Can height predict weight?", "banana")
+
+    def test_the_part_that_reads_a_question_is_not_loaded(self):
+        from core.services import autonomous_query_handler as handler
+
+        self.assertFalse(handler.QUERY_PARSER_AVAILABLE)
+        source = (Path(settings.BASE_DIR) / "core/services/autonomous_query_handler.py").read_text(encoding="utf-8")
+        self.assertIn("    from ...ai_advisor.services.nlp_enhanced.query_parser import QueryParser\n", source)
+        # the module is there, under its own name
+        importlib.import_module("ai_advisor.services.nlp_enhanced.query_parser")
+
+    def test_four_questions_about_one_file_get_one_test(self):
+        from django.test import Client
+
+        rows = [{"group": g, "weight": w, "height": h} for g, w, h in zip(self.GROUP, self.WEIGHT, self.HEIGHT)]
+        ran = []
+        for question in self.QUESTIONS:
+            answer = Client().post("/api/v1/autonomous/query/", json.dumps({"query": question, "data": rows}),
+                                   content_type="application/json")
+            self.assertEqual(answer.status_code, 200, question)
+            body = answer.json()
+            self.assertIsNone(body["parsed_intent"], question)
+            ran.append(body["cascade_result"]["final_test"])
+        self.assertEqual(ran, ["independent_t"] * 4)
+        text = " ".join(FILE.read_text(encoding="utf-8").split())
+        for question in self.QUESTIONS[1::2]:
+            self.assertIn(f'"{question}"', text)
+        self.assertIn("were each answered with the same t-test of the two groups", text)
 

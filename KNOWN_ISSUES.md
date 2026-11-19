@@ -206,6 +206,26 @@ version 1.2.0, and what is not finished.
   the computation of the server.
 - **Until it is fixed:** use the Repeated Measures design of `/modules/anova`.
 
+## The question page (`/smart-analysis`)
+
+The tests this page runs are Guardian procedures.
+
+### The question page runs the first test the data suggest, whatever the question says
+
+- **Where:** `/smart-analysis` and its route, `POST /api/v1/autonomous/query/`.
+- **What happens:** the question is not read. The part of the server that reads a question has
+  never been loaded: it is imported by a path that does not exist
+  (`backend/core/services/autonomous_query_handler.py`), the failure is caught, and the route goes on
+  without it. The answer is the first test that the profile of the file suggests. For a file with a
+  column of two groups and a column of numbers that is a comparison of the two groups, whatever was
+  asked: four questions about one such file, among them "Is there a relationship between weight and
+  height?" and "banana", were each answered with the same t-test of the two groups. Which test
+  comes first is taken from a normality test of the column: Student's t-test when it passes, the
+  Mann-Whitney test when it does not. The answer of the route names the test it ran
+  (`cascade_result.final_test`).
+- **What to do:** read the name of the test before the result. For another question, use the page
+  of that test.
+
 ## The routes of the tests
 
 The tests of this section are Guardian procedures.
