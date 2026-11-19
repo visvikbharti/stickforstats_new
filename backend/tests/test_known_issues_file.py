@@ -61,6 +61,30 @@ class TheFileAndTheRegistryTest(SimpleTestCase):
         self.assertIn(f'"guardian": {{"assessed": false, "status": "{marker["status"]}"}}', self.text)
         self.assertIs(marker["assessed"], False)
 
+    def test_the_families_whose_routes_carry_the_statement(self):
+        from tests.test_the_other_routes_carry_the_marker import FAMILIES, every_route, of_the_families, writes_the_marker_itself
+
+        self.assertIn("The routes of the Bayesian tests, the p-curve, the mixed models and the intraclass correlation,\n"
+                      "causal inference, survival analysis, meta-analysis, missing data, the normality tests on request\n"
+                      "and the interval calculators say so in every result they return:", self.text)
+        # one family of routes for each analysis the sentence names, and no other
+        named = {"api/bayesian/": "Bayesian tests", "api/pcurve/": "p-curve", "api/mixed/": "mixed models",
+                 "api/v1/core/mixed/": "mixed models", "api/causal/": "causal inference", "api/v1/core/causal/": "causal inference",
+                 "api/v1/survival/": "survival analysis", "api/v1/meta-analysis/": "meta-analysis",
+                 "api/v1/missing-data/": "missing data", "api/v1/stats/normality/": "normality tests on request",
+                 "api/v1/confidence-intervals/calculate/": "interval calculators",
+                 "api/v1/stats/comparison/": None}        # a route that compares nothing yet; not an analysis of its own
+        self.assertEqual(set(named), set(FAMILIES))
+        for words in filter(None, named.values()):
+            self.assertIn(words, self.text)
+        for path, callback in of_the_families():
+            self.assertTrue(scope.marked_analysis(callback) or writes_the_marker_itself(callback), path)
+        # and what it says of quality control
+        self.assertIn("The routes of quality control return no\nGuardian field and do not carry the statement.", self.text)
+        quality_control = [callback for path, callback in every_route() if path.startswith("api/v1/sqc-analysis/")]
+        self.assertGreaterEqual(len(quality_control), 20)
+        self.assertEqual([callback for callback in quality_control if scope.marked_analysis(callback)], [])
+
     @override_settings(SECURE_SSL_REDIRECT=False, RATE_LIMIT_ENABLED=False)
     def test_the_check_answers_such_an_analysis_with_that_statement_and_nothing_else(self):
         from django.test import Client

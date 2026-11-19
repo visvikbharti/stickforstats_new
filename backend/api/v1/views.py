@@ -8,6 +8,7 @@ from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework import status
 from rest_framework.permissions import AllowAny
+from core.guardian import scope as guardian_scope
 from django.views.decorators.cache import cache_page
 from django.utils.decorators import method_decorator
 
@@ -432,7 +433,9 @@ class HighPrecisionTTestView(APIView):
             )
 
 
-class ComparisonView(APIView):
+class ComparisonView(guardian_scope.NotAssessedByGuardianMixin, APIView):
+    guardian_analysis = "precision_comparison"
+
     """
     Compare high-precision vs standard precision calculations.
     Useful for demonstrating the improvement in accuracy.

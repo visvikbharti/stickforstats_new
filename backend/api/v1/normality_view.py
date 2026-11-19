@@ -27,6 +27,7 @@ from rest_framework import status
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from core.guardian import scope as guardian_scope
 from scipy import stats
 from core.guardian.router import _flat
 from core.utils.normality_statistic import SHAPIRO_WILK_LARGEST_N, anderson_darling, p_clause, shapiro_wilk
@@ -38,7 +39,9 @@ logger = logging.getLogger(__name__)
 SHAPIRO_MAX_N = SHAPIRO_WILK_LARGEST_N
 
 
-class NormalityTestView(APIView):
+class NormalityTestView(guardian_scope.NotAssessedByGuardianMixin, APIView):
+    guardian_analysis = "normality_test"
+
     """POST /api/v1/stats/normality/
 
     Body: {"data": [...], "alpha": 0.05}

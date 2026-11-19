@@ -11,6 +11,7 @@ from rest_framework import viewsets, status
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.permissions import AllowAny
+from core.guardian import scope as guardian_scope
 import numpy as np
 
 from ..services.calculation_engine import ConfidenceIntervalCalculator
@@ -20,7 +21,9 @@ from ..services.logging_service import logging_service
 from core.utils.request_flags import read_optional_boolean
 
 
-class ConfidenceIntervalCalculationViewSet(viewsets.ViewSet):
+class ConfidenceIntervalCalculationViewSet(guardian_scope.NotAssessedByGuardianMixin, viewsets.ViewSet):
+    guardian_analysis = "confidence_interval"
+
     """
     Direct calculation endpoints for confidence intervals.
     These are the endpoints researchers actually need.

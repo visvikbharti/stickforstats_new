@@ -11,6 +11,7 @@ Version: 1.0.0
 
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
+from core.guardian import scope as guardian_scope
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 import numpy as np
@@ -100,6 +101,7 @@ def random_slopes_for(random_effects, grouping_var, columns):
 # ── ICC ─────────────────────────────────────────────────────────────────
 
 
+@guardian_scope.not_assessed_view("intraclass_correlation")
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def calculate_icc_view(request):
@@ -149,6 +151,7 @@ def calculate_icc_view(request):
 # ── Linear Mixed Model ──────────────────────────────────────────────────
 
 
+@guardian_scope.not_assessed_view("mixed_model")
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def fit_lmm(request):
@@ -203,6 +206,7 @@ def fit_lmm(request):
 # ── Random Effects ───────────────────────────────────────────────────────
 
 
+@guardian_scope.not_assessed_view("mixed_model")
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def random_effects_view(request):
@@ -256,6 +260,7 @@ def random_effects_view(request):
 # ── Model Comparison ────────────────────────────────────────────────────
 
 
+@guardian_scope.not_assessed_view("mixed_model")
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def compare_models_view(request):
@@ -322,6 +327,7 @@ def compare_models_view(request):
 # ── Diagnostics ─────────────────────────────────────────────────────────
 
 
+@guardian_scope.not_assessed_view("mixed_model")
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def lmm_diagnostics(request):

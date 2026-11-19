@@ -861,7 +861,9 @@ class BayesianCorrelationView(APIView):
             )
 
 
-class BayesFactorInterpretView(APIView):
+class BayesFactorInterpretView(guardian_scope.NotAssessedByGuardianMixin, APIView):
+    guardian_analysis = "bayes_factor"
+
     """
     Interpret a Bayes Factor value using Jeffreys' scale.
 
@@ -901,7 +903,9 @@ class BayesFactorInterpretView(APIView):
             return Response({"error": f"Interpretation failed: {str(e)}"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
-class PriorScalesView(APIView):
+class PriorScalesView(guardian_scope.NotAssessedByGuardianMixin, APIView):
+    guardian_analysis = "bayes_factor"
+
     """
     Get available prior scales and their descriptions.
 
@@ -1153,7 +1157,9 @@ class SampleSizeJustificationView(APIView):
 # ===============================
 
 
-class PCurveAnalysisView(APIView):
+class PCurveAnalysisView(guardian_scope.NotAssessedByGuardianMixin, APIView):
+    guardian_analysis = "p_curve"
+
     """
     Perform p-curve analysis on a set of studies.
 
@@ -1217,7 +1223,9 @@ class PCurveAnalysisView(APIView):
             )
 
 
-class PCurveParseView(APIView):
+class PCurveParseView(guardian_scope.NotAssessedByGuardianMixin, APIView):
+    guardian_analysis = "p_curve"
+
     """
     Parse a test statistic string and convert to p-value.
 
@@ -1252,7 +1260,9 @@ class PCurveParseView(APIView):
             return Response({"error": f"Parsing failed: {str(e)}"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
-class PCurveVisualizationView(APIView):
+class PCurveVisualizationView(guardian_scope.NotAssessedByGuardianMixin, APIView):
+    guardian_analysis = "p_curve"
+
     """
     Get visualization data for p-curve analysis.
     """
@@ -1649,7 +1659,9 @@ class LMMRandomEffectsView(APIView):
 # Statistical views (Propensity, Matching, Effects, Mediation, DiD) DO require it.
 
 
-class DAGCreateView(APIView):
+class DAGCreateView(guardian_scope.NotAssessedByGuardianMixin, APIView):
+    guardian_analysis = "causal_dag"
+
     """Create and analyze a causal DAG."""
 
     parser_classes = [JSONParser]
@@ -1705,7 +1717,9 @@ class DAGCreateView(APIView):
             return Response({"error": f"DAG creation failed: {str(e)}"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
-class DAGAnalyzeView(APIView):
+class DAGAnalyzeView(guardian_scope.NotAssessedByGuardianMixin, APIView):
+    guardian_analysis = "causal_dag"
+
     """Analyze a DAG for d-separation and adjustment sets."""
 
     parser_classes = [JSONParser]
@@ -1759,7 +1773,9 @@ class DAGAnalyzeView(APIView):
             return Response({"error": f"DAG analysis failed: {str(e)}"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
-class AdjustmentSetView(APIView):
+class AdjustmentSetView(guardian_scope.NotAssessedByGuardianMixin, APIView):
+    guardian_analysis = "causal_dag"
+
     """Calculate adjustment sets for causal effect identification."""
 
     parser_classes = [JSONParser]
@@ -2028,7 +2044,9 @@ class TreatmentEffectView(APIView):
             )
 
 
-class SensitivityAnalysisView(APIView):
+class SensitivityAnalysisView(guardian_scope.NotAssessedByGuardianMixin, APIView):
+    guardian_analysis = "treatment_effect"
+
     """Perform sensitivity analysis for unmeasured confounding."""
 
     parser_classes = [JSONParser]
@@ -2150,7 +2168,9 @@ class MediationBaronKennyView(APIView):
             )
 
 
-class CausalMediationView(APIView):
+class CausalMediationView(guardian_scope.NotAssessedByGuardianMixin, APIView):
+    guardian_analysis = "mediation"
+
     """Perform causal mediation analysis (Imai et al.)."""
 
     parser_classes = [JSONParser]
@@ -2206,7 +2226,9 @@ class CausalMediationView(APIView):
             )
 
 
-class MediationSensitivityView(APIView):
+class MediationSensitivityView(guardian_scope.NotAssessedByGuardianMixin, APIView):
+    guardian_analysis = "mediation"
+
     """Perform sensitivity analysis for mediation."""
 
     parser_classes = [JSONParser]
@@ -2259,7 +2281,9 @@ class MediationSensitivityView(APIView):
             )
 
 
-class MultipleMediatorsView(APIView):
+class MultipleMediatorsView(guardian_scope.NotAssessedByGuardianMixin, APIView):
+    guardian_analysis = "mediation"
+
     """Analyze multiple mediators."""
 
     parser_classes = [JSONParser]
@@ -2377,7 +2401,9 @@ class DiDView(APIView):
             return Response({"error": f"DiD analysis failed: {str(e)}"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
-class EventStudyView(APIView):
+class EventStudyView(guardian_scope.NotAssessedByGuardianMixin, APIView):
+    guardian_analysis = "difference_in_differences"
+
     """Perform event study analysis."""
 
     parser_classes = [JSONParser]
@@ -2435,7 +2461,9 @@ class EventStudyView(APIView):
             return Response({"error": f"Event study failed: {str(e)}"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
-class ParallelTrendsTestView(APIView):
+class ParallelTrendsTestView(guardian_scope.NotAssessedByGuardianMixin, APIView):
+    guardian_analysis = "difference_in_differences"
+
     """Test parallel trends assumption."""
 
     parser_classes = [JSONParser]
@@ -2482,7 +2510,9 @@ class ParallelTrendsTestView(APIView):
             )
 
 
-class StaggeredDiDView(APIView):
+class StaggeredDiDView(guardian_scope.NotAssessedByGuardianMixin, APIView):
+    guardian_analysis = "difference_in_differences"
+
     """Perform staggered DiD (Callaway & Sant'Anna approach)."""
 
     parser_classes = [JSONParser]

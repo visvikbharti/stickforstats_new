@@ -104,18 +104,20 @@ verdict applies to it.** This holds for mixed models and the intraclass correlat
 tests, causal inference, survival analysis, meta-analysis, the handling of missing data, the
 interval calculators and quality control.
 
-The routes under `/api/bayesian/`, `/api/mixed/` and `/api/causal/` say so in every answer:
+The routes of the Bayesian tests, the p-curve, the mixed models and the intraclass correlation,
+causal inference, survival analysis, meta-analysis, missing data, the normality tests on request
+and the interval calculators say so in every result they return:
 
 ```json
 "guardian": {"assessed": false, "status": "not assessed by Guardian"}
 ```
 
+An answer that is an error carries no such statement. The routes of quality control return no
+Guardian field and do not carry the statement.
+
 `POST /api/guardian/check/` answers a request that names one of these analyses with the same
 statement and nothing else: no list of checks, no finding and no score. Until version 1.3.0 it
 answered with checks borrowed from the tests on means and, where they found nothing, a full score.
-
-The routes under `/api/v1/` named below return no Guardian field. They do not carry that statement
-yet.
 
 ## Mixed models
 
