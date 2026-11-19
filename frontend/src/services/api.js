@@ -515,40 +515,6 @@ const ApiService = {
       apiClient.post('/v1/validation/validate/', data),
   },
 
-  // Test Recommender endpoints (updated)
-  testRecommender: {
-    uploadData: (file, onProgress) =>
-      uploadFile('/test-recommender/upload-data/', file, onProgress),
-
-    checkAssumptions: (dataId, testType, variables, alpha = 0.05) =>
-      apiClient.post('/test-recommender/check-assumptions/', {
-        data_id: dataId,
-        test_type: testType,
-        variables,
-        alpha
-      }),
-
-    recommendTest: (dataId, dependentVar, independentVars, hypothesisType, isPaired = false, alpha = 0.05) =>
-      apiClient.post('/test-recommender/recommend/', {
-        data_id: dataId,
-        dependent_var: dependentVar,
-        independent_vars: independentVars,
-        hypothesis_type: hypothesisType,
-        is_paired: isPaired,
-        alpha
-      }),
-
-    runTest: (dataId, testType, dependentVar, independentVars, parameters = {}, options = {}) =>
-      apiClient.post('/test-recommender/run-test/', {
-        data_id: dataId,
-        test_type: testType,
-        dependent_var: dependentVar,
-        independent_vars: independentVars,
-        parameters,
-        options
-      }).then(processHighPrecisionResponse),
-  },
-
   // Multiplicity Correction endpoints
   multiplicity: {
     correct: (pValues, method = 'holm', alpha = 0.05, hypothesisNames = null) =>

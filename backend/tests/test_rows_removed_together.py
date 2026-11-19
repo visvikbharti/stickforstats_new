@@ -361,18 +361,6 @@ class ThePairedDesignInTheGuardianCheckTest(APITestCase):
         self.assertEqual(response.json()["error"], "group 1 has 1 usable observation(s); at least 2 are required")
 
 
-class TheTestRecommenderPreparesPairsTest(SimpleTestCase):
-    def test_a_paired_request_is_prepared_from_complete_rows(self):
-        from core.api_views import TestExecutionView
-
-        df = forty_rows()
-        for test_type in ("paired", "Paired T-Test", "wilcoxon signed-rank"):
-            with self.subTest(test_type=test_type):
-                first, second = TestExecutionView()._prepare_guardian_data(df, test_type, "dose", ["response"])
-                self.assertEqual(set(zip(first, second)), rows_of(df, "dose", "response"))
-                self.assertEqual((len(first), len(second)), (38, 38))
-
-
 @override_settings(RATE_LIMIT_ENABLED=False)
 class AnEmptyEntryInATextColumnTest(APITestCase):
     """A column may be sent as comma-separated text, and an empty entry in it ("5.1,,4.9") is skipped. Where the

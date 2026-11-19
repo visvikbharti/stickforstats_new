@@ -57,7 +57,6 @@ ASKS_GUARDIAN = {
     'api/guardian/export/json/',
     'api/guardian/export/pdf/',
     'api/guardian/validate/normality/',
-    'api/test-recommender/run-test/',
     'api/v1/autonomous/cascade/',
     'api/v1/autonomous/query/',
     'api/v1/genomics/differential-expression/',
@@ -120,7 +119,6 @@ MARKED = {
     'api/pcurve/visualize/': 'p_curve',
     'api/power/calculate/': 'power_analysis',
     'api/preregistration/sample-size/': 'power_analysis',
-    'api/test-recommender/check-assumptions/': 'assumption_tests',
     'api/v1/categorical/binomial/': 'binomial_test',
     'api/v1/categorical/chi-square/goodness/': 'goodness_of_fit_test',
     'api/v1/categorical/cochran-q/': 'cochran_q_test',
@@ -310,7 +308,6 @@ NOT_AN_ANALYSIS = {
         'api/guardian/requirements/',
         'api/guardian/requirements/<str:test_type>/',
         'api/guardian/transformation/suggest/',
-        'api/test-recommender/recommend/',
         'api/v1/ai-advisor/analysis-plan/',
         'api/v1/ai-advisor/apa-report/',
         'api/v1/ai-advisor/assumption-guidance/',
@@ -485,8 +482,8 @@ class EveryRouteIsSortedTest(SimpleTestCase):
         files = [path for path in routes if path.startswith("media/")]
         self.assertLessEqual(len(files), 1)
         self.assertEqual((len(every_route()) - len(files), len(routes) - len(files), len(ASKS_GUARDIAN), len(NOT_YET), len(MARKED),
-                          len(NOT_ANALYSES), len(admin)), (511, 456, 13, 19, 140, 177, 107))
-        self.assertEqual(len(ASSESSED) + len(MARKED) + len(NOT_ANALYSES) + len(admin), 456)
+                          len(NOT_ANALYSES), len(admin)), (508, 453, 12, 19, 139, 176, 107))
+        self.assertEqual(len(ASSESSED) + len(MARKED) + len(NOT_ANALYSES) + len(admin), 453)
 
     def test_the_marked_routes_carry_the_marker_and_no_other_route_does(self):
         for path, callback in every_route():

@@ -1,9 +1,12 @@
-"""No part of the platform recommends a test from a test of the data.
+"""The two modules that recommended a test from a test of the data are gone.
 
 Version 1.2.0 had a module that took a set of values, ran a normality test on them and recommended a
 t-test or its rank counterpart by the outcome (core/automatic_test_selector.py, served at
 /api/v1/stats/recommend/). No page called the route; the profiler of an upload ran the module and
 returned what it said under "recommendations". The module, its route and that call are gone.
+
+A second module (core/test_recommender.py) ranked tests for an uploaded table by normality and variance tests of its
+columns. Three routes under /api/test-recommender/ served it, and no page called them. They are gone with it.
 """
 import importlib
 import re
@@ -49,6 +52,68 @@ class TheFirstRecommenderIsGoneTest(SimpleTestCase):
         self.assertIn("keeps the key `recommendations`, which that module filled: it is an empty list now", notes)
         self.assertIn('With `"auto_select": true` among its options it used to run normality tests and an outlier rule', notes)
         self.assertIn('Such a request is answered 400 now: "This route does not choose a correlation method from the data."', notes)
+
+
+class TheSecondRecommenderIsGoneTest(SimpleTestCase):
+    """core/test_recommender.py ranked tests for an uploaded table by normality and variance tests of its columns.
+    It was served by three routes under /api/test-recommender/, which no page called."""
+
+    GONE = ("check-assumptions", "recommend", "run-test")
+
+    def test_its_three_routes_do_not_exist_and_the_upload_is_as_it_was(self):
+        for name in self.GONE:
+            with self.assertRaises(Resolver404, msg=name):
+                resolve(f"/api/test-recommender/{name}/")
+        self.assertEqual(resolve("/api/test-recommender/upload-data/").func.view_class.__name__, "DataUploadView")
+
+    def test_its_modules_do_not_exist_and_nothing_imports_them(self):
+        for module in ("core.test_recommender", "core.test_recommender_scenarios", "core.services.profiling_service",
+                       "core.api.views", "core.api.serializers", "core.api.urls"):
+            self.assertFalse((BACKEND / (module.replace(".", "/") + ".py")).exists(), module)
+            with self.assertRaises(ImportError, msg=module):
+                importlib.import_module(module)
+        importing = [str(path.relative_to(BACKEND)) for path in sources(BACKEND, "*.py")
+                     if re.search(r"^\s*(from|import)\s+[\w.]*(test_recommender|profiling_service)\b|TestRecommendationEngine",
+                                  path.read_text(encoding="utf-8", errors="replace"), re.M)]
+        self.assertEqual(importing, [])
+
+    def test_its_views_and_serializers_are_gone(self):
+        from core import api_views, serializers
+
+        for name in ("AssumptionCheckView", "TestRecommendationView", "TestExecutionView"):
+            self.assertFalse(hasattr(api_views, name), name)
+        for name in ("AssumptionCheckRequestSerializer", "TestRecommendationRequestSerializer", "TestExecutionRequestSerializer",
+                     "AssumptionResultSerializer", "RecommendedTestSerializer", "TestResultSerializer"):
+            self.assertFalse(hasattr(serializers, name), name)
+        self.assertTrue(hasattr(api_views, "DataUploadView"))
+
+    def test_no_file_of_the_client_names_it(self):
+        client = ROOT / "frontend/src"
+        self.assertFalse((client / "components/TestRecommender").exists())
+        self.assertFalse((client / "store/slices/testRecommenderSlice.js").exists())
+        naming = [str(path.relative_to(client)) for pattern in ("*.js", "*.jsx") for path in sources(client, pattern)
+                  if re.search(r"test-recommender/(check-assumptions|recommend|run-test)|testRecommender|TestRecommenderWorkbench",
+                               path.read_text(encoding="utf-8", errors="replace"))]
+        self.assertEqual(naming, [])
+
+    def test_the_seeds_of_the_reproducibility_bundle_keep_their_places(self):
+        # The name of the module is the label of a seed. Taking it out of the list would give every module after
+        # it another seed for the same master seed.
+        from core.reproducibility.seed_manager import SeedManager
+
+        source = (BACKEND / "core/reproducibility/seed_manager.py").read_text(encoding="utf-8")
+        self.assertRegex(source, r'"sklearn",\n(\s+"torch",[^\n]*\n\s+"tensorflow",[^\n]*\n\s+#[^\n]*\n)?\s+"test_recommender",\n\s+"power_analysis",')
+        self.assertTrue(callable(SeedManager))
+        bundle = (BACKEND / "core/reproducibility/bundle.py").read_text(encoding="utf-8")
+        self.assertRegex(bundle, r'"sklearn",\n\s+"test_recommender",\n\s+"power_analysis",')
+
+    def test_the_release_notes_say_so(self):
+        notes = " ".join((ROOT / "docs/RELEASE_NOTES_v1.3.0.md").read_text(encoding="utf-8").split())
+        for name in self.GONE:
+            self.assertIn(f"`POST /api/test-recommender/{name}/`", notes)
+        self.assertIn("The three routes are removed, with the module behind them.", notes)
+        self.assertIn("`POST /api/test-recommender/upload-data/`, is unchanged.", notes)
+        self.assertNotIn("Tests of assumptions on request", notes)
 
 
 @override_settings(SECURE_SSL_REDIRECT=False)

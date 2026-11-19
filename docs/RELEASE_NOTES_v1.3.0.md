@@ -96,6 +96,13 @@ for small samples. Another order of the rows, or of the two groups, changes no b
   `"auto_select": true` among its options it used to run normality tests and an outlier rule on the
   two columns and to choose one of the three. Such a request is answered 400 now: "This route does
   not choose a correlation method from the data." No page of the site sent the option.
+- **The second recommender of a test.** `POST /api/test-recommender/recommend/` ranked tests for an
+  uploaded table by normality and variance tests of its columns,
+  `POST /api/test-recommender/check-assumptions/` ran such tests on request, and
+  `POST /api/test-recommender/run-test/` ran the test that was chosen. The three routes are removed,
+  with the module behind them. No page of the site called them: the components written for them
+  were mounted by no page, and they are removed too, with their part of the client's store. The
+  route that uploads a table for them, `POST /api/test-recommender/upload-data/`, is unchanged.
 
 ## The tests that the profile of an upload suggests
 
@@ -137,7 +144,7 @@ No other field of their answers changes, and an answer that is an error is as it
 - Power and sample size: `POST /api/power/calculate/`, `POST /api/preregistration/sample-size/`,
   and the seventeen `POST` routes under `/api/v1/power/`.
 - Corrections for multiple testing: `POST /api/multiplicity/correct/`.
-- Tests of assumptions on request: `POST /api/test-recommender/check-assumptions/` and
+- Tests of normality before and after a transformation:
   `POST /api/guardian/transformation/validate/`.
 - Tests on ranks: `POST /api/v1/nonparametric/jonckheere/`, `POST /api/v1/nonparametric/mood/`,
   `POST /api/v1/nonparametric/page/`, `POST /api/v1/nonparametric/post-hoc/`,
