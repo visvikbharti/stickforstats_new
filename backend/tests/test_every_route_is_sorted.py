@@ -521,8 +521,17 @@ class EveryRouteIsSortedTest(SimpleTestCase):
             self.assertIn(name, procedures.REGISTRY)
         for analysis in list(anova.values()) + list(regression.values()):
             self.assertFalse(scope.is_procedure(analysis), analysis)
-            with self.assertRaisesRegex(ValueError, "the marker needs the name of the analysis"):
-                scope.not_assessed_view("")
+
+    def test_a_view_of_both_kinds_cannot_name_a_procedure_as_its_other_kind(self):
+        for key in procedures.REGISTRY:
+            with self.assertRaisesRegex(ValueError, "is a procedure of the Guardian registry"):
+                type("View", (scope.MarksItsOtherAnalysesMixin,), {"guardian_other_analyses": {"named": key}})
+        with self.assertRaisesRegex(ValueError, "the marker needs the name of the analysis"):
+            type("View", (scope.MarksItsOtherAnalysesMixin,), {"guardian_other_analyses": {"named": ""}})
+        # a class that names analyses outside the registry is made, and says what a request names
+        view = type("View", (scope.MarksItsOtherAnalysesMixin,), {"guardian_other_analyses": {"named": "two_way_anova"}})
+        with self.assertRaises(NotImplementedError):
+            view().guardian_named(None)
 
     def test_known_issues_names_every_route_that_does_not_ask_guardian_itself_yet(self):
         # the condition under which version 1.3.0 may be tagged while NOT_YET holds a route
