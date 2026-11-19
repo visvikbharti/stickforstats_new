@@ -164,6 +164,48 @@ say where its results differ from version 1.2.0, and what the analysis does not 
 - **Until it is fixed:** for a matrix with missing values, do not read the counts as the grades
   that single tests of its genes would get.
 
+## Repeated-measures ANOVA
+
+This test is a Guardian procedure. The entries of this section say where its result differs from
+version 1.2.0, and what is not finished.
+
+### The p-value is the corrected one in every case: results differ from version 1.2.0
+
+- **Where:** `POST /api/v1/stats/anova/` and `POST /api/v1/anova/repeated-measures/` with
+  `anova_type` "repeated_measures", and the Repeated Measures design of the page `/modules/anova`.
+- **What changed:** version 1.2.0 ran Mauchly's test of sphericity and let it choose the p-value:
+  `recommended_p_value` was the uncorrected p-value when the test passed and the
+  Greenhouse-Geisser corrected one when it did not, and `p_value` was the uncorrected one in
+  every case. No test of sphericity is made now. `p_value` is the Greenhouse-Geisser corrected
+  p-value in every case, `p_value_method` says so, and the uncorrected one is
+  `p_value_without_correction`.
+  - Three conditions on eight subjects (12.1, 9.4, 14.2, 11.0, 13.3, 10.2, 12.8, 9.9; then 13.0,
+    10.1, 14.9, 11.8, 14.4, 10.9, 13.1, 10.8; then 19.5, 9.0, 22.4, 11.2, 25.1, 10.4, 16.0, 8.1):
+    the code of version 1.2.0, with pingouin 0.5.5, returns `p_value` 0.0555 and
+    `recommended_p_value` 0.1002. For the same values multiplied by 0.01 it returns
+    `recommended_p_value` 0.0555, because its test of sphericity passes in that unit. Now
+    `p_value` is 0.1002 in every unit.
+  - Gone from the answer: `sphericity`, `recommended_p_value` and `recommended_p_basis`. The key
+    `partial_eta_squared` held the generalized eta-squared, and is called
+    `generalized_eta_squared` now.
+  - An `anova_type` that the route does not know is answered 400. Version 1.2.0 answered it with
+    a one-way ANOVA of independent groups. `POST /api/v1/anova/repeated-measures/` and
+    `POST /api/v1/multivariate/manova/` compute the design they are named after and answer 400 to
+    a request that names another design or none; without a type they computed a one-way ANOVA.
+- **What to do:** compute again any repeated-measures result of version 1.2.0. A script that read
+  `p_value` read the uncorrected p-value; one that read `recommended_p_value` reads `p_value` now.
+
+### The Repeated Measures tab of the analysis hub computes in the browser
+
+- **Where:** the tab "Repeated Measures ANOVA" under Advanced Statistics in the analysis hub.
+- **What happens:** the tab sends the server a request that the server answers 400, so every
+  result on it is the tab's own calculation in the browser, and the tab says so above the result
+  ("Computed in your browser, not on the server"). With the setting "Auto (if needed)", which is
+  the default, that calculation applies the Greenhouse-Geisser correction when a quantity it
+  computes as Mauchly's W is below 0.75, and no correction otherwise: a rule of its own, and not
+  the computation of the server.
+- **Until it is fixed:** use the Repeated Measures design of `/modules/anova`.
+
 ## What Guardian assesses, and what it does not
 
 Guardian has rules for 18 procedures (`backend/core/guardian/procedures.py`):

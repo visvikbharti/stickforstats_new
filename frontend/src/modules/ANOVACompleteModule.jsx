@@ -83,7 +83,7 @@ const DESIGNS = {
     anovaType: 'repeated_measures',
     guardianDesign: 'repeated_measures',
     description:
-      'One factor measured on the SAME subjects under every condition. Adds Mauchly’s test of sphericity and the Greenhouse-Geisser correction.',
+      'One factor measured on the SAME subjects under every condition. The p-value is Greenhouse-Geisser corrected in every case.',
   },
   two_way: {
     label: 'Two-Way',
@@ -186,87 +186,72 @@ const TwoWayResults = ({ results, names }) => {
   );
 };
 
-// Repeated measures adds Mauchly's test of sphericity and the Greenhouse-Geisser
-// correction. Reporting the uncorrected F when sphericity is violated inflates the Type I
-// error rate, so the recommended p-value is shown first and the basis for it is named.
-const RepeatedMeasuresResults = ({ results }) => {
-  const spherical = results.sphericity.assumption_met;
+// Repeated measures: the p-value is the Greenhouse-Geisser corrected one, in every case. No test of
+// sphericity chooses between a corrected and an uncorrected p-value; the uncorrected one is shown
+// for the record.
+const RepeatedMeasuresResults = ({ results }) => (
+  <>
+    <Grid item xs={12}>
+      <MuiPaper sx={{ p: 3 }}>
+        <Typography variant="h6" gutterBottom>
+          Repeated-Measures ANOVA
+        </Typography>
+        <Box sx={{ display: 'flex', gap: 1, mb: 2, flexWrap: 'wrap' }}>
+          <Chip size="small" variant="outlined" label={`${results.n_subjects} subjects`} />
+          <Chip size="small" variant="outlined" label={`${results.n_conditions} conditions`} />
+        </Box>
 
-  return (
-    <>
-      <Grid item xs={12}>
-        <MuiPaper sx={{ p: 3 }}>
-          <Typography variant="h6" gutterBottom>
-            Repeated-Measures ANOVA
-          </Typography>
-          <Box sx={{ display: 'flex', gap: 1, mb: 2, flexWrap: 'wrap' }}>
-            <Chip size="small" variant="outlined" label={`${results.n_subjects} subjects`} />
-            <Chip size="small" variant="outlined" label={`${results.n_conditions} conditions`} />
-          </Box>
+        <TableContainer>
+          <Table size="small">
+            <TableBody>
+              <TableRow>
+                <TableCell><strong>F</strong></TableCell>
+                <TableCell align="right">{formatStat(results.f_statistic, 4)}</TableCell>
+              </TableRow>
+              <TableRow>
+                <TableCell><strong>df</strong></TableCell>
+                <TableCell align="right">
+                  {formatStat(results.degrees_of_freedom_between, 0)},{' '}
+                  {formatStat(results.degrees_of_freedom_within, 0)}
+                </TableCell>
+              </TableRow>
+              <TableRow data-testid="rm-p-value">
+                <TableCell>
+                  <strong>p</strong>
+                  <Typography variant="caption" display="block" color="text.secondary">
+                    {results.p_value_method}
+                    {' '}(ε = {formatStat(results.greenhouse_geisser.epsilon, 3)}; df{' '}
+                    {formatStat(results.greenhouse_geisser.df_between, 2)},{' '}
+                    {formatStat(results.greenhouse_geisser.df_within, 2)})
+                  </Typography>
+                </TableCell>
+                <TableCell align="right">
+                  <strong>{formatPValue(results.p_value)}</strong>
+                </TableCell>
+              </TableRow>
+              <TableRow data-testid="rm-p-value-without-correction">
+                <TableCell>p without the correction (for the record)</TableCell>
+                <TableCell align="right">{formatPValue(results.p_value_without_correction)}</TableCell>
+              </TableRow>
+              <TableRow data-testid="rm-effect-size">
+                <TableCell>Generalized η²</TableCell>
+                <TableCell align="right">{formatStat(results.generalized_eta_squared, 3)}</TableCell>
+              </TableRow>
+            </TableBody>
+          </Table>
+        </TableContainer>
+      </MuiPaper>
+    </Grid>
 
-          <TableContainer>
-            <Table size="small">
-              <TableBody>
-                <TableRow>
-                  <TableCell><strong>F</strong></TableCell>
-                  <TableCell align="right">{formatStat(results.f_statistic, 4)}</TableCell>
-                </TableRow>
-                <TableRow>
-                  <TableCell><strong>df</strong></TableCell>
-                  <TableCell align="right">
-                    {formatStat(results.degrees_of_freedom_between, 0)},{' '}
-                    {formatStat(results.degrees_of_freedom_within, 0)}
-                  </TableCell>
-                </TableRow>
-                <TableRow>
-                  <TableCell>
-                    <strong>p (recommended)</strong>
-                    <Typography variant="caption" display="block" color="text.secondary">
-                      {results.recommended_p_basis === 'greenhouse_geisser'
-                        ? 'Greenhouse-Geisser corrected — sphericity is violated'
-                        : 'Uncorrected — sphericity holds'}
-                    </Typography>
-                  </TableCell>
-                  <TableCell align="right">
-                    <strong>{formatPValue(results.recommended_p_value)}</strong>
-                  </TableCell>
-                </TableRow>
-                <TableRow>
-                  <TableCell>p (uncorrected)</TableCell>
-                  <TableCell align="right">{formatPValue(results.p_value)}</TableCell>
-                </TableRow>
-                <TableRow>
-                  <TableCell>Partial η²</TableCell>
-                  <TableCell align="right">{formatStat(results.partial_eta_squared, 3)}</TableCell>
-                </TableRow>
-              </TableBody>
-            </Table>
-          </TableContainer>
-        </MuiPaper>
-      </Grid>
-
-      <Grid item xs={12}>
-        <Alert severity={spherical ? 'success' : 'warning'}>
-          <strong>Mauchly’s test of sphericity: {spherical ? 'passed' : 'violated'}</strong>
-          {typeof results.sphericity.p_value === 'number' && (
-            <> (W = {formatStat(results.sphericity.mauchly_w, 3)}, {formatPClause(results.sphericity.p_value)})</>
-          )}
-          .{' '}
-          {spherical ? (
-            <>The uncorrected F-test is valid; that is the p-value reported above.</>
-          ) : (
-            <>
-              The variances of the differences between conditions are not equal, which inflates the Type I
-              error rate of the uncorrected test. The Greenhouse-Geisser correction (ε ={' '}
-              {formatStat(results.greenhouse_geisser.epsilon, 3)}) has been applied, giving p ={' '}
-              {formatPValue(results.greenhouse_geisser.p_value)} — that is the p-value reported above.
-            </>
-          )}
-        </Alert>
-      </Grid>
-    </>
-  );
-};
+    <Grid item xs={12}>
+      <Alert severity="info" data-testid="rm-correction-note">
+        The p-value is the Greenhouse-Geisser corrected one, whatever the data look like. No test of
+        sphericity is made: a test that chose between the corrected and the uncorrected p-value would
+        itself decide the result. With ε = 1 the two p-values are equal.
+      </Alert>
+    </Grid>
+  </>
+);
 
 const ANOVACompleteModule = () => {
   const navigate = useNavigate();

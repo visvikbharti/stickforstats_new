@@ -35,7 +35,11 @@ logger = logging.getLogger(__name__)
 # `confidence_level` given as a percentage produced ci_lower = ci_upper = "NaN"
 # and now produces the correct interval, so 99 and 0.99 finally agree. Without
 # this bump, a cached pre-fix entry would keep serving the fabricated interval.
-CACHE_SCHEMA_VERSION = 6
+# v7 (version 1.3.0): two cached answers changed for unchanged request bodies. The repeated-measures
+# ANOVA reports the Greenhouse-Geisser corrected p-value as `p_value` in every case; it used to
+# report the uncorrected one there, and a "recommended" one chosen by Mauchly's test beside it.
+# And a regression request that asks for plots is answered `visualizations: null` with a note.
+CACHE_SCHEMA_VERSION = 7
 
 
 def generate_cache_key(prefix, data_dict, version=CACHE_SCHEMA_VERSION):

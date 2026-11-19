@@ -460,8 +460,12 @@ class ANOVARequestSerializer(serializers.Serializer):
         if anova_type in self.ANOVA_TYPE_ALIASES:
             data["anova_type"] = self.ANOVA_TYPE_ALIASES[anova_type]
         elif anova_type not in self.ANOVA_TYPES:
-            # Default to one_way if invalid
-            data["anova_type"] = "one_way"
+            # A type this route does not know is refused. It used to be answered with a one-way ANOVA
+            # of independent groups, under whatever name the request had used.
+            raise serializers.ValidationError({
+                "anova_type": f"{data.get('anova_type')!r} is not a type of ANOVA this route computes. It computes: "
+                              + ", ".join(self.ANOVA_TYPES) + "."
+            })
         else:
             data["anova_type"] = anova_type
 

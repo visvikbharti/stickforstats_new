@@ -124,10 +124,10 @@ export const adaptTwoWayResponse = (payload) => {
 };
 
 /**
- * Repeated-measures ANOVA additionally reports Mauchly's test of sphericity and the
- * Greenhouse-Geisser correction. `recommended_p_value` is the one to report: the backend
- * picks the uncorrected p when sphericity holds and the GG-corrected p when it does not,
- * which is exactly the decision a user would otherwise get wrong.
+ * Repeated-measures ANOVA. The p-value is the Greenhouse-Geisser corrected one, in every case:
+ * the server makes no test of sphericity, and no test chooses between a corrected and an
+ * uncorrected p-value. The uncorrected p-value is carried for the record, under its own name.
+ * The effect size is the generalized eta-squared, under its own name too.
  */
 export const adaptRepeatedMeasuresResponse = (payload) => {
   const hp = payload?.high_precision_result;
@@ -135,7 +135,6 @@ export const adaptRepeatedMeasuresResponse = (payload) => {
     throw new Error('The server returned no repeated-measures ANOVA result.');
   }
 
-  const sphericity = hp.sphericity || {};
   const gg = hp.greenhouse_geisser || {};
 
   return {
@@ -144,22 +143,17 @@ export const adaptRepeatedMeasuresResponse = (payload) => {
     n_conditions: hp.n_conditions,
     f_statistic: toNumber(hp.f_statistic),
     p_value: toNumber(hp.p_value),
+    p_value_method: hp.p_value_method,
+    p_value_without_correction: toNumber(hp.p_value_without_correction),
     degrees_of_freedom_between: hp.df_between,
     degrees_of_freedom_within: hp.df_within,
-    partial_eta_squared: toNumber(hp.partial_eta_squared),
-    sphericity: {
-      mauchly_w: toNumber(sphericity.mauchly_w),
-      chi_square: toNumber(sphericity.chi_square),
-      df: toNumber(sphericity.df),
-      p_value: toNumber(sphericity.p_value),
-      assumption_met: sphericity.assumption_met,
-    },
+    generalized_eta_squared: toNumber(hp.generalized_eta_squared),
     greenhouse_geisser: {
       epsilon: toNumber(gg.epsilon),
+      df_between: toNumber(gg.df_between),
+      df_within: toNumber(gg.df_within),
       p_value: toNumber(gg.p_value),
     },
-    recommended_p_value: toNumber(hp.recommended_p_value),
-    recommended_p_basis: hp.recommended_p_basis,
   };
 };
 

@@ -44,7 +44,8 @@ class TheFileAndTheRegistryTest(SimpleTestCase):
         self.assertGreaterEqual(len(entries), 10)
         for entry in entries:
             self.assertTrue(entry.endswith(f"({scope.NOT_ASSESSED})"), entry)
-        rank_tests, expression = ours.split("\n## Differential expression (the genomics page)\n")
+        rank_tests, rest = ours.split("\n## Differential expression (the genomics page)\n")
+        expression, repeated = rest.split("\n## Repeated-measures ANOVA\n")
         about_the_two_tests = re.findall(r"^### (.+)$", rank_tests, re.M)
         self.assertEqual(about_the_two_tests, [
             "Results on tied or decimal data, with pairs that do not differ, and one-sided results differ from version 1.2.0",
@@ -57,8 +58,14 @@ class TheFileAndTheRegistryTest(SimpleTestCase):
             "Samples of the same subject, and counts, are not analysed",
             "A t-test for each gene by itself",
             "The count of normality grades when values are missing"])
-        for entry in about_the_two_tests + about_expression:
+        about_repeated_measures = re.findall(r"^### (.+)$", repeated, re.M)
+        self.assertEqual(about_repeated_measures, [
+            "The p-value is the corrected one in every case: results differ from version 1.2.0",
+            "The Repeated Measures tab of the analysis hub computes in the browser"])
+        for entry in about_the_two_tests + about_expression + about_repeated_measures:
             self.assertNotIn(scope.NOT_ASSESSED, entry)
+        self.assertIn("\nThis test is a Guardian procedure.", repeated)
+        self.assertIn("repeated_measures_anova", procedures.REGISTRY)
         self.assertIn("## The Wilcoxon signed-rank test and the Mann-Whitney test\n\nThese two tests are Guardian procedures.", ours)
         self.assertEqual({"wilcoxon_signed_rank", "mann_whitney_u"} - set(procedures.REGISTRY), set())
         self.assertIn("\nThe test of this analysis, Welch's t-test, is a Guardian procedure.", expression)
@@ -720,3 +727,106 @@ class DifferentialExpressionTest(TestCase):
         one_by_one = [router.diag_normality_per_group(router.make_context([row[:35], row[35:]])).severity for row in complete]
         self.assertEqual(answer["guardian_summary"]["normality"]["warning"], one_by_one.count("warning"))
         self.assertEqual(answer["guardian_summary"]["normality"]["critical"], one_by_one.count("critical"))
+
+
+@override_settings(SECURE_SSL_REDIRECT=False, RATE_LIMIT_ENABLED=False,
+                   CACHES={"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache", "LOCATION": "known-issues-rm"}})
+class RepeatedMeasuresTest(TestCase):
+    """The section on the repeated-measures ANOVA: what the routes answer today, what the code of version 1.2.0
+    answered, and what the hub's tab does."""
+
+    GENERAL, REPEATED, MANOVA = "/api/v1/stats/anova/", "/api/v1/anova/repeated-measures/", "/api/v1/multivariate/manova/"
+    CONDITIONS = [
+        [12.1, 9.4, 14.2, 11.0, 13.3, 10.2, 12.8, 9.9],
+        [13.0, 10.1, 14.9, 11.8, 14.4, 10.9, 13.1, 10.8],
+        [19.5, 9.0, 22.4, 11.2, 25.1, 10.4, 16.0, 8.1],
+    ]
+    SRC = Path(settings.BASE_DIR).parent / "frontend" / "src"
+
+    def setUp(self):
+        from django.core.cache import cache
+
+        cache.clear()
+        self.flat = " ".join(FILE.read_text(encoding="utf-8").split())
+
+    def _post(self, url, **body):
+        response = self.client.post(url, json.dumps(body), content_type="application/json")
+        return response.status_code, response.json()
+
+    def test_the_three_conditions_on_eight_subjects(self):
+        import warnings
+
+        import pingouin as pg
+
+        self.assertIn(
+            "Three conditions on eight subjects (12.1, 9.4, 14.2, 11.0, 13.3, 10.2, 12.8, 9.9; then 13.0, 10.1, 14.9, 11.8, 14.4, "
+            "10.9, 13.1, 10.8; then 19.5, 9.0, 22.4, 11.2, 25.1, 10.4, 16.0, 8.1): the code of version 1.2.0, with pingouin 0.5.5, "
+            "returns `p_value` 0.0555 and `recommended_p_value` 0.1002. For the same values multiplied by 0.01 it returns "
+            "`recommended_p_value` 0.0555, because its test of sphericity passes in that unit. Now `p_value` is 0.1002 in every "
+            "unit.", self.flat)
+        # now, in three units
+        for unit in (1, 0.01, 100):
+            status, answer = self._post(self.GENERAL, anova_type="repeated_measures", groups=[[v * unit for v in c] for c in self.CONDITIONS])
+            result = answer["high_precision_result"]
+            self.assertEqual((status, f"{result['p_value']:.4f}", f"{result['p_value_without_correction']:.4f}"), (200, "0.1002", "0.0555"), unit)
+            self.assertEqual(result["p_value_method"], "Greenhouse-Geisser corrected")
+        # what version 1.2.0 took its answer from: pingouin's two p-values, and pingouin's test of sphericity as the chooser
+        self.assertEqual(pg.__version__, "0.5.5")
+
+        def long(unit):
+            return pd.DataFrame([{"subject": s, "condition": f"C{c}", "value": values[s] * unit}
+                                 for c, values in enumerate(self.CONDITIONS) for s in range(8)])
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            table = pg.rm_anova(data=long(1), dv="value", within="condition", subject="subject", detailed=True, correction=True)
+            row = table[table["Source"] == "condition"].iloc[0]
+            passes = {unit: bool(pg.sphericity(data=long(unit), dv="value", within="condition", subject="subject").spher) for unit in (1, 0.01)}
+        self.assertEqual((f"{float(row['p-unc']):.4f}", f"{float(row['p-GG-corr']):.4f}"), ("0.0555", "0.1002"))
+        self.assertEqual(passes, {1: False, 0.01: True})
+
+    def test_the_fields_that_are_gone_and_the_one_that_is_renamed(self):
+        self.assertIn("Gone from the answer: `sphericity`, `recommended_p_value` and `recommended_p_basis`. The key "
+                      "`partial_eta_squared` held the generalized eta-squared, and is called `generalized_eta_squared` now.", self.flat)
+        result = self._post(self.GENERAL, anova_type="repeated_measures", groups=self.CONDITIONS)[1]["high_precision_result"]
+        for gone in ("sphericity", "recommended_p_value", "recommended_p_basis", "partial_eta_squared"):
+            self.assertNotIn(gone, result)
+        self.assertEqual(f"{result['generalized_eta_squared']:.4f}", "0.1449")
+
+    def test_the_type_of_anova(self):
+        self.assertIn("An `anova_type` that the route does not know is answered 400.", self.flat)
+        self.assertIn("`POST /api/v1/anova/repeated-measures/` and `POST /api/v1/multivariate/manova/` compute the design they are "
+                      "named after and answer 400 to a request that names another design or none", self.flat)
+        self.assertEqual(self._post(self.GENERAL, anova_type="welch", groups=self.CONDITIONS)[0], 400)
+        for url in (self.REPEATED, self.MANOVA):
+            self.assertEqual(self._post(url, groups=self.CONDITIONS)[0], 400, url)
+            self.assertEqual(self._post(url, anova_type="one_way", groups=self.CONDITIONS)[0], 400, url)
+        self.assertEqual(self._post(self.REPEATED, anova_type="repeated_measures", groups=self.CONDITIONS)[0], 200)
+
+    def test_the_tab_of_the_hub_that_computes_in_the_browser(self):
+        self.assertIn("the tab sends the server a request that the server answers 400, so every result on it is the tab's own "
+                      "calculation in the browser", self.flat)
+        self.assertIn('With the setting "Auto (if needed)", which is the default, that calculation applies the '
+                      "Greenhouse-Geisser correction when a quantity it computes as Mauchly's W is below 0.75", self.flat)
+        tab = (self.SRC / "components/statistical-analysis/advanced-stats/RepeatedMeasuresANOVA.jsx").read_text(encoding="utf-8")
+        config = (self.SRC / "config/apiConfig.js").read_text(encoding="utf-8")
+        # the request of the tab, as its source builds it, and the route it is sent to
+        self.assertIn("repeatedMeasures: '/v1/anova/repeated-measures/'", config)
+        self.assertIn("fetch(getApiUrl(endpoints.anova.repeatedMeasures)", tab)
+        for field in ("data: data,", "condition_columns: conditionColumns,", "subject_id: subjectColumn || null,", "sphericity_correction: correction"):
+            self.assertIn(field, tab)
+        rows = [{"subject": f"S{i}", "before": self.CONDITIONS[0][i], "during": self.CONDITIONS[1][i], "after": self.CONDITIONS[2][i]}
+                for i in range(8)]
+        status, answer = self._post(self.REPEATED, data=rows, condition_columns=["before", "during", "after"], subject_id="subject",
+                                    sphericity_correction="auto")
+        self.assertEqual(status, 400, answer)
+        # what the tab does then, and what it says
+        self.assertIn("const fallback = calculateClientSide();", tab)
+        self.assertIn("<AlertTitle>Computed in your browser, not on the server</AlertTitle>", tab)
+        self.assertIn("const [correction, setCorrection] = useState('auto');", tab)
+        self.assertIn('<MenuItem value="auto">Auto (if needed)</MenuItem>', tab)
+        self.assertIn("if (correction === 'auto' && sphericity.mauchlyW < 0.75) {", tab)
+        self.assertIn("the tab \"Repeated Measures ANOVA\" under Advanced Statistics in the analysis hub", self.flat)
+        hub = (self.SRC / "components/statistical-analysis/advanced-stats/AdvancedStatistics.jsx").read_text(encoding="utf-8")
+        self.assertIn("name: 'Repeated Measures ANOVA',", hub)
+

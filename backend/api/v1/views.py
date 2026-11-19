@@ -16,6 +16,7 @@ from core.high_precision_calculator import HighPrecisionCalculator
 from core.assumption_checker import AssumptionChecker
 from core.validation_framework import StatisticalValidator
 from .cache_utils import cache_statistical_result  # Import cache decorator
+from rest_framework.exceptions import ValidationError as DRFValidationError
 from .serializers import (
     TTestRequestSerializer,
     ComparisonRequestSerializer,
@@ -602,6 +603,31 @@ class HighPrecisionANOVAView(APIView):
     """
 
     permission_classes = [AllowAny]  # Allow public access for statistical calculations
+
+    # Set by a route that is named after one design (anova/repeated-measures/, multivariate/manova/).
+    # Such a route computes that design and no other. Left out, the type used to default to one_way
+    # there as everywhere: a request to the repeated-measures route without a type got a one-way
+    # ANOVA of independent groups.
+    route_anova_type = None
+
+    def initial(self, request, *args, **kwargs):
+        """The refusal stands here, before the handler: the handler's answers are cached by the
+        request body alone, and a body cached from the general route must not be served here."""
+        super().initial(request, *args, **kwargs)
+        if self.route_anova_type is None or request.method != "POST":
+            return
+        data = request.data if hasattr(request.data, "get") else {}
+        named = data.get("anova_type")
+        if isinstance(named, str):
+            named = ANOVARequestSerializer.ANOVA_TYPE_ALIASES.get(named.lower(), named.lower())
+        if named != self.route_anova_type:
+            raise DRFValidationError({
+                "error": "Invalid input",
+                "details": {"anova_type": [
+                    f"This route computes the {self.route_anova_type} design only. Send "
+                    f'"anova_type": "{self.route_anova_type}", or use /api/v1/stats/anova/ for another design.'
+                ]},
+            })
 
     @cache_statistical_result(timeout=3600)  # Cache for 1 hour
     def post(self, request):
