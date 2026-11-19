@@ -308,17 +308,17 @@ class TheInterfaceTest(SimpleTestCase):
         sent, unread, calls = self._names_sent_to_the_check()
         # The scan found the calls it is about. A call that is added or taken away changes the number,
         # and somebody looks at it.
-        self.assertEqual(calls, 18)
+        self.assertEqual(calls, 15)
         self.assertEqual(sorted({name for _, name in sent}),
-                         ["anova", "chi_square", "mann_whitney", "one_sample_t", "one_sample_t_test", "one_way_anova", "paired_t",
-                          "paired_t_test", "pearson", "regression", "repeated_measures", "t_test", "variance_test"])
+                         ["anova", "chi_square", "mann_whitney", "one_sample_t", "one_way_anova", "paired_t", "paired_t_test",
+                          "pearson", "regression", "repeated_measures", "t_test"])
         for where, name in sent:
             normalised = name.strip().lower().replace(" ", "_").replace("-", "_")
             self.assertNotIn(normalised, outside, f"{where} asks the check about {name!r}")
-        # Every name a page sends is the name of a procedure, but one: an interval calculator sends
-        # "variance_test", which the check does not recognise and refuses, so no panel appears for it.
+        # Every name a page sends is the name of a procedure. (An interval calculator used to send
+        # "variance_test", which the check does not recognise; the calculators ask nothing now.)
         procedures_by_name = set(GuardianCore().known_test_types())
-        self.assertEqual({name for _, name in sent} - procedures_by_name, {"variance_test"})
+        self.assertEqual({name for _, name in sent} - procedures_by_name, set())
         with self.assertRaises(UnknownTestTypeError):
             GuardianCore()._canonical_test_type("variance_test")
         # One call takes its name from a helper in another file. A new call that this scan cannot read
@@ -340,6 +340,29 @@ class TheInterfaceTest(SimpleTestCase):
             for gone in ("GuardianService", "guardianService", "GuardianWarning", "checkAssumptions", "can_proceed", "isTestBlocked",
                          "Expert Mode", "expertMode"):
                 self.assertNotIn(gone, source, name)
+
+    def test_the_two_interval_calculators_show_the_marker_and_ask_nothing(self):
+        # Both asked the check about a t-test "for data quality checks", showed the answer as a Guardian panel and
+        # locked the button after a critical finding. Their routes answer with the statement; the pages say the same.
+        folder = self.SOURCES / "components/confidence_intervals/calculators"
+        for name, analysis in {"SampleBasedCalculator.jsx": "A confidence interval",
+                               "BootstrapCalculator.jsx": "A bootstrap confidence interval"}.items():
+            source = (folder / name).read_text(encoding="utf-8")
+            self.assertEqual(source.count(f'<NotAssessedByGuardian analysis="{analysis}" />'), 1, name)
+            for gone in ("GuardianService", "guardianService", "GuardianWarning", "checkAssumptions", "can_proceed",
+                         "isCalculationBlocked", "Calculation Blocked", "Fix Data"):
+                self.assertNotIn(gone, source, name)
+        # no other calculator of the folder asks either
+        for path in sorted(folder.glob("*.jsx")):
+            self.assertNotIn("checkAssumptions", path.read_text(encoding="utf-8"), path.name)
+        # and the server marks every answer of the family
+        from core.guardian import scope
+        from tests.test_the_other_routes_carry_the_marker import of_the_families, writes_the_marker_itself
+
+        routes = [(path, callback) for path, callback in of_the_families() if path.startswith("api/v1/confidence-intervals/calculate/")]
+        self.assertGreaterEqual(len(routes), 1)
+        for path, callback in routes:
+            self.assertTrue(scope.marked_analysis(callback) or writes_the_marker_itself(callback), path)
 
     def test_the_two_way_design_of_the_anova_module_shows_the_marker_and_asks_nothing(self):
         source = (self.SOURCES / "modules/ANOVACompleteModule.jsx").read_text(encoding="utf-8")
