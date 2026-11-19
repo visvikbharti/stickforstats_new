@@ -260,69 +260,386 @@ POST /api/v1/power/t-test/
 
 ## 2. Guardian System
 
-The Guardian Statistical Protection System validates assumptions before tests execute. It ensures scientific integrity by checking normality, homoscedasticity, sample size adequacy, and outlier influence.
+<!-- guardian-check:start -->
+Guardian checks the assumptions of the test you request and reports what it finds. It does not choose a test from a normality test. It has rules for 18 procedures (`backend/core/guardian/procedures.py`): Welch's t-test, Student's t-test (equal variances), Mann-Whitney U test, Paired t-test, Wilcoxon signed-rank test, Sign test, One-sample t-test, Welch's ANOVA, One-way ANOVA (equal variances), Kruskal-Wallis test, Friedman test, Repeated-measures ANOVA (Greenhouse-Geisser corrected), Pearson correlation, Spearman rank correlation, Kendall's tau, Chi-square test of independence, Fisher's exact test, Ordinary least squares. A request that names another analysis is answered "not assessed by Guardian".
 
 **Base path**: `/api/guardian/` (served via `core.guardian.urls`)
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| POST | `/api/guardian/check/` | Full Guardian validation for a test |
+| POST | `/api/guardian/check/` | Does the requested test run on these data, and what the checks found |
 | POST | `/api/guardian/validate/normality/` | Normality of one column: a diagnostic, not a decision about a test |
 | POST | `/api/guardian/detect/outliers/` | Detect outliers in data |
-| GET | `/api/guardian/requirements/` | List all test requirements |
-| GET | `/api/guardian/requirements/<test_type>/` | Requirements for a specific test |
-| POST | `/api/guardian/export/pdf/` | Export validation report as PDF |
-| POST | `/api/guardian/export/json/` | Export validation report as JSON |
+| GET | `/api/guardian/requirements/` | The checks of every procedure (sign-in required) |
+| GET | `/api/guardian/requirements/<test_type>/` | The checks of one procedure (sign-in required) |
+| POST | `/api/guardian/export/pdf/` | The answer of the check for the same request, as a PDF |
+| POST | `/api/guardian/export/json/` | The answer of the check for the same request, as a JSON report |
 | GET | `/api/guardian/health/` | Guardian subsystem health check |
 | POST | `/api/guardian/transformation/suggest/` | Suggest data transformations for violations |
 | POST | `/api/guardian/transformation/apply/` | Apply a suggested transformation |
 | POST | `/api/guardian/transformation/validate/` | Validate transformation effectiveness |
 | POST | `/api/guardian/transformation/export-code/` | Export transformation as R/Python code |
 
-**8 Validators**: normality (Shapiro-Wilk/D'Agostino), homoscedasticity (Levene/Bartlett), independence, sample size, outlier detection (IQR/Grubbs), sphericity, multicollinearity, and linearity.
+**The checks.** A report names its checks as follows: `independence`, `outcome_type`, `normality`, `outliers`, `variance_homogeneity`, `rank_resolution`, `similar_shapes`, `linearity`, `expected_frequencies`, `table_is_2x2`, `homoscedasticity`, `serial_independence`. Which of them are made depends on the procedure.
 
-**Confidence formula**: `max(0, 1 - sum(w_si) / (max_penalty * 1.2))` where weights are: critical=3.0, warning=2.0, minor=1.0.
+**The score.** `confidence_score` is a display heuristic, not a statistic: 1 - (sum of the weights of the findings) / (3.6 x the number of findings), with the weights critical 3, warning 2 and minor 1, and 1.0 when nothing was found. It is `null` unless the test runs and every assumption of the procedure was assessed.
 
-#### Example: Guardian Check
+#### POST `/api/guardian/check/`
 
-**Request**:
+Send the data and the name of the test. The answer says whether the test runs on these data (`status`), what each check found, and which test it names where one fits better. A finding of a check never stops the test: it is reported with its severity, and the test runs. A request is stopped (`"status": "blocked"`) for a reason of design or because the statistic is not defined on the data, and `notes` gives the reason. Guardian replaces the requested test in one case only: Fisher's exact test runs in place of the Chi-square test of independence on a 2 x 2 table whose expected counts are too small for the approximation.
+
+| Field | Type | Required | Meaning |
+|-------|------|----------|---------|
+| `data` | list of columns, or object of named columns | yes | One column per group. For a test on a table of counts: `{"observed": [[...], ...]}`, or two columns of category labels. |
+| `test_type` | text | no (default `"t_test"`) | The test. A name is one procedure: `"t_test"` is Welch's t-test whatever the number of columns. |
+| `alpha` | number between 0 and 1 | no (default 0.05) | The level of the assumption checks. |
+| `design` | `"one_sample"`, `"paired"`, `"independent"`, `"between"` or `"repeated"` | no | With a t-test or ANOVA name it picks the procedure. `"paired"` and `"repeated"` are also read as the statement that the rows are matched. |
+| `matched` | `true` or `false` | no | Row i is the same unit in every column. |
+| `declared_independent` | `true` or `false` | no | Every row is a different unit. |
+| `unit_ids` | one list of identifiers per column | no | Which unit each observation comes from. |
+| `outcome_type` | `"continuous"`, `"ordinal"`, `"count"` or `"binary"` | no | The type of the outcome. |
+| `mu0` | number | no (default 0) | The null value of a test on one column. |
+| `observation_order` | `"sequential"` | no | The rows are in time or sequence order. Only linear regression has a check that uses it. |
+| `check_assumptions` | `true` or `false` | no (default `true`) | `false` skips the distributional checks. |
+| `welch` | `true` or `false` | no | Check Student's t-test as Welch's. |
+
+| Field of the answer | Meaning |
+|---------------------|---------|
+| `test_type` | the name as it was sent |
+| `status` | `"clear"`, `"caveats"` or `"unverified"` (the test runs), or `"blocked"` (it does not) |
+| `can_proceed` | `false` when the requested test does not run: the request is stopped, or another test runs in its place |
+| `requested`, `selected`, `procedure` | the procedure that was asked for, the one that runs (`null` when none runs), and the one whose assumptions were checked |
+| `rerouted` | `true` when another test runs in place of the requested one |
+| `assumptions_checked` | the checks that were made |
+| `assumptions_satisfied` | `true` only when the test runs, every assumption was assessed and none was violated; `false` when an assessed assumption was violated; `null` otherwise |
+| `violations` | the findings, each with `assumption`, `test_name`, `severity`, `p_value`, `statistic`, `message`, `recommendation` and `visual_evidence` |
+| `critical_findings` | the assumptions with a critical finding; the test runs, and the finding is to be read with the result |
+| `not_evaluable` | checks that apply and could not be made, each with the reason |
+| `information` | checks reported for information only, never as violations |
+| `recommendations`, `alternative_tests` | the tests the decision names, with the reason for each, and their names alone |
+| `notes` | what is shown next to the result, and for a stopped request the reason |
+| `design` | what was declared about the design, and where each declaration came from |
+| `confidence_score` | see "The score" above; `null` when a check that applies was not made |
+| `check_assumptions` | `false` when the distributional checks were skipped on request |
+| `ruleset` | the fingerprint of the rules that made this decision; the two exports carry the same value |
+| `guardian_status` | one sentence on the decision (`message`), with a `level` and an `emoji` for the display |
+| `data_summary` | descriptive statistics of each column, or the shape and total of a table |
+| `visual_evidence` | diagnostic plots as base64-encoded PNG images; several hundred kilobytes |
+
+A request that names an analysis outside the registry is answered 200 with `test_type` and `guardian` and none of the fields above: no list of checks, no finding and no score. The name decides before the data are read. The names: `bayesian_anova`, `bayesian_correlation`, `bayesian_t_test`, `cox_regression`, `did`, `difference_in_differences`, `factor_analysis`, `factorial_anova`, `hlm`, `iv`, `lmm`, `manova`, `mediation`, `mixed_model`, `multilevel`, `pca`, `propensity_score`, `psm`, `survival`, `two_way`, `two_way_anova`, `twoway_anova`. A request that cannot be read (no data, values that are not numbers, a name that is not recognised) is answered 400.
+
+**Welch's t-test, with the design declared**
+
 ```json
 POST /api/guardian/check/
+{"test_type": "welch_t", "data": {"group1": [23.1, 25.4, 22.8, 24.5, 26.1, 24.0, 23.6, 25.0], "group2": [28.3, 27.1, 29.5, 26.8, 30.2, 27.9, 28.8, 29.1]}, "declared_independent": true, "outcome_type": "continuous"}
+```
+
+**Response** (200), without `data_summary` and `visual_evidence`:
+```json
 {
-  "test_type": "independent_t",
-  "data": {
-    "group1": [23.1, 25.4, 22.8, 24.5, 26.1],
-    "group2": [28.3, 27.1, 29.5, 26.8, 30.2]
-  },
-  "alpha": 0.05
+  "test_type": "welch_t",
+  "assumptions_checked": [
+    "independence",
+    "outcome_type",
+    "normality",
+    "outliers"
+  ],
+  "violations": [],
+  "can_proceed": true,
+  "alternative_tests": [],
+  "confidence_score": 1.0,
+  "information": [
+    {
+      "assumption": "variance_homogeneity",
+      "test_name": "Brown-Forsythe (median-centred Levene)",
+      "p_value": 0.9999999999999988,
+      "statistic": 2.2736083732566493e-30,
+      "message": "Not an assumption of Welch's test.",
+      "status": "satisfied"
+    }
+  ],
+  "not_evaluable": [],
+  "procedure": "welch_t",
+  "status": "clear",
+  "requested": "welch_t",
+  "selected": "welch_t",
+  "rerouted": false,
+  "assumptions_satisfied": true,
+  "critical_findings": [],
+  "recommendations": [],
+  "notes": [],
+  "design": [
+    {
+      "assumption": "unit_independence",
+      "status": "satisfied",
+      "basis": "declared",
+      "message": "Independence was declared by the user; it was not verified."
+    },
+    {
+      "assumption": "outcome_type",
+      "status": "satisfied",
+      "basis": "declared",
+      "message": ""
+    }
+  ],
+  "check_assumptions": true,
+  "ruleset": "b779f3bb6b1c",
+  "guardian_status": {
+    "level": "success",
+    "message": "Every assumption was assessed and none was violated.",
+    "emoji": "🛡️"
+  }
 }
+```
+
+**The same data, with nothing declared**
+
+```json
+POST /api/guardian/check/
+{"test_type": "welch_t", "data": {"group1": [23.1, 25.4, 22.8, 24.5, 26.1, 24.0, 23.6, 25.0], "group2": [28.3, 27.1, 29.5, 26.8, 30.2, 27.9, 28.8, 29.1]}}
+```
+
+**Response** (200), without `data_summary` and `visual_evidence`:
+```json
+{
+  "test_type": "welch_t",
+  "assumptions_checked": [
+    "normality",
+    "outliers"
+  ],
+  "violations": [],
+  "can_proceed": true,
+  "alternative_tests": [],
+  "confidence_score": null,
+  "information": [
+    {
+      "assumption": "variance_homogeneity",
+      "test_name": "Brown-Forsythe (median-centred Levene)",
+      "p_value": 0.9999999999999988,
+      "statistic": 2.2736083732566493e-30,
+      "message": "Not an assumption of Welch's test.",
+      "status": "satisfied"
+    }
+  ],
+  "not_evaluable": [
+    {
+      "assumption": "independence",
+      "test_name": "Unit of analysis (declared design)",
+      "reason": "design_not_declared",
+      "message": "Independence was not assessed: no subject or sample identifier was supplied and the rows were not declared independent."
+    },
+    {
+      "assumption": "outcome_type",
+      "test_name": "Outcome type (declared)",
+      "reason": "design_not_declared",
+      "message": "The outcome type was not declared; it is treated as continuous."
+    }
+  ],
+  "procedure": "welch_t",
+  "status": "unverified",
+  "requested": "welch_t",
+  "selected": "welch_t",
+  "rerouted": false,
+  "assumptions_satisfied": null,
+  "critical_findings": [],
+  "recommendations": [],
+  "notes": [
+    "Not assessed: Independence was not assessed: no subject or sample identifier was supplied and the rows were not declared independent.",
+    "Not assessed: The outcome type was not declared; it is treated as continuous."
+  ],
+  "design": [
+    {
+      "assumption": "unit_independence",
+      "status": "not_evaluable",
+      "basis": null,
+      "message": "Independence was not assessed: no subject or sample identifier was supplied and the rows were not declared independent."
+    },
+    {
+      "assumption": "outcome_type",
+      "status": "not_evaluable",
+      "basis": null,
+      "message": "The outcome type was not declared; it is treated as continuous."
+    }
+  ],
+  "check_assumptions": true,
+  "ruleset": "b779f3bb6b1c",
+  "guardian_status": {
+    "level": "info",
+    "message": "2 assumptions could not be assessed, so the assumptions are not verified. No violation was found in the checks that ran.",
+    "emoji": "🔍"
+  }
+}
+```
+
+**Student's t-test on two groups of very different spread**
+
+```json
+POST /api/guardian/check/
+{"test_type": "student_t", "data": {"group1": [23.1, 25.4, 22.8, 24.5, 26.1, 24.0, 23.6, 25.0], "group2": [10.2, 41.5, 25.3, 58.9, 3.4, 36.1, 49.7, 17.8]}, "declared_independent": true, "outcome_type": "continuous"}
+```
+
+**Response** (200), without `data_summary` and `visual_evidence`:
+```json
+{
+  "test_type": "student_t",
+  "assumptions_checked": [
+    "independence",
+    "outcome_type",
+    "normality",
+    "variance_homogeneity",
+    "outliers"
+  ],
+  "violations": [
+    {
+      "assumption": "variance_homogeneity",
+      "test_name": "Brown-Forsythe (median-centred Levene)",
+      "severity": "critical",
+      "p_value": 0.00029136541963625557,
+      "statistic": 22.88367516374035,
+      "message": "Variances differ (ratio 287.85, p = 2.91e-4).",
+      "recommendation": "",
+      "visual_evidence": null
+    }
+  ],
+  "can_proceed": true,
+  "alternative_tests": [
+    "welch_t_test"
+  ],
+  "confidence_score": 0.167,
+  "information": [],
+  "not_evaluable": [],
+  "procedure": "independent_t",
+  "status": "caveats",
+  "requested": "independent_t",
+  "selected": "independent_t",
+  "rerouted": false,
+  "assumptions_satisfied": false,
+  "critical_findings": [
+    "variance_homogeneity"
+  ],
+  "recommendations": [
+    {
+      "test": "welch_t_test",
+      "because": "Variances differ (ratio 287.85, p = 2.91e-4)."
+    }
+  ],
+  "notes": [
+    "Critical: Variances differ (ratio 287.85, p = 2.91e-4)."
+  ],
+  "design": [
+    {
+      "assumption": "unit_independence",
+      "status": "satisfied",
+      "basis": "declared",
+      "message": "Independence was declared by the user; it was not verified."
+    },
+    {
+      "assumption": "outcome_type",
+      "status": "satisfied",
+      "basis": "declared",
+      "message": ""
+    }
+  ],
+  "check_assumptions": true,
+  "ruleset": "b779f3bb6b1c",
+  "guardian_status": {
+    "level": "danger",
+    "message": "The test runs. A critical finding was reported for: variance_homogeneity. Read it with the result.",
+    "emoji": "⛔"
+  }
+}
+```
+
+**A paired t-test on rows that nobody declared matched**
+
+```json
+POST /api/guardian/check/
+{"test_type": "paired_t", "data": {"before": [23.1, 25.4, 22.8, 24.5, 26.1, 24.0, 23.6, 25.0], "after": [28.3, 27.1, 29.5, 26.8, 30.2, 27.9, 28.8, 29.1]}}
+```
+
+**Response** (200), without `data_summary` and `visual_evidence`:
+```json
+{
+  "test_type": "paired_t",
+  "assumptions_checked": [],
+  "violations": [],
+  "can_proceed": false,
+  "alternative_tests": [],
+  "confidence_score": null,
+  "information": [],
+  "not_evaluable": [
+    {
+      "assumption": "independence",
+      "test_name": "Matching (declared design)",
+      "reason": "design_not_declared",
+      "message": "Matching was not assessed: the design was not declared as matched and no identifiers were supplied."
+    }
+  ],
+  "procedure": "paired_t",
+  "status": "blocked",
+  "requested": "paired_t",
+  "selected": null,
+  "rerouted": false,
+  "assumptions_satisfied": null,
+  "critical_findings": [],
+  "recommendations": [],
+  "notes": [
+    "Paired t-test does not run: Matching was not assessed: the design was not declared as matched and no identifiers were supplied."
+  ],
+  "design": [
+    {
+      "assumption": "matching_complete",
+      "status": "not_evaluable",
+      "basis": null,
+      "message": "Matching was not assessed: the design was not declared as matched and no identifiers were supplied."
+    }
+  ],
+  "check_assumptions": true,
+  "ruleset": "b779f3bb6b1c",
+  "guardian_status": {
+    "level": "danger",
+    "message": "Paired t-test does not run: Matching was not assessed: the design was not declared as matched and no identifiers were supplied.",
+    "emoji": "⛔"
+  }
+}
+```
+
+**An analysis that is not one of the procedures**
+
+```json
+POST /api/guardian/check/
+{"test_type": "manova", "data": {"group1": [23.1, 25.4, 22.8, 24.5, 26.1, 24.0, 23.6, 25.0], "group2": [28.3, 27.1, 29.5, 26.8, 30.2, 27.9, 28.8, 29.1]}}
 ```
 
 **Response** (200):
 ```json
 {
-  "test_type": "independent_t",
-  "overall_status": "pass",
-  "confidence_score": 0.92,
-  "violations": [],
-  "warnings": [
-    {
-      "validator": "sample_size",
-      "severity": "minor",
-      "message": "Small sample size (n=5 per group). Consider increasing to n>=30.",
-      "weight": 1.0
-    }
-  ],
-  "validators_run": [
-    "normality", "homoscedasticity", "independence",
-    "sample_size", "outlier_detection"
-  ],
-  "recommendations": [
-    "Data meets assumptions for independent t-test",
-    "Consider collecting more observations for greater power"
-  ]
+  "test_type": "manova",
+  "guardian": {
+    "assessed": false,
+    "status": "not assessed by Guardian",
+    "analysis": "manova",
+    "message": "Guardian did not assess this analysis. It is not one of the procedures Guardian has rules for, so none of its assumptions was checked."
+  }
 }
 ```
+
+**A name that is not recognised**
+
+```json
+POST /api/guardian/check/
+{"test_type": "variance_test", "data": {"group1": [23.1, 25.4, 22.8, 24.5, 26.1, 24.0, 23.6, 25.0], "group2": [28.3, 27.1, 29.5, 26.8, 30.2, 27.9, 28.8, 29.1]}}
+```
+
+**Response** (400):
+```json
+{
+  "error": "Guardian does not recognise test_type 'variance_test', so it cannot validate any assumption for it. Refusing to return a report: an unchecked test must not be reported as a passed one. Valid values: anova, anova_one_way, chi2, chi2_contingency, chi_square, chi_square_goodness_of_fit, chi_square_independence, chi_squared, chisquare, classic_anova, correlation, correlation_pearson, fisher_exact, fisher_exact_test, fishers_exact, friedman, independent, independent_samples_t_test, independent_t, independent_t_test, kendall, kendall_correlation, kendall_tau, kruskal, kruskal_wallis, kruskal_wallis_h, kruskalwallis, linear_regression, mann_whitney, mann_whitney_u, mann_whitney_wilcoxon, mannwhitney, multiple_linear_regression, multiple_regression, ols, ols_regression, one_sample, one_sample_t, one_sample_t_test, one_sample_ttest, one_way, one_way_anova, oneway_anova, paired, paired_samples_t_test, paired_t, paired_t_test, paired_ttest, pearson, pearson_correlation, pearson_r, regression, repeated_measures, repeated_measures_anova, rm_anova, sign_test, simple_linear_regression, spearman, spearman_correlation, spearman_rho, student_t, student_t_test, students_t, students_t_test, t, t_test, t_tests, ttest, two_sample, two_sample_t, two_sample_t_test, welch, welch_anova, welch_t, welch_t_test, welchs_t_test, wilcoxon, wilcoxon_rank_sum, wilcoxon_signed_rank, within_subjects_anova. Recognised and not assessed by Guardian: bayesian_anova, bayesian_correlation, bayesian_t_test, cox_regression, did, difference_in_differences, factor_analysis, factorial_anova, hlm, iv, lmm, manova, mediation, mixed_model, multilevel, pca, propensity_score, psm, survival, two_way, two_way_anova, twoway_anova",
+  "error_type": "UnknownTestTypeError"
+}
+```
+<!-- guardian-check:end -->
 
 <!-- normality-endpoint:start -->
 #### POST `/api/guardian/validate/normality/`

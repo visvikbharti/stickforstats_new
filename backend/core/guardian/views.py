@@ -47,7 +47,8 @@ def report_for_request(payload) -> GuardianReport:
     read first: for such an analysis nothing in the request is assessed, so nothing in it is a
     reason to refuse.
     """
-    canonical = GuardianCore()._canonical_test_type(payload.get("test_type", "t_test"))
+    test_type = payload.get("test_type", "t_test")
+    canonical = GuardianCore()._canonical_test_type(test_type)
     if canonical in procedures.UNREGISTERED:
         raise NotAssessedByGuardian(canonical)
     data = payload.get("data")
@@ -65,7 +66,7 @@ def report_for_request(payload) -> GuardianReport:
         declared[name] = value
     return GuardianCore().check(
         data,
-        payload.get("test_type", "t_test"),
+        test_type,
         payload.get("alpha", 0.05),
         observation_order=payload.get("observation_order"),
         design=payload.get("design"),
