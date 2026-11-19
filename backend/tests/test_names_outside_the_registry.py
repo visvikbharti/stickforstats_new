@@ -298,7 +298,8 @@ class TheInterfaceTest(SimpleTestCase):
         source = (self.SOURCES / "components/Guardian/NotAssessedByGuardian.jsx").read_text(encoding="utf-8")
         self.assertIn(f"export const NOT_ASSESSED_BY_GUARDIAN = '{scope.NOT_ASSESSED}';", source)
         # and the sentence under it says what the server's sentence says
-        self.assertIn("is not one of the procedures\n      Guardian has rules for, so none of its assumptions was checked.", source)
+        self.assertIn("is not one of the procedures Guardian has rules for, so none of its assumptions was checked.",
+                      " ".join(source.split()))
         self.assertIn("It is not one of the procedures Guardian has rules for, so none of its assumptions was checked.",
                       scope.not_assessed("manova")["guardian"]["message"])
 
@@ -324,3 +325,27 @@ class TheInterfaceTest(SimpleTestCase):
         self.assertIn('<NotAssessedByGuardian analysis="A MANOVA" />', source)
         for gone in ("GuardianService", "GuardianWarning", "checkAssumptions", "can_proceed", "isTestBlocked", "Expert Mode"):
             self.assertNotIn(gone, source)
+
+    def test_the_pages_of_the_mixed_models_and_of_causal_inference_show_the_statement_of_the_server(self):
+        # Each result block had a Guardian panel and a Guardian badge that the answers of these routes
+        # could never fill. In their place stands the line, shown when the answer carries the marker.
+        pages = {
+            "modules/MixedModelsModule.jsx": {"iccResults": "An intraclass correlation", "lmmResults": "A linear mixed model"},
+            "modules/CausalInferenceModule.jsx": {"treatmentEffects": "A treatment-effect estimate",
+                                                  "mediationResults": "A mediation analysis",
+                                                  "didResults": "A difference-in-differences estimate"},
+        }
+        for page, blocks in pages.items():
+            source = (self.SOURCES / page).read_text(encoding="utf-8")
+            lines = re.findall(r'<NotAssessedByGuardian answer=\{(\w+)\} analysis="([^"]+)" />', source)
+            self.assertEqual(dict(lines), blocks, page)
+            self.assertEqual(len(lines), len(blocks), page)
+            for gone in ("GuardianReportDisplay", "GuardianBadge", "useGuardianReport", "confidenceScore", "Design Contract"):
+                self.assertNotIn(gone, source, page)
+        # and the two services hand the statement over: both lay the envelope flat with the one function that keeps it
+        keeps = (self.SOURCES / "services/flattenEnvelope.js").read_text(encoding="utf-8")
+        self.assertIn("...(data.guardian ? { guardian: data.guardian } : {}),", keeps)
+        for service in ("services/MixedModelsService.js", "services/CausalInferenceService.js"):
+            source = (self.SOURCES / service).read_text(encoding="utf-8")
+            self.assertIn("response.data = flattenEnvelope(response.data);", source, service)
+            self.assertNotIn("...d.results", source, service)

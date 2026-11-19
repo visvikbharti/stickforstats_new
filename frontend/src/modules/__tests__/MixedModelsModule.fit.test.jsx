@@ -12,16 +12,16 @@ import '@testing-library/jest-dom';
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import MixedModelsModule from '../MixedModelsModule';
 import mixedModelsService from '../../services/MixedModelsService';
+import { flattenEnvelope } from '../../services/flattenEnvelope';
 import captured from './fixtures/mixedModelsFit.json';
 
 jest.mock('../../services/MixedModelsService', () => ({
   __esModule: true,
   default: { fitLMM: jest.fn(), extractRandomEffects: jest.fn(), calculateICC: jest.fn() },
 }));
-jest.mock('../../components/Guardian', () => ({ GuardianReportDisplay: () => null, GuardianBadge: () => null }));
 
-// what the service's response interceptor hands to the page
-const asThePageReceivesIt = (response) => ({ ...response.results, success: response.success, method: response.method });
+// what the service's response interceptor hands to the page: the function the service itself uses
+const asThePageReceivesIt = flattenEnvelope;
 
 const combobox = (index) => screen.getAllByRole('combobox')[index];
 const choose = (index, option) => {
@@ -157,4 +157,20 @@ describe('the Random Effects tab', () => {
     expect(await screen.findByText('Fit a mixed model first to visualize random effects')).toBeInTheDocument();
     expect(screen.queryByRole('table', { name: 'Predicted random effects' })).not.toBeInTheDocument();
   });
+});
+
+test('the answer of the server says that Guardian did not assess the model, and the page shows that line', async () => {
+  expect(captured.fit.guardian.status).toBe('not assessed by Guardian');     // the captured answer carries the statement
+  await fitTheModel(captured.fit);
+  expect(screen.getByTestId('not-assessed-by-guardian').textContent).toBe(
+    'This analysis is not assessed by Guardian. A linear mixed model is not one of the procedures Guardian has rules for, ' +
+    'so none of its assumptions was checked.'
+  );
+});
+
+test('an answer without that statement shows no such line', async () => {
+  const { guardian, ...withoutTheStatement } = captured.fit;
+  expect(guardian).toBeDefined();
+  await fitTheModel(withoutTheStatement);
+  expect(screen.queryByTestId('not-assessed-by-guardian')).not.toBeInTheDocument();
 });

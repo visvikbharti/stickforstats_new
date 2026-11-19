@@ -13,6 +13,7 @@
  */
 
 import axios from 'axios';
+import { flattenEnvelope } from './flattenEnvelope';
 import jStat from 'jstat';
 
 /**
@@ -87,10 +88,7 @@ class MixedModelsService {
         // { success, method, results: {...} } envelope, but callers read the
         // fields directly (e.g. iccResults.icc_value). Flatten `results` into
         // response.data so those reads resolve instead of returning undefined.
-        const d = response.data;
-        if (d && typeof d === 'object' && d.results && typeof d.results === 'object') {
-          response.data = { ...d.results, success: d.success, method: d.method };
-        }
+        response.data = flattenEnvelope(response.data);
         return response;
       },
       error => {

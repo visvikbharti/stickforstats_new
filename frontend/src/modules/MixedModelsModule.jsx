@@ -59,9 +59,7 @@ import { styled } from '@mui/material/styles';
 // Import components
 import mixedModelsService from '../services/MixedModelsService';
 
-// Guardian Design Contract compliance
-import useGuardianReport from '../hooks/useGuardianReport';
-import { GuardianReportDisplay, GuardianBadge } from '../components/Guardian';
+import NotAssessedByGuardian from '../components/Guardian/NotAssessedByGuardian';
 import { significanceStars, isSignificant, formatPValue, formatNumber } from '../utils/formatStats';
 import { iccVerdict, iccInterval } from './iccPanel';
 import { fixedEffectRows, varianceComponentRows, betweenGroupShare, convergenceNote, randomEffectRows } from './lmmPanel';
@@ -135,11 +133,6 @@ const MixedModelsModule = () => {
   // UI state
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
-
-  // Guardian context for Design Contract compliance
-  // "No statistical result may exist without an explicit, traceable assumption context."
-  const iccGuardian = useGuardianReport(iccResults);
-  const lmmGuardian = useGuardianReport(lmmResults);
 
   // Parse input data
   const handleParseData = () => {
@@ -412,23 +405,14 @@ const MixedModelsModule = () => {
           <Grid item xs={12} md={8}>
             {iccResults ? (
               <Box>
-                {/* Guardian Report - Design Contract Compliance */}
-                {iccGuardian.hasGuardianContext && (
-                  <GuardianReportDisplay {...iccGuardian.guardianProps} />
-                )}
+                {/* The server's statement that Guardian did not assess this analysis */}
+                <NotAssessedByGuardian answer={iccResults} analysis="An intraclass correlation" />
 
                 <ResultCard>
                   <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2 }}>
                     <Typography variant="h6">
                       ICC Results
                     </Typography>
-                    {iccGuardian.hasGuardianContext && (
-                      <GuardianBadge
-                        confidenceScore={iccGuardian.confidenceScore}
-                        violations={iccGuardian.violations}
-                        canProceed={iccGuardian.canProceed}
-                      />
-                    )}
                   </Box>
 
                 <Grid container spacing={2}>
@@ -590,10 +574,8 @@ const MixedModelsModule = () => {
           <Grid item xs={12} md={8}>
             {lmmResults ? (
               <Box>
-                {/* Guardian Report - Design Contract Compliance */}
-                {lmmGuardian.hasGuardianContext && (
-                  <GuardianReportDisplay {...lmmGuardian.guardianProps} />
-                )}
+                {/* The server's statement that Guardian did not assess this analysis */}
+                <NotAssessedByGuardian answer={lmmResults} analysis="A linear mixed model" />
 
                 {/* Fixed Effects */}
                 <ResultCard sx={{ mb: 2 }}>
@@ -601,13 +583,6 @@ const MixedModelsModule = () => {
                     <Typography variant="h6">
                       Fixed Effects
                     </Typography>
-                    {lmmGuardian.hasGuardianContext && (
-                      <GuardianBadge
-                        confidenceScore={lmmGuardian.confidenceScore}
-                        violations={lmmGuardian.violations}
-                        canProceed={lmmGuardian.canProceed}
-                      />
-                    )}
                   </Box>
 
                   <TableContainer>

@@ -20,14 +20,22 @@ export const isNotAssessed = (answer) =>
 
 /**
  * @param {string} analysis - the analysis, as the subject of a sentence: "A MANOVA", "A mixed model"
+ * @param {Object} [answer] - an answer of the server. When it is given, the line shows only if that
+ *   answer carries the marker: the page then says what the server said, and nothing of its own.
+ *   Without it the line always shows (a page whose analysis the check is never asked about).
  */
-const NotAssessedByGuardian = ({ analysis, sx }) => (
-  <Alert severity="info" sx={{ mb: 3, ...sx }} data-testid="not-assessed-by-guardian">
-    <Typography variant="body2">
-      <strong>This analysis is {NOT_ASSESSED_BY_GUARDIAN}.</strong> {analysis} is not one of the procedures
-      Guardian has rules for, so none of its assumptions was checked.
-    </Typography>
-  </Alert>
-);
+const NotAssessedByGuardian = ({ analysis, answer, sx }) => {
+  if (answer !== undefined && !isNotAssessed(answer)) {
+    return null;
+  }
+  return (
+    <Alert severity="info" sx={{ mb: 3, ...sx }} data-testid="not-assessed-by-guardian">
+      <Typography variant="body2">
+        <strong>This analysis is {NOT_ASSESSED_BY_GUARDIAN}.</strong> {analysis} is not one of the procedures
+        Guardian has rules for, so none of its assumptions was checked.
+      </Typography>
+    </Alert>
+  );
+};
 
 export default NotAssessedByGuardian;

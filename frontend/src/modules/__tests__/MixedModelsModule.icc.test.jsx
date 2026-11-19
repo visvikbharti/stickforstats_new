@@ -134,3 +134,23 @@ describe('iccInterval', () => {
     expect(iccInterval(null)).toBe('-');
   });
 });
+
+const statement = {
+  assessed: false,
+  status: 'not assessed by Guardian',
+  analysis: 'intraclass_correlation',
+  message: 'Guardian did not assess this analysis. It is not one of the procedures Guardian has rules for, so none of its assumptions was checked.',
+};
+
+test('a coefficient that carries the statement of the server shows the line that Guardian did not assess it', async () => {
+  await calculate({ ...computed, guardian: statement });
+  expect(screen.getByTestId('not-assessed-by-guardian').textContent).toBe(
+    'This analysis is not assessed by Guardian. An intraclass correlation is not one of the procedures Guardian has rules for, ' +
+    'so none of its assumptions was checked.'
+  );
+});
+
+test('a coefficient without that statement shows no such line', async () => {
+  await calculate(computed);
+  expect(screen.queryByTestId('not-assessed-by-guardian')).not.toBeInTheDocument();
+});
