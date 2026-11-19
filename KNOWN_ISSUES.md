@@ -110,6 +110,10 @@ The routes under `/api/bayesian/`, `/api/mixed/` and `/api/causal/` say so in ev
 "guardian": {"assessed": false, "status": "not assessed by Guardian"}
 ```
 
+`POST /api/guardian/check/` answers a request that names one of these analyses with the same
+statement and nothing else: no list of checks, no finding and no score. Until version 1.3.0 it
+answered with checks borrowed from the tests on means and, where they found nothing, a full score.
+
 The routes under `/api/v1/` named below return no Guardian field. They do not carry that statement
 yet.
 

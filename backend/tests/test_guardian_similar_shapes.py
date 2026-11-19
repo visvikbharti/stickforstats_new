@@ -69,19 +69,14 @@ class SimilarShapesIsActuallyCheckedTests(SimpleTestCase):
         # The procedures of the registry are decided by the router: every diagnostic one of them
         # names is evaluated there.
         self.assertEqual(set(procedures.active_diagnostics()) - set(router.DIAGNOSTICS), set())
-        # The test types outside the registry are checked by the loop over the validators. A
-        # requirement may be evaluated by the validator registered under another name.
-        declared = {
-            self.guardian._REQUIREMENT_VALIDATOR.get(req, req)
-            for key in procedures.UNREGISTERED
-            for req in procedures.requirements(key)
-        }
-        self.assertEqual(
-            declared - set(self.guardian.validators),
-            set(),
-            "these assumptions are listed for a test type, are reported "
-            "in assumptions_checked, and nothing evaluates them",
-        )
+        # Nothing else has a list: a name outside the registry is answered "not assessed by
+        # Guardian", so no requirement can be declared for it and left unevaluated.
+        self.assertEqual(set(self.guardian.test_requirements), set(procedures.REGISTRY))
+        for key, listed in self.guardian.test_requirements.items():
+            diagnostics = {procedures.BOUND.get(a.diagnostic, a.name): a.diagnostic
+                           for a in procedures.REGISTRY[key].assumptions if a.diagnostic}
+            for name in listed:
+                self.assertIn(diagnostics[name], router.DIAGNOSTICS, f"{key}: {name} is listed and nothing evaluates it")
 
     def test_rank_tests_still_declare_the_assumption(self):
         """Guard against 'fixing' the report by deleting the requirement.

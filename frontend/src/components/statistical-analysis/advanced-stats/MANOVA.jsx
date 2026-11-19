@@ -12,10 +12,11 @@
  * - Effect sizes (multivariate η²)
  * - Follow-up univariate ANOVAs
  * - Group centroids visualization
- * - Full Guardian integration
+ *
+ * A MANOVA is not one of Guardian's procedures. The page says so and shows no Guardian panel.
  */
 
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo } from 'react';
 import { chiSquarePValue, fTestPValue } from '../../../utils/statisticalDistributions';
 import { endpoints, getApiUrl } from '../../../config/apiConfig';
 import {
@@ -40,11 +41,6 @@ import {
   Divider,
   CircularProgress,
   Button,
-  Dialog,
-  DialogTitle,
-  DialogContent,
-  DialogActions,
-  IconButton,
   Tooltip,
   useTheme
 } from '@mui/material';
@@ -59,12 +55,8 @@ import {
   ResponsiveContainer,
   Cell
 } from 'recharts';
-import CloseIcon from '@mui/icons-material/Close';
 import InfoIcon from '@mui/icons-material/Info';
-import guardianService from '../../../services/GuardianService';
-import GuardianWarning from '../../Guardian/GuardianWarning';
-import VisualEvidence from '../../VisualEvidence';
-import { useSettings } from '../../../context/SettingsContext';
+import NotAssessedByGuardian from '../../Guardian/NotAssessedByGuardian';
 import { isSignificant, formatPValue, formatPClause } from '../../../utils/formatStats';
 
 // Colors for different groups
@@ -77,9 +69,6 @@ const MANOVA = ({ data }) => {
   const theme = useTheme();
   const isDarkMode = theme.palette.mode === 'dark';
 
-  // Get Expert Mode from context
-  const { expertMode } = useSettings();
-
   // UI State
   const [dependentVars, setDependentVars] = useState([]);
   const [groupingVar, setGroupingVar] = useState('');
@@ -89,13 +78,6 @@ const MANOVA = ({ data }) => {
   const [results, setResults] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
-
-  // Guardian State
-  const [guardianReport, setGuardianReport] = useState(null);
-  const [guardianLoading, setGuardianLoading] = useState(false);
-  const [guardianError, setGuardianError] = useState(null);
-  const [isTestBlocked, setIsTestBlocked] = useState(false);
-  const [showVisualEvidence, setShowVisualEvidence] = useState(false);
 
   /**
    * Detect column types from data
@@ -168,51 +150,10 @@ const MANOVA = ({ data }) => {
   }, [data, dependentVars, groupingVar]);
 
   /**
-   * Guardian Integration - Check assumptions
-   */
-  useEffect(() => {
-    const checkGuardianAssumptions = async () => {
-      setGuardianReport(null);
-      setGuardianError(null);
-      setIsTestBlocked(false);
-
-      if (!preparedData || dependentVars.length < 2) return;
-
-      try {
-        setGuardianLoading(true);
-
-        // Prepare data for Guardian - use first DV for normality check across groups
-        const dataToCheck = {};
-        preparedData.groups.forEach(group => {
-          dataToCheck[group] = preparedData.groupedData[group].map(p => p[dependentVars[0]]);
-        });
-
-        const report = await guardianService.checkAssumptions(
-          dataToCheck,
-          'manova',
-          alpha
-        );
-
-        setGuardianReport(report);
-        setIsTestBlocked(!expertMode && !report.can_proceed);
-        setGuardianLoading(false);
-
-      } catch (error) {
-        console.error('Guardian check failed:', error);
-        setGuardianError(error.message || 'Failed to validate assumptions');
-        setGuardianLoading(false);
-        setIsTestBlocked(false);
-      }
-    };
-
-    checkGuardianAssumptions();
-  }, [preparedData, dependentVars, alpha, expertMode]);
-
-  /**
    * Run MANOVA analysis
    */
   const runMANOVA = async () => {
-    if (!preparedData || isTestBlocked) return;
+    if (!preparedData) return;
 
     setLoading(true);
     setError(null);
@@ -361,21 +302,6 @@ const MANOVA = ({ data }) => {
   };
 
   /**
-   * Guardian handlers
-   */
-  const handleProceed = () => {
-    setIsTestBlocked(false);
-  };
-
-  const handleSelectAlternative = (alternative) => {
-    alert(`Alternative Selected: ${alternative}\n\nNavigate to the appropriate test module.`);
-  };
-
-  const handleViewEvidence = () => {
-    setShowVisualEvidence(true);
-  };
-
-  /**
    * Prepare data for centroids plot
    */
   const centroidsPlotData = useMemo(() => {
@@ -411,18 +337,6 @@ const MANOVA = ({ data }) => {
 
     return { points, centroids, dv1, dv2, groups };
   }, [preparedData, dependentVars]);
-
-  /**
-   * Visual evidence data for Guardian
-   */
-  const visualEvidenceData = useMemo(() => {
-    if (!data || data.length === 0) return null;
-
-    return {
-      data: data,
-      columns: columnInfo.numeric
-    };
-  }, [data, columnInfo]);
 
   // Render component
   return (
@@ -513,7 +427,7 @@ const MANOVA = ({ data }) => {
               variant="contained"
               size="large"
               onClick={runMANOVA}
-              disabled={loading || isTestBlocked}
+              disabled={loading}
             >
               {loading ? <CircularProgress size={24} /> : 'Run MANOVA'}
             </Button>
@@ -531,67 +445,8 @@ const MANOVA = ({ data }) => {
         )}
       </Paper>
 
-      {/* Guardian Loading */}
-      {guardianLoading && (
-        <Paper elevation={2} sx={{ p: 3, mb: 3, textAlign: 'center' }}>
-          <CircularProgress size={24} sx={{ mr: 2 }} />
-          <Typography variant="body1" component="span">
-            Validating multivariate assumptions...
-          </Typography>
-        </Paper>
-      )}
-
-      {/* Guardian Error */}
-      {guardianError && (
-        <Alert severity="warning" sx={{ mb: 3 }}>
-          <Typography variant="body2">
-            <strong>Guardian validation unavailable:</strong> {guardianError}
-          </Typography>
-        </Alert>
-      )}
-
-      {/* Guardian Warning */}
-      {guardianReport && (
-        <>
-          <GuardianWarning
-            guardianReport={guardianReport}
-            onProceed={handleProceed}
-            onSelectAlternative={handleSelectAlternative}
-            onViewEvidence={handleViewEvidence}
-          />
-          {/* Scope disclosure. Guardian has no validator for multivariate
-              normality or for equality of covariance matrices (Box's M), and
-              this screen sends only the first dependent variable's values. A
-              clean Guardian panel here therefore does NOT mean MANOVA's
-              assumptions have all been verified, and saying so is the
-              difference between a partial check and a misleading one. */}
-          <Alert severity="info" sx={{ mb: 3 }}>
-            <Typography variant="body2">
-              <strong>Scope of this check.</strong> Guardian assessed normality,
-              equality of variance, independence and outliers on{' '}
-              <strong>{dependentVars[0]}</strong> across groups. It did{' '}
-              <strong>not</strong> assess multivariate normality of the response
-              vector or equality of the group covariance matrices (Box&rsquo;s{' '}
-              <em>M</em>) — no validator implements either, so those two
-              assumptions of MANOVA remain unverified rather than satisfied.
-            </Typography>
-          </Alert>
-        </>
-      )}
-
-      {/* Test Blocked */}
-      {isTestBlocked && (
-        <Paper elevation={3} sx={{ p: 3, mb: 3, bgcolor: isDarkMode ? theme.palette.warning.dark + '20' : theme.palette.warning.light + '30', border: `2px solid ${theme.palette.warning.main}` }}>
-          <Typography variant="h6" gutterBottom sx={{ color: theme.palette.warning.dark }}>
-            Test Execution Blocked
-          </Typography>
-          <Typography variant="body2">
-            MANOVA cannot proceed due to critical assumption violations. The data may not meet
-            multivariate normality or homogeneity of covariance matrices requirements.
-            Consider using Expert Mode to proceed anyway, or review the Guardian recommendations.
-          </Typography>
-        </Paper>
-      )}
+      {/* A MANOVA is not one of Guardian's procedures: the page says so, and asks Guardian nothing. */}
+      <NotAssessedByGuardian analysis="A MANOVA" />
 
       {/* Error Display */}
       {error && (
@@ -601,7 +456,7 @@ const MANOVA = ({ data }) => {
       )}
 
       {/* Results Section */}
-      {results && !isTestBlocked && (
+      {results && (
         <>
           {/* Summary Cards */}
           <Grid container spacing={3} sx={{ mb: 3 }}>
@@ -850,7 +705,7 @@ const MANOVA = ({ data }) => {
       )}
 
       {/* Selection Prompts */}
-      {(!dependentVars || dependentVars.length < 2) && !guardianLoading && (
+      {(!dependentVars || dependentVars.length < 2) && (
         <Paper elevation={1} sx={{ p: 3, textAlign: 'center', bgcolor: theme.palette.grey[isDarkMode ? 800 : 50] }}>
           <Typography variant="body1" color="text.secondary">
             Select at least <strong>2 numeric dependent variables</strong> and a <strong>grouping factor</strong> to begin MANOVA analysis.
@@ -858,49 +713,6 @@ const MANOVA = ({ data }) => {
         </Paper>
       )}
 
-      {/* Visual Evidence Dialog */}
-      <Dialog
-        open={showVisualEvidence}
-        onClose={() => setShowVisualEvidence(false)}
-        maxWidth="lg"
-        fullWidth
-        PaperProps={{ sx: { minHeight: '70vh', maxHeight: '90vh' } }}
-      >
-        <DialogTitle sx={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          bgcolor: 'primary.main',
-          color: 'primary.contrastText'
-        }}>
-          <Typography variant="h6">
-            📊 Visual Evidence - Assumption Diagnostics
-          </Typography>
-          <IconButton onClick={() => setShowVisualEvidence(false)} sx={{ color: 'inherit' }}>
-            <CloseIcon />
-          </IconButton>
-        </DialogTitle>
-        <DialogContent sx={{ p: 3 }}>
-          {visualEvidenceData ? (
-            <VisualEvidence
-              data={visualEvidenceData}
-              testType="manova"
-              guardianReport={guardianReport}
-            />
-          ) : (
-            <Alert severity="info">
-              <Typography variant="body2">
-                No data available for visualization. Please select dependent variables first.
-              </Typography>
-            </Alert>
-          )}
-        </DialogContent>
-        <DialogActions sx={{ p: 2, bgcolor: 'grey.100' }}>
-          <Button onClick={() => setShowVisualEvidence(false)} variant="contained">
-            Close
-          </Button>
-        </DialogActions>
-      </Dialog>
     </Box>
   );
 };

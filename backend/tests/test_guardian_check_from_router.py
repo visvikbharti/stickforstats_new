@@ -504,7 +504,6 @@ class TheExportsSayWhatTheCheckSaidTest(SimpleTestCase):
             "stopped": guardian.check([a], "welch_t", **DECLARED),
             "another test runs": guardian.check({"observed": [[3, 1], [1, 3]]}, "chi_square", declared_independent=True),
             "a test is named": guardian.check([skewed, _scores(20, 0.3, 5)], "welch_t", **DECLARED),
-            "outside the registry": guardian.check([a, wide, _scores(20, 0.1, 9)], "two_way_anova"),
         }
 
     def test_the_pdf_prints_the_sentence_of_the_decision_and_none_of_the_old_ones(self):
@@ -527,8 +526,20 @@ class TheExportsSayWhatTheCheckSaidTest(SimpleTestCase):
     def test_the_levels(self):
         levels = {label: report.verdict()["level"] for label, report in self._reports().items()}
         self.assertEqual(levels, {"a critical finding": "danger", "clear": "success", "nothing declared": "info",
-                                  "stopped": "danger", "another test runs": "warning", "a test is named": "danger",
-                                  "outside the registry": "warning"})
+                                  "stopped": "danger", "another test runs": "warning", "a test is named": "danger"})
+
+    def test_a_report_without_a_decision_has_no_sentence_and_is_not_printed(self):
+        import dataclasses
+
+        from core.guardian.report_generator import GuardianReportGenerator
+
+        report = dataclasses.replace(self._reports()["clear"], status=None, ruleset=None)
+        with self.assertRaisesRegex(ValueError, "without a decision of the router"):
+            report.verdict()
+        with self.assertRaisesRegex(ValueError, "without a ruleset"):
+            GuardianReportGenerator().generate_pdf(dataclasses.replace(self._reports()["clear"], ruleset=None))
+        with self.assertRaises(ValueError):
+            GuardianReportGenerator().generate_json(report)
 
 
 class TheWrappedServiceAsksAboutTheTestItComputesTest(SimpleTestCase):

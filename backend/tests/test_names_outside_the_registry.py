@@ -1,0 +1,326 @@
+"""A request that names an analysis outside the registry is answered "not assessed by Guardian".
+
+Guardian has rules for the procedures of its registry and for nothing else. Until v1.3.0 the check
+also accepted the names of other analyses (a mixed model, a Bayesian test, a MANOVA, a two-way ANOVA,
+a propensity score, ...) and answered each with a list of checks borrowed from the tests on means, a
+score and, where nothing was found, the sentence "No violation was found in the checks that ran."
+None of those lists described the analysis.
+
+For every such name the check now answers with the marker and nothing else: no list of checks, no
+finding, no score, no verdict. The JSON export is that same answer, the PDF export has nothing to
+print, and the list of requirements has no entry. The tests below go over every such name.
+"""
+import json
+import re
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+from django.conf import settings
+from django.core.cache import cache
+from django.test import Client, SimpleTestCase, override_settings
+from rest_framework.test import APIRequestFactory, force_authenticate
+
+from core.guardian import procedures, scope
+from core.guardian.guardian_core import GuardianCore, NotAssessedByGuardian, UnknownTestTypeError
+from core.guardian.service_integration import GuardianIntegratedService, GuardianServiceWrapper
+from core.guardian.views import GuardianTestRequirementsView
+
+CHECK, EXPORT_JSON, EXPORT_PDF = "/api/guardian/check/", "/api/guardian/export/json/", "/api/guardian/export/pdf/"
+REQUIREMENTS, HEALTH, ENGINE = "/api/guardian/requirements/", "/api/guardian/health/", "/api/v1/autonomous/cascade/"
+
+# The keys of the table of checks that v1.2.0 held and that are not procedures of the registry.
+KEYS_OF_V120 = (
+    "bayesian_anova", "bayesian_correlation", "bayesian_t_test", "cox_regression", "did", "difference_in_differences",
+    "factor_analysis", "hlm", "iv", "lmm", "manova", "mediation", "mixed_model", "multilevel", "pca", "propensity_score",
+    "psm", "survival",
+)
+# The two-way ANOVA under its four names. v1.2.0 answered them with the list of the one-way ANOVA.
+TWO_WAY = ("factorial_anova", "two_way", "two_way_anova", "twoway_anova")
+
+A = [4.1, 5.0, 5.6, 6.2, 6.9, 7.4, 5.2, 6.6, 4.8, 7.1, 5.9, 6.3]
+B = [5.9, 6.4, 7.1, 7.7, 8.2, 9.0, 6.1, 8.4, 7.0, 8.8, 7.5, 6.8]
+C = [3.9, 4.4, 5.1, 5.7, 6.2, 7.0, 4.1, 6.4, 5.0, 6.8, 5.5, 4.8]
+# What the sentences of the older answers were made of.
+GONE = ("No violation was found", "checks that ran", "Findings were reported", "confidence", "can_proceed", "violations",
+        "assumptions_checked")
+
+
+def names():
+    return GuardianCore().names_not_assessed()
+
+
+@override_settings(SECURE_SSL_REDIRECT=False, RATE_LIMIT_ENABLED=False)
+class EveryNameOutsideTheRegistryTest(SimpleTestCase):
+    def _post(self, url, body):
+        return Client().post(url, json.dumps(body), content_type="application/json")
+
+    def test_the_names(self):
+        found = names()
+        self.assertEqual(found, sorted(KEYS_OF_V120 + TWO_WAY))
+        self.assertEqual((len(KEYS_OF_V120), len(TWO_WAY), len(found)), (18, 4, 22))
+        guardian = GuardianCore()
+        self.assertEqual({guardian._canonical_test_type(name) for name in found}, set(procedures.UNREGISTERED))
+        self.assertEqual({guardian._canonical_test_type(name) for name in TWO_WAY}, {"two_way_anova"})
+        # no name is both
+        self.assertEqual(set(found) & set(guardian.known_test_types()), set())
+        self.assertEqual(set(procedures.UNREGISTERED) & set(procedures.REGISTRY), set())
+
+    def test_the_check_answers_with_the_marker_and_nothing_else(self):
+        procedure_answer = self._post(CHECK, {"data": [A, B], "test_type": "welch_t"}).json()
+        fields_of_a_report = set(procedure_answer) - {"test_type"}
+        self.assertGreaterEqual(len(fields_of_a_report), 20)
+        self.assertNotIn("guardian", procedure_answer)
+        guardian = GuardianCore()
+        for name in names():
+            with self.subTest(name=name):
+                response = self._post(CHECK, {"data": [A, B, C], "test_type": name})
+                self.assertEqual(response.status_code, 200, response.content[:300])
+                body = response.json()
+                self.assertEqual(set(body), {"test_type", "guardian"})
+                self.assertEqual(body["test_type"], name)
+                self.assertEqual(body["guardian"], scope.not_assessed(guardian._canonical_test_type(name))["guardian"])
+                self.assertEqual((body["guardian"]["assessed"], body["guardian"]["status"]), (False, "not assessed by Guardian"))
+                self.assertEqual(set(body) & fields_of_a_report, set())
+                text = response.content.decode()
+                for gone in GONE:
+                    self.assertNotIn(gone, text)
+
+    def test_the_marker_says_what_was_not_done_and_names_the_analysis(self):
+        marker = self._post(CHECK, {"data": [A, B], "test_type": "Bayesian T-Test"}).json()["guardian"]
+        self.assertEqual(set(marker), {"assessed", "status", "analysis", "message"})
+        self.assertEqual(marker["analysis"], "bayesian_t_test")          # however the name was spelled
+        self.assertEqual(marker["message"], "Guardian did not assess this analysis. It is not one of the procedures Guardian has "
+                                            "rules for, so none of its assumptions was checked.")
+
+    def test_the_name_decides_before_the_data_are_read(self):
+        # Requests that a check of a procedure refuses or stops. Nothing in them is assessed here, so
+        # nothing in them is a reason to refuse.
+        for label, extra in (("no data", {}), ("an empty list", {"data": []}), ("one value a group", {"data": [[1.0], [2.0]]}),
+                             ("groups that do not vary", {"data": [[5.0] * 8, [7.0] * 8]}),
+                             ("text", {"data": [["a", "b", "c"], ["d", "e", "f"]]}),
+                             ("a declaration that is not true or false", {"data": [A, B], "matched": "yes"}),
+                             ("an alpha that is none", {"data": [A, B], "alpha": 7})):
+            with self.subTest(request=label):
+                response = self._post(CHECK, {"test_type": "manova", **extra})
+                self.assertEqual(response.status_code, 200, response.content[:300])
+                self.assertEqual(set(response.json()), {"test_type", "guardian"})
+                # the same request under the name of a procedure is refused, stopped or not verified
+                control = self._post(CHECK, {"test_type": "welch_t", **extra})
+                self.assertTrue(control.status_code == 400 or control.json()["status"] in ("blocked", "unverified"), label)
+
+    def test_no_check_runs(self):
+        from unittest import mock
+
+        from core.guardian import router
+
+        with mock.patch.object(router, "route") as route, mock.patch.object(router, "make_context") as gate:
+            for name in names():
+                self.assertEqual(self._post(CHECK, {"data": [A, B, C], "test_type": name}).status_code, 200)
+        route.assert_not_called()
+        gate.assert_not_called()
+
+    def test_the_json_export_is_the_answer_of_the_check_and_the_pdf_export_has_nothing_to_print(self):
+        for name in names():
+            with self.subTest(name=name):
+                request = {"data": [A, B, C], "test_type": name}
+                check = self._post(CHECK, request).json()
+                as_json = self._post(EXPORT_JSON, request)
+                self.assertEqual((as_json.status_code, as_json.json()), (200, check))
+                as_pdf = self._post(EXPORT_PDF, request)
+                self.assertEqual((as_pdf.status_code, as_pdf["Content-Type"]), (400, "application/json"))
+                self.assertFalse(as_pdf.content.startswith(b"%PDF"))
+                body = as_pdf.json()
+                self.assertEqual(set(body), {"error", "error_type", "test_type", "guardian"})
+                self.assertEqual((body["guardian"], body["error_type"]), (check["guardian"], "NotAssessedByGuardian"))
+                self.assertEqual(body["error"], "Guardian did not assess this analysis, so there is no report to print.")
+
+    def _requirements(self, name=None):
+        """The requirements route as a signed-in visitor gets it (it answers 401 without a sign-in)."""
+        cache.clear()                    # the view keeps its answers for an hour
+        request = APIRequestFactory().get(f"{REQUIREMENTS}{name}/" if name else REQUIREMENTS)
+        force_authenticate(request, user=SimpleNamespace(is_authenticated=True, pk=1))
+        response = GuardianTestRequirementsView.as_view()(request, **({"test_type": name} if name else {}))
+        response.render()
+        return response.status_code, json.loads(response.content)
+
+    def test_the_requirements_have_no_list_for_such_a_name(self):
+        self.assertEqual(Client().get(REQUIREMENTS).status_code, 401)
+        for name in names():
+            with self.subTest(name=name):
+                status, body = self._requirements(name)
+                self.assertEqual(status, 200, body)
+                self.assertEqual(set(body), {"test_type", "canonical_test_type", "guardian"})
+                self.assertEqual(body["guardian"]["status"], "not assessed by Guardian")
+                self.assertEqual(body["guardian"]["analysis"], body["canonical_test_type"])
+        status, listing = self._requirements()
+        self.assertEqual(status, 200)
+        self.assertEqual(set(listing), {"available_tests", "requirements", "not_assessed_by_guardian"})
+        self.assertEqual(listing["available_tests"], list(procedures.REGISTRY))
+        self.assertEqual(set(listing["requirements"]), set(procedures.REGISTRY))
+        self.assertEqual(listing["not_assessed_by_guardian"], names())
+        # a procedure still gets its list
+        status, welch = self._requirements("welch_t")
+        self.assertEqual((status, welch["requirements"]), (200, procedures.requirements("welch_t")))
+        self.assertNotIn("guardian", welch)
+        # and a name that nothing recognises is not found
+        self.assertEqual(self._requirements("variance_test")[0], 404)
+
+    def test_the_health_answer_lists_the_procedures_only(self):
+        body = Client().get(HEALTH).json()
+        self.assertEqual(body["status"], "operational")
+        self.assertEqual(body["tests_supported"], list(procedures.REGISTRY))
+        self.assertEqual(set(body["tests_supported"]) & set(procedures.UNREGISTERED), set())
+
+    def test_a_name_that_nothing_recognises_is_still_refused_and_the_message_gives_both_lists(self):
+        for url in (CHECK, EXPORT_JSON, EXPORT_PDF):
+            response = self._post(url, {"data": [A, B], "test_type": "variance_test"})
+            self.assertEqual(response.status_code, 400, url)
+            body = response.json()
+            self.assertEqual(body["error_type"], "UnknownTestTypeError")
+            self.assertNotIn("guardian", body)
+            valid, _, not_assessed = body["error"].partition(". Recognised and not assessed by Guardian: ")
+            self.assertEqual(not_assessed.split(", "), names())
+            self.assertEqual(valid.split("Valid values: ")[1].split(", "), GuardianCore().known_test_types())
+
+    def test_the_engine_that_runs_the_tests_refuses_such_a_name(self):
+        # It runs the procedures of the registry. It has never run one of these analyses, and its answer says so
+        # without a result and without a Guardian field.
+        for name in ("lmm", "manova", "two_way_anova", "bayesian_t_test"):
+            with self.subTest(name=name):
+                response = self._post(ENGINE, {"test": name, "data": {"a": A, "b": B}})
+                self.assertEqual(response.status_code, 400, response.content[:300])
+                body = response.json()
+                self.assertEqual(body["error_type"], "UnknownTestTypeError")
+                self.assertNotIn("result", body)
+                for field in scope.GUARDIAN_FIELDS:
+                    self.assertNotIn(field, body)
+
+
+class TheCoreHasNoReportForSuchANameTest(SimpleTestCase):
+    def test_the_check_raises_and_the_router_is_not_asked(self):
+        guardian = GuardianCore()
+        for name in names():
+            with self.subTest(name=name):
+                with self.assertRaises(NotAssessedByGuardian) as raised:
+                    guardian.check([A, B, C], name)
+                self.assertEqual(raised.exception.analysis, guardian._canonical_test_type(name))
+                with self.assertRaises(UnknownTestTypeError):       # the engine's reader asks about procedures only
+                    guardian.decide([A, B, C], name)
+
+    def test_it_is_not_an_error_of_the_request(self):
+        # A handler written for a request that cannot be read must not answer this one.
+        self.assertFalse(issubclass(NotAssessedByGuardian, ValueError))
+        self.assertFalse(issubclass(NotAssessedByGuardian, UnknownTestTypeError))
+
+    def test_a_procedure_still_gets_its_report(self):
+        report = GuardianCore().check([A, B], "welch_t", declared_independent=True, outcome_type="continuous")
+        self.assertEqual((report.status, report.selected, report.procedure), ("clear", "welch_t", "welch_t"))
+        self.assertIsNotNone(report.ruleset)
+
+    def test_no_list_of_checks_is_left_for_such_a_name(self):
+        guardian = GuardianCore()
+        self.assertEqual(set(guardian.test_requirements), set(procedures.REGISTRY))
+        self.assertIsInstance(procedures.UNREGISTERED, tuple)
+        for name in procedures.UNREGISTERED:
+            self.assertIsInstance(name, str)
+            with self.assertRaises(KeyError):
+                procedures.requirements(name)
+            with self.assertRaises(KeyError):
+                procedures.engine_family(name)
+
+    def test_a_computation_behind_the_check_does_not_run_under_such_a_name(self):
+        ran = []
+        for wrapper in (GuardianServiceWrapper(), GuardianIntegratedService()):
+            with self.assertRaises(NotAssessedByGuardian):
+                wrapper.execute_with_guardian("lmm", [np.array(A), np.array(B)], lambda data: ran.append(1) or {"p_value": 0.5})
+        with self.assertRaises(NotAssessedByGuardian):
+            GuardianIntegratedService().check_assumptions_only("manova", [np.array(A), np.array(B)])
+        self.assertEqual(ran, [])
+
+
+class TheInterfaceTest(SimpleTestCase):
+    """The pages. A page that shows such an analysis shows the marker and asks the check nothing."""
+
+    SOURCES = Path(settings.BASE_DIR).parent / "frontend" / "src"
+
+    def _files(self):
+        for path in sorted(self.SOURCES.rglob("*.js*")):
+            if path.suffix in (".js", ".jsx") and "__tests__" not in path.parts and ".test." not in path.name:
+                yield path
+
+    @staticmethod
+    def _arguments(text, start):
+        """The arguments of a call, from its opening bracket: split at the commas that belong to the call."""
+        found, depth, current = [], 0, ""
+        for position in range(start, min(len(text), start + 4000)):
+            character = text[position]
+            if character in "([{":
+                depth += 1
+                if depth == 1:
+                    continue
+            elif character in ")]}":
+                depth -= 1
+                if depth == 0:
+                    break
+            if character == "," and depth == 1:
+                found.append(current)
+                current = ""
+            else:
+                current += character
+        found.append(current)
+        return [re.sub(r"//[^\n]*", "", argument).strip() for argument in found]
+
+    def _names_sent_to_the_check(self):
+        """(file, name) for every name a page can send to the Guardian check, and the calls whose name
+        this scan cannot read. The name is the second argument: a text, or a variable whose values are
+        the texts assigned to it in the same file."""
+        sent, unread, calls = [], [], 0
+        for path in self._files():
+            text = path.read_text(encoding="utf-8")
+            where = str(path.relative_to(self.SOURCES))
+            for match in re.finditer(r"[gG]uardianService\s*\.\s*checkAssumptions\s*\(", text):
+                calls += 1
+                arguments = self._arguments(text, match.end() - 1)
+                name = arguments[1] if len(arguments) > 1 else ""
+                literal = re.fullmatch(r"""['"]([^'"]*)['"]""", name)
+                if literal:
+                    sent.append((where, literal.group(1)))
+                    continue
+                assigned = re.findall(rf"""\b{re.escape(name.split(".")[-1])}\s*[:=]\s*['"]([^'"]*)['"]""", text) if name else []
+                if assigned:
+                    sent.extend((where, value) for value in assigned if value)
+                else:
+                    unread.append((where, name))
+        return sent, unread, calls
+
+    def test_the_words_of_the_interface_are_the_marker_of_the_server(self):
+        source = (self.SOURCES / "components/Guardian/NotAssessedByGuardian.jsx").read_text(encoding="utf-8")
+        self.assertIn(f"export const NOT_ASSESSED_BY_GUARDIAN = '{scope.NOT_ASSESSED}';", source)
+        # and the sentence under it says what the server's sentence says
+        self.assertIn("is not one of the procedures\n      Guardian has rules for, so none of its assumptions was checked.", source)
+        self.assertIn("It is not one of the procedures Guardian has rules for, so none of its assumptions was checked.",
+                      scope.not_assessed("manova")["guardian"]["message"])
+
+    def test_no_page_asks_the_check_about_a_name_outside_the_registry(self):
+        outside = set(names())
+        sent, unread, calls = self._names_sent_to_the_check()
+        self.assertGreaterEqual(calls, 20)       # the scan found the calls it is about
+        self.assertGreaterEqual(len(sent), 20)
+        for where, name in sent:
+            normalised = name.strip().lower().replace(" ", "_").replace("-", "_")
+            self.assertNotIn(normalised, outside, f"{where} asks the check about {name!r}")
+        # One call takes its name from a helper in another file. A new call that this scan cannot read
+        # fails here until somebody has looked at it.
+        self.assertEqual(unread, [("modules/TTestCompleteModule.jsx", "request.testType")])
+        helper = (self.SOURCES / "modules/ttestGuardianRequest.js").read_text(encoding="utf-8")
+        from_the_helper = set(re.findall(r"""testType:\s*(?:\w+\s*\?\s*)?['"](\w+)['"](?:\s*:\s*['"](\w+)['"])?""", helper))
+        named = {name for pair in from_the_helper for name in pair if name}
+        self.assertEqual(named, {"paired_t", "student_t", "welch_t"})
+        self.assertEqual(named & outside, set())
+
+    def test_the_manova_tab_shows_the_marker_and_has_no_guardian_panel(self):
+        source = (self.SOURCES / "components/statistical-analysis/advanced-stats/MANOVA.jsx").read_text(encoding="utf-8")
+        self.assertIn('<NotAssessedByGuardian analysis="A MANOVA" />', source)
+        for gone in ("GuardianService", "GuardianWarning", "checkAssumptions", "can_proceed", "isTestBlocked", "Expert Mode"):
+            self.assertNotIn(gone, source)

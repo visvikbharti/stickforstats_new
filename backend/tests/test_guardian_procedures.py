@@ -25,7 +25,7 @@ from scipy import stats
 
 from core.api_views import _result_marked_not_assessed
 from core.guardian import procedures as P
-from core.guardian.guardian_core import GuardianCore, GuardianInputError, UnknownTestTypeError
+from core.guardian.guardian_core import GuardianCore, GuardianInputError, NotAssessedByGuardian, UnknownTestTypeError
 from core.guardian.report_generator import GuardianReportGenerator
 from core.guardian.service_integration import GuardianServiceWrapper, resolve_test_type
 from core.guardian.views import GuardianCheckView, GuardianTestRequirementsView
@@ -190,10 +190,13 @@ class WiringTest(SimpleTestCase):
             with self.assertRaisesRegex(RuntimeError, "outcome_type"):
                 GuardianCore()
 
-    def test_a_check_listed_for_a_test_type_outside_the_registry_needs_a_validator(self):
-        with mock.patch.dict(P.UNREGISTERED, {"manova": ("normality", "equal_covariance_matrices")}):
-            with self.assertRaisesRegex(RuntimeError, "equal_covariance_matrices"):
-                GuardianCore()
+    def test_a_name_outside_the_registry_has_no_list_of_checks(self):
+        guardian = GuardianCore()
+        for name in P.UNREGISTERED:
+            self.assertIsInstance(name, str)
+            self.assertNotIn(name, guardian.test_requirements)
+            with self.assertRaises(KeyError):
+                P.requirements(name)
 
     def test_a_report_name_for_a_diagnostic_that_nothing_uses_is_refused(self):
         with mock.patch.dict(P.BOUND, {"sphericity": "sphericity"}):
@@ -215,10 +218,11 @@ class WiringTest(SimpleTestCase):
 
     def test_the_engine_reads_its_requirements_from_the_registry(self):
         guardian = GuardianCore()
-        for key in list(P.REGISTRY) + list(P.UNREGISTERED):
+        for key in P.REGISTRY:
             self.assertEqual(guardian.test_requirements[key], P.requirements(key), key)
-        # "t_test" and "anova" are names of Welch's two tests now, not lists of their own
-        self.assertEqual(sorted(guardian.test_requirements), sorted(list(P.REGISTRY) + list(P.UNREGISTERED)))
+        # "t_test" and "anova" are names of Welch's two tests now, not lists of their own; and no
+        # name outside the registry has a list
+        self.assertEqual(sorted(guardian.test_requirements), sorted(P.REGISTRY))
 
     def test_a_check_has_the_name_of_its_kind_in_a_report(self):
         self.assertEqual(P.requirements("repeated_measures_anova"), ["independence", "outcome_type", "normality", "outliers"])
@@ -298,14 +302,17 @@ class NamesTest(SimpleTestCase):
             (("anova",), {"design": "repeated"}, [a, b, c], "repeated_measures_anova"),
             (("anova",), {"design": "within-subjects"}, [a, b, c], "repeated_measures_anova"),
             (("rm_anova",), {"matched": True}, [a, b, c], "repeated_measures_anova"),
-            (("two_way_anova",), {}, [a, b, c], "two_way_anova"),
         ]
         for args, kwargs, data, procedure in cases:
             with self.subTest(args=args, kwargs=kwargs, groups=len(data)):
                 report = self.guardian.check(data, *args, **kwargs)
                 self.assertEqual(report.procedure, procedure)
-                if procedure in P.REGISTRY:
-                    self.assertEqual(report.selected, procedure)       # and that test runs
+                self.assertEqual(report.selected, procedure)           # and that test runs
+        # a name outside the registry is no procedure, whatever is sent with it
+        for kwargs in ({}, {"design": "repeated"}, {"matched": True}):
+            with self.assertRaises(NotAssessedByGuardian) as raised:
+                self.guardian.check([a, b, c], "two_way_anova", **kwargs)
+            self.assertEqual(raised.exception.analysis, "two_way_anova")
 
     def test_the_number_of_columns_does_not_pick_the_test(self):
         # v1.2.0 checked one column sent as "t_test" as a one-sample t-test. A name is one test: the
@@ -485,13 +492,13 @@ class EachTestOwnsItsAssumptionsTest(SimpleTestCase):
         self.assertIn("residuals of the unit + condition model", found[0].message)
         self.assertEqual(P.alternative("repeated_measures_anova", "normality"), "friedman")
 
-    def test_test_types_outside_the_registry_keep_their_lists(self):
-        self.assertEqual(P.requirements("mixed_model"), ["normality", "independence", "homoscedasticity"])
-        self.assertEqual(P.requirements("two_way_anova"), ["normality", "variance_homogeneity", "independence", "outliers"])
-        self.assertEqual(P.requirements("manova"), ["normality", "variance_homogeneity", "independence", "outliers"])
+    def test_names_outside_the_registry_have_no_list_and_name_no_other_test(self):
         self.assertEqual(len(P.UNREGISTERED), 19)
+        self.assertEqual(len(set(P.UNREGISTERED)), 19)
         for key in P.UNREGISTERED:
-            for name in P.requirements(key):
+            self.assertNotIn(key, P.REGISTRY)
+            self.assertEqual((P.informational(key), P.without_diagnostic(key)), ([], []))
+            for name in ("normality", "independence", "variance_homogeneity", "homoscedasticity", "outliers", "sample_size"):
                 self.assertIsNone(P.alternative(key, name), key)
 
 

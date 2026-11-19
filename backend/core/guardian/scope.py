@@ -16,7 +16,9 @@ score. It said nothing about the model the endpoint had fitted.
 from typing import Any, Dict
 
 from . import procedures
-from .guardian_core import GuardianCore, UnknownTestTypeError
+from .guardian_core import GuardianCore, NotAssessedByGuardian, UnknownTestTypeError
+
+__all__ = ["NOT_ASSESSED", "GUARDIAN_FIELDS", "NotAssessedByGuardian", "is_procedure", "not_assessed"]
 
 NOT_ASSESSED = "not assessed by Guardian"
 
@@ -52,7 +54,7 @@ def not_assessed(analysis: str) -> Dict[str, Any]:
             "analysis": analysis,
             "message": (
                 "Guardian did not assess this analysis. It is not one of the procedures Guardian has rules for, "
-                "so no assumption behind this result was checked."
+                "so none of its assumptions was checked."
             ),
         }
     }

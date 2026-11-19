@@ -267,9 +267,6 @@ class GuardianReportGenerator:
 
         return elements
 
-    # Printed where a report has no ruleset: the test is not one of the registry's procedures.
-    NO_RULESET = "none (this test is not one of the procedures of the registry)"
-
     def _build_test_information(self, report: GuardianReport) -> List:
         """Build test information section"""
         elements = []
@@ -291,8 +288,12 @@ class GuardianReportGenerator:
 
         # The ruleset names the rules that made this decision. The check and the JSON export carry
         # the same value for the same request, so a reader of the PDF can tell which rules decided.
+        # Every report is a decision of the router and names its rules. One without a ruleset is not
+        # printed: an analysis outside the registry has no report (NotAssessedByGuardian).
         ruleset = getattr(report, "ruleset", None)
-        ruleset_text = self._escape(ruleset) if ruleset else self.NO_RULESET
+        if not ruleset:
+            raise ValueError("a report without a ruleset is not a decision of the router and is not printed")
+        ruleset_text = self._escape(ruleset)
 
         test_info = f"""
         <b>Test Type:</b> {test_full_name}<br/>

@@ -14,9 +14,6 @@ from pathlib import Path
 from django.conf import settings
 from django.test import Client, SimpleTestCase, override_settings
 
-from core.guardian.guardian_core import GuardianCore
-from core.guardian.report_generator import GuardianReportGenerator
-
 FIXTURE = Path(settings.BASE_DIR).parent / "frontend/src/components/Guardian/__tests__/fixtures/guardianExport.json"
 CHECK, EXPORT_JSON, EXPORT_PDF = "/api/guardian/check/", "/api/guardian/export/json/", "/api/guardian/export/pdf/"
 # What an export holds of the decision, and the field of the check that it must equal.
@@ -114,11 +111,16 @@ class TheExportHoldsTheDecisionOfTheCheckTest(SimpleTestCase):
                 self.assertIn(f"Ruleset: {check['ruleset']}", text)
                 self.assertEqual(text.count("Ruleset:"), 1)
 
-    def test_a_test_outside_the_registry_has_no_ruleset_and_the_exports_say_so(self):
+    def test_an_analysis_outside_the_registry_has_no_report_to_export(self):
         a = [0.1 * i for i in range(12)]
-        report = GuardianCore().check([a, [v * 1.5 + 0.3 for v in a], [v + 0.2 for v in a]], "two_way_anova")
-        self.assertIsNone(report.ruleset)
-        generator = GuardianReportGenerator()
-        self.assertIsNone(generator.generate_json(report)["decision"]["ruleset"])
-        text = _pdf_text(generator.generate_pdf(report))
-        self.assertIn("Ruleset: none (this test is not one of the procedures of the registry)", text)
+        request = {"data": [a, [v * 1.5 + 0.3 for v in a], [v + 0.2 for v in a]], "test_type": "two_way_anova"}
+        check = self._post(CHECK, request)
+        as_json = self._post(EXPORT_JSON, request)
+        as_pdf = self._post(EXPORT_PDF, request)
+        self.assertEqual((check.status_code, as_json.status_code, as_pdf.status_code), (200, 200, 400))
+        self.assertEqual(set(check.json()), {"test_type", "guardian"})
+        self.assertEqual(as_json.json(), check.json())               # the export is what the check answered
+        self.assertEqual(as_pdf["Content-Type"], "application/json")
+        self.assertFalse(as_pdf.content.startswith(b"%PDF"))
+        self.assertEqual(as_pdf.json()["guardian"], check.json()["guardian"])
+        self.assertEqual(as_pdf.json()["error_type"], "NotAssessedByGuardian")

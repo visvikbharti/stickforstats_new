@@ -23,7 +23,7 @@ assumption that replaces the test, an alias that names two procedures.
 What this module does not do. It does not decide what happens when an assumption fails: that is the
 router (router.py), which reads `on_violation` and the severity policy. It runs no test: `executable`
 says only that the platform has an executor. The second half of this file holds the names: the name
-each check has in a report (`BOUND`), the test types that are not procedures of the registry
+each check has in a report (`BOUND`), the names of analyses that are not procedures of the registry
 (`UNREGISTERED`), and how a request's name and design become a procedure (`procedure_for`).
 """
 from dataclasses import dataclass
@@ -530,39 +530,24 @@ BOUND: Dict[str, str] = {
     "table_is_2x2": "table_is_2x2",
 }
 
-# Test types the engine accepts that are not procedures of the registry. Their lists are the ones
-# v1.2.0 had, they are checked by the v1.2.0 loop (GuardianCore._check_unregistered), not by the
-# router, and no alternative is named for them.
+# Names of analyses that a request can carry and that are not procedures of the registry. Guardian has
+# no rules for them. A check that is asked about one answers "not assessed by Guardian" and nothing
+# else (GuardianCore.check raises NotAssessedByGuardian; scope.not_assessed is the answer).
 #
-# MANOVA is listed with the UNIVARIATE assumptions only, and that limit is deliberate and must be
-# stated wherever the report is shown. Guardian does NOT evaluate the two assumptions specific to the
-# multivariate case, multivariate normality of the response vector and equality of the group
-# covariance matrices (Box's M), because no validator implements either.
-UNREGISTERED: Dict[str, Tuple[str, ...]] = {
-    "two_way_anova": ("normality", "variance_homogeneity", "independence", "outliers",),
-    "mixed_model": ("normality", "independence", "homoscedasticity",),
-    "lmm": ("normality", "independence", "homoscedasticity",),
-    "hlm": ("normality", "independence", "homoscedasticity",),
-    "multilevel": ("normality", "independence", "homoscedasticity",),
-    "difference_in_differences": ("independence",),
-    "did": ("independence",),
-    "propensity_score": ("independence",),
-    "psm": ("independence",),
-    "mediation": ("normality", "independence", "linearity",),
-    "iv": ("independence",),
-    "bayesian_t_test": ("normality", "independence",),
-    "bayesian_anova": ("normality", "independence",),
-    "bayesian_correlation": ("independence",),
-    "survival": ("independence",),
-    "cox_regression": ("independence",),
-    "factor_analysis": ("normality", "sample_size",),
-    "pca": ("sample_size",),
-    "manova": ("normality", "variance_homogeneity", "independence", "outliers",),
-}
-# The collapsed name the plotting, effect-size and severity helpers key on, where it is not the
-# test type itself.
-_UNREGISTERED_FAMILY: Dict[str, str] = {"two_way_anova": "anova"}
-
+# Until v1.3.0 each of these names had a list of checks of its own, taken from the tests on means: a
+# Bayesian t-test was checked for normality, a propensity score for "independence" of its 0/1
+# treatment column. A request for one of them came back with those checks, a score and "no violation
+# was found". None of the lists described the analysis, and a list of passed checks under any heading
+# reads as an assessment. The lists are gone.
+UNREGISTERED: Tuple[str, ...] = (
+    "two_way_anova",
+    "mixed_model", "lmm", "hlm", "multilevel",
+    "difference_in_differences", "did", "propensity_score", "psm", "mediation", "iv",
+    "bayesian_t_test", "bayesian_anova", "bayesian_correlation",
+    "survival", "cox_regression",
+    "factor_analysis", "pca",
+    "manova",
+)
 
 # ---------------------------------------------------------------------------
 # 3. Names
@@ -599,8 +584,6 @@ def engine_family(key: str) -> str:
 
     Derived from what the procedure is, so that no second table lists it.
     """
-    if key in UNREGISTERED:
-        return _UNREGISTERED_FAMILY.get(key, key)
     spec = REGISTRY[key]
     if spec.family == "correlation":
         return "pearson"
@@ -629,7 +612,7 @@ def normalise_design(design: Optional[str]) -> Optional[str]:
 def procedure_for(target: str, design: Optional[str] = None, welch: bool = False) -> str:
     """The procedure a request names.
 
-    `target` is a registry key or an unregistered test type. For the t-tests and the ANOVAs a design
+    `target` is a registry key or a name outside the registry. For the t-tests and the ANOVAs a design
     sent with the request (normalise_design) overrides the layout the name states, as it always has:
     "t_test" with the design "paired" is the paired t-test. Without a design the name decides, whatever
     the number of columns. `welch` turns Student's t-test into Welch's.
@@ -657,8 +640,6 @@ def procedure_for(target: str, design: Optional[str] = None, welch: bool = False
 
 def requirements(key: str) -> List[str]:
     """The assumptions that are assessed for a procedure, by the names they have in reports."""
-    if key in UNREGISTERED:
-        return list(UNREGISTERED[key])
     out: List[str] = []
     for a in REGISTRY[key].assumptions:
         name = BOUND.get(a.diagnostic, a.name) if a.diagnostic else None

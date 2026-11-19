@@ -61,6 +61,19 @@ class TheFileAndTheRegistryTest(SimpleTestCase):
         self.assertIn(f'"guardian": {{"assessed": false, "status": "{marker["status"]}"}}', self.text)
         self.assertIs(marker["assessed"], False)
 
+    @override_settings(SECURE_SSL_REDIRECT=False, RATE_LIMIT_ENABLED=False)
+    def test_the_check_answers_such_an_analysis_with_that_statement_and_nothing_else(self):
+        from django.test import Client
+
+        self.assertIn("`POST /api/guardian/check/` answers a request that names one of these analyses with the same\n"
+                      "statement and nothing else: no list of checks, no finding and no score.", self.text)
+        for name in ("lmm", "bayesian_t_test", "propensity_score", "survival", "manova"):
+            answer = Client().post("/api/guardian/check/", json.dumps({"test_type": name, "data": [[1.0, 2.0, 4.0], [2.0, 5.0, 9.0]]}),
+                                   content_type="application/json")
+            self.assertEqual(answer.status_code, 200, name)
+            self.assertEqual(set(answer.json()), {"test_type", "guardian"}, name)
+            self.assertEqual(answer.json()["guardian"], scope.not_assessed(name)["guardian"])
+
     def test_every_route_it_names_exists(self):
         routes = sorted(set(re.findall(r"`POST (/api/[a-z0-9/\-]+/)`", self.text)))
         self.assertGreaterEqual(len(routes), 15)

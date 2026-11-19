@@ -81,12 +81,15 @@ class GuardianServiceWrapper:
         Execute a statistical computation after the Guardian check.
 
         Args:
-            test_type: Type of statistical test (must be in Guardian's test_requirements)
+            test_type: a name of one of Guardian's procedures. An analysis outside the registry does
+                not come through here: GuardianCore.check raises NotAssessedByGuardian for it, and
+                this method lets that pass. Its caller computes the result and marks it with
+                core.guardian.scope.not_assessed.
             data: Data to analyze (array-like, dict, or DataFrame)
             compute_function: Function that computes the statistical result
             alpha: Significance level for assumption tests
-            expert_mode: read only for a test type outside the registry, where the v1.2.0 rule
-                still holds: a critical finding stops the computation unless this is set
+            expert_mode: not read. A finding of a check never stops a procedure, so there is
+                nothing to override; a request the router stopped is not run in any mode
             declared: what is declared about the design, passed to GuardianCore.check
                 (design, unit_ids, matched, declared_independent, outcome_type, mu0)
 
@@ -100,24 +103,16 @@ class GuardianServiceWrapper:
         guardian_report = self.guardian.check(data, test_type, alpha, **declared)
 
         # Step 2: Check if we can proceed
-        decided_by_the_router = guardian_report.status is not None
-        if not guardian_report.can_proceed and (decided_by_the_router or not expert_mode):
-            # No statistical result. For a decision of the router the reason is the decision's own:
-            # the test does not fit the design that was declared, its statistic is not defined on
-            # these data, or another test runs in its place.
-            if decided_by_the_router:
-                named = ", ".join(guardian_report.alternative_tests)
-                blocked = {
-                    "blocked": True,
-                    "reason": guardian_report.notes[0] if guardian_report.notes else "The requested test does not run on this request.",
-                    "message": f"Request {named}." if named else "The request has to change before this test can run.",
-                }
-            else:
-                blocked = {
-                    "blocked": True,
-                    "reason": "Critical assumption violations detected",
-                    "message": "Enable Expert Mode to proceed despite violations",
-                }
+        if not guardian_report.can_proceed:
+            # No statistical result. The reason is the router's own: the test does not fit the
+            # design that was declared, its statistic is not defined on these data, or another test
+            # runs in its place.
+            named = ", ".join(guardian_report.alternative_tests)
+            blocked = {
+                "blocked": True,
+                "reason": guardian_report.notes[0] if guardian_report.notes else "The requested test does not run on this request.",
+                "message": f"Request {named}." if named else "The request has to change before this test can run.",
+            }
             return GuardianEnrichedResult(
                 statistical_results=blocked,
                 guardian_report=self._report_to_dict(guardian_report),
@@ -141,7 +136,7 @@ class GuardianServiceWrapper:
             confidence_score=guardian_report.confidence_score,
             can_proceed=guardian_report.can_proceed,
             alternative_tests=guardian_report.alternative_tests,
-            expert_mode_override=expert_mode and not guardian_report.can_proceed,
+            expert_mode_override=False,
         )
 
     def _report_to_dict(self, report: GuardianReport) -> Dict[str, Any]:
@@ -160,7 +155,7 @@ class GuardianServiceWrapper:
             "not_evaluable": report.not_evaluable,
             "information": report.information,
             "procedure": report.procedure,
-            # What the router decided; all null or empty for a test type outside the registry.
+            # What the router decided.
             "status": report.status,
             "requested": report.requested,
             "selected": report.selected,
@@ -266,7 +261,8 @@ class GuardianIntegratedService:
         """
         Check assumptions without running computation.
 
-        Useful for pre-validation before expensive computations.
+        Useful for pre-validation before expensive computations. Raises NotAssessedByGuardian for
+        an analysis outside the registry, as GuardianCore.check does.
         """
         report = self.guardian.check(data, test_type, alpha)
         return self._wrapper._report_to_dict(report)

@@ -296,12 +296,19 @@ class UnknownTestTypeFailsLoudly(SimpleTestCase):
         self.assertEqual(collisions, [])
 
     def test_every_alias_target_is_a_real_canonical_test(self):
+        from core.guardian import procedures
+
+        outside = []
         for alias, target in self.guardian._TEST_TYPE_ALIASES.items():
-            # every entry leads, through the registry's own names, to something that has a list
-            self.assertIn(
-                self.guardian._canonical_test_type(alias), self.guardian.test_requirements,
-                msg=f"alias {alias!r} points at unknown target {target!r}",
-            )
+            # every entry leads, through the registry's own names, to a procedure, which has a
+            # list of checks, or to the name of an analysis outside the registry, which has none
+            canonical = self.guardian._canonical_test_type(alias)
+            if canonical in procedures.UNREGISTERED:
+                outside.append(alias)
+            else:
+                self.assertIn(canonical, self.guardian.test_requirements,
+                              msg=f"alias {alias!r} points at unknown target {target!r}")
+        self.assertEqual(sorted(outside), ["factorial_anova", "two_way", "twoway_anova"])
 
     def test_contingency_synonyms_still_route_to_the_table_check(self):
         """Canonicalising must not break the chi-square/Fisher table path."""
@@ -430,10 +437,15 @@ class GuardianHttpStatusTests(SimpleTestCase):
         'manova' had no entry in test_requirements, so before it was added the
         MANOVA screen received a report with zero checks and confidence 1.0 --
         an all-clear having verified nothing -- and then, once unknown test
-        types began raising, an HTTP 500. Neither is acceptable. It must return
-        a real report listing the assumptions actually evaluated.
+        types began raising, an HTTP 500. Neither is acceptable. A procedure
+        returns a real report listing the assumptions actually evaluated.
+
+        A MANOVA is not a procedure of the registry. From v1.2.0 it was answered
+        with the univariate checks of an ANOVA, which say nothing about the
+        multivariate assumptions; now the answer says that Guardian did not
+        assess it, and carries no list of checks.
         """
-        for test_type in ("manova", "mann_whitney", "welch_t"):
+        for test_type in ("mann_whitney", "welch_t"):
             with self.subTest(test_type=test_type):
                 r = self._post({"data": self.ok_data, "test_type": test_type})
                 self.assertEqual(r.status_code, 200, r.content[:300])
@@ -441,6 +453,10 @@ class GuardianHttpStatusTests(SimpleTestCase):
                 self.assertTrue(
                     checked, f"{test_type} returned an empty assumptions_checked"
                 )
+        r = self._post({"data": self.ok_data, "test_type": "manova"})
+        self.assertEqual(r.status_code, 200, r.content[:300])
+        self.assertEqual(set(r.json()), {"test_type", "guardian"})
+        self.assertEqual(r.json()["guardian"]["status"], "not assessed by Guardian")
         # A repeated-measures request with two columns is answered, and stopped: nothing was
         # assessed, and the answer says why and carries no score.
         r = self._post({"data": self.ok_data, "test_type": "repeated_measures"})

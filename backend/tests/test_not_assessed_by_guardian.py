@@ -37,7 +37,7 @@ class TheMarkerTest(SimpleTestCase):
                 self.assertEqual(answer["guardian"]["status"], "not assessed by Guardian")
                 self.assertIs(answer["guardian"]["assessed"], False)
                 self.assertEqual(answer["guardian"]["analysis"], analysis)
-                self.assertIn("no assumption behind this result was checked", answer["guardian"]["message"])
+                self.assertIn("none of its assumptions was checked", answer["guardian"]["message"])
                 for field in scope.GUARDIAN_FIELDS:
                     self.assertNotIn(field, answer)
 

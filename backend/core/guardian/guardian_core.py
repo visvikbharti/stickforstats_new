@@ -16,7 +16,7 @@ import warnings
 
 # Import visualization and effect size modules
 from .visualization_generator import VisualizationGenerator
-from .outcomes import Reason, Status, CheckOutcome, outcome_from_legacy
+from .outcomes import Reason, Status
 from . import procedures
 from .p_values import p_clause
 from .effect_size_calculator import EffectSizeCalculator
@@ -83,6 +83,24 @@ class UnknownTestTypeError(ValueError):
 
     Subclasses ValueError so existing handlers keep working.
     """
+
+
+class NotAssessedByGuardian(Exception):
+    """
+    The request names an analysis that Guardian has no rules for.
+
+    Raised by GuardianCore.check in place of a report. A report carries `can_proceed`, a list
+    of checks and a score, and every consumer reads them as an assessment. For an analysis outside
+    the registry there is none to give, so there is no report: the caller answers with the marker
+    of core.guardian.scope and nothing else.
+
+    Not a ValueError: the request is readable, and a handler written for a request that cannot be
+    read must not answer this one with a 400.
+    """
+
+    def __init__(self, analysis: str):
+        super().__init__(f"{analysis!r} is not a procedure of the Guardian registry")
+        self.analysis = analysis
 
 
 # Severity-based penalty weights for confidence scoring
@@ -248,7 +266,7 @@ class GuardianReport:
     not_evaluable: List[Dict[str, Any]] = field(default_factory=list)
     # The procedure whose assumptions were checked: a key of core/guardian/procedures.py.
     procedure: Optional[str] = None
-    # What the router decided (None for a test type that is not a procedure of the registry).
+    # What the router decided.
     # status: "clear", "caveats", "unverified" (the test runs) or "blocked" (it does not).
     status: Optional[str] = None
     requested: Optional[str] = None
@@ -278,14 +296,9 @@ class GuardianReport:
                     "verified. No violation was found in the checks that ran.")
 
         if self.status is None:
-            # A test type the router does not decide: the v1.2.0 check, said without a promise.
-            if self.can_proceed and self.not_evaluable and not self.violations:
-                return {"level": "info", "message": not_assessed()}
-            if self.can_proceed and not self.violations:
-                return {"level": "success", "message": "No violation was found in the checks that ran."}
-            if self.can_proceed:
-                return {"level": "warning", "message": "Findings were reported by the assumption checks."}
-            return {"level": "danger", "message": "Critical findings were reported by the assumption checks."}
+            # Every report comes from a decision of the router. One without a decision has nothing
+            # to say, and must not fall through to "every assumption was assessed".
+            raise ValueError("a report without a decision of the router has no verdict")
 
         def note_that_says(marker: str, otherwise: str) -> str:
             """The note that states the decision. What was removed for missing values is noted
@@ -542,14 +555,11 @@ class GuardianCore:
             "similar_shapes": SimilarShapesValidator(),
         }
 
-        # Which checks run for which test. Read from the registry (procedures.py), where each
-        # procedure owns its assumptions; until v1.3.0 this was a table written here by hand,
-        # and three other tables had to agree with it. The two collapsed names the interface
-        # sends are listed under their default design.
-        self.test_requirements = {
-            key: procedures.requirements(key)
-            for key in list(procedures.REGISTRY) + list(procedures.UNREGISTERED)
-        }
+        # Which checks run for which procedure. Read from the registry (procedures.py), where
+        # each procedure owns its assumptions; until v1.3.0 this was a table written here by
+        # hand, and three other tables had to agree with it. It holds the procedures of the
+        # registry and nothing else: no analysis outside it has a list of checks.
+        self.test_requirements = {key: procedures.requirements(key) for key in procedures.REGISTRY}
 
         # Initialize visualization and effect size calculators
         self.viz_generator = VisualizationGenerator()
@@ -588,25 +598,18 @@ class GuardianCore:
         exponential data, a hundredfold difference in spread and strong bimodality all came back
         with no violation and full confidence.
 
-        Two engines, two guards. The procedures of the registry are decided by the router: every
-        diagnostic one of them names must be in router.DIAGNOSTICS. The test types outside the
-        registry are checked by the loop of `_check_unregistered`: every name in their lists must
-        be a validator of this class.
+        The procedures of the registry are decided by the router: every diagnostic one of them
+        names must be in router.DIAGNOSTICS. Nothing else is checked: an analysis outside the
+        registry has no list of checks.
         """
         from . import router
 
         unbound = sorted(set(procedures.active_diagnostics()) - set(router.DIAGNOSTICS))
-        missing = sorted(
-            {self._REQUIREMENT_VALIDATOR.get(req, req)
-             for key in procedures.UNREGISTERED for req in procedures.requirements(key)}
-            - set(self.validators)
-        )
-        if unbound or missing:
+        if unbound:
             raise RuntimeError(
                 "Guardian is misconfigured. Diagnostics of the registry that the router does not "
-                f"evaluate: {unbound}. Checks listed for a test type outside the registry that no "
-                f"validator implements: {missing}. Guardian would report these as checked "
-                "assumptions while never evaluating them."
+                f"evaluate: {unbound}. Guardian would report these as checked assumptions while "
+                "never evaluating them."
             )
 
     # Values of ``observation_order`` that mean "rows are in genuine
@@ -621,8 +624,7 @@ class GuardianCore:
     # test_type canonicalisation
     # ------------------------------------------------------------------
     # Names callers use that the registry (procedures.py) does not list itself. Each resolves
-    # to a procedure of the registry, to one of the two collapsed names the interface sends
-    # ("t_test", "anova"), or to a test type the registry does not hold yet. No name borrows
+    # to a procedure of the registry or to the name of an analysis outside it. No name borrows
     # another procedure's assumptions: until v1.3.0 "welch_t" resolved to the list of Student's
     # t-test, "spearman" and "kendall" to Pearson's, "fisher_exact" to the chi-square
     # approximation's, and "wilcoxon_signed_rank" to Mann-Whitney's.
@@ -694,8 +696,17 @@ class GuardianCore:
     }
 
     def known_test_types(self) -> List[str]:
-        """Every test_type string ``check()`` accepts, sorted."""
-        return sorted(
+        """Every test_type string that names a procedure of the registry, sorted. These are the
+        names ``check()`` assesses."""
+        return sorted(name for name in self._every_name() if self._canonical_test_type(name) in procedures.REGISTRY)
+
+    def names_not_assessed(self) -> List[str]:
+        """Every test_type string that ``check()`` recognises as an analysis outside the registry,
+        sorted. A request for one of them is answered "not assessed by Guardian"."""
+        return sorted(name for name in self._every_name() if self._canonical_test_type(name) in procedures.UNREGISTERED)
+
+    def _every_name(self) -> set:
+        return (
             set(procedures.REGISTRY)
             | {alias for spec in procedures.REGISTRY.values() for alias in spec.aliases}
             | set(procedures.UNREGISTERED)
@@ -713,14 +724,13 @@ class GuardianCore:
         """
         if test_type is None or not str(test_type).strip():
             raise UnknownTestTypeError(
-                "Guardian requires a test_type; none was given. "
-                "Valid values: " + ", ".join(self.known_test_types())
+                "Guardian requires a test_type; none was given. " + self._names_sentence()
             )
 
         key = (
             str(test_type).strip().lower().replace(" ", "_").replace("-", "_")
         )
-        # The result is a procedure of the registry or a test type the registry does not hold yet.
+        # The result is a procedure of the registry or the name of an analysis outside it.
         key = self._TEST_TYPE_ALIASES.get(key, key)
         if key in procedures.UNREGISTERED:
             return key
@@ -732,83 +742,14 @@ class GuardianCore:
         raise UnknownTestTypeError(
             f"Guardian does not recognise test_type {test_type!r}, so it "
             "cannot validate any assumption for it. Refusing to return a "
-            "report: an unchecked test must not be reported as a passed one. "
-            "Valid values: " + ", ".join(self.known_test_types())
+            "report: an unchecked test must not be reported as a passed one. " + self._names_sentence()
         )
 
-    # ------------------------------------------------------------------
-    # data checkability
-    # ------------------------------------------------------------------
-    # Two observations is the smallest sample on which the dispersion
-    # statistics every validator depends on are defined at all: ddof=1 variance
-    # (Levene), the IQR (outliers) and the z-score (outliers) are undefined or
-    # 0/0 at n=1, and np.percentile raises IndexError at n=0. At n=2 they are
-    # defined. Shapiro-Wilk and the median-centred Levene test are not, so at
-    # n=2 the normality and variance checks are reported as "not evaluable"
-    # (see _normality_guard and MIN_N_VARIANCE): the report names them and
-    # carries no score, without refusing to answer.
-    _MIN_OBSERVATIONS = 2
-
-    def _require_checkable_data(
-        self, data_arrays: List[np.ndarray], what: str = "data"
-    ) -> None:
-        """
-        Refuse to build a report on data no validator can actually check.
-
-        Raises GuardianInputError for: no groups at all, or any group with
-        fewer than ``_MIN_OBSERVATIONS`` finite numeric values.
-        """
-        if not data_arrays or len(data_arrays) == 0:
-            raise GuardianInputError(
-                f"Guardian received no {what} to validate (zero groups). "
-                "No assumption can be checked, so no report is produced."
-            )
-
-        for i, arr in enumerate(data_arrays):
-            a = np.asarray(arr)
-            try:
-                as_float = np.asarray(a, dtype=float).ravel()
-                n_usable = int(np.count_nonzero(np.isfinite(as_float)))
-                kind = "finite numeric value"
-            except (TypeError, ValueError):
-                # Non-numeric payload (e.g. string category labels): fall back
-                # to the raw element count. _summarize_data already degrades
-                # gracefully for these, so only the empty case is refused here.
-                n_usable = int(a.size)
-                kind = "value"
-
-            if n_usable < self._MIN_OBSERVATIONS:
-                label = (
-                    f"group_{i + 1}" if len(data_arrays) > 1 else what
-                )
-                raise GuardianInputError(
-                    f"Guardian cannot validate {what}: {label} has "
-                    f"{n_usable} {kind}(s), but at least "
-                    f"{self._MIN_OBSERVATIONS} are required. With fewer than "
-                    f"{self._MIN_OBSERVATIONS} observations the sample "
-                    "variance, the IQR and the z-score are all undefined, so "
-                    "every assumption check would either raise or record an "
-                    "uncomputable result as 'satisfied'. No report is "
-                    "produced: refusing to answer is the only honest outcome."
-                )
-
-        # No variation anywhere: no test statistic is defined and no assumption can be
-        # assessed. (All 5s against all 7s used to return can_proceed = True with a full
-        # confidence score.) Category labels are not measurements and are left alone.
-        try:
-            numeric = [np.asarray(arr, dtype=float).ravel() for arr in data_arrays]
-        except (TypeError, ValueError):
-            return
-        finite = [a[np.isfinite(a)] for a in numeric]
-        from .router import _flat      # one rule for "no variation": a tolerance, never an exact zero
-
-        if all(a.size > 0 and _flat(a) for a in finite):
-            every = "every group is constant" if len(finite) > 1 else "every value is the same"
-            raise GuardianInputError(
-                f"Guardian cannot validate {what}: {every}, so there is no variation to "
-                "test. No test statistic is defined on such data and no assumption can "
-                "be assessed. No report is produced."
-            )
+    def _names_sentence(self) -> str:
+        return (
+            "Valid values: " + ", ".join(self.known_test_types())
+            + ". Recognised and not assessed by Guardian: " + ", ".join(self.names_not_assessed())
+        )
 
     # The severity policy of this entry point; None is the router's scoped policy. Not every caller
     # can declare the unit of analysis yet, so an undeclared unit is reported as not assessed and
@@ -845,8 +786,9 @@ class GuardianCore:
         Returns (decision, context, note). `note` is None, or says how a table of counts was
         obtained when it was not sent as one.
 
-        Raises UnknownTestTypeError for a name that is not a procedure of the registry and
-        GuardianInputError for a request that cannot be read.
+        Raises UnknownTestTypeError for a name that is not a procedure of the registry (the engine
+        that runs the tests asks about procedures only) and GuardianInputError for a request that
+        cannot be read.
         """
         from . import router      # the router binds this module's validators
 
@@ -955,16 +897,24 @@ class GuardianCore:
         --------
         GuardianReport. `status` is "clear", "caveats", "unverified" or "blocked"; `notes` holds
         what is shown next to the result and, for a stopped request, the reason.
+
+        Raises:
+        -------
+        NotAssessedByGuardian for a name that Guardian recognises as an analysis outside the
+        registry (a mixed model, a Bayesian test, ...). There is no report for it: the caller
+        answers with the marker of core.guardian.scope. UnknownTestTypeError for a name it does
+        not recognise, GuardianInputError for a request that cannot be read.
         """
         # An unrecognised string must never reach a requirement lookup, where it once became a
         # report with no checks and full confidence.
         target = self._canonical_test_type(test_type)
+        if target in procedures.UNREGISTERED:
+            # The name decides, before the data are read: nothing in them is assessed.
+            raise NotAssessedByGuardian(target)
         sequential = (
             observation_order is not None
             and str(observation_order).strip().lower() in self._SEQUENTIAL_ORDER_VALUES
         )
-        if target in procedures.UNREGISTERED:
-            return self._check_unregistered(data, test_type, target, alpha, sequential)
         decision, ctx, note = self.decide(
             data, test_type, alpha, design=design, welch=welch, unit_ids=unit_ids, matched=matched,
             declared_independent=declared_independent, outcome_type=outcome_type, sequential=sequential,
@@ -1122,157 +1072,6 @@ class GuardianCore:
             check_assumptions=decision.check_assumptions,
             ruleset=decision.ruleset,
         )
-
-    def _check_unregistered(self, data: Any, test_type: str, target: str, alpha: float,
-                            sequential: bool) -> GuardianReport:
-        """
-        The v1.2.0 check, for the test types that are not procedures of the registry.
-
-        The router does not decide these: nothing here is a statement about the design, a
-        critical finding of a check still sets `can_proceed` to False, and the report carries
-        no status. The list of checks of each type is procedures.UNREGISTERED.
-        """
-        family = procedures.engine_family(target)
-        requirements = procedures.requirements(target)
-        data_arrays = self._prepare_data(data)
-        # Refuse data that no validator can check (empty or single-observation groups, no
-        # variation anywhere) before any validator runs.
-        self._require_checkable_data(data_arrays)
-
-        information = [dict(self._SEQUENTIAL_NOT_USED)] if sequential else []
-        violations: List[AssumptionViolation] = []
-        not_evaluable: List[Dict[str, Any]] = []
-        visual_evidence: Dict[str, Any] = {}
-        audit_trail: List[GuardianAuditEntry] = []
-        now_iso = datetime.now(timezone.utc).isoformat()
-        for req in requirements:
-            validator = self.validators[self._REQUIREMENT_VALIDATOR.get(req, req)]
-            try:
-                if req == "independence":
-                    # The unit of analysis is a matter of the design; it is not tested from the row order.
-                    result = validator.validate(data_arrays, alpha, sequential_order=False)
-                else:
-                    result = validator.validate(data_arrays, alpha)
-            except GuardianInputError as exc:
-                # The check was handed input it is not defined on. That is not a pass.
-                result = {
-                    "violated": False,
-                    "not_evaluable": True,
-                    "reason": Reason.DIAGNOSTIC_ERROR.value,
-                    "test_name": f"{req.replace('_', ' ').capitalize()} check",
-                    "message": str(exc),
-                    "recommendation": "",
-                }
-            # One typed outcome per validator result: a non-finite value is "not evaluable", not a pass.
-            outcome = self._outcome(req, result)
-            if outcome.status is Status.VIOLATED:
-                violations.append(AssumptionViolation(
-                    assumption=req,
-                    test_name=result["test_name"],
-                    severity=result["severity"],
-                    p_value=result.get("p_value"),
-                    statistic=result.get("statistic"),
-                    message=result["message"],
-                    recommendation=result["recommendation"],
-                    visual_evidence=result.get("visual_data"),
-                ))
-                logged, severity, p_value = "violation", result["severity"], result.get("p_value")
-            elif outcome.status is Status.NOT_EVALUABLE:
-                not_evaluable.append({
-                    "assumption": req,
-                    "test_name": outcome.diagnostic,
-                    "reason": outcome.reason.value,
-                    "message": outcome.message,
-                })
-                logged, severity, p_value = "not_evaluable", "none", None
-            else:
-                logged = "not_applicable" if outcome.status is Status.NOT_APPLICABLE else "pass"
-                severity, p_value = "none", outcome.p_value
-            audit_trail.append(GuardianAuditEntry(
-                timestamp=now_iso,
-                assumption=req,
-                test_performed=result["test_name"] if logged == "violation" else outcome.diagnostic,
-                result=logged,
-                severity=severity,
-                p_value=p_value,
-                citation=self._get_citation_for_assumption(req),
-            ))
-            if result.get("visual_data"):
-                visual_evidence[req] = result["visual_data"]
-
-        # Context-aware severity adjustments, as in v1.2.0.
-        sample_sizes = [len(arr) for arr in data_arrays]
-        context_adjusted = False
-        if violations:
-            violations, descriptions = self.severity_adjuster.adjust_all(
-                violations, sample_sizes, sample_sizes if len(data_arrays) > 1 else [], family,
-            )
-            found = [entry for entry in audit_trail if entry.result == "violation"]
-            for entry, violation, description in zip(found, violations, descriptions):
-                entry.severity = violation.severity
-                if description:
-                    entry.context_adjustment = description
-                    context_adjusted = True
-
-        try:
-            visual_evidence.update(self.viz_generator.generate_all_diagnostics(
-                data_arrays[0] if len(data_arrays) == 1 else data_arrays,
-                [{"assumption": v.assumption, "severity": v.severity, "test_name": v.test_name} for v in violations],
-                family,
-            ))
-        except Exception as e:
-            warnings.warn(f"Failed to generate visualizations: {str(e)}")
-            visual_evidence["error"] = str(e)
-        effect_size_report = None
-        try:
-            effect_size_report = self.effect_calculator.generate_effect_size_report(family, data_arrays)
-        except Exception as e:
-            warnings.warn(f"Failed to calculate effect sizes: {str(e)}")
-
-        return GuardianReport(
-            test_type=test_type,
-            data_summary=self._summarize_data(data_arrays),
-            assumptions_checked=requirements,
-            violations=violations,
-            can_proceed=not any(v.severity == "critical" for v in violations),
-            alternative_tests=[],
-            # No score when a check that applies could not be evaluated.
-            confidence_score=None if not_evaluable else self._calculate_confidence(violations),
-            visual_evidence=visual_evidence,
-            effect_size_report=effect_size_report,
-            audit_trail=audit_trail,
-            context_adjustments_applied=context_adjusted,
-            information=information,
-            not_evaluable=not_evaluable,
-            procedure=target,
-        )
-
-    @staticmethod
-    def _outcome(assumption: str, result: Dict[str, Any]) -> CheckOutcome:
-        """The typed outcome of one validator result.
-
-        A result the outcome type refuses to hold (a p-value outside [0, 1], an unknown
-        severity) is a failed check, not a pass and not a crash: it is reported as not
-        evaluable, with the validator's name.
-        """
-        try:
-            # A validator's own "not evaluable" answer is read there, for every caller.
-            return outcome_from_legacy(assumption, result)
-        except ValueError as exc:
-            name = str(result.get("test_name") or assumption)
-            return CheckOutcome(
-                assumption, name, Status.NOT_EVALUABLE, reason=Reason.DIAGNOSTIC_ERROR,
-                message=f"{name} returned a value that cannot be a result ({exc}), so {assumption} was not assessed.",
-            )
-
-    def _prepare_data(self, data) -> List[np.ndarray]:
-        """Convert various data formats to numpy arrays"""
-        if isinstance(data, dict):
-            return [np.array(v) for v in data.values()]
-        elif isinstance(data, list) and all(isinstance(x, (list, np.ndarray)) for x in data):
-            return [np.array(x) for x in data]
-        else:
-            return [np.array(data)]
 
     def _summarize_data(self, data_arrays: List[np.ndarray]) -> Dict[str, Any]:
         """

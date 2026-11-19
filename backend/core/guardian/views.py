@@ -15,10 +15,12 @@ import numpy as np
 from typing import Dict, Any
 import traceback
 
+from . import procedures
 from .guardian_core import (
     GuardianCore,
     GuardianInputError,
     GuardianReport,
+    NotAssessedByGuardian,
     UnknownTestTypeError,
 )
 from .report_generator import GuardianReportGenerator
@@ -40,8 +42,14 @@ def report_for_request(payload) -> GuardianReport:
     design: unit_ids, matched, declared_independent, outcome_type; mu0 (the null value of a test on
     one column); check_assumptions; welch.
 
-    Raises GuardianInputError or UnknownTestTypeError for a request that cannot be read.
+    Raises GuardianInputError or UnknownTestTypeError for a request that cannot be read, and
+    NotAssessedByGuardian for a request that names an analysis outside the registry. The name is
+    read first: for such an analysis nothing in the request is assessed, so nothing in it is a
+    reason to refuse.
     """
+    canonical = GuardianCore()._canonical_test_type(payload.get("test_type", "t_test"))
+    if canonical in procedures.UNREGISTERED:
+        raise NotAssessedByGuardian(canonical)
     data = payload.get("data")
     if data is None or (hasattr(data, "__len__") and len(data) == 0):
         raise GuardianInputError("Data is required")
@@ -66,6 +74,14 @@ def report_for_request(payload) -> GuardianReport:
         mu0=payload.get("mu0", 0.0),
         **declared,
     )
+
+
+def answer_not_assessed(payload, error: NotAssessedByGuardian) -> Dict[str, Any]:
+    """What the check and the JSON export answer for an analysis outside the registry: the name
+    that was sent and the marker. No list of checks, no finding, no score, no verdict."""
+    from . import scope
+
+    return {"test_type": payload.get("test_type"), **scope.not_assessed(error.analysis)}
 
 
 class GuardianCheckView(APIView):
@@ -99,9 +115,17 @@ class GuardianCheckView(APIView):
         column under a two-sample name, a paired test on rows nobody declared matched) is answered
         200 with "status": "blocked", the reason in "notes" and the test to request in
         "recommendations". A request that cannot be read is answered 400.
+
+        A request that names an analysis Guardian has no rules for (a mixed model, a Bayesian
+        test, a MANOVA, ...) is answered 200 with
+        "guardian": {"assessed": false, "status": "not assessed by Guardian", ...} and none of the
+        fields of a report.
         """
         try:
             return Response(self._serialize_report(report_for_request(request.data)), status=status.HTTP_200_OK)
+
+        except NotAssessedByGuardian as e:
+            return Response(answer_not_assessed(request.data, e), status=status.HTTP_200_OK)
 
         except (GuardianInputError, UnknownTestTypeError) as e:
             # These two mean the REQUEST was unusable -- data no validator can
@@ -147,7 +171,7 @@ class GuardianCheckView(APIView):
             "information": report.information,
             "not_evaluable": report.not_evaluable,
             "procedure": report.procedure,
-            # What the router decided. All null or empty for a test type that is not one of its procedures.
+            # What the router decided.
             "status": report.status,
             "requested": report.requested,
             "selected": report.selected,
@@ -293,18 +317,20 @@ class GuardianTestRequirementsView(APIView):
                     status=status.HTTP_404_NOT_FOUND,
                 )
 
-            requirements = guardian.test_requirements.get(canonical)
-            if requirements is None:
+            if canonical in procedures.UNREGISTERED:
+                # An analysis Guardian has no rules for has no list of checks.
+                from . import scope
+
                 return Response(
-                    {"error": f"Unknown test type: {test_type}"},
-                    status=status.HTTP_404_NOT_FOUND,
+                    {"test_type": test_type, "canonical_test_type": canonical, **scope.not_assessed(canonical)},
+                    status=status.HTTP_200_OK,
                 )
+
+            requirements = guardian.test_requirements[canonical]
 
             # What the registry says beyond the list of checks: the test named when a check
             # fails, the assumptions for which no check exists, and what is reported as
             # information only. A name is one procedure ("t_test" is Welch's t-test).
-            from . import procedures
-
             procedure = canonical
             alternatives = {
                 name: procedures.alternative(procedure, name)
@@ -325,11 +351,13 @@ class GuardianTestRequirementsView(APIView):
                 status=status.HTTP_200_OK,
             )
         else:
-            # Return all test requirements
+            # The procedures of the registry with their checks, and the names that are recognised
+            # and answered "not assessed by Guardian".
             return Response(
                 {
                     "available_tests": list(guardian.test_requirements.keys()),
                     "requirements": guardian.test_requirements,
+                    "not_assessed_by_guardian": guardian.names_not_assessed(),
                 },
                 status=status.HTTP_200_OK,
             )
@@ -347,8 +375,6 @@ class GuardianTestRequirementsView(APIView):
         }
         if test_type in descriptions:
             return descriptions[test_type]
-        from . import procedures
-
         if procedures.is_procedure(test_type):
             return procedures.REGISTRY[test_type].label
         return "Statistical test"
@@ -411,7 +437,8 @@ class GuardianExportPDFView(APIView):
             "alpha": 0.05 (optional)
         }
 
-        Returns: PDF file as binary response
+        Returns: PDF file as binary response. For an analysis Guardian has no rules for there is
+        no report to print: the answer is 400 with the marker "not assessed by Guardian".
         """
         try:
             # The same reader as the check: the export is the decision the check returned for
@@ -429,6 +456,16 @@ class GuardianExportPDFView(APIView):
             response["Content-Length"] = len(pdf_bytes)
 
             return response
+
+        except NotAssessedByGuardian as e:
+            return Response(
+                {
+                    "error": "Guardian did not assess this analysis, so there is no report to print.",
+                    "error_type": type(e).__name__,
+                    **answer_not_assessed(request.data, e),
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
         except (GuardianInputError, UnknownTestTypeError) as e:
             return Response({"error": str(e), "error_type": type(e).__name__}, status=status.HTTP_400_BAD_REQUEST)
@@ -459,7 +496,8 @@ class GuardianExportJSONView(APIView):
             "alpha": 0.05 (optional)
         }
 
-        Returns: JSON response with complete validation report
+        Returns: JSON response with complete validation report. For an analysis Guardian has no
+        rules for, the same answer as the check: the marker "not assessed by Guardian".
         """
         try:
             # The same reader as the check: the export is the decision the check returned for
@@ -471,6 +509,9 @@ class GuardianExportJSONView(APIView):
             json_report = report_generator.generate_json(report)
 
             return Response(json_report, status=status.HTTP_200_OK)
+
+        except NotAssessedByGuardian as e:
+            return Response(answer_not_assessed(request.data, e), status=status.HTTP_200_OK)
 
         except (GuardianInputError, UnknownTestTypeError) as e:
             return Response({"error": str(e), "error_type": type(e).__name__}, status=status.HTTP_400_BAD_REQUEST)

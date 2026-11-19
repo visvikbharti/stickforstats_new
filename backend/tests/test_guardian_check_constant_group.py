@@ -85,7 +85,7 @@ class TwoChecksOnAGroupThatDoesNotVaryTest(APITestCase):
 
         result = HomoscedasticityValidator().validate([np.array(self.LONG), np.array(self.LONG_CONSTANT)], 0.05)
         self.assertIsNone(result["visual_data"]["variance_ratio"])
-        for test_type in ("linear_regression", "regression", "mixed_model"):
+        for test_type in ("linear_regression", "regression"):
             with self.subTest(test_type=test_type):
                 answer = self._check(test_type, [self.LONG, self.LONG_CONSTANT])
                 found = [v for v in answer["violations"] if v["assumption"] == "homoscedasticity"]

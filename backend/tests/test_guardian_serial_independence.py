@@ -41,9 +41,7 @@ class UnitRuleComputesNothingTest(SimpleTestCase):
     def test_no_test_but_regression_runs_the_lag_1_check(self):
         two, three = [DRIFT, DRIFT + NOISE + 3.0], [DRIFT, DRIFT + NOISE + 3.0, DRIFT - NOISE]
         requests = [("t_test", two), ("welch_t", two), ("paired_t", two), ("one_sample_t", [DRIFT]), ("anova", three),
-                    ("mann_whitney", two), ("kruskal_wallis", three), ("pearson", two), ("spearman", two),
-                    ("mixed_model", [DRIFT + NOISE]), ("bayesian_t_test", two)]
-        outside_the_registry = ("mixed_model", "bayesian_t_test")
+                    ("mann_whitney", two), ("kruskal_wallis", three), ("pearson", two), ("spearman", two)]
         for name, data in requests:
             with self.subTest(test_type=name):
                 # a paired test runs only on rows that were declared matched
@@ -52,9 +50,8 @@ class UnitRuleComputesNothingTest(SimpleTestCase):
                 self.assertNotIn("independence", [v.assumption for v in report.violations])
                 self.assertNotIn("serial_independence", report.assumptions_checked)
                 # The unit of analysis is settled by a declaration and by nothing computed from the
-                # row order: declared, it is a pass; not declared, it was not assessed. (The test
-                # types outside the registry still say "not applicable", as v1.2.0 did.)
-                expected = "not_applicable" if name in outside_the_registry else "pass" if declared else "not_evaluable"
+                # row order: declared, it is a pass; not declared, it was not assessed.
+                expected = "pass" if declared else "not_evaluable"
                 self.assertEqual(_audit(report)["independence"], expected)
                 messages = [i["message"] for i in report.information if i["assumption"] == "serial_independence"]
                 self.assertEqual(len(messages), 1, report.information)
@@ -93,7 +90,6 @@ class SerialIndependenceIsRegressionsTest(SimpleTestCase):
     def test_only_linear_regression_lists_it(self):
         listing = [key for key in P.REGISTRY if "serial_independence" in P.requirements(key)]
         self.assertEqual(listing, ["linear_regression"])
-        self.assertEqual([key for key in P.UNREGISTERED if "serial_independence" in P.requirements(key)], [])
 
     def test_declared_sequential_it_runs_and_is_reported_under_its_own_name(self):
         report = self.guardian.check(self.data, "linear_regression", observation_order="sequential")

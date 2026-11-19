@@ -166,36 +166,28 @@ class EngineReadsOutcomesTest(SimpleTestCase):
         self.assertIs(report.assumptions_satisfied, False)
 
 
-class TheOlderLoopReadsOutcomesTooTest(SimpleTestCase):
-    """The test types outside the registry (a two-way ANOVA here) are still checked by the loop over
-    the validators. A validator that cannot compute its test is recorded there in the same way."""
+class NoOlderLoopIsLeftTest(SimpleTestCase):
+    """Until v1.3.0 the test types outside the registry (a two-way ANOVA, a mixed model, ...) were
+    checked by a second loop over the validators, which had to read outcomes in the same way. That
+    loop is gone: such a name has no report, so there is no second place where a check that could
+    not be computed might be counted as passed."""
 
     DATA = [stats.norm.ppf((np.arange(1, 41) - 0.5) / 40), np.roll(stats.norm.ppf((np.arange(1, 41) - 0.5) / 40), 7) + 0.2,
             np.roll(stats.norm.ppf((np.arange(1, 41) - 0.5) / 40), 13) - 0.1]
 
-    def _report(self, result=NAN_LEVENE, validator=VarianceHomogeneityValidator):
-        with mock.patch.object(validator, "validate", return_value=dict(result)):
-            return GuardianCore().check(self.DATA, "two_way_anova")
+    def test_no_validator_runs_for_a_name_outside_the_registry(self):
+        from core.guardian.guardian_core import NotAssessedByGuardian
 
-    def test_a_nan_result_is_recorded_as_not_evaluable_not_as_a_pass(self):
-        report = self._report()
-        self.assertIsNone(report.status)                # not a decision of the router
-        entry = next(e for e in report.audit_trail if e.assumption == "variance_homogeneity")
-        self.assertEqual(entry.result, "not_evaluable")
-        self.assertEqual([(x["assumption"], x["reason"]) for x in report.not_evaluable],
-                         [("variance_homogeneity", "non_finite_result")])
-        self.assertIsNone(report.confidence_score)
-        self.assertTrue(report.can_proceed)
+        with mock.patch.object(VarianceHomogeneityValidator, "validate") as levene, \
+                mock.patch.object(NormalityValidator, "validate") as shapiro:
+            with self.assertRaises(NotAssessedByGuardian):
+                GuardianCore().check(self.DATA, "two_way_anova")
+        levene.assert_not_called()
+        shapiro.assert_not_called()
 
-    def test_a_value_that_cannot_be_a_p_value_is_not_evaluable_not_a_crash(self):
-        report = self._report({"violated": False, "test_name": "Shapiro-Wilk", "p_value": 1.7, "statistic": 0.9},
-                              validator=NormalityValidator)
-        self.assertEqual([(x["assumption"], x["reason"]) for x in report.not_evaluable], [("normality", "diagnostic_error")])
-        self.assertIsNone(report.confidence_score)
-
-    def test_clean_data_keeps_its_score(self):
-        report = GuardianCore().check(self.DATA, "two_way_anova")
-        self.assertEqual((report.not_evaluable, report.confidence_score), ([], 1.0))
+    def test_the_loop_and_its_helpers_are_gone(self):
+        for name in ("_check_unregistered", "_prepare_data", "_require_checkable_data", "_outcome"):
+            self.assertFalse(hasattr(GuardianCore, name), name)
 
 
 @override_settings(SECURE_SSL_REDIRECT=False)
