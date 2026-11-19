@@ -657,6 +657,31 @@ class TheFormForOneActionTest(SimpleTestCase):
         self.assertEqual(found, {"binomial_approximation": None, "clinical_trial_simulation": None, "poisson_process": None,
                                  "fit_distribution": "distribution_fit", "process_capability": "process_capability"})
 
+    def test_a_route_of_a_view_set_counts_as_marked_only_when_every_action_it_leads_to_is(self):
+        @scope.not_assessed_action("distribution_fit")
+        def fit(self, request):
+            return None
+
+        @scope.not_assessed_action("process_capability")
+        def capability(self, request):
+            return None
+
+        def listing(self, request):
+            return None
+
+        view = type("ViewSet", (), {"fit": fit, "capability": capability, "listing": listing})
+
+        def route(**actions):
+            callback = type("Callback", (), {})()
+            callback.cls, callback.actions = view, actions
+            return scope.marked_analysis(callback)
+
+        self.assertEqual(route(post="fit"), "distribution_fit")
+        self.assertIsNone(route(get="listing"))
+        self.assertIsNone(route(get="listing", post="fit"))          # one action of the route is not an analysis
+        self.assertIsNone(route(get="capability", post="fit"))       # two analyses: no one name for the route
+        self.assertEqual(route(get="fit", post="fit"), "distribution_fit")
+
     def test_the_form_refuses_a_procedure_and_keeps_the_name_of_the_action(self):
         for key in procedures.REGISTRY:
             with self.assertRaisesRegex(ValueError, "is a procedure of the Guardian registry"):
