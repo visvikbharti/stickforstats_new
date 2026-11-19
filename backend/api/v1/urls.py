@@ -14,7 +14,7 @@ from .views import (
 from .ancova_view import HighPrecisionANCOVAView
 from .descriptive_view import DescriptiveStatisticsView
 from .normality_view import NormalityTestView
-from .correlation_views import HighPrecisionCorrelationView, AutomaticTestSelectorView
+from .correlation_views import HighPrecisionCorrelationView
 from .power_views import (
     calculate_power_t_test,
     calculate_sample_size_anova,
@@ -245,8 +245,6 @@ urlpatterns = [
     # Normality. The frontend used to compute this itself, with an invented Shapiro-Wilk.
     path("stats/normality/", NormalityTestView.as_view(), name="normality-tests"),
     path("stats/comparison/", ComparisonView.as_view(), name="comparison"),
-    # Automatic test selection
-    path("stats/recommend/", AutomaticTestSelectorView.as_view(), name="test-recommendation"),
     # Data management
     path("data/import/", DataImportView.as_view(), name="data-import"),
     path("data/universal-import/", UniversalDataImportView.as_view(), name="universal-data-import"),

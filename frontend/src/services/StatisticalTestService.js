@@ -658,31 +658,6 @@ class StatisticalTestService {
     return this.executeTest('missingData', testName, params);
   }
 
-  async getTestRecommendation(data, researchQuestion) {
-    try {
-      const response = await this.apiClient.post('/v1/stats/recommend/', {
-        data: data,
-        research_question: researchQuestion,
-        include_assumptions: true,
-        include_alternatives: true
-      });
-
-      return {
-        success: true,
-        primary_recommendation: response.data.primary_test,
-        alternatives: response.data.alternative_tests,
-        assumptions_check: response.data.assumptions,
-        data_characteristics: response.data.data_profile,
-        reasoning: response.data.reasoning
-      };
-    } catch (error) {
-      return {
-        success: false,
-        error: error.response?.data?.error || error.message
-      };
-    }
-  }
-
   async uploadData(file) {
     const formData = new FormData();
     formData.append('file', file);

@@ -122,7 +122,6 @@ class ThePlacesThatCallItTest(SimpleTestCase):
 
     def test_the_functions_that_decide_or_describe(self):
         from core.assumption_checker import AssumptionChecker
-        from core.automatic_test_selector import AutomaticTestSelector
         from core.comprehensive_visualization_system import ComprehensiveVisualizationSystem
         from core.data_profiler import DataProfiler
         from core.guardian.transformation_engine import TransformationEngine
@@ -137,7 +136,6 @@ class ThePlacesThatCallItTest(SimpleTestCase):
                 x = SKEWED * unit
                 with self.subTest(unit=unit):
                     self.assertFalse(AssumptionChecker().check_normality(x, "shapiro").is_met)
-                    self.assertFalse(AutomaticTestSelector()._check_normality(x))
                     self.assertFalse(ComprehensiveVisualizationSystem()._check_normality(x)["overall_normal"])
                     self.assertFalse(HighPrecisionCorrelation()._test_normality(x)["is_normal"])
                     self.assertFalse(is_normal(x, 0.05)[0])

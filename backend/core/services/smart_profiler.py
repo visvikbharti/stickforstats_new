@@ -1,8 +1,8 @@
 """
 Smart Profiler Service — Autonomous Intelligence Layer
 =======================================================
-Merges DataProfiler + AutomaticTestSelector into a single entry point.
-Upload data → get complete profile + inferred research questions + test recommendations.
+One entry point over DataProfiler.
+Upload data → get the profile of the columns and the research questions the data could answer.
 
 Author: StickForStats Development Team
 Created: February 2026
@@ -17,11 +17,6 @@ from enum import Enum
 import logging
 
 from ..data_profiler import DataProfiler, DatasetProfile, VariableType
-from ..automatic_test_selector import (
-    AutomaticTestSelector,
-    ResearchQuestion,
-    TestRecommendation,
-)
 
 logger = logging.getLogger(__name__)
 
@@ -69,7 +64,6 @@ class SmartProfileResult:
 
     profile: DatasetProfile
     inferred_questions: List[InferredQuestion]
-    recommendations: List[TestRecommendation]
     data_health: DataHealthCard
     variable_summary: Dict[str, Dict[str, Any]]
     suggested_workflow: str  # Best workflow template name
@@ -77,8 +71,8 @@ class SmartProfileResult:
 
 class SmartProfiler:
     """
-    Intelligent data profiling that combines DataProfiler and AutomaticTestSelector
-    into a single unified entry point for autonomous analysis.
+    Profiles a dataset with DataProfiler and infers, from the kinds of its columns, the research
+    questions it could answer.
     """
 
     # Patterns for detecting repeated measures / pre-post columns
@@ -90,7 +84,6 @@ class SmartProfiler:
 
     def __init__(self):
         self.data_profiler = DataProfiler(validate_against_r=False)
-        self.test_selector = AutomaticTestSelector()
 
     def profile_and_recommend(self, df: pd.DataFrame, user_hint: Optional[str] = None) -> SmartProfileResult:
         """
@@ -114,19 +107,15 @@ class SmartProfiler:
         # Step 3: Infer research questions from data structure
         inferred_questions = self._infer_research_questions(df, profile, var_summary, user_hint)
 
-        # Step 4: Get test recommendations for each inferred question
-        recommendations = self._get_recommendations(df, profile, inferred_questions)
-
-        # Step 5: Assess data health
+        # Step 4: Assess data health
         data_health = self._assess_data_health(df, profile)
 
-        # Step 6: Suggest best workflow
+        # Step 5: Suggest best workflow
         suggested_workflow = self._suggest_workflow(inferred_questions, var_summary)
 
         return SmartProfileResult(
             profile=profile,
             inferred_questions=inferred_questions,
-            recommendations=recommendations,
             data_health=data_health,
             variable_summary=var_summary,
             suggested_workflow=suggested_workflow,
@@ -322,57 +311,6 @@ class SmartProfiler:
                     pairs.append((pre_matches[key], post_matches[key]))
 
         return pairs
-
-    def _get_recommendations(
-        self,
-        df: pd.DataFrame,
-        profile: DatasetProfile,
-        inferred_questions: List[InferredQuestion],
-    ) -> List[TestRecommendation]:
-        """Get AutomaticTestSelector recommendations for inferred questions."""
-        recommendations = []
-        seen_tests = set()
-
-        for question in inferred_questions[:5]:  # Top 5 questions
-            # Map our question types to ATS ResearchQuestion
-            rq_map = {
-                InferredQuestionType.GROUP_COMPARISON: ResearchQuestion.DIFFERENCE,
-                InferredQuestionType.MULTI_GROUP_COMPARISON: ResearchQuestion.DIFFERENCE,
-                InferredQuestionType.RELATIONSHIP: ResearchQuestion.CORRELATION,
-                InferredQuestionType.PREDICTION: ResearchQuestion.PREDICTION,
-                InferredQuestionType.ASSOCIATION: ResearchQuestion.ASSOCIATION,
-                InferredQuestionType.BEFORE_AFTER: ResearchQuestion.DIFFERENCE,
-            }
-            research_q = rq_map.get(question.question_type)
-            if not research_q:
-                continue
-
-            # Build data arrays for the relevant variables
-            var_names = question.variables_involved
-            data_arrays = []
-            for var_name in var_names:
-                if var_name in df.columns:
-                    series = df[var_name].dropna()
-                    if pd.api.types.is_numeric_dtype(series):
-                        data_arrays.append(series.values)
-
-            if not data_arrays:
-                continue
-
-            try:
-                ats_profile = self.test_selector.analyze_data(data_arrays, variable_names=var_names[: len(data_arrays)])
-                # Set paired/repeated flags
-                if question.question_type == InferredQuestionType.BEFORE_AFTER:
-                    ats_profile.paired_data = True
-
-                rec = self.test_selector.recommend_test(ats_profile, research_q)
-                if rec.primary_test not in seen_tests:
-                    recommendations.append(rec)
-                    seen_tests.add(rec.primary_test)
-            except Exception as e:
-                logger.warning(f"Failed to get recommendation for {question.question_text}: {e}")
-
-        return recommendations
 
     def _assess_data_health(self, df: pd.DataFrame, profile: DatasetProfile) -> DataHealthCard:
         """Compute a data health card with scores and issues."""

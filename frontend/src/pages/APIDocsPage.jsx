@@ -106,13 +106,6 @@ const API_ENDPOINTS = [
     response: { example: { mean: 18.0, median: 15.5, std_dev: 13.28, skewness: 0.89, kurtosis: -0.35, n: 6 } },
   },
   {
-    method: 'POST', path: '/api/v1/stats/recommend/', name: 'Automatic Test Selection',
-    description: 'Upload your dataset and receive Guardian-powered recommendations for the most appropriate statistical test based on data characteristics.',
-    auth: 'Token / API Key', category: 'Statistical Tests',
-    request: { body: { data: '{"col1":[1,2,3],"col2":[4,5,6]}', research_question: 'compare groups' } },
-    response: { example: { recommended_test: 'independent_t_test', confidence: 0.95, alternatives: ['mann_whitney_u'], reasoning: 'Two numeric groups, approximately normal' } },
-  },
-  {
     method: 'POST', path: '/api/v1/nonparametric/mann-whitney/', name: 'Mann-Whitney U Test',
     description: 'Non-parametric alternative to independent t-test. Tests whether two samples come from the same distribution.',
     auth: 'Token / API Key', category: 'Statistical Tests',

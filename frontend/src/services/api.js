@@ -282,9 +282,6 @@ const ApiService = {
 
     comparison: (data) =>
       apiClient.post('/v1/stats/comparison/', data).then(processHighPrecisionResponse),
-
-    recommend: (data) =>
-      apiClient.post('/v1/stats/recommend/', data),
   },
 
   // Power Analysis endpoints (comprehensive)

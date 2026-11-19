@@ -103,7 +103,6 @@ High-precision statistical tests computed with mpmath (50 decimal digits). All t
 | POST | `/api/v1/stats/regression/` | Simple regression (OLS) |
 | POST | `/api/v1/stats/descriptive/` | Descriptive statistics (mean, median, SD, skewness, kurtosis) |
 | POST | `/api/v1/stats/comparison/` | Side-by-side comparison of two analyses |
-| POST | `/api/v1/stats/recommend/` | Automatic test selector based on data characteristics |
 
 #### Example: T-Test
 

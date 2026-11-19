@@ -147,16 +147,9 @@ class SmartProfileView(APIView):
             },
             "variables": result.variable_summary,
             "suggested_workflow": result.suggested_workflow,
-            "recommendations": [
-                {
-                    "primary_test": rec.primary_test,
-                    "confidence_score": rec.confidence_score,
-                    "alternatives": rec.alternatives,
-                    "reasoning": rec.reasoning,
-                    "warnings": rec.warnings,
-                }
-                for rec in result.recommendations
-            ],
+            # The recommender that filled this list chose a test from a normality test of the data and is
+            # gone. The key stays, empty, for one release, so that a client that reads it does not fail.
+            "recommendations": [],
         }
 
         return Response(response_data, status=status.HTTP_200_OK)

@@ -86,6 +86,11 @@ for small samples. Another order of the rows, or of the two groups, changes no b
   `confidence_intervals/api/views.py` and were mounted by no URL configuration. They are removed
   from the code. Nothing changes for a caller: the routes under
   `/api/v1/confidence-intervals/calculate/` are those of `calculation_views.py`, as before.
+- **The route that recommended a test from the data.** `POST /api/v1/stats/recommend/` is removed,
+  with the module behind it. It ran a normality test on the values it was sent and recommended a
+  test by the outcome. No page of the site called it. The answer of
+  `POST /api/v1/autonomous/profile/` keeps the key `recommendations`, which that module filled: it
+  is an empty list now, and the key goes with the next release.
 
 ## Answers that say "not assessed by Guardian"
 
