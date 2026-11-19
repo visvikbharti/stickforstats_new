@@ -116,6 +116,23 @@ class TheSecondRecommenderIsGoneTest(SimpleTestCase):
         self.assertNotIn("Tests of assumptions on request", notes)
 
 
+class TheClientNamesNoTestFromANormalityCheckTest(SimpleTestCase):
+    """services/GuardianService.js had a function, called by nothing, that asked for a normality check of a column
+    and named parametric tests when it passed and rank tests when it did not."""
+
+    def test_the_function_is_gone_and_nothing_names_it(self):
+        client = ROOT / "frontend/src"
+        naming = [str(path.relative_to(client)) for pattern in ("*.js", "*.jsx") for path in sources(client, pattern)
+                  if re.search(r"autoDetectTests|suggested_category", path.read_text(encoding="utf-8", errors="replace"))]
+        self.assertEqual(naming, [])
+        service = (client / "services/GuardianService.js").read_text(encoding="utf-8")
+        self.assertNotIn("suggested_tests", service)
+        self.assertNotRegex(service, r"is_normal\s*\?")
+        # the two requests it made are still there for the pages that make them
+        self.assertIn("async checkNormality(", service)
+        self.assertIn("async detectOutliers(", service)
+
+
 @override_settings(SECURE_SSL_REDIRECT=False)
 class TheProfileOfAnUploadTest(APITestCase):
     VALUES = {"group": ["a"] * 12 + ["b"] * 12,

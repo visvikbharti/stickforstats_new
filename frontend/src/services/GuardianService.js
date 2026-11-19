@@ -222,61 +222,6 @@ class GuardianService {
   }
 
   /**
-   * Auto-detect appropriate statistical tests based on data characteristics
-   *
-   * This is a higher-level function that:
-   * 1. Analyzes data distribution (normal, non-normal, multimodal, etc.)
-   * 2. Detects outliers
-   * 3. Determines appropriate test categories (parametric vs non-parametric)
-   * 4. Recommends specific tests
-   *
-   * @param {Array|Object} data - The data to analyze
-   * @returns {Promise<Object>} Recommendations object
-   */
-  async autoDetectTests(data) {
-    try {
-      // Check normality first
-      const dataArray = Array.isArray(data) ? data : Object.values(data)[0];
-      const normalityResult = await this.checkNormality(dataArray);
-
-      // Detect outliers
-      const outlierResult = await this.detectOutliers(dataArray);
-
-      // Determine recommendations
-      const recommendations = {
-        is_normal: normalityResult.is_normal,
-        has_outliers: outlierResult.has_outliers,
-        suggested_category: normalityResult.is_normal ? 'parametric' : 'non_parametric',
-        suggested_tests: [],
-        warnings: [],
-        details: {
-          normality: normalityResult.details,
-          outliers: outlierResult.details
-        }
-      };
-
-      // Add specific test recommendations
-      if (normalityResult.is_normal && !outlierResult.has_outliers) {
-        recommendations.suggested_tests = ['t_test', 'anova', 'pearson'];
-        recommendations.warnings.push('Data appears suitable for parametric tests');
-      } else if (!normalityResult.is_normal) {
-        recommendations.suggested_tests = ['mann_whitney', 'kruskal_wallis', 'spearman'];
-        recommendations.warnings.push('Non-normal distribution detected - use non-parametric tests');
-      }
-
-      if (outlierResult.has_outliers) {
-        recommendations.suggested_tests.push('robust_regression');
-        recommendations.warnings.push(`${outlierResult.details.outlier_count || 'Multiple'} outliers detected - consider robust methods`);
-      }
-
-      return recommendations;
-    } catch (error) {
-      console.error('Auto-detection failed:', error);
-      throw error;
-    }
-  }
-
-  /**
    * Map frontend test names to backend test types
    *
    * @param {string} frontendTestName - Test name used in frontend
