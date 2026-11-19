@@ -65,3 +65,24 @@ return the same approximation. `KNOWN_ISSUES.md` says what to do meanwhile.
 its own and no rounding anywhere. The tests compare the platform's p-values with that count on
 both sides of every size named above, with and without ties, and with every arrangement listed
 for small samples. Another order of the rows, or of the two groups, changes no bit of a result.
+
+
+## Routes that are gone
+
+- **Six sets of routes of quality control.** `/api/v1/sqc-analysis/control-charts/`,
+  `/api/v1/sqc-analysis/process-capability/`, `/api/v1/sqc-analysis/acceptance-sampling/`,
+  `/api/v1/sqc-analysis/msa/`, `/api/v1/sqc-analysis/economic-design/` and
+  `/api/v1/sqc-analysis/spc-implementation/` are removed, with every address under them. They were
+  written to keep an analysis. In version 1.2.0 a request that created, listed, read, changed or
+  deleted one was answered 500, and no page of the site called any of them. Four actions under
+  them computed from the request alone and are removed with them: `economic-design/calculate_roi/`,
+  `economic-design/compare_alternatives/`, `economic-design/cost_of_quality/` and
+  `spc-implementation/industry_recommendations/`. A caller of one of those four has no
+  replacement. The routes that compute without keeping an analysis stay:
+  `quick-control-chart/`, `quick-capability/`, `quick-sampling/`, `quick-msa/`, `simulation/` and
+  `demo/`.
+- **Three view sets of the interval calculators that had no address.** `CoverageSimulationViewSet`,
+  `DistributionCalculationViewSet` and an older `ConfidenceIntervalCalculationViewSet` stood in
+  `confidence_intervals/api/views.py` and were mounted by no URL configuration. They are removed
+  from the code. Nothing changes for a caller: the routes under
+  `/api/v1/confidence-intervals/calculate/` are those of `calculation_views.py`, as before.

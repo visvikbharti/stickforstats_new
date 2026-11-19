@@ -379,22 +379,19 @@ answered with checks borrowed from the tests on means and, where they found noth
 
 ## Quality control
 
-### The routes that keep an analysis do not work (not assessed by Guardian)
+### The six sets of routes that were to keep an analysis are gone (not assessed by Guardian)
 
 - **Where:** `/api/v1/sqc-analysis/control-charts/`, `/api/v1/sqc-analysis/process-capability/`,
   `/api/v1/sqc-analysis/acceptance-sampling/`, `/api/v1/sqc-analysis/msa/`,
-  `/api/v1/sqc-analysis/economic-design/` and `/api/v1/sqc-analysis/spc-implementation/`, which need
-  a sign-in.
-- **What happens:** creating an analysis, listing the analyses, reading, changing and deleting
-  one are answered 500, and so are the four actions on one kept analysis (`plot_data`,
-  `recommendations`, `oc_curve`, `assessment_report`). `acceptance-sampling/compare_plans/` is
-  answered 400 with the text of an internal error. The views were written for a data set, a
-  session and a result record that this module does not have, so each stops at the first line
-  that touches one of them. Nothing is computed and nothing is kept.
-- **What does answer:** four actions that take everything from the request:
-  `economic-design/calculate_roi/`, `economic-design/compare_alternatives/`,
-  `economic-design/cost_of_quality/` and `spc-implementation/industry_recommendations/`.
-- **Until it is fixed:** no analysis can be kept. Four routes of the same API compute without
-  keeping the analysis: `POST /api/v1/sqc-analysis/quick-control-chart/`,
-  `POST /api/v1/sqc-analysis/quick-capability/`, `POST /api/v1/sqc-analysis/quick-sampling/` and
-  `POST /api/v1/sqc-analysis/quick-msa/`.
+  `/api/v1/sqc-analysis/economic-design/` and `/api/v1/sqc-analysis/spc-implementation/`.
+- **What happens:** every address under these six is answered 404 since version 1.3.0. In version
+  1.2.0 they needed a sign-in, and creating, listing, reading, changing and deleting an analysis
+  were answered 500: the views were written for a data set, a session and a result record that
+  this module never had. No page of the site called any of them. Four actions under them did
+  compute, from the request alone, and went with them: `economic-design/calculate_roi/`,
+  `economic-design/compare_alternatives/`, `economic-design/cost_of_quality/` and
+  `spc-implementation/industry_recommendations/`.
+- **What to do:** four routes of the same API compute without keeping the analysis:
+  `POST /api/v1/sqc-analysis/quick-control-chart/`, `POST /api/v1/sqc-analysis/quick-capability/`,
+  `POST /api/v1/sqc-analysis/quick-sampling/` and `POST /api/v1/sqc-analysis/quick-msa/`. For the
+  four actions that went there is no route any more.

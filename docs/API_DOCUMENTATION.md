@@ -2105,18 +2105,17 @@ REST framework router-based endpoints with ViewSet CRUD operations:
 
 | Prefix / Endpoint | Description |
 |--------------------|-------------|
-| `control-charts/` | Control chart ViewSet (CRUD) |
-| `process-capability/` | Process capability ViewSet |
-| `acceptance-sampling/` | Acceptance sampling ViewSet |
-| `msa/` | Measurement system analysis ViewSet |
-| `economic-design/` | Economic design ViewSet |
-| `spc-implementation/` | SPC implementation ViewSet |
 | `quick-control-chart/` | Quick control chart generation |
 | `quick-capability/` | Quick process capability analysis |
 | `quick-sampling/` | Quick acceptance sampling |
 | `quick-msa/` | Quick MSA |
 | `simulation/` | SQC simulation |
 | `demo/` | Demo data |
+
+These six compute from the request and keep nothing. The six sets of routes that were to keep an
+analysis (`control-charts/`, `process-capability/`, `acceptance-sampling/`, `msa/`,
+`economic-design/`, `spc-implementation/`) were removed in version 1.3.0; the release notes say
+what went with them.
 
 #### Design of Experiments (`/api/v1/doe-analysis/`)
 

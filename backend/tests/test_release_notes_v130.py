@@ -109,3 +109,54 @@ class TheRankTestsSectionTest(SimpleTestCase):
             self.assertIn(figure, self.flat)
         self.assertIn("where the exact p-value is 0.30.", self.flat)
         self.assertIn("where the exact value is 0.30.", known)
+
+
+
+class TheRoutesThatAreGoneTest(SimpleTestCase):
+    """The section "Routes that are gone": each address it names has no route, and each it says stays has one."""
+
+    def setUp(self):
+        from django.urls import Resolver404, resolve
+
+        self.resolve, self.missing = resolve, Resolver404
+        text = NOTES.read_text(encoding="utf-8")
+        self.section = text[text.index("## Routes that are gone"):]
+        self.flat = " ".join(self.section.split())
+
+    def test_the_six_sets_of_routes_of_quality_control(self):
+        gone = ("control-charts", "process-capability", "acceptance-sampling", "msa", "economic-design", "spc-implementation")
+        for name in gone:
+            self.assertIn(f"`/api/v1/sqc-analysis/{name}/`", self.section)
+            for address in (f"/api/v1/sqc-analysis/{name}/", f"/api/v1/sqc-analysis/{name}/1/"):
+                with self.assertRaises(self.missing):
+                    self.resolve(address)
+        for action in ("economic-design/calculate_roi/", "economic-design/compare_alternatives/",
+                       "economic-design/cost_of_quality/", "spc-implementation/industry_recommendations/"):
+            self.assertIn(f"`{action}`", self.section)
+            with self.assertRaises(self.missing):
+                self.resolve("/api/v1/sqc-analysis/" + action)
+        self.assertIn("A caller of one of those four has no replacement.", self.flat)
+        for stays in ("quick-control-chart/", "quick-capability/", "quick-sampling/", "quick-msa/", "simulation/", "demo/"):
+            self.assertIn(f"`{stays}`", self.section)
+            self.resolve("/api/v1/sqc-analysis/" + stays)
+
+    def test_the_three_view_sets_without_an_address(self):
+        from confidence_intervals.api import calculation_views, views
+
+        for name in ("CoverageSimulationViewSet", "DistributionCalculationViewSet", "ConfidenceIntervalCalculationViewSet"):
+            self.assertIn(f"`{name}`", self.section)
+            self.assertFalse(hasattr(views, name), name)
+        self.assertIn("the routes under `/api/v1/confidence-intervals/calculate/` are those of `calculation_views.py`, as before.", self.flat)
+        match = self.resolve("/api/v1/confidence-intervals/calculate/mean/")
+        self.assertIs(match.func.cls, calculation_views.ConfidenceIntervalCalculationViewSet)
+
+    def test_the_api_documentation_lists_the_routes_that_are_left(self):
+        import re
+
+        from sqc_analysis.api import urls
+
+        document = (ROOT / "docs" / "API_DOCUMENTATION.md").read_text(encoding="utf-8")
+        table = document[document.index("#### SQC Analysis (`/api/v1/sqc-analysis/`)"):]
+        table = table[:table.index("#### ", 5)]
+        self.assertEqual(re.findall(r"^\| `([a-z-]+/)` \|", table, re.M), [str(pattern.pattern) for pattern in urls.urlpatterns])
+        self.assertIn("were removed in version 1.3.0", " ".join(table.split()))
