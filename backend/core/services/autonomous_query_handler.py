@@ -31,8 +31,8 @@ except ImportError:
 
 # Map query intents to test types
 INTENT_TO_TEST_MAP = {
-    "comparison": ["independent_t", "welch_t", "mann_whitney_u"],
-    "difference": ["independent_t", "welch_t", "mann_whitney_u"],
+    "comparison": ["welch_t", "mann_whitney_u"],
+    "difference": ["welch_t", "mann_whitney_u"],
     "relationship": ["pearson", "spearman"],
     "prediction": ["linear_regression"],
     "association": ["chi_square_independence", "fisher_exact"],
@@ -415,7 +415,7 @@ class AutonomousQueryHandler:
             return [x, y], note
 
         # For group comparison tests, we need to split by grouping variable
-        group_tests = {"independent_t", "welch_t", "mann_whitney_u", "one_way_anova", "kruskal_wallis"}
+        group_tests = {"independent_t", "welch_t", "mann_whitney_u", "one_way_anova", "welch_anova", "kruskal_wallis"}
         if test_name in group_tests and len(valid_vars) >= 2:
             # Find the categorical (grouping) and continuous (outcome) variables
             cat_var = None
@@ -477,7 +477,7 @@ class AutonomousQueryHandler:
             p = cascade_result.result.p_value
 
             # Post-hoc tests for ANOVA
-            if cascade_result.final_test in ("one_way_anova", "kruskal_wallis") and p < 0.05:
+            if cascade_result.final_test in ("one_way_anova", "welch_anova", "kruskal_wallis") and p < 0.05:
                 steps.append(
                     {
                         "step": "Run Post-Hoc Tests",

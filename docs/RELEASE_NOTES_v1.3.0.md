@@ -97,6 +97,28 @@ for small samples. Another order of the rows, or of the two groups, changes no b
   two columns and to choose one of the three. Such a request is answered 400 now: "This route does
   not choose a correlation method from the data." No page of the site sent the option.
 
+## The tests that the profile of an upload suggests
+
+`POST /api/v1/autonomous/profile/` lists the questions a file could answer, each with the tests it
+suggests. `POST /api/v1/autonomous/query/` runs the first test of the first question.
+
+- **No suggestion depends on a normality test of a column any more.** For a column of two groups
+  and a column of numbers the profile suggests Welch's t-test and names the Mann-Whitney test beside
+  it. Before, it ran a normality test on the whole column and suggested Student's t-test when the
+  test passed and the Mann-Whitney test when it did not. For three or more groups it suggests
+  Welch's ANOVA and names the Kruskal-Wallis test (before: a one-way ANOVA or the Kruskal-Wallis
+  test, by the same normality test). For two columns of numbers it suggests Pearson's correlation
+  and names Spearman's (before: one of the two, by a normality test of both columns).
+- **The result of Welch's t-test carries its degrees of freedom.** In the answers of
+  `POST /api/v1/autonomous/cascade/` and `POST /api/v1/autonomous/query/` the key
+  `degrees_of_freedom` of a Welch's t-test was null. It holds the Welch-Satterthwaite degrees of
+  freedom now.
+- **A result of Welch's t-test or of Welch's ANOVA is worded under its own name.** The sentence of
+  `POST /api/v1/autonomous/query/` called a Welch's t-test "an independent-samples t-test", and its
+  APA form could not be written without the degrees of freedom. The APA form of a Welch's t-test
+  gives them with two decimals, as in "t(41.32) = 2.10". Welch's ANOVA had no sentence of its own;
+  it has one now, without an effect size, because none is computed for it.
+
 ## Answers that say "not assessed by Guardian"
 
 Guardian has rules for 18 procedures. From this version on, every route that answers with another

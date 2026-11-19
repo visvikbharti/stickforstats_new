@@ -878,9 +878,39 @@ class TheQuestionIsNotReadTest(TestCase):
             body = answer.json()
             self.assertIsNone(body["parsed_intent"], question)
             ran.append(body["cascade_result"]["final_test"])
-        self.assertEqual(ran, ["independent_t"] * 4)
+        self.assertEqual(ran, ["welch_t"] * 4)
         text = " ".join(FILE.read_text(encoding="utf-8").split())
         for question in self.QUESTIONS[1::2]:
             self.assertIn(f'"{question}"', text)
-        self.assertIn("were each answered with the same t-test of the two groups", text)
+        self.assertIn("were each answered with the same Welch's t-test of the two groups", text)
+        self.assertIn("(for two groups the Mann-Whitney test); the page has no way to ask for it", text)
+
+    def test_what_the_entry_says_the_page_shows_is_in_the_source_of_the_page(self):
+        text = " ".join(FILE.read_text(encoding="utf-8").split())
+        source = Path(settings.BASE_DIR).parent / "frontend/src"
+        bar = (source / "components/autonomous/NaturalLanguageBar.jsx").read_text(encoding="utf-8")
+        # the kind of question is found from the words by the page ...
+        self.assertIn('finds in the words, "Relationship" for example', text)
+        self.assertRegex(bar, r"keywords: \['correlat', 'relationship'\], label: 'Relationship'")
+        self.assertIn("const intent = detectIntent(query);", bar)
+        # ... and is not among the four things the page sends
+        sent = re.search(r"await queryAnalysis\(([^)]*)\)", bar).group(1)
+        self.assertEqual([part.strip() for part in sent.split(",") if part.strip()],
+                         ["trimmed", "effectiveDataSource", "MODE_MAP[mode]", "0.05"])
+        service = (source / "services/AutonomousService.js").read_text(encoding="utf-8")
+        self.assertIn("export const queryAnalysis = async (query, dataSource, mode = 'plain_english', alpha = 0.05) => {", service)
+        self.assertNotIn("intent", service)
+        # the test is named under a heading that is closed until it is clicked
+        results = (source / "components/autonomous/PlainEnglishResults.jsx").read_text(encoding="utf-8")
+        self.assertIn('names the test under "Why this test?", which is closed until it is clicked', text)
+        self.assertIn("Why this test?", results)
+        self.assertRegex(results, r"<strong>\{final_test \|\| original_test \|\| 'unknown'\}</strong>")
+        # a click on another question only scrolls
+        page = (source / "pages/SmartAnalysisPage.jsx").read_text(encoding="utf-8")
+        self.assertIn('scrolls back to the question box and runs nothing', text)
+        step = re.search(r"const handleNextStep = useCallback\(\(action\) => \{(.*?)\n  \}, \[\]\);", page, re.S).group(1)
+        self.assertIn("if (action === 'query') {", step)
+        self.assertIn("window.scrollTo(", step)
+        for call in ("queryAnalysis", "setQueryResult", "setSuggestions", "handleSubmit"):
+            self.assertNotIn(call, step)
 

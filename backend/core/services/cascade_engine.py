@@ -99,6 +99,14 @@ class CascadeResult:
     confidence_score: Optional[float]
 
 
+def welch_degrees_of_freedom(first: np.ndarray, second: np.ndarray) -> float:
+    """The degrees of freedom of Welch's t-test for two groups (Welch-Satterthwaite). Not a number
+    when neither group varies."""
+    a, b = first.var(ddof=1) / first.size, second.var(ddof=1) / second.size
+    spread = a ** 2 / (first.size - 1) + b ** 2 / (second.size - 1)
+    return float((a + b) ** 2 / spread) if spread > 0 else float("nan")
+
+
 def welch_anova(groups: Sequence[np.ndarray]) -> Tuple[float, float, float]:
     k = len(groups)
     n = np.array([g.size for g in groups], dtype=float)
@@ -447,6 +455,7 @@ class AutonomousCascadeEngine:
             p_value=float(p),
             effect_size=float(cohens_d),
             effect_size_name="Cohen's d",
+            degrees_of_freedom=welch_degrees_of_freedom(arrays[0], arrays[1]),
             additional={
                 "mean_group1": float(np.mean(arrays[0])),
                 "mean_group2": float(np.mean(arrays[1])),

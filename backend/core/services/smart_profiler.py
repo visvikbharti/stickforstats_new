@@ -182,8 +182,9 @@ class SmartProfiler:
             n_levels = profile.variables[cat_var].n_unique
             if n_levels == 2:
                 for cont_var in continuous_vars:
-                    is_normal = var_summary[cont_var].get("is_normal", False)
-                    tests = ["independent_t", "welch_t"] if is_normal else ["mann_whitney_u"]
+                    # Welch's t-test, with the rank test named beside it. Neither is chosen from a
+                    # normality test of the column.
+                    tests = ["welch_t", "mann_whitney_u"]
                     questions.append(
                         InferredQuestion(
                             question_type=InferredQuestionType.GROUP_COMPARISON,
@@ -200,8 +201,8 @@ class SmartProfiler:
             n_levels = profile.variables[cat_var].n_unique
             if n_levels >= 3:
                 for cont_var in continuous_vars:
-                    is_normal = var_summary[cont_var].get("is_normal", False)
-                    tests = ["one_way_anova"] if is_normal else ["kruskal_wallis"]
+                    # Welch's ANOVA, with the rank test named beside it
+                    tests = ["welch_anova", "kruskal_wallis"]
                     questions.append(
                         InferredQuestion(
                             question_type=InferredQuestionType.MULTI_GROUP_COMPARISON,
@@ -217,10 +218,8 @@ class SmartProfiler:
         if len(continuous_vars) >= 2:
             for i, var1 in enumerate(continuous_vars):
                 for var2 in continuous_vars[i + 1 :]:
-                    both_normal = var_summary[var1].get("is_normal", False) and var_summary[var2].get(
-                        "is_normal", False
-                    )
-                    tests = ["pearson"] if both_normal else ["spearman"]
+                    # two continuous variables: Pearson's correlation, with Spearman's named beside it
+                    tests = ["pearson", "spearman"]
                     questions.append(
                         InferredQuestion(
                             question_type=InferredQuestionType.RELATIONSHIP,

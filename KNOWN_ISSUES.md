@@ -219,12 +219,17 @@ The tests this page runs are Guardian procedures.
   without it. The answer is the first test that the profile of the file suggests. For a file with a
   column of two groups and a column of numbers that is a comparison of the two groups, whatever was
   asked: four questions about one such file, among them "Is there a relationship between weight and
-  height?" and "banana", were each answered with the same t-test of the two groups. Which test
-  comes first is taken from a normality test of the column: Student's t-test when it passes, the
-  Mann-Whitney test when it does not. The answer of the route names the test it ran
-  (`cascade_result.final_test`).
-- **What to do:** read the name of the test before the result. For another question, use the page
-  of that test.
+  height?" and "banana", were each answered with the same Welch's t-test of the two groups. The
+  profile names a second test beside the first (for two groups the Mann-Whitney test); the page has
+  no way to ask for it.
+- **What the page shows:** while a question is typed, the page shows beside it the kind of question it
+  finds in the words, "Relationship" for example. The page finds that itself and does not send it.
+  The page does not say which question the answer belongs to. It names the test under "Why this
+  test?", which is closed until it is clicked; the answer of the route names it in
+  `cascade_result.final_test`. A click on another question under "Suggested Next Steps" scrolls
+  back to the question box and runs nothing.
+- **What to do:** open "Why this test?" and read the name of the test before the result. For
+  another question, use the page of that test.
 
 ## The routes of the tests
 

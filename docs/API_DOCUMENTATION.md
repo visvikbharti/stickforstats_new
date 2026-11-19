@@ -804,7 +804,7 @@ Upload data and receive a complete profile with research question inference, tes
       "type": "comparison",
       "text": "Is there a significant difference in scores between control and treatment groups?",
       "variables": ["score", "group"],
-      "suggested_tests": ["independent_t", "mann_whitney"],
+      "suggested_tests": ["welch_t", "mann_whitney_u"],
       "confidence": 0.91,
       "explanation": "Two-group comparison detected with continuous outcome variable."
     }
