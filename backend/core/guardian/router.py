@@ -19,8 +19,10 @@ A test is named only after a probe (`route(..., _probe=True)`) has shown that it
 run on the same input; a probe computes only what can stop a test.
 
 The procedures and their assumptions are in procedures.py. The distributional checks that
-already exist as validators in guardian_core.py are bound to the registry's names at the end of
-this file. The tests themselves are run by the engine that calls `route()`.
+already exist as validators in guardian_core.py are bound to the registry's names near the end
+of this file. The tests themselves are run by the engine that calls `route()`. The last part is
+the entry point for a matrix of features (many genes, two groups of samples): one decision for the
+whole matrix, and no test chosen feature by feature.
 """
 import hashlib
 import json
@@ -1810,3 +1812,74 @@ assert set(DIAGNOSTICS) == set(EXTERNAL_DIAGNOSTICS) | {
     "normality_of_differences", "normality_of_block_residuals", "equal_variance", "rank_resolution_two_sample",
     "rank_resolution_paired", "expected_frequencies", "table_is_2x2",
 }, "every diagnostic of the registry is bound exactly once"
+
+
+# ---------------------------------------------------------------------------
+# 8. A matrix of features: one decision for the whole matrix
+# ---------------------------------------------------------------------------
+def summarise_feature_checks(matrix: np.ndarray, group1: Sequence[int], group2: Sequence[int], *,
+                             alpha: float = 0.05, unit_ids: Optional[Sequence[Hashable]] = None,
+                             declared_independent: bool = False, outcome_type: Optional[str] = None,
+                             policy: SeverityPolicy = DEFAULT_POLICY) -> Dict[str, Any]:
+    """One decision for a features x samples matrix with two groups of samples.
+
+    No test is chosen feature by feature. The design and the outcome type are
+    assessed once, the same severity policy grades every feature for REPORTING,
+    and one procedure (or none) is named for all features.
+    """
+    x1 = np.asarray(matrix, float)[:, list(group1)]
+    x2 = np.asarray(matrix, float)[:, list(group2)]
+    n_feat, n_min = int(x1.shape[0]), min(x1.shape[1], x2.shape[1])
+    p_min = np.full(n_feat, np.nan)
+    evaluable = np.ones(n_feat, dtype=bool)
+    for i in range(n_feat):
+        ps = []
+        for x in (x1[i], x2[i]):
+            x = x[np.isfinite(x)]
+            if _normality_guard(x, policy) is not None:
+                evaluable[i] = False
+                continue
+            w, p = _shapiro(x)
+            if math.isfinite(p):
+                ps.append(p)
+            else:
+                evaluable[i] = False
+        if ps:
+            p_min[i] = min(ps)
+    codes = np.zeros(n_feat, dtype=int)
+    ok = np.isfinite(p_min)
+    codes[ok] = normality_severity_code(p_min[ok], n_min, alpha, policy)
+    critical = codes == 3
+    ids = None if unit_ids is None else (tuple(unit_ids[i] for i in group1), tuple(unit_ids[i] for i in group2))
+    ctx = CheckContext(groups=(x1[0], x2[0]), alpha=alpha, policy=policy, unit_ids=ids,
+                       declared_independent=declared_independent, outcome_type=outcome_type)
+    spec = REGISTRY["welch_t"]
+    by_name = {a.name: a for a in spec.assumptions}
+    design, outcome = diag_unit_independence(ctx), diag_outcome_type(ctx)
+    stops = [o for a, o in ((by_name["unit_independence"], design), (by_name["outcome_type"], outcome))
+             if _action(a, o, policy) == "stop"]
+    request_instead = None
+    if stops:
+        # Nothing is tested. The test that fits the declared design is named, not run.
+        procedure = None
+        request_instead, how, _ = _named_counterpart(spec, stops[0], ctx, REGISTRY)
+        said = "" if request_instead is None else " " + how.format(
+            label=_in_sentence(REGISTRY[request_instead].label))
+        reason = f"{stops[0].message}{said} {stops[0].recommendation}".strip()
+    else:
+        procedure, reason = "welch_t", "Welch's t-test for every feature. No feature is switched to another test."
+    chance = 0.0 if n_min >= policy.clt_min_n else 1 - (1 - alpha / policy.normality_critical_divisor) ** 2
+    return {
+        "n_features": n_feat, "n_group1": int(x1.shape[1]), "n_group2": int(x2.shape[1]),
+        "normality": {"critical": int(critical.sum()), "not_evaluable": int((~critical & ~evaluable).sum()),
+                      "warning": int(((codes == 2) & evaluable).sum()),
+                      "minor": int(((codes == 1) & evaluable).sum()),
+                      "none": int(((codes == 0) & evaluable).sum())},
+        "expected_critical_by_chance": round(chance * int(evaluable.sum()), 1),
+        "independence": design.status.value, "independence_basis": design.details.get("basis"),
+        "outcome_type": outcome_type,
+        "design": {k: v for k, v in design.details.items() if k not in ("redirect", "basis", "conflict")},
+        "procedure_for_all_features": procedure, "request_instead": request_instead,
+        "reason": reason,
+        "ruleset": ruleset_hash(REGISTRY, policy),
+    }
