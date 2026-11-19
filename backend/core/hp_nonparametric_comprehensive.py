@@ -313,10 +313,6 @@ class HighPrecisionNonParametric:
 
         return group_ranks
 
-    # Without ties, the Mann-Whitney p-value is the exact distribution when both groups have fewer
-    # values than this. The router's own limit is a group of at most 8.
-    EXACT_WITHOUT_TIES_BELOW = 20
-
     def mann_whitney_u(
         self,
         x: Union[List, np.ndarray],
@@ -403,14 +399,12 @@ class HighPrecisionNonParametric:
             z = (u_stat - mu_u - continuity) / sigma_u
 
         # The p-value and its method come from one place for the whole backend
-        # (core/utils/rank_tests.py): the exact distribution without ties when a group has at most
-        # 8 values, every allocation of the midranks counted when there are ties and at most
-        # 10,000 allocations, and the tie- and continuity-corrected normal approximation otherwise.
-        # The answer names the method. One thing is kept from this function's own rule: without
-        # ties it used the exact distribution whenever both groups had fewer than 20 values, and
-        # it still does (EXACT_WITHOUT_TIES_BELOW), because the approximation is far from the exact
-        # value in the tail at those sizes.
-        ranked = rank_tests.mann_whitney(x_arr, y_arr, alternative, exact_without_ties_below=self.EXACT_WITHOUT_TIES_BELOW)
+        # (core/utils/rank_tests.py): exact, with ties given the ties, when both groups have at
+        # most 50 values or the smaller at most 8 and the larger at most 1,000, and the tie- and
+        # continuity-corrected normal approximation otherwise. The answer names the method. This
+        # function's own range (exact without ties below 20 values a group) is gone: the route and
+        # the engine follow one table.
+        ranked = rank_tests.mann_whitney(x_arr, y_arr, alternative)
         p_value = self._to_decimal(ranked.pvalue)
 
         # Rank-biserial correlation (Kerby 2014): r = 2*U1/(n1*n2) - 1, in [-1, +1].

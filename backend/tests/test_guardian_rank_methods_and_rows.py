@@ -10,18 +10,25 @@ and the result is the same in every unit.
 With ties, the method SciPy chooses for the signed-rank test depends on its version, and for the
 Mann-Whitney test it is the normal approximation at any size: [1, 1, 2] against [3, 3, 3, 4] got
 p = 0.0416, where no allocation of seven midranks to groups of three and four gives less than
-2/35 = 0.0571. The router chooses the method by the data alone, counts every arrangement when there are
-at most 10,000 of them, and names the method in the result.
+2/35 = 0.0571. From 14 tied differences on, SciPy's signed-rank test is the normal approximation too, and
+it rejects too often there: six positive and fifteen negative differences of one size get p = 0.0495, where
+the exact value is 0.0784. The router chooses the method by the size of the sample alone and names it in the
+result. Up to 500 non-zero differences, and for two groups of at most 50 values or of at most 8 against at
+most 1,000, the p-value is exact, with ties given the ties: the arrangements are counted, not listed.
 
 Rows and checks. A request whose rows, once the incomplete ones are gone, hold no variation stops with
 that reason whichever way the design was conveyed. An equal-variance check whose statistic has no
 denominator is "not evaluable". So is a check that returns something that is not an outcome.
 
-Every test here runs the real router and the real engine. The exact p-values are compared with a count
-written here, which shares no code with the router.
+Every test here runs the real router and the real engine. The exact p-values are compared with counts that
+share no code with the router: every arrangement listed, for small samples, and a count in whole numbers
+(tests/rank_counts.py) at every size.
 """
 import itertools
 import json
+import math
+import struct
+import time
 import warnings
 from fractions import Fraction
 from unittest import mock
@@ -34,6 +41,7 @@ from core.guardian import procedures as P
 from core.guardian import router as R
 from core.guardian.guardian_core import GuardianInputError
 from core.services.cascade_engine import AutonomousCascadeEngine
+from tests import rank_counts
 
 ENGINE = AutonomousCascadeEngine()
 BEFORE = [5.1, 6.3, 7.2, 4.4, 8.0, 5.5, 6.1]
@@ -153,57 +161,142 @@ class TheMethodIsChosenByTheDataAndNamedTest(SimpleTestCase):
     def _tied(n):
         return [(0.5, -1.0, 1.5, 0.5, 1.0)[i % 5] * (-1 if i % 4 == 0 else 1) for i in range(n)]
 
+    def _close(self, value, fraction):
+        """Equal to the fraction up to the last digits of double precision."""
+        self.assertLessEqual(abs(value - float(fraction)), 1e-12 * float(fraction), (value, float(fraction)))
+
     def test_the_signed_rank_test(self):
-        cases = [(self._untied(50), "exact", "exact"), (self._untied(51), "normal approximation", "approx"),
-                 (self._tied(13), EXACT_TIED, None), (self._tied(14), APPROXIMATE_TIED, "approx"),
-                 (self._tied(60), APPROXIMATE_TIED, "approx")]
-        for differences, named, scipy_method in cases:
+        top = R.SIGNED_RANK_EXACT_UP_TO
+        cases = [(self._untied(50), "exact"), (self._untied(51), "exact"), (self._untied(top), "exact"),
+                 (self._untied(top + 1), "normal approximation"), (self._tied(13), EXACT_TIED), (self._tied(14), EXACT_TIED),
+                 (self._tied(60), EXACT_TIED), (self._tied(top), EXACT_TIED), (self._tied(top + 1), APPROXIMATE_TIED)]
+        for differences, named in cases:
             with self.subTest(n=len(differences), named=named):
                 sizes = [abs(d) for d in differences]
                 self.assertEqual(len(set(sizes)) < len(sizes), "ties" in named)      # the sample is what the case says
                 result = signed_rank(*pairs_with_differences(differences))
                 self.assertEqual(result.additional["method"], named)
                 self.assertEqual(result.additional["tied_differences"], "ties" in named)
-                if scipy_method is None:
-                    self.assertEqual(Fraction(result.p_value).limit_denominator(10 ** 9), signed_rank_by_count(differences))
+                if named.startswith("exact"):
+                    lower, upper = rank_counts.signed_rank_tails(differences)
+                    self._close(result.p_value, rank_counts.twice_the_smaller(lower, upper))
+                    ranks = [Fraction(r, 2) for r in rank_counts.doubled_midranks(sizes)]
+                    positive = sum(r for r, d in zip(ranks, differences) if d > 0)
+                    self.assertEqual(result.statistic, float(min(positive, sum(ranks) - positive)))
+                    if len(differences) <= 14:
+                        self.assertEqual(Fraction(result.p_value).limit_denominator(10 ** 9), signed_rank_by_count(differences))
                 else:
                     with warnings.catch_warnings():
                         warnings.simplefilter("ignore")
-                        expected = stats.wilcoxon(np.array(differences), method=scipy_method)
+                        expected = stats.wilcoxon(np.array(differences), method="approx")
                     self.assertEqual((result.p_value, result.statistic), (float(expected.pvalue), float(expected.statistic)))
+
+    def test_six_positive_and_fifteen_negative_differences_of_one_size(self):
+        differences = [1.5] * 6 + [-1.5] * 15
+        result = signed_rank(*pairs_with_differences(differences))
+        # every difference has the same rank, so the statistic counts the positive ones: a binomial tail
+        exact = Fraction(2 * sum(math.comb(21, k) for k in range(7)), 2 ** 21)
+        self.assertEqual((result.p_value, result.additional["method"]), (float(exact), EXACT_TIED))
+        self.assertEqual(f"{result.p_value:.4f}", "0.0784")
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            approximate = float(stats.wilcoxon(np.array(differences), method="approx").pvalue)
+        self.assertEqual(f"{approximate:.4f}", "0.0495")           # below 0.05, where the exact value is above it
 
     def test_the_mann_whitney_test(self):
         def spread(n, start, step):
             return [start + step * i for i in range(n)]
 
-        untied_small = (spread(8, 1.0, 1.0), spread(30, 0.37, 0.71))            # a group of 8: exact
-        untied_large = (spread(9, 1.0, 1.0), spread(9, 0.25, 1.5))              # both of 9: the normal approximation
-        tied_few = ([1.0, 2.0, 2.0, 3.0, 4.0], [2.0, 3.0, 3.0, 4.0, 4.0, 5.0, 5.0, 5.0, 6.0, 6.0, 7.0, 7.0, 8.0])      # 5 against 13
-        tied_many = (tied_few[0], tied_few[1] + [8.0])                            # 5 against 14
-        cases = [(untied_small, "exact", "exact"), (untied_large, "normal approximation", "asymptotic"),
-                 (tied_few, EXACT_TIED, None), (tied_many, APPROXIMATE_TIED, "asymptotic")]
-        for (x, y), named, scipy_method in cases:
-            with self.subTest(sizes=(len(x), len(y)), named=named):
-                self.assertEqual(len(set(x + y)) < len(x + y), "ties" in named)      # the sample is what the case says
-                result = mann_whitney(x, y)
-                self.assertEqual(result.additional["method"], named)
-                self.assertEqual(result.additional["tied_values"], "ties" in named)
-                with warnings.catch_warnings():
-                    warnings.simplefilter("ignore")
-                    asymptotic = stats.mannwhitneyu(x, y, alternative="two-sided", method="asymptotic")
-                self.assertEqual(result.statistic, float(asymptotic.statistic))
-                if scipy_method is None:
-                    self.assertEqual(Fraction(result.p_value).limit_denominator(10 ** 9), rank_sum_by_count(x, y))
-                else:
-                    expected = stats.mannwhitneyu(x, y, alternative="two-sided", method=scipy_method)
-                    self.assertEqual(result.p_value, float(expected.pvalue))
+        def tied(n, start):
+            return [float(start + (3 * i) % 7) for i in range(n)]
 
-    def test_the_limits_are_the_ones_in_the_fingerprint(self):
-        self.assertEqual((R.EXACT_ARRANGEMENTS, R.SIGNED_RANK_EXACT_UP_TO, R.MANN_WHITNEY_EXACT_UP_TO), (10_000, 50, 8))
-        self.assertTrue(2 ** 13 <= R.EXACT_ARRANGEMENTS < 2 ** 14)                 # 13 tied differences, not 14
-        self.assertTrue(R._allocations_at_most(5, 13, R.EXACT_ARRANGEMENTS))       # 8,568 allocations
-        self.assertFalse(R._allocations_at_most(5, 14, R.EXACT_ARRANGEMENTS))      # 11,628
-        self.assertFalse(R._allocations_at_most(4000, 4000, R.EXACT_ARRANGEMENTS))
+        both, small, large = R.MANN_WHITNEY_EXACT_BOTH_UP_TO, R.MANN_WHITNEY_EXACT_SMALLER_UP_TO, R.MANN_WHITNEY_EXACT_LARGER_UP_TO
+        cases = [((spread(8, 1.0, 1.0), spread(30, 0.37, 0.71)), "exact"),                     # a group of 8
+                 ((spread(9, 1.0, 1.0), spread(9, 0.25, 1.5)), "exact"),                       # both of 9
+                 ((spread(both, 1.0, 1.0), spread(both, 0.37, 1.13)), "exact"),
+                 ((spread(both, 1.0, 1.0), spread(both + 1, 0.37, 1.13)), "normal approximation"),
+                 ((spread(small, 1.0, 97.0), spread(large, 0.37, 0.71)), "exact"),
+                 ((spread(small, 1.0, 97.0), spread(large + 1, 0.37, 0.71)), "normal approximation"),
+                 ((spread(small + 1, 1.0, 97.0), spread(large, 0.37, 0.71)), "normal approximation"),
+                 (([1.0, 2.0, 2.0, 3.0, 4.0], [2.0, 3.0, 3.0, 4.0, 4.0, 5.0, 5.0, 5.0, 6.0, 6.0, 7.0, 7.0, 8.0]), EXACT_TIED),
+                 (([1.0, 2.0, 2.0, 3.0, 4.0], [2.0, 3.0, 3.0, 4.0, 4.0, 5.0, 5.0, 5.0, 6.0, 6.0, 7.0, 7.0, 8.0, 8.0]), EXACT_TIED),
+                 ((tied(both, 1), tied(both, 2)), EXACT_TIED), ((tied(both, 1), tied(both + 1, 2)), APPROXIMATE_TIED),
+                 ((tied(small, 1), tied(large, 2)), EXACT_TIED), ((tied(small, 1), tied(large + 1, 2)), APPROXIMATE_TIED)]
+        for (x, y), named in cases:
+            for first, second in ((x, y), (y, x)):
+                with self.subTest(sizes=(len(first), len(second)), named=named):
+                    self.assertEqual(len(set(x + y)) < len(x + y), "ties" in named)      # the sample is what the case says
+                    result = mann_whitney(first, second)
+                    self.assertEqual(result.additional["method"], named)
+                    self.assertEqual(result.additional["tied_values"], "ties" in named)
+                    self.assertEqual(result.statistic, float(rank_counts.u_of_the_first(first, second)))
+                    if named.startswith("exact"):
+                        self._close(result.p_value, rank_counts.twice_the_smaller(*rank_counts.rank_sum_tails(first, second)))
+                    else:
+                        expected = stats.mannwhitneyu(first, second, alternative="two-sided", method="asymptotic")
+                        self.assertEqual(result.p_value, float(expected.pvalue))
+
+    def test_ten_against_ten_without_overlap(self):
+        x, y = [float(i) for i in range(1, 11)], [float(i) + 0.5 for i in range(11, 21)]
+        result = mann_whitney(x, y)
+        self.assertEqual((result.p_value, result.additional["method"]), (2 / math.comb(20, 10), "exact"))
+        self.assertEqual(f"{result.p_value:.6f}", "0.000011")
+        approximate = float(stats.mannwhitneyu(x, y, alternative="two-sided", method="asymptotic").pvalue)
+        self.assertEqual(f"{approximate:.5f}", "0.00018")
+
+    def test_the_sizes_are_the_ones_in_the_fingerprint(self):
+        self.assertEqual((R.SIGNED_RANK_EXACT_UP_TO, R.MANN_WHITNEY_EXACT_BOTH_UP_TO, R.MANN_WHITNEY_EXACT_SMALLER_UP_TO,
+                          R.MANN_WHITNEY_EXACT_LARGER_UP_TO), (500, 50, 8, 1000))
+        self.assertEqual([R.signed_rank_is_exact(n) for n in (1, 500, 501)], [True, True, False])
+        inside = [(2, 2), (50, 50), (8, 51), (51, 8), (8, 1000), (1000, 8), (1, 1000)]
+        outside = [(50, 51), (51, 50), (51, 51), (9, 51), (8, 1001), (1001, 8), (9, 1000), (1000, 1000)]
+        self.assertEqual([R.mann_whitney_is_exact(*sizes) for sizes in inside], [True] * len(inside))
+        self.assertEqual([R.mann_whitney_is_exact(*sizes) for sizes in outside], [False] * len(outside))
+        for gone in ("EXACT_ARRANGEMENTS", "MANN_WHITNEY_EXACT_UP_TO", "_allocations_at_most", "_two_sided_exact"):
+            self.assertFalse(hasattr(R, gone), gone)
+
+    def test_a_sample_too_large_to_count_is_refused_before_it_is_counted(self):
+        self.assertEqual(R.EXACT_COUNT_ADDITIONS_AT_MOST, 2 ** 31)
+        nearly_equal_sums = np.array([(1.0 if i % 2 else -1.0) * (i + 1) for i in range(5000)])
+        # 8 against 20,000 and 5,000 differences: far more additions than the limit, and little memory if a count ran
+        calls = (lambda: R.exact_p_rank_sum(np.arange(8.0) + 0.5, np.arange(20000.0)),
+                 lambda: R.exact_p_signed_rank(nearly_equal_sums))
+        for call in calls:
+            started = time.perf_counter()
+            with self.assertRaisesRegex(ValueError, "too large for the exact count"):
+                call()
+            self.assertLess(time.perf_counter() - started, 1.0)
+        # the sizes the router sends to the two counts stay far below the limit
+        top, both, small, large = (R.SIGNED_RANK_EXACT_UP_TO, R.MANN_WHITNEY_EXACT_BOTH_UP_TO, R.MANN_WHITNEY_EXACT_SMALLER_UP_TO,
+                                   R.MANN_WHITNEY_EXACT_LARGER_UP_TO)
+        signed = top * (top * (top + 1) // 2 + 1)                                   # ranks with no common factor, half the total
+        two_groups = max((2 * both) * (both + 1) * (2 * sum(range(both + 1, 2 * both + 1)) + 1),
+                         (small + large) * (small + 1) * (2 * sum(range(large + 1, large + small + 1)) + 1))
+        self.assertLess(max(signed, two_groups), R.EXACT_COUNT_ADDITIONS_AT_MOST // 10)
+
+    def test_another_order_of_the_rows_or_of_the_groups_changes_no_bit(self):
+        def bits(value):
+            return struct.pack(">d", value).hex()
+
+        rng = np.random.default_rng(17)
+        differences = np.array(self._tied(300)) * rng.choice([-1.0, 1.0], 300)
+        first, second = pairs_with_differences(differences)
+        base = signed_rank(first, second)
+        for _ in range(5):
+            order = rng.permutation(300)
+            again = signed_rank(first[order], second[order])
+            self.assertEqual((bits(again.p_value), again.statistic), (bits(base.p_value), base.statistic))
+        exchanged = signed_rank(second, first)
+        self.assertEqual((bits(exchanged.p_value), exchanged.statistic), (bits(base.p_value), base.statistic))
+        x, y = rng.integers(1, 9, 50).astype(float), rng.integers(2, 10, 50).astype(float)
+        base = mann_whitney(x, y)
+        self.assertEqual(base.additional["method"], EXACT_TIED)
+        for _ in range(5):
+            again = mann_whitney(x[rng.permutation(50)], y[rng.permutation(50)])
+            self.assertEqual((bits(again.p_value), again.statistic), (bits(base.p_value), base.statistic))
+        exchanged = mann_whitney(y, x)
+        self.assertEqual(bits(exchanged.p_value), bits(base.p_value))
+        self.assertEqual(exchanged.statistic + base.statistic, 50.0 * 50.0)
 
     def test_three_against_four_with_ties(self):
         x, y = [1.0, 1.0, 2.0], [3.0, 3.0, 3.0, 4.0]
@@ -303,11 +396,13 @@ class RowsThatRemainAndChecksThatAnswerNothingTest(SimpleTestCase):
 class TheFingerprintCoversTheRulesInTheCodeTest(SimpleTestCase):
     def test_a_rule_or_a_limit_that_changes_gives_another_ruleset(self):
         before = R.ruleset_hash()
-        self.assertEqual((len(R.CODE_RULES), len(R.RESULT_RULES)), (3, 3))
+        self.assertEqual((len(R.CODE_RULES), len(R.RESULT_RULES)), (3, 4))
+        self.assertIn("an exact two-sided p-value is twice the smaller tail", R.RESULT_RULES)
         changes = {
             "CODE_RULES": R.CODE_RULES[:-1], "RESULT_RULES": R.RESULT_RULES[:-1],
             "MATCHED_SOURCES": dict(R.MATCHED_SOURCES, reported_test=("declared", R.MATCHED_SOURCES["reported_test"][1])),
-            "EXACT_ARRANGEMENTS": 20_000, "SIGNED_RANK_EXACT_UP_TO": 25, "MANN_WHITNEY_EXACT_UP_TO": 20,
+            "SIGNED_RANK_EXACT_UP_TO": 50, "MANN_WHITNEY_EXACT_BOTH_UP_TO": 20, "MANN_WHITNEY_EXACT_SMALLER_UP_TO": 9,
+            "MANN_WHITNEY_EXACT_LARGER_UP_TO": 2000,
         }
         for name, value in changes.items():
             with self.subTest(changed=name):

@@ -14,7 +14,13 @@ differ from version 1.2.0 and what is not finished.
 - **Where:** `POST /api/v1/nonparametric/wilcoxon/`, `POST /api/v1/nonparametric/mann-whitney/`,
   the engine behind `/api/v1/autonomous/`, and the pages that call them.
 - **What changed:** both tests are computed in one place now
-  (`backend/core/utils/rank_tests.py`).
+  (`backend/core/utils/rank_tests.py`), and the routes and the engine follow one table of sizes.
+  - The signed-rank test reports an exact p-value for up to 500 non-zero differences, and the
+    Mann-Whitney test when both groups have at most 50 values, or the smaller at most 8 and the
+    larger at most 1,000. With ties it is the exact value given the ties. Outside these sizes it
+    is the normal approximation with the correction for ties. The two-sided p-value is twice the
+    smaller tail. The exact values are counted by the platform, not taken from an exact method of
+    SciPy.
   - Seven pairs that each differ by 0.3 on paper (before 5.1, 6.3, 7.2, 4.4, 8.0, 5.5, 6.1; after
     5.4, 6.0, 7.5, 4.7, 8.3, 5.2, 6.4): the code of version 1.2.0 returns p = 0.15625 from the
     signed-rank route and, with SciPy 1.17.1, 0.171875 from the engine; for the same pairs
@@ -23,37 +29,34 @@ differ from version 1.2.0 and what is not finished.
   - Pairs that do not differ are left out. The signed-rank route ranked them with the others
     unless the request said otherwise: nine pairs that do not differ and five that rise got
     p = 0.000122 and get 0.0625.
-  - With ties, every arrangement is counted when there are at most 10,000: [1, 1, 2] against
-    [3, 3, 3, 4] got 0.0416 from the Mann-Whitney route and gets 0.0571.
+  - Six positive and fifteen negative differences of one size: the signed-rank route of version
+    1.2.0 returns p = 0.0888 and its engine, with SciPy 1.17.1, 0.0495; both return 0.0784 now
+    ("exact, given the ties").
+  - [1, 1, 2] against [3, 3, 3, 4] got 0.0416 from the Mann-Whitney route and gets 0.0571.
+  - Ten values against ten without overlap and without ties: the route of version 1.2.0 returns
+    0.000011 and its engine 0.00018; both return 0.000011 now ("exact").
   - A one-sided signed-rank request follows the direction of the data. For ten pairs in which the
     first sample lies above the second, "greater" returned p = 1.
   - The two routes answer 400 to an option that asks for another computation: `zero_method`
     "pratt" or "zsplit", `correction` true, `use_continuity` false.
 - **What to do:** compute again any result of version 1.2.0 for these two tests that came from
-  data with ties, from pairs that do not differ, or from a one-sided signed-rank request. The
+  data with ties, from pairs that do not differ, from two groups of 9 to 50 values, or from a
+  one-sided signed-rank request. The
   answer names how the p-value was computed (`p_value_method`, or `additional.method` in an
   answer of the engine).
 
-### Two groups of 9 to 19 values without ties: the route and the engine use different methods
+### Outside these sizes, data with very few distinct values get an approximation that rejects too often
 
-- **Where:** `POST /api/v1/nonparametric/mann-whitney/` and the engine behind
-  `/api/v1/autonomous/`.
-- **What happens:** without ties the route uses the exact distribution when both groups have
-  fewer than 20 values, as it did in version 1.2.0; the engine uses it when a group has at most 8
-  values, and the normal approximation otherwise. For ten values against ten without overlap the
-  route returns 0.000011 ("exact") and the engine 0.00018 ("normal approximation").
-- **Until it is fixed:** read the method next to the p-value. For a small sample without ties the
-  exact value is the one to report.
-
-### Many tied differences: the normal approximation of the signed-rank test can be too small
-
-- **Where:** every result of the signed-rank test whose method reads "normal approximation with
-  the correction for ties": 14 or more non-zero differences, some of them of one size.
-- **What happens:** the approximation can lie below the exact value. For 6 positive and 15
-  negative differences that all have one size the result is p = 0.0495, where the exact value,
-  that of a sign test, is 0.0784.
-- **Until it is fixed:** when most of the differences share a few sizes, do not read a p-value
-  near the level as a decision. A sign test on the same differences is exact.
+- **Where:** every Mann-Whitney result whose method reads "normal approximation with the
+  correction for ties" on data that hold two, three or four distinct values, such as scores, or
+  counts of 0 and 1.
+- **What happens:** the normal approximation is too small there. With two distinct values and 51
+  values against 51, a test at the 5% level rejects a true null hypothesis in up to 11.8% of
+  samples; with 9 against 51, in up to 15.0%. One value that differs from the other 59, and stands
+  in the group of 9, gets p = 0.020, where the exact value is 0.30. SciPy and R return the same
+  approximation, at every size.
+- **Until it is fixed:** for two distinct values, cross-tabulate the groups and the values and use
+  Fisher's exact test. For three or four, do not read a p-value near the level as a decision.
 
 ### The method of the p-value is shown on one page only
 

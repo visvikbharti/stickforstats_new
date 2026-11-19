@@ -42,7 +42,11 @@ class TheFileAndTheRegistryTest(SimpleTestCase):
         for entry in entries:
             self.assertTrue(entry.endswith(f"({scope.NOT_ASSESSED})"), entry)
         about_the_two_tests = re.findall(r"^### (.+)$", ours, re.M)
-        self.assertEqual(len(about_the_two_tests), 5)
+        self.assertEqual(about_the_two_tests, [
+            "Results on tied or decimal data, with pairs that do not differ, and one-sided results differ from version 1.2.0",
+            "Outside these sizes, data with very few distinct values get an approximation that rejects too often",
+            "The method of the p-value is shown on one page only",
+            "A page that computes the Mann-Whitney test in the browser"])
         for entry in about_the_two_tests:
             self.assertNotIn(scope.NOT_ASSESSED, entry)
         self.assertIn("## The Wilcoxon signed-rank test and the Mann-Whitney test\n\nThese two tests are Guardian procedures.", ours)
@@ -249,29 +253,77 @@ class TheTwoRankTestsTest(SimpleTestCase):
                           (self.INDEPENDENT, dict(group1=[1, 1, 2], group2=[3, 3, 3, 4], use_continuity=False))):
             self.assertEqual(self._post(url, **body).status_code, 400, body)
 
-    def test_ten_against_ten_without_ties(self):
+    def test_the_sizes_and_ten_against_ten_without_ties(self):
+        from core.guardian import router
+
+        self.assertEqual((router.SIGNED_RANK_EXACT_UP_TO, router.MANN_WHITNEY_EXACT_BOTH_UP_TO, router.MANN_WHITNEY_EXACT_SMALLER_UP_TO,
+                          router.MANN_WHITNEY_EXACT_LARGER_UP_TO), (500, 50, 8, 1000))
+        self.assertIn("an exact p-value for up to 500 non-zero differences, and the Mann-Whitney test when both groups have at most "
+                      "50 values, or the smaller at most 8 and the larger at most 1,000.", self.flat)
         x, y = [float(i) for i in range(1, 11)], [float(i) + 0.5 for i in range(11, 21)]
         route = self._route(self.INDEPENDENT, group1=x, group2=y)
         engine = self._engine("mann_whitney_u", {"a": x, "b": y}, declared_independent=True)
         self.assertEqual((f"{float(route['p_value']):.6f}", route["p_value_method"]), ("0.000011", "exact"))
-        self.assertEqual((f"{engine['p_value']:.5f}", engine["additional"]["method"]), ("0.00018", "normal approximation"))
-        self.assertIn('the route returns 0.000011 ("exact") and the engine 0.00018 ("normal approximation").', self.flat)
-        self.assertIn("the route uses the exact distribution when both groups have fewer than 20 values", self.flat)
-        self.assertIn("the engine uses it when a group has at most 8 values", self.flat)
-
-    def test_many_tied_differences(self):
+        self.assertEqual((f"{engine['p_value']:.6f}", engine["additional"]["method"]), ("0.000011", "exact"))
+        self.assertIn('the route of version 1.2.0 returns 0.000011 and its engine 0.00018; both return 0.000011 now ("exact").', self.flat)
         from scipy import stats
 
-        differences = [1.0] * 6 + [-1.0] * 15
+        # what the engine of version 1.2.0 returned: SciPy's own choice for two untied groups of ten, the normal approximation
+        self.assertEqual(f"{float(stats.mannwhitneyu(x, y, alternative='two-sided', method='asymptotic').pvalue):.5f}", "0.00018")
+
+    def test_six_positive_and_fifteen_negative_differences_of_one_size(self):
+        from scipy import stats
+
+        from tests import rank_counts
+
+        differences = [1.5] * 6 + [-1.5] * 15
         base = [20.0 + 2.0 * i for i in range(21)]
-        result = self._route(self.SIGNED, x=[b + d for b, d in zip(base, differences)], y=base)
-        self.assertEqual((f"{float(result['p_value']):.4f}", result["p_value_method"]),
-                         ("0.0495", "normal approximation with the correction for ties"))
+        first = [b + d for b, d in zip(base, differences)]
+        route = self._route(self.SIGNED, x=first, y=base)
+        engine = self._engine("wilcoxon_signed_rank", {"a": first, "b": base}, matched=True)
+        self.assertEqual((f"{float(route['p_value']):.4f}", route["p_value_method"]), ("0.0784", "exact, given the ties"))
+        self.assertEqual((f"{engine['p_value']:.4f}", engine["additional"]["method"]), ("0.0784", "exact, given the ties"))
         self.assertEqual(f"{stats.binomtest(6, 21, 0.5).pvalue:.4f}", "0.0784")
-        self.assertIn("the result is p = 0.0495, where the exact value, that of a sign test, is 0.0784.", self.flat)
-        self.assertIn('"normal approximation with the correction for ties": 14 or more non-zero differences', self.flat)
-        thirteen = self._route(self.SIGNED, x=[b + d for b, d in zip(base[:13], differences[:13])], y=base[:13])
-        self.assertEqual(thirteen["p_value_method"], "exact, given the ties")
+        self.assertIn("the signed-rank route of version 1.2.0 returns p = 0.0888 and its engine, with SciPy 1.17.1, 0.0495; both return "
+                      '0.0784 now ("exact, given the ties").', self.flat)
+        # what the two did: the engine took SciPy's normal approximation; the route read the statistic, 66, from the
+        # distribution of 21 untied ranks (here: the ranks 1 to 11 positive, which sum to 66)
+        self.assertEqual(f"{float(stats.wilcoxon(differences, method='approx').pvalue):.4f}", "0.0495")
+        lower, _ = rank_counts.signed_rank_tails([float(r) if r <= 11 else -float(r) for r in range(1, 22)])
+        self.assertEqual(f"{float(2 * lower):.4f}", "0.0888")
+
+    def test_very_few_distinct_values_outside_the_sizes(self):
+        from fractions import Fraction
+
+        from scipy import stats
+
+        from tests import rank_counts
+
+        def largest_level(n1, n2):
+            """Two distinct values: over every split of the n1 + n2 values, the largest chance that the approximate
+            p-value is below 0.05 when the groups do not differ (the count in group 1 is hypergeometric)."""
+            n, best = n1 + n2, 0.0
+            for m in range(1, n):
+                level = 0.0
+                for a in range(max(0, m - n2), min(m, n1) + 1):
+                    x, y = [1.0] * a + [0.0] * (n1 - a), [1.0] * (m - a) + [0.0] * (n2 - m + a)
+                    if stats.mannwhitneyu(x, y, alternative="two-sided", method="asymptotic").pvalue < 0.05:
+                        level += float(stats.hypergeom.pmf(a, n, m, n1))
+                best = max(best, level)
+            return best
+
+        self.assertEqual((f"{largest_level(51, 51):.3f}", f"{largest_level(9, 51):.3f}"), ("0.118", "0.150"))
+        self.assertIn("in up to 11.8% of samples; with 9 against 51, in up to 15.0%.", self.flat)
+        nine, fifty_one = [1.0] + [0.0] * 8, [0.0] * 51
+        route = self._route(self.INDEPENDENT, group1=nine, group2=fifty_one)
+        self.assertEqual((f"{float(route['p_value']):.3f}", route["p_value_method"]),
+                         ("0.020", "normal approximation with the correction for ties"))
+        self.assertEqual(rank_counts.twice_the_smaller(*rank_counts.rank_sum_tails(nine, fifty_one)), Fraction(3, 10))
+        self.assertIn("gets p = 0.020, where the exact value is 0.30.", self.flat)
+        # inside the sizes the same kind of data is counted
+        inside = self._route(self.INDEPENDENT, group1=[1.0] + [0.0] * 8, group2=[0.0] * 50)
+        self.assertEqual(inside["p_value_method"], "exact, given the ties")
+        self.assertEqual(float(inside["p_value"]), float(rank_counts.twice_the_smaller(*rank_counts.rank_sum_tails([1.0] + [0.0] * 8, [0.0] * 50))))
 
     def test_where_the_method_is_shown(self):
         def read(rel):

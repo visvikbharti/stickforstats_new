@@ -6,16 +6,18 @@ Guards three defects that were shipping wrong p-values:
   * Mann-Whitney U: the hand-rolled exact CDF returned wrong p-values for small
     samples (the default path) -- p=0 on the module's own example, and a
     significance flip vs scipy on a large fraction of inputs. Now computed in
-    one place for the whole backend (core/utils/rank_tests.py): exact when no
-    ties and both groups below 20, every allocation counted for a tied sample
-    with at most 10,000 of them, tie/continuity-corrected asymptotic otherwise.
+    one place for the whole backend (core/utils/rank_tests.py): exact, with
+    ties given the ties, when both groups have at most 50 values or the smaller
+    at most 8 and the larger at most 1,000, and the tie/continuity-corrected
+    asymptotic p-value otherwise.
   * Mann-Whitney U: the tie-corrected variance (z-score) omitted the n1*n2
     factor, so ties were effectively ignored.
   * Friedman: reported the chi-square statistic but a p-value from the
     Iman-Davenport F transform (mismatched), omitted the tie correction, and
     collapsed to p=1.0 for perfectly concordant (maximally significant) data.
 
-Expected values are scipy, not a prior run of this module.
+Expected values are SciPy's, or a count of every arrangement in whole numbers
+(tests/rank_counts.py), never a prior run of this module.
 """
 
 import itertools
@@ -26,6 +28,7 @@ from django.test import SimpleTestCase
 from scipy import stats
 
 from core.hp_nonparametric_comprehensive import HighPrecisionNonParametric
+from tests import rank_counts
 
 
 def _f(x):
@@ -80,30 +83,42 @@ class MannWhitneyValidation(SimpleTestCase):
             self.assertAlmostEqual(_f(r.p_value), _f(expected), places=10, msg=alt)
 
     def test_tie_corrected_variance_matches_scipy_asymptotic(self):
-        # Many ties, n large enough to force the asymptotic path in both.
+        # Many ties, and groups of 60: outside the sizes for which the p-value is counted.
         rng = np.random.RandomState(0)
-        x = list(rng.randint(0, 5, size=25))
-        y = list(rng.randint(0, 5, size=25))
+        x = list(rng.randint(0, 5, size=60))
+        y = list(rng.randint(0, 5, size=60))
         r = self.hp.mann_whitney_u(x, y)
         expected = stats.mannwhitneyu(x, y, alternative="two-sided", method="asymptotic").pvalue
         self.assertAlmostEqual(_f(r.p_value), _f(expected), places=9)
+        self.assertEqual(r.p_value_method, "normal approximation with the correction for ties")
+
+    def test_with_many_ties_and_25_values_a_group_the_p_value_is_counted(self):
+        rng = np.random.RandomState(0)
+        x = [float(v) for v in rng.randint(0, 5, size=25)]
+        y = [float(v) for v in rng.randint(0, 5, size=25)]
+        r = self.hp.mann_whitney_u(x, y)
+        counted = float(rank_counts.twice_the_smaller(*rank_counts.rank_sum_tails(x, y)))
+        self.assertAlmostEqual(_f(r.p_value), counted, places=12)
+        self.assertEqual(r.p_value_method, "exact, given the ties")
+        # SciPy's approximation for the same sample is another number
+        approximate = float(stats.mannwhitneyu(x, y, alternative="two-sided", method="asymptotic").pvalue)
+        self.assertGreater(abs(approximate - counted), 1e-4)
 
     def test_no_significance_flip_across_random_small_samples(self):
-        # The core regression: on random small samples the decision must agree
-        # with scipy's exact/asymptotic reference (the old CDF flipped ~26%).
+        # The core regression: on random small samples the p-value, and with it the decision, must be
+        # the one a count of every allocation gives, with ties and without (the old CDF flipped ~26%).
         rng = np.random.RandomState(42)
-        flips = 0
+        tied = 0
         for _ in range(200):
             n1, n2 = int(rng.randint(4, 10)), int(rng.randint(4, 10))
-            x = list(rng.randint(0, 20, size=n1))
-            y = list(rng.randint(0, 20, size=n2))
-            has_ties = len(np.unique(x + y)) < n1 + n2
-            method = "asymptotic" if has_ties else "exact"
+            x = [float(v) for v in rng.randint(0, 20, size=n1)]
+            y = [float(v) for v in rng.randint(0, 20, size=n2)]
+            tied += len(set(x + y)) < n1 + n2
             got = _f(self.hp.mann_whitney_u(x, y).p_value)
-            ref = _f(stats.mannwhitneyu(x, y, alternative="two-sided", method=method).pvalue)
-            if (got < 0.05) != (ref < 0.05):
-                flips += 1
-        self.assertEqual(flips, 0)
+            counted = float(rank_counts.twice_the_smaller(*rank_counts.rank_sum_tails(x, y)))
+            self.assertAlmostEqual(got, counted, places=12)
+            self.assertEqual(got < 0.05, counted < 0.05)
+        self.assertGreater(tied, 100)          # most of these samples hold ties
 
 
 class FriedmanValidation(SimpleTestCase):

@@ -23,7 +23,6 @@ already exist as validators in guardian_core.py are bound to the registry's name
 this file. The tests themselves are run by the engine that calls `route()`.
 """
 import hashlib
-import itertools
 import json
 import math
 import numbers
@@ -151,19 +150,27 @@ MATCHED_SOURCES = {
 }
 # Said when the rows a procedure analyses hold no variation in any group.
 NOTHING_VARIES = "every group is constant in the rows analysed; there is no within-group variation to test."
-# Rank tests. With ties a rank test is exact when the sample has at most this many
-# arrangements: 2 ** n patterns of signs for the signed-rank test (so up to 13 differences, which
-# is also where scipy 1.13 and later stop enumerating), and C(n1 + n2, n1) allocations for the
-# Mann-Whitney test (2 against 139, 3 against 37, 4 against 19, 5 against 13, 6 against 10, 7
-# against 8). Above it: the normal approximation with the correction for ties.
-EXACT_ARRANGEMENTS = 10_000
-SIGNED_RANK_EXACT_UP_TO = 50      # without ties: differences up to which the exact distribution is used
-MANN_WHITNEY_EXACT_UP_TO = 8      # without ties: exact when a sample has at most this many values
+# Rank tests. Within these sizes the p-value is exact, with ties given the ties; outside them it
+# is the normal approximation with the correction for ties. The sizes are set by what the count
+# costs, and they are the same with and without ties: a single tie must not move a sample from
+# the exact method to an approximation that rejects too often (7.8% at a nominal 5% for 21
+# differences of one size).
+SIGNED_RANK_EXACT_UP_TO = 500             # non-zero differences
+MANN_WHITNEY_EXACT_BOTH_UP_TO = 50        # both groups have at most this many values, or
+MANN_WHITNEY_EXACT_SMALLER_UP_TO = 8      # the smaller group has at most this many
+MANN_WHITNEY_EXACT_LARGER_UP_TO = 1_000   # and the larger group at most this many
+# The two counts refuse a sample that would take more additions than this: a few seconds, and
+# never more than a quarter of a gigabyte. The sizes above need less than a tenth of it. The limit
+# is for a caller that reaches the two functions with other sizes: 600 against 600 without ties
+# would ask for 2.6 GB of memory before the first addition, and for twice that during it.
+EXACT_COUNT_ADDITIONS_AT_MOST = 2 ** 31
+TOO_LARGE_TO_COUNT = "this sample is too large for the exact count"
 # Rules that change a result and no decision. Part of the fingerprint, like CODE_RULES.
 RESULT_RULES = (
     "differences that are equal up to rounding are ranked as ties",
-    "with ties a rank test is exact up to EXACT_ARRANGEMENTS arrangements",
+    "within the stated sizes a rank test is exact, given the ties",
     "the method of a rank test is chosen here and named in the result",
+    "an exact two-sided p-value is twice the smaller tail",
 )
 # Rules that can change a decision and live in the code, not in the registry or the policy. They
 # are part of the fingerprint: a decision made before one of them existed carries another ruleset.
@@ -265,6 +272,24 @@ def _size_of(*arrays: np.ndarray) -> float:
     return max((float(np.max(np.abs(a))) for a in arrays if a.size), default=0.0)
 
 
+def _not_a_list(value: Any) -> bool:
+    """A text, bytes or a mapping can be walked through like a list, and is not one."""
+    return isinstance(value, (str, bytes, bytearray, Mapping))
+
+
+def _missing_identifier(value: Any) -> bool:
+    """None, a text without a character, or a value that is not equal to itself: NaN, NaT, and
+    pandas' NA, whose comparison has no truth value."""
+    if value is None:
+        return True
+    if isinstance(value, str):
+        return not value.strip()
+    try:
+        return bool(value != value)
+    except (TypeError, ValueError):
+        return True
+
+
 @dataclass(frozen=True)
 class CheckContext:
     """`groups` is what the diagnostics and the tests see: no missing value, no infinity.
@@ -308,9 +333,6 @@ def make_context(groups: Sequence[Any] = (), *, alpha: float = 0.05, unit_ids=No
                  policy: SeverityPolicy = DEFAULT_POLICY, matched_source: str = "declared") -> CheckContext:
     """Clean the input once, loudly. Diagnostics never see NaN or infinity.
 
-    Whatever cannot be read as what it was declared to be is refused with GuardianInputError: it
-    is not converted, flattened or skipped, and it does not surface as some other exception.
-
     Missing values are removed group by group here, which is right for independent groups. Columns
     that share rows (a correlation, a regression, a paired or blocked design) are cleaned row by
     row instead: for a declared matched design here, otherwise by `_prepare`, once the procedure
@@ -343,24 +365,29 @@ def make_context(groups: Sequence[Any] = (), *, alpha: float = 0.05, unit_ids=No
     missing: List[str] = []
     ids = None
     if unit_ids is not None:
-        problem = "unit_ids must give exactly one identifier per observation in every group"
-        unreadable = "every identifier in unit_ids must be a text or a number; none may be missing"
+        # A text is a sequence too: "mouse1" for a group of six rows would be read as the six
+        # units m, o, u, s, e and 1, and two groups labelled "mouse1" and "mouse2" as five units
+        # measured twice. The keys of a mapping are not identifiers of rows either.
         try:
-            ids = [None if isinstance(u, (str, bytes, Mapping)) else tuple(u) for u in unit_ids]
-        except TypeError:
-            raise GuardianInputError(problem) from None
-        if len(ids) != len(arrays) or any(u is None or len(u) != a.size for u, a in zip(ids, arrays)):
-            raise GuardianInputError(problem)
-        # An identifier says which unit a row is. One that is missing, or that cannot be compared
-        # with another, does not say it.
-        for group_ids in ids:
-            for identifier in group_ids:
-                if identifier is None or (isinstance(identifier, numbers.Real) and identifier != identifier):
-                    raise GuardianInputError(unreadable)
-        try:
+            if _not_a_list(unit_ids):
+                raise TypeError
+            supplied = list(unit_ids)
+            if any(_not_a_list(u) for u in supplied):
+                raise TypeError
+            ids = [tuple(u) for u in supplied]
             hash(tuple(ids))
         except TypeError:
-            raise GuardianInputError(unreadable) from None
+            raise GuardianInputError("unit_ids must be one list of identifiers per group; a text, bytes "
+                                     "or a mapping is not a list of identifiers") from None
+        if len(ids) != len(arrays) or any(len(u) != a.size for u, a in zip(ids, arrays)):
+            raise GuardianInputError("unit_ids must give exactly one identifier per observation in every group")
+        # A row without an identifier has no unit. Read as it stands, None is one unit that owns
+        # every such row, and NaN is a new unit in each row: both are designs nobody declared.
+        for i, u in enumerate(ids):
+            without = sum(_missing_identifier(value) for value in u)
+            if without:
+                raise GuardianInputError(f"group {i + 1} has {without} row(s) without an identifier; give "
+                                         "every row an identifier, or declare the design instead")
     if any(np.isinf(a).any() for a in arrays):
         raise GuardianInputError("infinite values in the data; no assumption can be assessed")
     own = [a[np.isfinite(a)] for a in arrays]   # each group without its own missing values
@@ -399,9 +426,8 @@ def make_context(groups: Sequence[Any] = (), *, alpha: float = 0.05, unit_ids=No
     if table is not None:
         try:
             tab = np.asarray(table, dtype=float)
-        except (TypeError, ValueError):
-            raise GuardianInputError("a contingency table must be 2-D, at least 2 x 2, finite and "
-                                     "non-negative") from None
+        except (TypeError, ValueError):   # words, or rows of unequal length
+            raise GuardianInputError("the table cannot be read as a rectangle of numbers") from None
         if tab.ndim != 2 or min(tab.shape) < 2 or not np.isfinite(tab).all() or (tab < 0).any():
             raise GuardianInputError("a contingency table must be 2-D, at least 2 x 2, finite and non-negative")
         if not np.array_equal(tab, np.round(tab)):
@@ -1138,8 +1164,10 @@ def ruleset_hash(registry: Mapping[str, ProcedureSpec] = REGISTRY, policy: Sever
         "fisher_largest_total": FISHER_LARGEST_TOTAL,
         "code_rules": list(CODE_RULES),
         "result_rules": list(RESULT_RULES),
-        "exact_arrangements": EXACT_ARRANGEMENTS,
-        "exact_without_ties": [SIGNED_RANK_EXACT_UP_TO, MANN_WHITNEY_EXACT_UP_TO],
+        "rank_tests_exact_up_to": {"signed_rank_differences": SIGNED_RANK_EXACT_UP_TO,
+                                   "mann_whitney_both": MANN_WHITNEY_EXACT_BOTH_UP_TO,
+                                   "mann_whitney_smaller": MANN_WHITNEY_EXACT_SMALLER_UP_TO,
+                                   "mann_whitney_larger": MANN_WHITNEY_EXACT_LARGER_UP_TO},
         "matched_sources": {key: basis for key, (basis, _) in sorted(MATCHED_SOURCES.items())},
     }
     return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()[:12]
@@ -1604,40 +1632,82 @@ def _doubled_midranks(values: np.ndarray) -> np.ndarray:
     return np.rint(2.0 * stats.rankdata(values)).astype(np.int64)
 
 
-def _two_sided_exact(sums: np.ndarray, observed: int) -> float:
-    """Twice the smaller tail, at most 1. This is the convention of scipy's exact methods, and the
-    one for which the smallest attainable p-value is 2 / (number of arrangements)."""
-    lower, upper = int(np.count_nonzero(sums <= observed)), int(np.count_nonzero(sums >= observed))
-    return min(1.0, 2.0 * min(lower, upper) / int(sums.size))
+def signed_rank_is_exact(n_nonzero: int) -> bool:
+    """Is the signed-rank p-value of this many non-zero differences exact?"""
+    return n_nonzero <= SIGNED_RANK_EXACT_UP_TO
+
+
+def mann_whitney_is_exact(n1: int, n2: int) -> bool:
+    """Is the Mann-Whitney p-value of groups of these sizes exact?"""
+    smaller, larger = min(n1, n2), max(n1, n2)
+    return larger <= MANN_WHITNEY_EXACT_BOTH_UP_TO or (
+        smaller <= MANN_WHITNEY_EXACT_SMALLER_UP_TO and larger <= MANN_WHITNEY_EXACT_LARGER_UP_TO)
+
+
+def _in_common_steps(doubled: np.ndarray) -> np.ndarray:
+    """Doubled midranks divided by what they all share. Without ties every one is even, and
+    differences of one size all have the same rank: the sums then take far fewer values."""
+    return doubled // int(np.gcd.reduce(doubled))
 
 
 def exact_p_signed_rank(d: np.ndarray) -> float:
-    """Exact two-sided p-value of the signed-rank test for non-zero differences `d`, ties included:
-    under the null every pattern of signs is equally likely, and all 2 ** n are counted."""
+    """Exact two-sided p-value of the signed-rank test for non-zero differences `d`, ties included.
+
+    Under the null every pattern of signs is equally likely. The patterns are not listed, they are
+    counted: after each difference, share[s] is the share of the patterns so far whose positive
+    ranks sum to s (in doubled midranks, which are whole numbers). Flipping every sign maps a sum s
+    to total - s, so the two tails at the observed sum are one count, the one at the smaller of
+    the two, and sums above it are never needed. Twice that tail, at most 1.
+    Every share is a whole number of patterns divided by a power of two, so the count is exact
+    while that number is below 2 ** 53 (up to 52 differences), and correct to about 13 digits
+    above: only additions of positive numbers follow. The ranks are taken in sorted order, so the
+    last bit does not depend on the order of the rows either. A share below 5e-324 is zero: that
+    takes more than a thousand differences, twice the largest sample the router sends here."""
     d = np.asarray(d, dtype=float)
-    doubled = _doubled_midranks(np.abs(d))
-    patterns = (np.arange(2 ** d.size, dtype=np.int64)[:, None] >> np.arange(d.size, dtype=np.int64)) & 1
-    return _two_sided_exact(patterns @ doubled, int(doubled[d > 0].sum()))
+    if d.size == 0:
+        return 1.0
+    doubled = _in_common_steps(_doubled_midranks(np.abs(d)))
+    observed = int(doubled[d > 0].sum())
+    smaller = min(observed, int(doubled.sum()) - observed)
+    if int(doubled.size) * (smaller + 1) > EXACT_COUNT_ADDITIONS_AT_MOST:
+        raise ValueError(TOO_LARGE_TO_COUNT)
+    share = np.zeros(smaller + 1)
+    share[0] = 1.0
+    for rank in np.sort(doubled).tolist():
+        share *= 0.5
+        if rank <= smaller:
+            share[rank:] += share[:smaller + 1 - rank]
+    return min(1.0, 2.0 * float(share.sum()))
 
 
 def exact_p_rank_sum(x: np.ndarray, y: np.ndarray) -> float:
-    """Exact two-sided p-value of the Mann-Whitney test, ties included: under the null every
-    allocation of the pooled midranks to the first group is equally likely, and all are counted."""
-    pooled = np.concatenate([np.asarray(x, dtype=float), np.asarray(y, dtype=float)])
-    n1 = int(np.asarray(x).size)
-    doubled = _doubled_midranks(pooled)
-    chosen = np.array(list(itertools.combinations(range(pooled.size), n1)), dtype=np.intp)
-    return _two_sided_exact(doubled[chosen].sum(axis=1), int(doubled[:n1].sum()))
+    """Exact two-sided p-value of the Mann-Whitney test, ties included.
 
-
-def _allocations_at_most(n1: int, n2: int, limit: int) -> bool:
-    """Is C(n1 + n2, n1) <= limit? Without computing a number of 12,000 digits for large samples."""
-    k, count = min(n1, n2), 1
-    for i in range(1, k + 1):
-        count = count * (n1 + n2 - k + i) // i
-        if count > limit:
-            return False
-    return True
+    Under the null every allocation of the pooled midranks to the two groups is equally likely.
+    The allocations are not listed, they are counted: after each value, count[k, s] is the number
+    of ways to give k of the values so far to the smaller group with rank sum s (in doubled
+    midranks). Twice the smaller tail at the observed sum, at most 1; with ties the
+    distribution is not symmetric, so both tails are counted. The counts are whole numbers held in
+    double precision: exact below 2 ** 53 allocations, and correct to about 13 digits above. The
+    ranks are taken in sorted order and the group is chosen by size and rank sum, so the last bit
+    does not depend on the order of the rows or of the two groups."""
+    x, y = np.asarray(x, dtype=float), np.asarray(y, dtype=float)
+    if x.size == 0 or y.size == 0:
+        return 1.0
+    doubled = _in_common_steps(_doubled_midranks(np.concatenate([x, y])))
+    # The smaller group's ranks; of two groups of one size, those with the smaller sum.
+    mine = min(doubled[:x.size], doubled[x.size:], key=lambda ranks: (int(ranks.size), int(ranks.sum())))
+    k, observed = int(mine.size), int(mine.sum())
+    doubled = np.sort(doubled)
+    top = int(doubled[doubled.size - k:].sum())                            # no k ranks sum to more
+    if int(doubled.size) * (k + 1) * (top + 1) > EXACT_COUNT_ADDITIONS_AT_MOST:
+        raise ValueError(TOO_LARGE_TO_COUNT)
+    count = np.zeros((k + 1, top + 1))
+    count[0, 0] = 1.0
+    for rank in doubled.tolist():
+        count[1:, rank:] += count[:-1, :top + 1 - rank]
+    lower, upper = float(count[k, :observed + 1].sum()), float(count[k, observed:].sum())
+    return min(1.0, 2.0 * min(lower, upper) / math.comb(int(doubled.size), k))
 
 
 def _run_wilcoxon(c: CheckContext):
@@ -1648,38 +1718,33 @@ def _run_wilcoxon(c: CheckContext):
     d = d[d != 0]
     n = int(d.size)
     tied = _tied(np.abs(d))
-    # The method is chosen here, by the data alone, and named in the result. scipy's own choice
-    # depends on its version when there are ties: 1.11.3 uses the distribution for untied ranks.
-    if not tied:
-        exact = n <= SIGNED_RANK_EXACT_UP_TO
-        r = stats.wilcoxon(d, method="exact" if exact else "approx")
-        statistic, p = float(r.statistic), float(r.pvalue)
-        method = "exact" if exact else "normal approximation"
-    elif 2 ** n <= EXACT_ARRANGEMENTS:
+    # The method is chosen here, by the number of differences alone, and named in the result.
+    # scipy's own choice depends on its version when there are ties, and on every version it is
+    # the normal approximation from 14 tied differences on.
+    if signed_rank_is_exact(n):
         ranks = stats.rankdata(np.abs(d))
         statistic = float(min(ranks[d > 0].sum(), ranks[d < 0].sum()))
-        p, method = exact_p_signed_rank(d), "exact, given the ties"
+        p, method = exact_p_signed_rank(d), "exact, given the ties" if tied else "exact"
     else:
         r = stats.wilcoxon(d, method="approx")
         statistic, p = float(r.statistic), float(r.pvalue)
-        method = "normal approximation with the correction for ties"
+        method = "normal approximation with the correction for ties" if tied else "normal approximation"
     return statistic, p, None, {"non_zero_differences": n, "tied_differences": tied, "method": method}
 
 
 def _run_mann_whitney(c: CheckContext):
     x, y = c.groups[0], c.groups[1]
     tied = _tied(np.concatenate([x, y]))
-    if tied and _allocations_at_most(int(x.size), int(y.size), EXACT_ARRANGEMENTS):
-        # scipy has no exact method for tied samples and returns the normal approximation at any
-        # size: 0.0416 for [1, 1, 2] against [3, 3, 3, 4], where no exact test can go below 0.0571.
-        statistic = float(stats.mannwhitneyu(x, y, alternative="two-sided", method="asymptotic").statistic)
-        p, method = exact_p_rank_sum(x, y), "exact, given the ties"
+    # The method is chosen here, by the two sizes alone, and named in the result. scipy has no
+    # exact method for tied samples and returns the normal approximation at any size: 0.0416 for
+    # [1, 1, 2] against [3, 3, 3, 4], where no exact test can go below 0.0571. Without ties its
+    # exact method has no largest sample, and its time grows with the square of the larger group.
+    r = stats.mannwhitneyu(x, y, alternative="two-sided", method="asymptotic")
+    statistic, p = float(r.statistic), float(r.pvalue)
+    if mann_whitney_is_exact(int(x.size), int(y.size)):
+        p, method = exact_p_rank_sum(x, y), "exact, given the ties" if tied else "exact"
     else:
-        exact = not tied and min(int(x.size), int(y.size)) <= MANN_WHITNEY_EXACT_UP_TO
-        r = stats.mannwhitneyu(x, y, alternative="two-sided", method="exact" if exact else "asymptotic")
-        statistic, p = float(r.statistic), float(r.pvalue)
-        method = ("exact" if exact else
-                  "normal approximation with the correction for ties" if tied else "normal approximation")
+        method = "normal approximation with the correction for ties" if tied else "normal approximation"
     return statistic, p, None, {"tied_values": tied, "method": method}
 
 

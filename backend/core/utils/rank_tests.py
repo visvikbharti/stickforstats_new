@@ -6,19 +6,21 @@ the computation is the router's (core/guardian/router.py):
 - the signed-rank test runs on the non-zero differences, which is Wilcoxon's own method;
 - differences that are equal up to rounding are ranked as ties, so the result does not depend on
   the unit the data were typed in;
-- the method is chosen by the data alone and named in the result;
-- with ties the p-value is exact when the sample has at most 10,000 arrangements, and the normal
-  approximation with the correction for ties otherwise.
+- the method is chosen by the size of the sample alone and named in the result;
+- within the sizes the router names (router.signed_rank_is_exact, router.mann_whitney_is_exact)
+  the p-value is exact, with ties given the ties: the arrangements are counted, not listed, and
+  no exact method of SciPy is called; outside those sizes it is SciPy's normal approximation with
+  the correction for ties, asked for by name.
 
 scipy.stats.wilcoxon and scipy.stats.mannwhitneyu are called here and in the router and nowhere
-else: tests/test_rank_tests_in_one_place.py fails on a new call. Before this module five files of the
-backend computed these tests, and they did not agree on the zero differences or on the method.
+else, and nowhere with an exact method: tests/test_rank_tests_in_one_place.py fails on a new call.
 
-A one-sided p-value is taken from the distribution the two-sided one was taken from: the same exact
-distribution, the same count of arrangements, or the same normal approximation. "greater" asks
-whether the first sample tends to be the larger one, and "less" whether it tends to be the smaller.
+A two-sided p-value is the router's: twice the smaller tail, at most 1. A one-sided p-value is one
+of the two tails of the same distribution: counted here by the router's recurrence when the method
+is exact, and SciPy's normal approximation for that direction otherwise. "greater" asks whether
+the first sample tends to be the larger one, and "less" whether it tends to be the smaller.
 """
-import itertools
+import math
 from typing import Any, NamedTuple, Optional, Tuple
 
 import numpy as np
@@ -82,30 +84,58 @@ def _alternative(alternative: str) -> str:
     return alternative
 
 
-def _tails(sums: np.ndarray, observed: int) -> Tuple[float, float]:
-    """The share of arrangements at or below the observed sum, and at or above it. Twice the
-    smaller of the two, at most 1, is the router's two-sided p-value."""
-    return (float(np.count_nonzero(sums <= observed)) / int(sums.size),
-            float(np.count_nonzero(sums >= observed)) / int(sums.size))
-
-
 def signed_rank_tails(d: np.ndarray) -> Tuple[float, float]:
-    """For non-zero differences `d`, ties included: every pattern of signs, counted on the midranks.
-    (lower, upper) tails of the sum of the positive ranks."""
+    """For non-zero differences `d`, ties included: the share of the patterns of signs whose positive
+    ranks sum to at most the observed sum, and to at least it. (lower, upper).
+
+    The router's recurrence (router.exact_p_signed_rank), kept up to the smaller of the two rank
+    sums: flipping every sign maps a sum s to the total minus s, so the tail at the smaller sum is
+    one of the two tails, and the other is its complement plus the share of the smaller sum itself.
+    Twice the smaller of the two tails, at most 1, is the router's two-sided p-value.
+    """
     d = np.asarray(d, dtype=float)
-    doubled = router._doubled_midranks(np.abs(d))
-    patterns = (np.arange(2 ** d.size, dtype=np.int64)[:, None] >> np.arange(d.size, dtype=np.int64)) & 1
-    return _tails(patterns @ doubled, int(doubled[d > 0].sum()))
+    doubled = router._in_common_steps(router._doubled_midranks(np.abs(d)))
+    observed = int(doubled[d > 0].sum())
+    total = int(doubled.sum())
+    smaller = min(observed, total - observed)
+    if int(doubled.size) * (smaller + 1) > router.EXACT_COUNT_ADDITIONS_AT_MOST:
+        raise ValueError(router.TOO_LARGE_TO_COUNT)
+    share = np.zeros(smaller + 1)
+    share[0] = 1.0
+    for rank in np.sort(doubled).tolist():
+        share *= 0.5
+        if rank <= smaller:
+            share[rank:] += share[:smaller + 1 - rank]
+    at_the_smaller_sum = float(share.sum())
+    other = min(1.0, 1.0 - at_the_smaller_sum + float(share[smaller]))
+    return (at_the_smaller_sum, other) if observed <= total - observed else (other, at_the_smaller_sum)
 
 
 def rank_sum_tails(x: np.ndarray, y: np.ndarray) -> Tuple[float, float]:
-    """Ties included: every allocation of the pooled midranks to the first sample.
-    (lower, upper) tails of the rank sum of the first sample."""
-    pooled = np.concatenate([np.asarray(x, dtype=float), np.asarray(y, dtype=float)])
-    n1 = int(np.asarray(x).size)
-    doubled = router._doubled_midranks(pooled)
-    chosen = np.array(list(itertools.combinations(range(pooled.size), n1)), dtype=np.intp)
-    return _tails(doubled[chosen].sum(axis=1), int(doubled[:n1].sum()))
+    """Ties included: the share of the allocations of the pooled midranks in which the rank sum of
+    the first sample is at most the observed one, and at least it. (lower, upper).
+
+    The router's recurrence (router.exact_p_rank_sum): the allocations are counted for the smaller
+    group, and a rank sum of at most s in one group is a rank sum of at least (the total - s) in
+    the other.
+    """
+    x, y = np.asarray(x, dtype=float), np.asarray(y, dtype=float)
+    doubled = router._in_common_steps(router._doubled_midranks(np.concatenate([x, y])))
+    first, second = doubled[:x.size], doubled[x.size:]
+    mine = min(first, second, key=lambda ranks: (int(ranks.size), int(ranks.sum())))
+    k, observed = int(mine.size), int(mine.sum())
+    doubled = np.sort(doubled)
+    top = int(doubled[doubled.size - k:].sum())
+    if int(doubled.size) * (k + 1) * (top + 1) > router.EXACT_COUNT_ADDITIONS_AT_MOST:
+        raise ValueError(router.TOO_LARGE_TO_COUNT)
+    count = np.zeros((k + 1, top + 1))
+    count[0, 0] = 1.0
+    for rank in doubled.tolist():
+        count[1:, rank:] += count[:-1, :top + 1 - rank]
+    allocations = math.comb(int(doubled.size), k)
+    lower = min(1.0, float(count[k, :observed + 1].sum()) / allocations)
+    upper = min(1.0, float(count[k, observed:].sum()) / allocations)
+    return (lower, upper) if mine is first else (upper, lower)
 
 
 def signed_rank(first: Any, second: Optional[Any] = None, alternative: str = "two-sided") -> SignedRank:
@@ -134,42 +164,29 @@ def signed_rank(first: Any, second: Optional[Any] = None, alternative: str = "tw
     ranks = stats.rankdata(np.abs(d))
     w_plus, w_minus = float(ranks[d > 0].sum()), float(ranks[d < 0].sum())
     if alternative != "two-sided":
-        if method == EXACT_TIED:
+        if method in (EXACT, EXACT_TIED):
             lower, upper = signed_rank_tails(d)
             p = upper if alternative == "greater" else lower
         else:
-            scipy_method = "exact" if method == EXACT else "approx"
-            p = float(stats.wilcoxon(d, method=scipy_method, alternative=alternative).pvalue)
+            p = float(stats.wilcoxon(d, method="approx", alternative=alternative).pvalue)
         statistic = w_plus
     return SignedRank(statistic=float(statistic), pvalue=float(p), method=method, tied=bool(details["tied_differences"]),
                       n_pairs=int(x.size), n_nonzero=int(d.size), w_plus=w_plus, w_minus=w_minus, differences=d)
 
 
-def mann_whitney(first: Any, second: Any, alternative: str = "two-sided",
-                 exact_without_ties_below: Optional[int] = None) -> MannWhitney:
-    """The Mann-Whitney test of two independent samples. The statistic is U of the first sample.
-
-    `exact_without_ties_below`: the router uses the exact distribution without ties when a group has
-    at most 8 values, and the normal approximation when both are larger. A caller that computed
-    the exact distribution for larger groups before keeps doing so by naming the size below which
-    both groups must lie; the method is then "exact". (For two untied groups of 10 values that do
-    not overlap the normal approximation returns 0.00018 and the exact distribution 0.000011.)
-    """
+def mann_whitney(first: Any, second: Any, alternative: str = "two-sided") -> MannWhitney:
+    """The Mann-Whitney test of two independent samples. The statistic is U of the first sample."""
     alternative = _alternative(alternative)
     x, y = _column(first, "the first sample"), _column(second, "the second sample")
     if x.size == 0 or y.size == 0:
         raise ValueError("both samples must hold at least one value")
     statistic, p, _, details = router._run_mann_whitney(router.CheckContext(groups=(x, y)))
     method = details["method"]
-    if method == NORMAL and exact_without_ties_below is not None and max(x.size, y.size) < exact_without_ties_below:
-        method = EXACT
-        p = float(stats.mannwhitneyu(x, y, alternative="two-sided", method="exact").pvalue)
     if alternative != "two-sided":
-        if method == EXACT_TIED:
+        if method in (EXACT, EXACT_TIED):
             lower, upper = rank_sum_tails(x, y)
             p = upper if alternative == "greater" else lower
         else:
-            scipy_method = "exact" if method == EXACT else "asymptotic"
-            p = float(stats.mannwhitneyu(x, y, alternative=alternative, method=scipy_method).pvalue)
+            p = float(stats.mannwhitneyu(x, y, alternative=alternative, method="asymptotic").pvalue)
     return MannWhitney(statistic=float(statistic), pvalue=float(p), method=method, tied=bool(details["tied_values"]),
                        n1=int(x.size), n2=int(y.size))

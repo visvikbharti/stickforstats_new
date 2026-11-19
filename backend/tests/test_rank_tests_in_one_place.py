@@ -10,11 +10,13 @@ chose the method by a rule of its own.
 
 One module (core/utils/rank_tests.py) computes both tests now, through the router's functions: on the
 pairs that differ, with differences that are equal up to rounding ranked as ties, the method chosen by the
-data and named in the answer. The last tests here keep it in that one place.
+size of the sample and named in the answer, and the exact p-values counted by the router and not by an
+exact method of SciPy. The last tests here keep it in that one place.
 """
 import ast
 import itertools
 import json
+import math
 import tempfile
 import warnings
 from fractions import Fraction
@@ -30,6 +32,7 @@ from core.guardian import router
 from core.hp_nonparametric_comprehensive import HighPrecisionNonParametric
 from core.services.cascade_engine import AutonomousCascadeEngine
 from core.utils import rank_tests
+from tests import rank_counts
 
 BACKEND = Path(settings.BASE_DIR)
 ENGINE = AutonomousCascadeEngine()
@@ -98,14 +101,17 @@ class TheHelperTest(SimpleTestCase):
         for first, second in ((HIGH, LOW), (LOW, HIGH)):
             for alternative in ("less", "greater"):
                 with self.subTest(first=first[0], alternative=alternative):
-                    with warnings.catch_warnings():
-                        warnings.simplefilter("ignore")
-                        paired = stats.wilcoxon(first, second, alternative=alternative, method="exact")
-                        independent = stats.mannwhitneyu(first, second, alternative=alternative, method="asymptotic")
+                    # ten pairs, and ten against ten (two values of HIGH are equal, and one stands in LOW too): both are
+                    # counted, and a one-sided p-value is one tail of the count
+                    differences = [a - b for a, b in zip(first, second)]
+                    tail = dict(zip(("less", "greater"), rank_counts.signed_rank_tails(differences)))[alternative]
                     result = rank_tests.signed_rank(first, second, alternative)
-                    self.assertEqual((result.pvalue, result.statistic, result.method), (float(paired.pvalue), float(paired.statistic), rank_tests.EXACT))
+                    positive = sum(r for r, d in zip(stats.rankdata([abs(d) for d in differences]), differences) if d > 0)
+                    self.assertEqual((result.pvalue, result.statistic, result.method), (float(tail), float(positive), rank_tests.EXACT))
+                    tail = dict(zip(("less", "greater"), rank_counts.rank_sum_tails(first, second)))[alternative]
                     result = rank_tests.mann_whitney(first, second, alternative)
-                    self.assertEqual((result.pvalue, result.statistic), (float(independent.pvalue), float(independent.statistic)))
+                    self.assertEqual((result.pvalue, result.statistic, result.method),
+                                     (float(tail), float(rank_counts.u_of_the_first(first, second)), rank_tests.EXACT_TIED))
         self.assertEqual(rank_tests.signed_rank(HIGH, LOW, "greater").pvalue, 1 / 2 ** 10)       # every difference positive
         self.assertEqual(rank_tests.signed_rank(HIGH, LOW, "less").pvalue, 1.0)
 
@@ -155,24 +161,72 @@ class TheHelperTest(SimpleTestCase):
                 with self.assertRaisesRegex(ValueError, message):
                     call()
 
-    def test_a_caller_may_keep_the_exact_distribution_for_larger_untied_groups(self):
-        x, y = [float(i) for i in range(1, 11)], [float(i) + 0.5 for i in range(11, 21)]        # ten against ten, no overlap
-        by_the_router = rank_tests.mann_whitney(x, y)
-        kept = rank_tests.mann_whitney(x, y, exact_without_ties_below=20)
-        self.assertEqual((by_the_router.method, kept.method), (rank_tests.NORMAL, rank_tests.EXACT))
-        self.assertEqual(kept.pvalue, float(stats.mannwhitneyu(x, y, method="exact").pvalue))
-        self.assertEqual((f"{by_the_router.pvalue:.5f}", f"{kept.pvalue:.6f}"), ("0.00018", "0.000011"))
-        self.assertEqual(rank_tests.mann_whitney(x, y, "less", exact_without_ties_below=20).pvalue,
-                         float(stats.mannwhitneyu(x, y, alternative="less", method="exact").pvalue))
-        # the option changes nothing where the router is exact already, where there are ties, or at the size named
-        self.assertEqual(rank_tests.mann_whitney(TIED_X, TIED_Y, exact_without_ties_below=20), rank_tests.mann_whitney(TIED_X, TIED_Y))
-        self.assertEqual(rank_tests.mann_whitney(x[:8], y, exact_without_ties_below=20), rank_tests.mann_whitney(x[:8], y))
-        twenty = [float(i) for i in range(1, 21)]
-        self.assertEqual(rank_tests.mann_whitney(twenty, y, exact_without_ties_below=20).method, rank_tests.NORMAL)
-        # nine against nine with ties has 48,620 allocations: the normal approximation, and the option does not touch it
+    def test_the_tails_at_larger_sizes_are_the_ones_of_a_count_in_whole_numbers(self):
+        rng = np.random.default_rng(23)
+        samples = [rng.choice([-3.0, -2.0, -1.0, 1.0, 1.0, 2.0, 3.0], 40), (rng.permutation(120) + 1.0) * rng.choice([-1.0, 1.0], 120),
+                   rng.choice(np.arange(1.0, 9.0), router.SIGNED_RANK_EXACT_UP_TO) * rng.choice([-1.0, 1.0], router.SIGNED_RANK_EXACT_UP_TO)]
+        for d in samples:
+            with self.subTest(test="signed-rank", n=d.size):
+                lower, upper = rank_tests.signed_rank_tails(d)
+                counted = rank_counts.signed_rank_tails(d.tolist())
+                for mine, theirs in zip((lower, upper), counted):
+                    self.assertLessEqual(abs(mine - float(theirs)), 1e-12 * float(theirs))
+                self.assertEqual(min(1.0, 2 * min(lower, upper)), router.exact_p_signed_rank(d))
+                for alternative, tail in (("less", lower), ("greater", upper)):
+                    self.assertEqual(rank_tests.signed_rank(d, alternative=alternative).pvalue, tail)
+        groups = [(rng.integers(1, 9, 50).astype(float), rng.integers(2, 10, 50).astype(float)),
+                  (rng.permutation(100)[:30] + 0.0, rng.permutation(100)[:45] + 0.5),
+                  (rng.integers(1, 30, 1000).astype(float), rng.integers(5, 40, 8).astype(float))]
+        for x, y in groups:
+            with self.subTest(test="Mann-Whitney", sizes=(x.size, y.size)):
+                lower, upper = rank_tests.rank_sum_tails(x, y)
+                counted = rank_counts.rank_sum_tails(x.tolist(), y.tolist())
+                for mine, theirs in zip((lower, upper), counted):
+                    self.assertLessEqual(abs(mine - float(theirs)), 1e-12 * float(theirs))
+                self.assertEqual(min(1.0, 2 * min(lower, upper)), router.exact_p_rank_sum(x, y))
+                for alternative, tail in (("less", lower), ("greater", upper)):
+                    self.assertEqual(rank_tests.mann_whitney(x, y, alternative).pvalue, tail)
+
+    def test_the_tails_refuse_a_sample_that_is_too_large_to_count(self):
+        nearly_equal_sums = np.array([(1.0 if i % 2 else -1.0) * (i + 1) for i in range(5000)])
+        for call in (lambda: rank_tests.signed_rank_tails(nearly_equal_sums),
+                     lambda: rank_tests.rank_sum_tails(np.arange(8.0) + 0.5, np.arange(20000.0)),
+                     lambda: rank_tests.rank_sum_tails(np.arange(20000.0), np.arange(8.0) + 0.5)):
+            with self.assertRaisesRegex(ValueError, "too large for the exact count"):
+                call()
+        # the functions that answer a request never get there: outside the sizes they ask for the approximation
+        self.assertEqual(rank_tests.signed_rank(nearly_equal_sums, alternative="less").method, rank_tests.NORMAL)
+        self.assertEqual(rank_tests.mann_whitney(np.arange(8.0) + 0.5, np.arange(20000.0), "greater").method, rank_tests.NORMAL)
+
+    def test_outside_the_sizes_a_one_sided_p_value_is_scipy_s_approximation_for_that_direction(self):
+        rng = np.random.default_rng(29)
+        d = (rng.permutation(520) + 1.0) * rng.choice([-1.0, 1.0], 520, p=[0.45, 0.55])
+        x, y = rng.normal(0.0, 1.0, 60), rng.normal(0.3, 1.0, 70)
+        for alternative in ("less", "greater"):
+            with self.subTest(alternative=alternative):
+                result = rank_tests.signed_rank(d, alternative=alternative)
+                self.assertEqual((result.pvalue, result.method),
+                                 (float(stats.wilcoxon(d, method="approx", alternative=alternative).pvalue), rank_tests.NORMAL))
+                result = rank_tests.mann_whitney(x, y, alternative)
+                self.assertEqual((result.pvalue, result.method),
+                                 (float(stats.mannwhitneyu(x, y, alternative=alternative, method="asymptotic").pvalue), rank_tests.NORMAL))
+
+    def test_ten_against_ten_without_overlap_is_counted(self):
+        x, y = [float(i) for i in range(1, 11)], [float(i) + 0.5 for i in range(11, 21)]
+        result = rank_tests.mann_whitney(x, y)
+        self.assertEqual((result.pvalue, result.method), (2 / math.comb(20, 10), rank_tests.EXACT))
+        self.assertEqual(f"{result.pvalue:.6f}", "0.000011")
+        self.assertEqual(f"{float(stats.mannwhitneyu(x, y, method='asymptotic').pvalue):.5f}", "0.00018")
+        self.assertEqual(rank_tests.mann_whitney(x, y, "less").pvalue, 1 / math.comb(20, 10))
+        self.assertEqual(rank_tests.mann_whitney(x, y, "greater").pvalue, 1.0)
+        # nine against nine with ties has 48,620 allocations: counted too
         tied_x, tied_y = [1.0, 2.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], [2.0, 3.0, 3.0, 5.0, 6.0, 8.0, 9.0, 9.5, 10.0]
-        self.assertEqual(rank_tests.mann_whitney(tied_x, tied_y, exact_without_ties_below=20).method, rank_tests.NORMAL_TIED)
-        self.assertEqual(rank_tests.mann_whitney(tied_x, tied_y, exact_without_ties_below=20), rank_tests.mann_whitney(tied_x, tied_y))
+        tied = rank_tests.mann_whitney(tied_x, tied_y)
+        self.assertEqual((tied.pvalue, tied.method),
+                         (float(rank_counts.twice_the_smaller(*rank_counts.rank_sum_tails(tied_x, tied_y))), rank_tests.EXACT_TIED))
+        # one table for every caller: there is no size of its own to hand over
+        with self.assertRaises(TypeError):
+            rank_tests.mann_whitney(x, y, exact_without_ties_below=20)
 
 
 @override_settings(SECURE_SSL_REDIRECT=False, RATE_LIMIT_ENABLED=False)
@@ -231,24 +285,31 @@ class TheTwoRoutesTest(SimpleTestCase):
         tied = self._result(self.INDEPENDENT, group1=TIED_X, group2=TIED_Y)
         self.assertEqual((float(tied["p_value"]), tied["p_value_method"], float(tied["test_statistic"])), (2 / 35, "exact, given the ties", 0.0))
         self.assertIs(tied["ties_correction_applied"], False)
-        many = self._result(self.INDEPENDENT, group1=[1.0, 2.0, 2.0, 3.0, 4.0] * 5, group2=[2.0, 3.0, 3.0, 4.0, 5.0] * 5, use_continuity=True)
+        x, y = [1.0, 2.0, 2.0, 3.0, 4.0] * 5, [2.0, 3.0, 3.0, 4.0, 5.0] * 5                # 25 against 25, tied
+        counted = self._result(self.INDEPENDENT, group1=x, group2=y, use_continuity=True)
+        self.assertEqual((counted["p_value_method"], counted["ties_correction_applied"]), ("exact, given the ties", False))
+        self.assertEqual(float(counted["p_value"]), float(rank_counts.twice_the_smaller(*rank_counts.rank_sum_tails(x, y))))
+        many = self._result(self.INDEPENDENT, group1=x * 3, group2=y * 3, use_continuity=True)                 # 75 against 75
         self.assertEqual((many["p_value_method"], many["ties_correction_applied"]), ("normal approximation with the correction for ties", True))
 
-    def test_the_mann_whitney_route_keeps_its_exact_range_and_the_engine_has_the_router_s(self):
-        # Two untied groups of ten: the route computed the exact distribution below 20 values a group and still does;
-        # the engine follows the router, which is exact up to a group of 8. Both name what they did.
-        x, y = [float(i) for i in range(1, 11)], [float(i) + 0.5 for i in range(11, 21)]
-        route = self._result(self.INDEPENDENT, group1=x, group2=y)
-        engine = ENGINE.execute_with_cascade([np.array(x), np.array(y)], "mann_whitney_u", declared_independent=True,
-                                             outcome_type="continuous").result
-        self.assertEqual((route["p_value_method"], engine.additional["method"]), ("exact", "normal approximation"))
-        self.assertEqual(float(route["p_value"]), float(stats.mannwhitneyu(x, y, method="exact").pvalue))
-        self.assertEqual(HighPrecisionNonParametric.EXACT_WITHOUT_TIES_BELOW, 20)
-        self.assertGreater(router.MANN_WHITNEY_EXACT_UP_TO + 1, 8)
+    def test_the_mann_whitney_route_and_the_engine_follow_one_table(self):
+        # Two untied groups of ten: the route had a range of its own (exact below 20 values a group) while the engine
+        # took the normal approximation from 9 values on. Both count now, and both name what they did.
+        ten = ([float(i) for i in range(1, 11)], [float(i) + 0.5 for i in range(11, 21)])
+        many = ([float(i) for i in range(1, 52)], [float(i) + 0.5 for i in range(20, 71)])          # 51 against 51
+        for (x, y), named in ((ten, "exact"), (many, "normal approximation")):
+            with self.subTest(sizes=(len(x), len(y))):
+                route = self._result(self.INDEPENDENT, group1=x, group2=y)
+                engine = ENGINE.execute_with_cascade([np.array(x), np.array(y)], "mann_whitney_u", declared_independent=True,
+                                                     outcome_type="continuous").result
+                self.assertEqual((route["p_value_method"], engine.additional["method"]), (named, named))
+                self.assertEqual(float(route["p_value"]), engine.p_value)
+        self.assertEqual(float(self._result(self.INDEPENDENT, group1=ten[0], group2=ten[1])["p_value"]), 2 / math.comb(20, 10))
+        self.assertFalse(hasattr(HighPrecisionNonParametric, "EXACT_WITHOUT_TIES_BELOW"))
 
     def test_the_z_score_of_the_signed_rank_route_is_the_one_its_approximation_uses(self):
-        differences = [(i + 1) * 0.25 * (-1 if i % 3 == 0 else 1) for i in range(60)]           # sixty sizes: no ties, above 50
-        base = [20.0 + 2.0 * i for i in range(60)]
+        differences = [(i + 1) * 0.25 * (-1 if i % 3 == 0 else 1) for i in range(520)]          # 520 sizes: no ties, above 500
+        base = [20.0 + 2.0 * i for i in range(520)]
         first = [b + d for b, d in zip(base, differences)]
         for alternative in ("two-sided", "less", "greater"):
             with self.subTest(alternative=alternative):
@@ -310,8 +371,10 @@ class TheOtherCallersTest(SimpleTestCase):
 
 class TheTwoTestsAreCalledInOnePlaceTest(SimpleTestCase):
     # The module that computes them and the router whose functions it calls. A call anywhere else fails here.
-    ALLOWED = {"core/utils/rank_tests.py": 3, "core/guardian/router.py": 4}
+    ALLOWED = {"core/utils/rank_tests.py": 2, "core/guardian/router.py": 2}
     NAMES = ("wilcoxon", "mannwhitneyu")
+    # The one method each of the two functions is asked for by name. The exact p-values are counted by the router.
+    APPROXIMATION = {"wilcoxon": "approx", "mannwhitneyu": "asymptotic"}
 
     @classmethod
     def _calls(cls, path):
@@ -350,6 +413,32 @@ class TheTwoTestsAreCalledInOnePlaceTest(SimpleTestCase):
                 calls[rel] = len(found)
         self.assertEqual(calls, self.ALLOWED,
                          "scipy.stats.wilcoxon or mannwhitneyu is called in a new place; use core.utils.rank_tests")
+
+    @classmethod
+    def _methods(cls, path):
+        """(line, function, the method it names or None) for every call of the two functions in a file."""
+        found = []
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Call):
+                f = node.func
+                name = f.attr if isinstance(f, ast.Attribute) else f.id if isinstance(f, ast.Name) else None
+                if name in cls.NAMES:
+                    named = next((k.value.value for k in node.keywords if k.arg == "method" and isinstance(k.value, ast.Constant)), None)
+                    found.append((node.lineno, name, named))
+        return found
+
+    def test_no_call_asks_scipy_for_an_exact_method_or_leaves_the_method_to_it(self):
+        for rel in self.ALLOWED:
+            calls = self._methods(BACKEND / rel)
+            self.assertEqual(len(calls), self.ALLOWED[rel], rel)
+            for line, name, named in calls:
+                self.assertEqual(named, self.APPROXIMATION[name], f"{rel}:{line} asks for {named!r}")
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "module.py"
+            path.write_text("from scipy import stats\nstats.wilcoxon(d, method='exact')\nstats.mannwhitneyu(x, y)\n"
+                            "stats.mannwhitneyu(x, y, method='auto')\nstats.wilcoxon(d, method='approx')\n", encoding="utf-8")
+            self.assertEqual(self._methods(path), [(2, "wilcoxon", "exact"), (3, "mannwhitneyu", None), (4, "mannwhitneyu", "auto"),
+                                                   (5, "wilcoxon", "approx")])
 
     def test_the_scan_finds_a_direct_call(self):
         with tempfile.TemporaryDirectory() as folder:
