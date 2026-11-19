@@ -290,8 +290,9 @@ class TheAndersonDarlingPValueIsComputedInOnePlaceTest(SimpleTestCase):
     # read SciPy's 5% critical value and return no p-value; they are named here with the number of their
     # calls, so that a new call fails.
     P_VALUE = {"core/utils/normality_statistic.py"}
+    # (the correlation module called it once, in the function that chose a method from the data; that function is gone)
     STATISTIC = {"core/utils/normality_statistic.py": 1, "core/assumption_checker.py": 1,
-                 "core/comprehensive_visualization_system.py": 1, "core/hp_correlation_comprehensive.py": 1}
+                 "core/comprehensive_visualization_system.py": 1}
     DEFINES_IT = {"core/utils/anderson_darling.py", "core/utils/__init__.py"}
 
     @staticmethod
