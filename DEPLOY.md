@@ -197,11 +197,12 @@ curl -s -X POST "$B/api/v1/stats/ttest/" -H 'Content-Type: application/json' \
   -d '{"data1":[2,2,3,3,3,4,4,5,6,9,14,22,48,95],"data2":[3,3,4,4,4,5,5,6,8,12,19,30,60,110],"test_type":"two_sample"}' \
   | python3 -c 'import json,sys; h=json.load(sys.stdin)["high_precision_result"]; print(all(k in h for k in ("mean_difference","ci_lower","ci_upper","effect_size")))'
 
-# 6. Genomics on log2 input reports the difference of means (#31 item 1).
-#    Expect: log2 {'UP4': 2.0, 'FLAT': 0.0}
+# 6. Genomics on log2 input reports the difference of means (#31 item 1). The request says that
+#    every sample comes from a different subject: without that, no gene is tested.
+#    Expect: log2 welch_t {'UP4': 2.0, 'FLAT': 0.0}
 curl -s -X POST "$B/api/v1/genomics/differential-expression/" -H 'Content-Type: application/json' \
-  -d '{"csv_data":"gene,c1,c2,c3,t1,t2,t3\nUP4,5.0,5.2,4.8,7.0,7.2,6.8\nFLAT,3.0,3.1,2.9,3.0,3.1,2.9","sample_groups":["control","control","control","treatment","treatment","treatment"],"input_scale":"log2"}' \
-  | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["summary"]["input_scale"], {g["gene_name"]: g["log2_fold_change"] for g in d["gene_results"]})'
+  -d '{"csv_data":"gene,c1,c2,c3,t1,t2,t3\nUP4,5.0,5.2,4.8,7.0,7.2,6.8\nFLAT,3.0,3.1,2.9,3.0,3.1,2.9","sample_groups":["control","control","control","treatment","treatment","treatment"],"declared_independent":true,"input_scale":"log2"}' \
+  | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["summary"]["input_scale"], d["summary"]["test"], {g["gene_name"]: g["log2_fold_change"] for g in d["gene_results"]})'
 
 # 7. The corrected privacy information, and the rate limiter.
 #    Expect: "Not stored by most tools", then "X-RateLimit-Limit: 20".

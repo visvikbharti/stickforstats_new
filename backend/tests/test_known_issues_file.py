@@ -37,23 +37,32 @@ class TheFileAndTheRegistryTest(SimpleTestCase):
         self.assertEqual(count, len(procedures.REGISTRY))
 
     def test_every_entry_carries_the_marker(self):
-        # The first section is about two tests that ARE Guardian procedures. Everything after the heading on what
+        # The first two sections are about tests that ARE Guardian procedures. Everything after the heading on what
         # Guardian assesses is outside the registry, and each entry there says so in its title.
         ours, others = self.text.split("\n## What Guardian assesses, and what it does not\n")
         entries = re.findall(r"^### (.+)$", others, re.M)
         self.assertGreaterEqual(len(entries), 10)
         for entry in entries:
             self.assertTrue(entry.endswith(f"({scope.NOT_ASSESSED})"), entry)
-        about_the_two_tests = re.findall(r"^### (.+)$", ours, re.M)
+        rank_tests, expression = ours.split("\n## Differential expression (the genomics page)\n")
+        about_the_two_tests = re.findall(r"^### (.+)$", rank_tests, re.M)
         self.assertEqual(about_the_two_tests, [
             "Results on tied or decimal data, with pairs that do not differ, and one-sided results differ from version 1.2.0",
             "Outside these sizes, data with very few distinct values get an approximation that rejects too often",
             "The method of the p-value is shown on one page only",
             "A page that computes the Mann-Whitney test in the browser"])
-        for entry in about_the_two_tests:
+        about_expression = re.findall(r"^### (.+)$", expression, re.M)
+        self.assertEqual(about_expression, [
+            "One test for every gene, or none: results differ from version 1.2.0",
+            "Samples of the same subject, and counts, are not analysed",
+            "A t-test for each gene by itself",
+            "The count of normality grades when values are missing"])
+        for entry in about_the_two_tests + about_expression:
             self.assertNotIn(scope.NOT_ASSESSED, entry)
         self.assertIn("## The Wilcoxon signed-rank test and the Mann-Whitney test\n\nThese two tests are Guardian procedures.", ours)
         self.assertEqual({"wilcoxon_signed_rank", "mann_whitney_u"} - set(procedures.REGISTRY), set())
+        self.assertIn("\nThe test of this analysis, Welch's t-test, is a Guardian procedure.", expression)
+        self.assertEqual(procedures.REGISTRY["welch_t"].label, "Welch's t-test")
         self.assertIn("**No analysis named in the sections below is one of them.", others)
 
     def test_the_marker_it_shows_is_the_marker_the_code_returns(self):
@@ -516,3 +525,198 @@ class TheTwoRankTestsTest(SimpleTestCase):
         self.assertIn("{ path: '/statistics/*', component: StatisticsPage,", (self.SRC / "routes/routeConfig.js").read_text(encoding="utf-8"))
         self.assertIn("- **Where:** `/statistics/advanced-tests`.", FILE.read_text(encoding="utf-8"))
 
+
+@override_settings(SECURE_SSL_REDIRECT=False, RATE_LIMIT_ENABLED=False)
+class DifferentialExpressionTest(TestCase):
+    """The section on the genomics routes: what they answer today, and what the code of version 1.2.0 answered."""
+
+    URL, VOLCANO = "/api/v1/genomics/differential-expression/", "/api/v1/genomics/volcano-plot/"
+    GENES = {
+        "silent": ([0.0, 0.0, 0.0], [4.1, 5.3, 6.0]),
+        "far": ([1.1, 1.3, 1.2, 1.4, 9.8, 1.2], [2.9, 3.4, 3.1, 3.3, 3.0, 3.6]),
+        "unequal": ([5.0, 5.1, 4.9, 5.0, 5.1, 4.9], [2.0, 9.5, 5.5, 12.0, 1.0, 7.9]),
+        "neither": ([5.1, 4.8, 5.6, 5.0, 4.7, 5.3], [6.0, 5.6, 6.3, 5.9, 6.4, 5.7]),
+    }
+
+    def setUp(self):
+        self.flat = " ".join(FILE.read_text(encoding="utf-8").split())
+        rng = np.random.default_rng(1911)
+        self.matrix = np.abs(rng.normal(5, 1, (4, 10))) + 1
+        self.matrix[0, :5] += 6
+        self.body = {"expression_matrix": self.matrix.tolist(), "sample_groups": ["treated"] * 5 + ["untreated"] * 5,
+                     "declared_independent": True}
+
+    def _post(self, url=None, **changes):
+        body = {key: value for key, value in {**self.body, **changes}.items() if value is not ...}
+        response = self.client.post(url or self.URL, json.dumps(body), content_type="application/json")
+        return response.status_code, response.json()
+
+    def _now(self, first, second):
+        """The p-value of one gene, as the route answers it today."""
+        status, answer = self._post(expression_matrix=[first + second], sample_groups=["a"] * len(first) + ["b"] * len(second))
+        self.assertEqual((status, answer["gene_results"][0]["test_used"]), (200, "welch_t"))
+        return f"{answer['gene_results'][0]['raw_p_value']:.3g}"
+
+    def test_the_four_genes(self):
+        from scipy import stats
+
+        self.assertIn(
+            "Four genes, by the code of version 1.2.0 and now. 0, 0, 0 against 4.1, 5.3, 6.0 (a gene that is silent in one "
+            "group): Student's t-test, p = 0.000758, with SciPy 1.11.3 and 1.17.1, and the Mann-Whitney test, p = 0.0636, with "
+            "SciPy 1.18.1; now p = 0.0115 with all three. 1.1, 1.3, 1.2, 1.4, 9.8, 1.2 against 2.9, 3.4, 3.1, 3.3, 3.0, 3.6 (one "
+            "far value): the Mann-Whitney test, p = 0.0651; now p = 0.716. 5.0, 5.1, 4.9, 5.0, 5.1, 4.9 against 2.0, 9.5, 5.5, "
+            "12.0, 1.0, 7.9 (unequal variances): Welch's t-test then and now, p = 0.487. 5.1, 4.8, 5.6, 5.0, 4.7, 5.3 against "
+            "6.0, 5.6, 6.3, 5.9, 6.4, 5.7: Student's t-test, p = 0.000729; now p = 0.000731.", self.flat)
+        self.assertEqual([self._now(*self.GENES[name]) for name in ("silent", "far", "unequal", "neither")],
+                         ["0.0115", "0.716", "0.487", "0.000731"])
+
+        # What version 1.2.0 answered: its rule read the Shapiro-Wilk test of each group and Levene's test at 0.05, and
+        # then took the p-value of one of three tests. The three, on the same values:
+        def student(name):
+            return f"{float(stats.ttest_ind(*self.GENES[name]).pvalue):.3g}"
+
+        def rank(name):
+            return f"{float(stats.mannwhitneyu(*self.GENES[name], alternative='two-sided', method='asymptotic').pvalue):.3g}"
+
+        def welch(name):
+            return f"{float(stats.ttest_ind(*self.GENES[name], equal_var=False).pvalue):.3g}"
+
+        self.assertEqual((student("silent"), rank("silent")), ("0.000758", "0.0636"))
+        self.assertEqual(rank("far"), "0.0651")
+        self.assertEqual(welch("unequal"), "0.487")
+        self.assertEqual(student("neither"), "0.000729")
+        # and the pretests that sent each gene there, at 0.05, with the SciPy of this installation (1.17.1 in the lock file)
+
+        def pretests(name):
+            first, second = self.GENES[name]
+            import warnings
+
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                return (stats.shapiro(first).pvalue < 0.05 or stats.shapiro(second).pvalue < 0.05, stats.levene(first, second).pvalue < 0.05)
+
+        self.assertEqual(pretests("far"), (True, False))          # normality rejected: the rank test
+        self.assertEqual(pretests("unequal"), (False, True))      # variances only: Welch
+        self.assertEqual(pretests("neither"), (False, False))     # neither: Student
+
+    def test_what_a_request_has_to_say(self):
+        self.assertIn("Without either the answer has status 200 and no gene is tested: `summary.test`, `gene_results` and "
+                      "`volcano_data` are null, and `guardian_summary.reason` says why. Version 1.2.0 tested every request.", self.flat)
+        for url in (self.URL, self.VOLCANO):
+            status, answer = self._post(url, declared_independent=...)
+            self.assertEqual(status, 200)
+            self.assertIsNone(answer["summary"]["test"])
+            self.assertIsNone(answer["volcano_data"])
+            self.assertTrue(answer["guardian_summary"]["reason"])
+        self.assertIsNone(self._post(declared_independent=...)[1]["gene_results"])
+        # either of the two is enough
+        self.assertEqual(self._post()[1]["summary"]["test"], "welch_t")
+        self.assertEqual(self._post(declared_independent=..., unit_ids=[f"S{i}" for i in range(10)])[1]["summary"]["test"], "welch_t")
+        self.assertIn("A script that reads the answer has to read `summary.test` first: null means that no gene was tested.", self.flat)
+
+    def test_a_group_that_is_named_and_three_groups(self):
+        self.assertIn('samples labelled "treated" and "untreated", sent without names, were compared as "control" (the treated '
+                      'samples) against "treatment"', self.flat)
+        self.assertIn("Such a request now gets its two labels back as the names of the two groups, and a name that is no label "
+                      "is answered 400.", self.flat)
+        status, answer = self._post()
+        self.assertEqual((answer["summary"]["group1_name"], answer["summary"]["group2_name"]), ("treated", "untreated"))
+        gene = answer["gene_results"][0]                     # higher in the treated samples
+        self.assertGreater(gene["mean_group1"], gene["mean_group2"])
+        self.assertEqual(self._post(group1_name="control", group2_name="treatment")[0], 400)
+
+        self.assertIn("With three or more groups of samples, two of them are compared, and they have to be named.", self.flat)
+        three = {"expression_matrix": np.hstack([self.matrix, self.matrix[:, :3]]).tolist(),
+                 "sample_groups": self.body["sample_groups"] + ["other"] * 3}
+        self.assertEqual(self._post(**three)[0], 400)
+        status, answer = self._post(**three, group1_name="untreated", group2_name="treated")
+        self.assertEqual((status, {g["test_used"] for g in answer["gene_results"]}, answer["summary"]["n_samples_not_compared"]),
+                         (200, {"welch_t"}, 3))
+
+    def test_a_gene_that_cannot_be_tested_and_a_missing_value(self):
+        self.assertIn("A gene that cannot be tested (the same value in every sample, or fewer than two values in a group) has "
+                      "`test_failed` true, the reason, no p-value, `significant` null, and no point on the volcano plot.", self.flat)
+        rows = self.matrix.tolist()
+        rows[2] = [5.0] * 10
+        rows[3] = [None] * 4 + rows[3][4:]
+        status, answer = self._post(expression_matrix=rows, gene_names=["G0", "G1", "FLAT", "ONE"])
+        self.assertEqual(status, 200)
+        for name in ("FLAT", "ONE"):
+            gene = next(g for g in answer["gene_results"] if g["gene_name"] == name)
+            self.assertIs(gene["test_failed"], True)
+            self.assertTrue(gene["test_failure_reason"])
+            self.assertEqual((gene["raw_p_value"], gene["adjusted_p_value"], gene["significant"]), (None, None, None))
+            self.assertNotIn(name, {point["gene"] for point in answer["volcano_data"]})
+        self.assertIn("A missing value (null) in the matrix is left out of its gene and group, and every gene says how many "
+                      "values it used (`n_group1`, `n_group2`). Version 1.2.0 answered such a request 500.", self.flat)
+        rows = self.matrix.tolist()
+        rows[1][0] = None
+        status, answer = self._post(expression_matrix=rows)
+        self.assertEqual(status, 200)
+        self.assertEqual([(g["n_group1"], g["n_group2"]) for g in answer["gene_results"]], [(5, 5), (4, 5), (5, 5), (5, 5)])
+
+    def test_the_fields_that_are_gone(self):
+        from tests.test_genomics_one_test_for_every_gene import FIELDS_OF_THE_OLD_RULE, every_key
+
+        start = self.flat.index("Gone from the answer:")
+        named = re.findall(r"`([a-z_]+)`", self.flat[start:self.flat.index("`guardian_summary` holds Guardian's decision", start)])
+        self.assertEqual(sorted(named), sorted(FIELDS_OF_THE_OLD_RULE))
+        answer = self._post()[1]
+        self.assertFalse(set(every_key(answer)) & set(named))
+        self.assertTrue(answer["guardian_summary"]["ruleset"])
+
+    def test_the_level_and_the_threshold_of_the_volcano_route(self):
+        self.assertIn("`summary.alpha` is the level of the request; it was 0.05 whatever was sent. A level that is not between "
+                      "0 and 1 is answered 400.", self.flat)
+        self.assertEqual(self._post(alpha=0.01)[1]["summary"]["alpha"], 0.01)
+        for level in (0, 1, 5):
+            self.assertEqual(self._post(alpha=level)[0], 400, level)
+        self.assertIn("The volcano route applies the fold-change threshold it reports, 1.0 unless another is sent.", self.flat)
+        small = np.random.default_rng(77).normal(5, 0.05, (10, 10))
+        small[0, 5:] += 0.3
+        status, answer = self._post(self.VOLCANO, expression_matrix=small.tolist())
+        self.assertEqual(answer["thresholds"]["log2fc_threshold"], 1.0)
+        self.assertGreater(answer["volcano_data"][0]["neg_log10_padj"], -np.log10(0.05))         # clear by its p-value
+        self.assertIs(answer["volcano_data"][0]["significant"], False)                           # and inside the threshold
+
+    def test_samples_of_the_same_subject_and_counts(self):
+        self.assertIn("when the identifiers show that a subject gave more than one sample, no gene is tested", self.flat)
+        self.assertIn("When one sample of every subject stands in each group, the answer names the paired t-test; this "
+                      "analysis does not run it.", self.flat)
+        self.assertIn("A matrix declared as counts is not tested either", self.flat)
+        repeated = ["P0", "P0", "P1", "P2", "P3", "P4", "P5", "P6", "P7", "P7"]
+        answer = self._post(declared_independent=..., unit_ids=repeated)[1]
+        self.assertEqual((answer["summary"]["test"], answer["guardian_summary"]["independence"]), (None, "violated"))
+        self.assertIn("random or blocking factor", answer["guardian_summary"]["reason"])
+        paired = self._post(declared_independent=..., unit_ids=[f"P{i}" for i in range(5)] * 2)[1]
+        self.assertEqual((paired["summary"]["test"], paired["guardian_summary"]["request_instead"]), (None, "paired_t"))
+        self.assertIsNone(paired["gene_results"])
+        counts = self._post(expression_matrix=np.round(self.matrix * 10).tolist(), outcome_type="count")[1]
+        self.assertIsNone(counts["summary"]["test"])
+        self.assertIn("edgeR or DESeq2", counts["guardian_summary"]["reason"])
+        # no route of the platform takes a matrix of genes and a subject for each sample into a model
+        from core.services.genomics import differential_expression
+
+        self.assertEqual(differential_expression.TEST, "welch_t")
+
+    def test_the_count_of_normality_grades_when_values_are_missing(self):
+        from core.guardian import router
+
+        self.assertIn("a gene with 25 values in a group of 35 samples is graded as if it had 35, where the same values sent as "
+                      "a single test are graded for 25.", self.flat)
+        skewed = np.random.default_rng(20261119).lognormal(0, 1.5, size=(200, 70))
+        skewed[:, :10] = np.nan
+        answer = self._post(expression_matrix=[[None if np.isnan(v) else float(v) for v in row] for row in skewed],
+                            sample_groups=["a"] * 35 + ["b"] * 35, input_scale="linear")[1]
+        counted = answer["guardian_summary"]["normality"]
+        one_by_one = [router.diag_normality_per_group(router.make_context([row[:35], row[35:]])).severity for row in skewed]
+        self.assertEqual({g["n_group1"] for g in answer["gene_results"]}, {25})
+        # the count of the matrix has no critical grade; the single tests of the same genes have
+        self.assertEqual(counted["critical"], 0)
+        self.assertGreater(one_by_one.count("critical"), 100)
+        # and with no value missing the two agree
+        complete = np.random.default_rng(20261119).lognormal(0, 1.5, size=(200, 70))
+        answer = self._post(expression_matrix=complete.tolist(), sample_groups=["a"] * 35 + ["b"] * 35)[1]
+        one_by_one = [router.diag_normality_per_group(router.make_context([row[:35], row[35:]])).severity for row in complete]
+        self.assertEqual(answer["guardian_summary"]["normality"]["warning"], one_by_one.count("warning"))
+        self.assertEqual(answer["guardian_summary"]["normality"]["critical"], one_by_one.count("critical"))

@@ -34,16 +34,8 @@ import {
   Upload as UploadIcon,
   Science as ScienceIcon,
   BarChart as ChartIcon,
-  Warning as WarningIcon,
-  CheckCircle as CheckIcon,
   Shield as ShieldIcon,
 } from '@mui/icons-material';
-import {
-  CONFIDENCE_DEFINITION,
-  GUARDIAN_COLUMN_DEFINITION,
-  MEAN_CONFIDENCE_DEFINITION,
-  MIN_CONFIDENCE_DEFINITION,
-} from '../utils/genomicsConfidence';
 import {
   ScatterChart,
   Scatter,
@@ -55,7 +47,7 @@ import {
   ReferenceLine,
   Cell,
 } from 'recharts';
-import { describeTestUsed } from '../utils/genomicsTestUsed';
+import { describeTestUsed, nameOfTest } from '../utils/genomicsTestUsed';
 import { formatPValue, compareWithMissingLast } from '../utils/formatStats';
 import {
   INPUT_SCALE_AUTO,
@@ -143,6 +135,82 @@ const InputScaleNote = ({ choice, detection, group1Name, group2Name }) => {
   );
 };
 
+// The unit of analysis. A t-test takes every sample for a separate subject, so the request has to
+// say whether that is so: the server tests no gene until it is declared.
+const UNIT_INDEPENDENT = 'independent';
+const UNIT_IDENTIFIERS = 'identifiers';
+
+const UnitOfAnalysisChoice = ({ value, onChange }) => (
+  <FormControl component="fieldset">
+    <FormLabel component="legend" id="unit-of-analysis-label">
+      Where the samples come from
+    </FormLabel>
+    <RadioGroup
+      name="unit-of-analysis"
+      aria-labelledby="unit-of-analysis-label"
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+    >
+      <FormControlLabel
+        value={UNIT_INDEPENDENT}
+        control={<Radio />}
+        label="Every sample comes from a different subject (patient, animal or culture)"
+      />
+      <FormControlLabel
+        value={UNIT_IDENTIFIERS}
+        control={<Radio />}
+        label="Some samples come from the same subject, or I am not sure: I give the subject of each sample"
+      />
+    </RadioGroup>
+  </FormControl>
+);
+
+// What the values are. Left undeclared, the server treats them as continuous and says so.
+const OutcomeTypeChoice = ({ value, onChange }) => (
+  <FormControl component="fieldset">
+    <FormLabel component="legend" id="outcome-type-label">
+      What the values are
+    </FormLabel>
+    <RadioGroup
+      name="outcome-type"
+      aria-labelledby="outcome-type-label"
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+    >
+      <FormControlLabel value="" control={<Radio />} label="Not declared" />
+      <FormControlLabel
+        value="continuous"
+        control={<Radio />}
+        label="Continuous values: normalised expression, intensities or log-transformed values"
+      />
+      <FormControlLabel value="count" control={<Radio />} label="Counts: raw sequencing counts" />
+    </RadioGroup>
+  </FormControl>
+);
+
+// How the unit of analysis was settled, in the words of the page. The server reports the status
+// and where it came from.
+const unitOfAnalysisText = (guardian) => {
+  if (guardian.independence === 'satisfied' && guardian.independence_basis === 'declared') {
+    return 'declared: every sample comes from a different subject';
+  }
+  if (guardian.independence === 'satisfied' && guardian.independence_basis === 'identifiers') {
+    return 'read from the subjects you gave: no subject has more than one sample';
+  }
+  if (guardian.independence === 'violated') {
+    return 'the samples are not independent';
+  }
+  return 'not declared';
+};
+
+const NORMALITY_GRADES = [
+  ['critical', 'critical'],
+  ['warning', 'warning'],
+  ['minor', 'minor'],
+  ['none', 'no finding'],
+  ['not_evaluable', 'not assessable'],
+];
+
 const GenomicsAnalysisPage = () => {
   const [file, setFile] = useState(null);
   const [csvData, setCsvData] = useState('');
@@ -161,6 +229,10 @@ const GenomicsAnalysisPage = () => {
   // The scale the last request sent, and whether it was detected or chosen, for the results note.
   const [analysedScale, setAnalysedScale] = useState(null);
   const inputScale = resolveInputScale(inputScaleChoice, scaleDetection);
+  // Nothing is chosen for the user: which subject a sample comes from is a fact of the experiment.
+  const [unitOfAnalysis, setUnitOfAnalysis] = useState('');
+  const [unitIds, setUnitIds] = useState([]);
+  const [outcomeType, setOutcomeType] = useState('');
 
   // Handle file upload
   const handleFileUpload = useCallback((e) => {
@@ -189,10 +261,24 @@ const GenomicsAnalysisPage = () => {
         return '';
       });
       setSampleGroups(groups);
+      setUnitIds(samples.map(() => ''));
       setStep('configure');
     };
     reader.readAsText(uploadedFile);
   }, []);
+
+  // What is still missing before the request can be sent. The server refuses each of these; the
+  // page says so before the request, in its own words.
+  const stillNeeded = [];
+  if (sampleGroups.some((g) => !g)) stillNeeded.push('assign every sample to a group');
+  if (!group1Name.trim() || !group2Name.trim() || group1Name.trim() === group2Name.trim()) {
+    stillNeeded.push('give the two groups two different names');
+  }
+  if (!inputScale) stillNeeded.push('choose the scale of the values');
+  if (!unitOfAnalysis) stillNeeded.push('say where the samples come from');
+  if (unitOfAnalysis === UNIT_IDENTIFIERS && unitIds.some((id) => !id.trim())) {
+    stillNeeded.push('give the subject of every sample');
+  }
 
   // Run analysis
   const handleAnalyze = async () => {
@@ -205,12 +291,19 @@ const GenomicsAnalysisPage = () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           csv_data: csvData,
-          sample_groups: sampleGroups,
+          // The label of a sample is the name of its group: the server compares the two groups
+          // that are named, and refuses a name that is no label.
+          sample_groups: sampleGroups.map((g) => (g === 'control' ? group1Name : group2Name)),
           group1_name: group1Name,
           group2_name: group2Name,
           alpha,
           // Always sent: left out, the API assumes "linear", which is wrong for log2 uploads.
           input_scale: inputScale,
+          // One of the two is always sent: without either, the server tests no gene.
+          ...(unitOfAnalysis === UNIT_INDEPENDENT
+            ? { declared_independent: true }
+            : { unit_ids: unitIds.map((id) => id.trim()) }),
+          ...(outcomeType ? { outcome_type: outcomeType } : {}),
         }),
       });
 
@@ -241,7 +334,7 @@ const GenomicsAnalysisPage = () => {
   // Sort gene results
   const sortedGenes = result?.gene_results
     ? [...result.gene_results].sort((a, b) =>
-        // Null-safe: a failed-test gene (e.g. adjusted_p_value === null) must not
+        // Null-safe: a gene that was not computed (adjusted_p_value === null) must not
         // sort as if it were the most significant -- push missing values last.
         compareWithMissingLast(a[sortField], b[sortField], sortDir)
       )
@@ -256,6 +349,26 @@ const GenomicsAnalysisPage = () => {
     }
   };
 
+  const startAgain = () => {
+    // A new file starts from detection again: a scale chosen for the last file must not
+    // carry over to the next one unnoticed. The same holds for what was declared about the
+    // samples of the last file.
+    setResult(null);
+    setFile(null);
+    setScaleDetection(null);
+    setInputScaleChoice(INPUT_SCALE_AUTO);
+    setAnalysedScale(null);
+    setUnitOfAnalysis('');
+    setUnitIds([]);
+    setOutcomeType('');
+    setError(null);
+    setStep('upload');
+  };
+
+  // Guardian's decision for the matrix: either every gene was tested, or none.
+  const guardian = result?.guardian_summary;
+  const tested = Boolean(result && result.summary.test);
+
   return (
     <Container maxWidth="xl" sx={{ py: 4 }}>
       <Box sx={{ mb: 4 }}>
@@ -263,11 +376,12 @@ const GenomicsAnalysisPage = () => {
           <ScienceIcon color="primary" fontSize="large" />
           Genomics Differential Expression Analysis
         </Typography>
-        <Typography variant="body1" color="text.secondary">
-          Upload a gene expression matrix. Guardian validates assumptions per gene and
-          automatically applies BH-FDR correction. Instead of Student's t-test, genes failing
-          normality are tested with Mann-Whitney U, and genes failing only the equal-variance
-          check with Welch's t-test.
+        <Typography variant="body1" color="text.secondary" data-testid="page-description">
+          Upload a gene expression matrix with two groups of samples. Every gene gets the same
+          test, Welch's t-test, with Benjamini-Hochberg correction over the genes. Guardian decides
+          once for the whole matrix, from what you say about the samples: where they come from, and
+          what the values are. No gene is moved to another test, and when the samples do not allow
+          the test, no gene is tested and the page says why.
         </Typography>
       </Box>
 
@@ -350,15 +464,30 @@ const GenomicsAnalysisPage = () => {
             />
           </Box>
 
+          <Box sx={{ mb: 3 }}>
+            <UnitOfAnalysisChoice value={unitOfAnalysis} onChange={setUnitOfAnalysis} />
+            <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }} data-testid="unit-of-analysis-note">
+              The test takes every sample for a separate subject. Two samples of one patient are
+              not two patients, and tested as if they were, the p-values are wrong. Until you say
+              which it is, no gene is tested.
+              {unitOfAnalysis === UNIT_IDENTIFIERS &&
+                ' Give the subject of each sample below, next to its group: the same name for samples of the same subject.'}
+            </Typography>
+          </Box>
+
+          <Box sx={{ mb: 3 }}>
+            <OutcomeTypeChoice value={outcomeType} onChange={setOutcomeType} />
+          </Box>
+
           <Typography variant="subtitle2" gutterBottom>
             Assign samples to groups:
           </Typography>
           <Box sx={{ maxHeight: 300, overflow: 'auto', mb: 3 }}>
             {sampleGroups.map((group, idx) => {
               const header = csvData.split('\n')[0].split(',');
-              const sampleName = header[idx + 1] || `Sample ${idx + 1}`;
+              const sampleName = (header[idx + 1] || `Sample ${idx + 1}`).trim();
               return (
-                <Box key={idx} sx={{ display: 'flex', alignItems: 'center', gap: 2, mb: 1 }}>
+                <Box key={idx} sx={{ display: 'flex', alignItems: 'center', gap: 2, mb: 1, pt: 1 }}>
                   <Typography variant="body2" sx={{ minWidth: 150 }}>
                     {sampleName}
                   </Typography>
@@ -377,6 +506,18 @@ const GenomicsAnalysisPage = () => {
                       <MenuItem value="treatment">{group2Name}</MenuItem>
                     </Select>
                   </FormControl>
+                  {unitOfAnalysis === UNIT_IDENTIFIERS && (
+                    <TextField
+                      size="small"
+                      label={`Subject of ${sampleName}`}
+                      value={unitIds[idx] || ''}
+                      onChange={(e) => {
+                        const newIds = [...unitIds];
+                        newIds[idx] = e.target.value;
+                        setUnitIds(newIds);
+                      }}
+                    />
+                  )}
                 </Box>
               );
             })}
@@ -389,12 +530,17 @@ const GenomicsAnalysisPage = () => {
             <Button
               variant="contained"
               onClick={handleAnalyze}
-              disabled={loading || sampleGroups.some((g) => !g) || !inputScale}
+              disabled={loading || stillNeeded.length > 0}
               startIcon={loading ? <CircularProgress size={20} /> : <ScienceIcon />}
             >
               {loading ? 'Analyzing...' : 'Run Differential Expression'}
             </Button>
           </Box>
+          {stillNeeded.length > 0 && (
+            <Alert severity="info" sx={{ mt: 2 }} data-testid="still-needed">
+              Before the analysis can run: {stillNeeded.join('; ')}.
+            </Alert>
+          )}
 
           {loading && <LinearProgress sx={{ mt: 2 }} />}
           {error && (
@@ -405,8 +551,39 @@ const GenomicsAnalysisPage = () => {
         </Paper>
       )}
 
+      {/* Step 3, when Guardian's decision is that nothing is tested: the reason, and no result. */}
+      {step === 'results' && result && !tested && (
+        <Paper sx={{ p: 3, mb: 3 }} data-testid="nothing-tested">
+          <Typography variant="h6" sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 2 }}>
+            <ShieldIcon color="primary" />
+            No gene was tested
+          </Typography>
+          <Alert severity="warning" sx={{ mb: 2 }} data-testid="nothing-tested-reason">
+            {guardian.reason}
+          </Alert>
+          {guardian.independence === 'not_evaluable' && (
+            <Typography variant="body2" sx={{ mb: 2 }} data-testid="nothing-tested-declare">
+              Go back to the settings and say where the samples come from.
+            </Typography>
+          )}
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+            This is Guardian's decision for the whole matrix ({result.summary.n_genes} genes,{' '}
+            {result.summary.n_group1} and {result.summary.n_group2} samples). It was taken from what
+            was declared about the samples, not from the values. Rules: {guardian.ruleset}.
+          </Typography>
+          <Box sx={{ display: 'flex', gap: 2 }}>
+            <Button variant="outlined" onClick={() => setStep('configure')}>
+              Back to the settings
+            </Button>
+            <Button variant="outlined" onClick={startAgain}>
+              New Analysis
+            </Button>
+          </Box>
+        </Paper>
+      )}
+
       {/* Step 3: Results */}
-      {step === 'results' && result && (
+      {step === 'results' && result && tested && (
         <Box>
           {/* The scale the backend says it computed on (echoed in its response), not the one this
               page asked for -- if the two ever differ, the note must describe what was done. */}
@@ -428,7 +605,7 @@ const GenomicsAnalysisPage = () => {
                 : analysedScale.detectedOtherwise
                 ? `, as you chose, although the values looked like ${SCALE_LABELS[analysedScale.detectedOtherwise]}`
                 : ', as you chose'}
-              : {foldChangeRule(result.summary.input_scale, group1Name, group2Name)}.
+              : {foldChangeRule(result.summary.input_scale, result.summary.group1_name, result.summary.group2_name)}.
             </Alert>
           )}
 
@@ -436,7 +613,7 @@ const GenomicsAnalysisPage = () => {
           <Grid container spacing={2} sx={{ mb: 3 }}>
             <Grid item xs={6} md={3}>
               <Card>
-                <CardContent>
+                <CardContent data-testid="card-total-genes">
                   <Typography variant="overline" color="text.secondary">Total Genes</Typography>
                   <Typography variant="h4">{result.summary.n_genes}</Typography>
                 </CardContent>
@@ -444,29 +621,33 @@ const GenomicsAnalysisPage = () => {
             </Grid>
             <Grid item xs={6} md={3}>
               <Card>
-                <CardContent>
-                  <Typography variant="overline" color="text.secondary">Significant (FDR &lt; {alpha})</Typography>
+                <CardContent data-testid="card-significant">
+                  {/* The level the server judged at, as its answer reports it. */}
+                  <Typography variant="overline" color="text.secondary">Significant (FDR &lt; {result.summary.alpha})</Typography>
                   <Typography variant="h4" color="success.main">{result.summary.n_significant}</Typography>
                 </CardContent>
               </Card>
             </Grid>
             <Grid item xs={6} md={3}>
               <Card>
-                <CardContent>
-                  <Typography variant="overline" color="text.secondary">Guardian Cascaded</Typography>
-                  <Typography variant="h4" color="warning.main">{result.summary.n_cascaded}</Typography>
+                <CardContent data-testid="card-genes-tested">
+                  <Typography variant="overline" color="text.secondary">Genes Tested</Typography>
+                  <Typography variant="h4">{result.summary.n_tested}</Typography>
+                  <Typography variant="caption" color="text.secondary" data-testid="not-computed-count">
+                    {result.summary.n_not_computed > 0
+                      ? `${result.summary.n_not_computed} could not be computed and have no p-value`
+                      : 'every gene was computed'}
+                  </Typography>
                 </CardContent>
               </Card>
             </Grid>
             <Grid item xs={6} md={3}>
               <Card>
                 <CardContent>
-                  <Typography variant="overline" color="text.secondary">Mean Confidence</Typography>
-                  <Typography variant="h4">
-                    {(result.guardian_summary.mean_confidence * 100).toFixed(1)}%
-                  </Typography>
-                  <Typography variant="caption" color="text.secondary" data-testid="mean-confidence-definition">
-                    {MEAN_CONFIDENCE_DEFINITION}
+                  <Typography variant="overline" color="text.secondary">Test, For Every Gene</Typography>
+                  <Typography variant="h5" data-testid="the-one-test">{nameOfTest(result.summary.test)}</Typography>
+                  <Typography variant="caption" color="text.secondary">
+                    {result.summary.group2_name} against {result.summary.group1_name}
                   </Typography>
                 </CardContent>
               </Card>
@@ -474,56 +655,38 @@ const GenomicsAnalysisPage = () => {
           </Grid>
 
           {/* Guardian Summary */}
-          <Paper sx={{ p: 3, mb: 3 }}>
+          <Paper sx={{ p: 3, mb: 3 }} data-testid="guardian-summary">
             <Typography variant="h6" sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 2 }}>
               <ShieldIcon color="primary" />
-              Guardian Summary
+              Guardian: one decision for the whole matrix
             </Typography>
-            <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }} data-testid="confidence-definition">
-              {CONFIDENCE_DEFINITION}
+            <Typography variant="body1" sx={{ mb: 2 }} data-testid="guardian-decision">
+              {guardian.reason}
             </Typography>
-            <Grid container spacing={2}>
-              <Grid item xs={6} md={3}>
-                <Typography variant="body2" color="text.secondary">Normality Violations</Typography>
-                <Typography variant="h6">{result.guardian_summary.n_normality_violations}</Typography>
+            <Grid container spacing={2} sx={{ mb: 2 }}>
+              <Grid item xs={12} md={6}>
+                <Typography variant="body2" color="text.secondary">Where the samples come from</Typography>
+                <Typography variant="body1" data-testid="guardian-unit">{unitOfAnalysisText(guardian)}</Typography>
               </Grid>
-              <Grid item xs={6} md={3}>
-                <Typography variant="body2" color="text.secondary">Variance Violations</Typography>
-                <Typography variant="h6">{result.guardian_summary.n_variance_violations}</Typography>
-              </Grid>
-              <Grid item xs={6} md={3}>
-                <Typography variant="body2" color="text.secondary">Cascade Rate</Typography>
-                <Typography variant="h6">{(result.guardian_summary.cascade_rate * 100).toFixed(1)}%</Typography>
-              </Grid>
-              <Grid item xs={6} md={3}>
-                <Typography variant="body2" color="text.secondary">Min Confidence</Typography>
-                <Typography variant="h6">{(result.guardian_summary.min_confidence * 100).toFixed(1)}%</Typography>
-                <Typography variant="caption" color="text.secondary" data-testid="min-confidence-definition">
-                  {MIN_CONFIDENCE_DEFINITION}
+              <Grid item xs={12} md={6}>
+                <Typography variant="body2" color="text.secondary">What the values are</Typography>
+                <Typography variant="body1" data-testid="guardian-outcome-type">
+                  {guardian.outcome_type ? `declared: ${guardian.outcome_type}` : result.outcome_type_note || 'not declared'}
                 </Typography>
               </Grid>
             </Grid>
-            {/* cascade_rate counts EVERY switch away from Student's t-test, Welch's included, so
-                the alert counts each destination rather than calling them all non-normal. */}
-            {result.guardian_summary.cascade_rate > 0.5 && (
-              <Alert severity="info" sx={{ mt: 2 }} data-testid="cascade-alert">
-                Guardian switched {result.summary.n_cascaded} of {result.summary.n_genes} genes away
-                from Student's t-test:{' '}
-                {[
-                  ['mann_whitney', 'to Mann-Whitney U (nonparametric), because normality was rejected or could not be checked'],
-                  ['welch_t_test', "to Welch's t-test (unequal variances), because the equal-variance check failed or could not be computed"],
-                  ['kruskal_wallis', 'to Kruskal-Wallis (nonparametric)'],
-                ]
-                  .map(([test, why]) => [
-                    result.gene_results.filter((g) => g.test_used === test).length,
-                    why,
-                  ])
-                  .filter(([count]) => count > 0)
-                  .map(([count, why]) => `${count} ${why}`)
-                  .join('; ')}
-                .
-              </Alert>
-            )}
+            <Typography variant="body2" color="text.secondary">Normality, gene by gene</Typography>
+            <Typography variant="body2" data-testid="normality-counts">
+              Guardian grades the normality of each gene by the rule it uses for a single test. The
+              grades are counted here for information: no gene's test depends on its grade. Of{' '}
+              {guardian.n_features} genes:{' '}
+              {NORMALITY_GRADES.map(([key, words]) => `${guardian.normality[key]} ${words}`).join(', ')}.
+              {guardian.expected_critical_by_chance > 0 &&
+                ` About ${guardian.expected_critical_by_chance} would be graded critical by chance if every gene were normal.`}
+            </Typography>
+            <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 1 }}>
+              Rules: {guardian.ruleset}
+            </Typography>
           </Paper>
 
           {/* Volcano Plot */}
@@ -558,7 +721,6 @@ const GenomicsAnalysisPage = () => {
                           <Typography variant="caption">-log10(padj): {d.neg_log10_padj}</Typography><br />
                           <Typography variant="caption">
                             {d.significant ? 'Significant' : 'Not significant'}
-                            {d.cascaded ? ' (Guardian cascaded)' : ''}
                           </Typography>
                         </Paper>
                       );
@@ -566,7 +728,7 @@ const GenomicsAnalysisPage = () => {
                     return null;
                   }}
                 />
-                <ReferenceLine y={-Math.log10(alpha)} stroke="#ff5722" strokeDasharray="5 5" />
+                <ReferenceLine y={-Math.log10(result.summary.alpha)} stroke="#ff5722" strokeDasharray="5 5" />
                 <ReferenceLine x={-1} stroke="#9e9e9e" strokeDasharray="3 3" />
                 <ReferenceLine x={1} stroke="#9e9e9e" strokeDasharray="3 3" />
                 <Scatter data={result.volcano_data} shape="circle">
@@ -591,6 +753,10 @@ const GenomicsAnalysisPage = () => {
               <Chip size="small" sx={{ bgcolor: '#ff9800', color: 'white' }} label="Significant" />
               <Chip size="small" sx={{ bgcolor: '#bdbdbd' }} label="Not significant" />
             </Box>
+            <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 1 }} data-testid="volcano-note">
+              A gene is drawn when it has a fold change and a p-value: {result.volcano_data.length} of{' '}
+              {result.summary.n_genes} genes.
+            </Typography>
           </Paper>
 
           {/* Gene Results Table */}
@@ -603,9 +769,11 @@ const GenomicsAnalysisPage = () => {
               color="text.secondary"
               component="p"
               sx={{ mb: 1 }}
-              data-testid="guardian-column-definition"
+              data-testid="gene-table-note"
             >
-              {GUARDIAN_COLUMN_DEFINITION}
+              The first 100 genes in the order of the table; the export holds all of them. A gene
+              that could not be computed has no p-value and is neither significant nor not
+              significant: its reason is shown with its test.
             </Typography>
             <TableContainer sx={{ maxHeight: 500 }}>
               <Table stickyHeader size="small">
@@ -630,16 +798,7 @@ const GenomicsAnalysisPage = () => {
                         Adj. p-value
                       </TableSortLabel>
                     </TableCell>
-                    <TableCell>Test Used</TableCell>
-                    <TableCell>
-                      <TableSortLabel
-                        active={sortField === 'guardian_confidence'}
-                        direction={sortField === 'guardian_confidence' ? sortDir : 'asc'}
-                        onClick={() => handleSort('guardian_confidence')}
-                      >
-                        Guardian
-                      </TableSortLabel>
-                    </TableCell>
+                    <TableCell>Test</TableCell>
                     <TableCell>Status</TableCell>
                   </TableRow>
                 </TableHead>
@@ -665,8 +824,8 @@ const GenomicsAnalysisPage = () => {
                       </TableCell>
                       <TableCell>
                         <Typography variant="body2">
-                          {/* Null-safe: adjusted_p_value is null for genes whose
-                              test failed (zero-variance genes, common in RNA-seq);
+                          {/* Null-safe: adjusted_p_value is null for a gene that was not
+                              computed (no variation in either group, common in RNA-seq);
                               formatPValue renders an em dash instead of crashing. */}
                           {formatPValue(gene.adjusted_p_value)}
                         </Typography>
@@ -675,35 +834,20 @@ const GenomicsAnalysisPage = () => {
                         <Tooltip title={describeTestUsed(gene)}>
                           <Chip
                             size="small"
-                            label={gene.test_used}
-                            color={gene.cascaded ? 'warning' : 'default'}
+                            label={gene.test_failed ? 'not computed' : nameOfTest(gene.test_used)}
+                            color={gene.test_failed ? 'warning' : 'default'}
                             variant="outlined"
                           />
                         </Tooltip>
                       </TableCell>
                       <TableCell>
-                        <Tooltip
-                          // Short on purpose: MUI copies a string title into the cell's aria-label,
-                          // and the full definition is already on the page, above the table.
-                          title={`Confidence ${(gene.guardian_confidence * 100).toFixed(0)}%: Guardian's assumption-check score, not a probability (defined under Guardian Summary)`}
-                        >
-                          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
-                            {gene.guardian_confidence >= 0.8 ? (
-                              <CheckIcon fontSize="small" color="success" />
-                            ) : (
-                              <WarningIcon fontSize="small" color="warning" />
-                            )}
-                            <Typography variant="caption">
-                              {(gene.guardian_confidence * 100).toFixed(0)}%
-                            </Typography>
-                          </Box>
-                        </Tooltip>
-                      </TableCell>
-                      <TableCell>
-                        {gene.significant ? (
+                        {/* Three states: a gene that was not computed is not "not significant". */}
+                        {gene.significant === true ? (
                           <Chip size="small" label="DEG" color="error" />
-                        ) : (
+                        ) : gene.significant === false ? (
                           <Chip size="small" label="NS" variant="outlined" />
+                        ) : (
+                          <Typography variant="body2" color="text.secondary">—</Typography>
                         )}
                       </TableCell>
                     </TableRow>
@@ -715,20 +859,7 @@ const GenomicsAnalysisPage = () => {
 
           {/* Actions */}
           <Box sx={{ display: 'flex', gap: 2 }}>
-            <Button
-              variant="outlined"
-              onClick={() => {
-                // A new file starts from detection again: a scale chosen for the last file must not
-                // carry over to the next one unnoticed.
-                setResult(null);
-                setFile(null);
-                setScaleDetection(null);
-                setInputScaleChoice(INPUT_SCALE_AUTO);
-                setAnalysedScale(null);
-                setError(null);
-                setStep('upload');
-              }}
-            >
+            <Button variant="outlined" onClick={startAgain}>
               New Analysis
             </Button>
             <Button

@@ -10,6 +10,7 @@ import React from 'react';
 import '@testing-library/jest-dom';
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import GenomicsAnalysisPage from '../GenomicsAnalysisPage';
+import captured from './fixtures/genomicsAnswers.json';
 
 // Each test renders the whole page and waits on its data flow (FileReader, mocked API) for up to
 // 5 s per step. Jest's default budget is 5 s for the whole test, which ran out under a loaded
@@ -41,25 +42,11 @@ const csvFor = (scale) =>
     )
     .join('\n');
 
-// What the backend returns: it echoes the scale it was given, as the real endpoint does.
+// What the backend returns: it echoes the scale it was given, as the real endpoint does. The rest is
+// an answer of the server itself (fixtures/genomicsAnswers.json), so its shape is the server's.
 const backendResponse = (inputScale) => ({
-  summary: {
-    n_genes: 4, n_samples: 12, n_group1: 6, n_group2: 6,
-    group1_name: 'control', group2_name: 'treatment',
-    n_significant: 0, n_cascaded: 0, fdr_method: 'benjamini_hochberg', alpha: 0.05,
-    input_scale: inputScale,
-  },
-  gene_results: Object.entries(FOLDS).map(([gene, k]) => ({
-    gene_name: gene, test_used: 't_test', statistic: 0, raw_p_value: 0.5, adjusted_p_value: 0.5,
-    log2_fold_change: Math.log2(k), mean_group1: 100, mean_group2: 100 * k,
-    guardian_confidence: 1, assumptions_passed: true, cascaded: false, violations: [],
-    test_failed: false, test_failure_reason: '', significant: false,
-  })),
-  volcano_data: [],
-  guardian_summary: {
-    mean_confidence: 1, min_confidence: 1, n_genes_cascaded: 0, cascade_rate: 0,
-    n_normality_violations: 0, n_variance_violations: 0,
-  },
+  ...captured.tested.answer,
+  summary: { ...captured.tested.answer.summary, input_scale: inputScale },
 });
 
 const originalFetch = global.fetch;
@@ -81,7 +68,13 @@ const upload = async (csv) => {
   await screen.findByText('Configure Groups', {}, { timeout: 5000 });
 };
 
+// The server tests no gene until the request says where the samples come from, so the page does
+// not send one before that. These tests are about the scale: they say "every sample from a
+// different subject" and go on.
+const INDEPENDENT = 'Every sample comes from a different subject (patient, animal or culture)';
+
 const runAnalysis = async () => {
+  fireEvent.click(screen.getByLabelText(INDEPENDENT));
   fireEvent.click(screen.getByRole('button', { name: /run differential expression/i }));
   await screen.findByTestId('results-input-scale', {}, { timeout: 5000 });
   expect(global.fetch).toHaveBeenCalledTimes(1);
@@ -183,9 +176,12 @@ describe('Genomics upload screen: the input scale', () => {
 
     expect(screen.getByTestId('input-scale-note')).toHaveTextContent('The scale could not be detected');
     const run = screen.getByRole('button', { name: /run differential expression/i });
+    fireEvent.click(screen.getByLabelText(INDEPENDENT));       // everything else is said; the scale is what is missing
     expect(run).toBeDisabled();
+    expect(screen.getByTestId('still-needed')).toHaveTextContent('Before the analysis can run: choose the scale of the values.');
 
     fireEvent.click(screen.getByLabelText('Already log2-transformed, e.g. log2(TPM + 1)'));
     expect(run).toBeEnabled();
+    expect(screen.queryByTestId('still-needed')).not.toBeInTheDocument();
   });
 });

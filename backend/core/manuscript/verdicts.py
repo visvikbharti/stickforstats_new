@@ -15,7 +15,7 @@ Design notes:
   imports, so it loads anywhere (the local scipy build is ABI-broken) and is unit-
   testable in isolation.
 - The per-claim record is modelled on the genomics ``GeneResult``
-  (backend/core/services/genomics/differential_expression.py:31), including its
+  (backend/core/services/genomics/differential_expression.py), including its
   conservative ``test_failed`` / ``test_failure_reason`` discipline: a failed
   re-analysis must surface explicitly, never silently pass as "not significant".
 - ``calibrated_confidence`` is RESERVED and must stay ``None`` until the B3 manual

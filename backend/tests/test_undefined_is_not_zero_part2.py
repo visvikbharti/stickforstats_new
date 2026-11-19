@@ -158,6 +158,7 @@ class GenomicsFoldChangeIsNotAnEpsilon(TestCase):
             group_labels=labels,
             group1_name="control",
             group2_name="treatment",
+            declared_independent=True,
         )
 
         gene0 = next(g for g in result.gene_results if g.gene_name == "G0")

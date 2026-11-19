@@ -1,73 +1,81 @@
 """
-Genomics Differential Expression Service
-==========================================
+Differential expression between two groups of samples
+======================================================
 
-Performs per-gene differential expression analysis with Guardian assumption
-validation and Benjamini-Hochberg FDR correction.
+One test for every gene, and one decision for the whole matrix.
 
-Workflow:
-    1. Parse gene expression matrix (genes x samples)
-    2. For each gene, Guardian validates assumptions (normality, variance homogeneity)
-    3. If assumptions met: t-test / ANOVA
-    4. If violated, switch: two groups go to Welch's t-test when only equal variances fail and to
-       Mann-Whitney U when normality fails; three or more groups go to Kruskal-Wallis
-    5. Apply BH-FDR correction across all raw p-values
-    6. Return significant genes with fold changes, adjusted p-values, Guardian summary
+    1. Guardian's router decides once, for the matrix (router.summarise_feature_checks). What the
+       request declares settles the unit of analysis (which patient, animal or culture each sample
+       comes from) and the outcome type. Either Welch's t-test runs for every gene, or no gene is
+       tested and the answer says why and names what to request instead.
+    2. Welch's t-test for every gene. No gene is moved to another test by a normality or a
+       variance test. The normality of each gene is graded by the policy that grades a single
+       test, and the grades are counted in the answer, for information.
+    3. A gene whose values the platform would refuse for a single test (fewer than two values in
+       a group, no variation in either group, values that are not finite) is not computed, and
+       says why. It gets no p-value, is not called significant or not significant, and is not
+       part of the correction.
+    4. Benjamini-Hochberg over the genes that were computed.
+    5. The fold change, on the scale the caller declared.
 
-Author: StickForStats Development Team
-Date: April 2026
+Until v1.3.0 this module had a rule of its own: it chose a test for each gene (Student's t,
+Welch's t or Mann-Whitney U; one-way ANOVA or Kruskal-Wallis for three or more groups) from that
+gene's Shapiro-Wilk and Levene tests at p < 0.05, and took no information about which samples
+came from the same subject.
 """
 
 import logging
+import math
+from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Hashable, List, Optional, Sequence, Tuple
 
 import numpy as np
 from scipy import stats
-from core.utils import rank_tests
-from core.utils.normality_statistic import shapiro_wilk
+
+from core.guardian import router
+from core.guardian.guardian_core import GuardianInputError
 
 logger = logging.getLogger(__name__)
+
+# The one test of this module: its name in Guardian's registry.
+TEST = "welch_t"
+
+# Said with an answer in which nothing was tested because the unit of analysis was not declared.
+HOW_TO_DECLARE = (
+    'Send "unit_ids": one identifier for every sample, in the order of the columns, naming the '
+    "patient, animal or culture the sample comes from. If every sample comes from a different "
+    'one, send "declared_independent": true instead.'
+)
 
 
 @dataclass
 class GeneResult:
-    """Result for a single gene's differential expression analysis.
+    """Result for a single gene.
 
-    When ``test_failed`` is True, ``raw_p_value`` and
-    ``adjusted_p_value`` are NaN and the gene is reported as
-    inconclusive rather than as "not significant" --- the previous
-    behaviour silently substituted ``(0.0, 1.0)`` on test failure,
-    which marked thousands of true-positive genes "not significant"
-    without telling the user the test could not be computed. See
-    docs/CRITICAL_REVIEW_2026-05-06.md §P0-1 (genomics fallback) and
-    §P1-12 (silent exception swallows).
+    A gene that could not be computed has ``test_failed`` True and the reason in
+    ``test_failure_reason``; its p-values are NaN here and null in the answer, and its
+    significance is neither true nor false. It used to be reported with p = 1.0 and
+    "not significant", which marked genes as unchanged that had never been tested.
     """
     gene_name: str
-    test_used: str  # 't_test', 'welch_t_test', 'mann_whitney', 'anova', 'kruskal_wallis'
+    test_used: str  # the registry's name of the test: "welch_t" for every gene
     statistic: float
     raw_p_value: float
-    adjusted_p_value: float = 1.0  # Set after FDR correction
+    # NaN until the correction has run, and for a gene that has no p-value. A default of 1.0 was
+    # a result nobody had computed.
+    adjusted_p_value: float = float("nan")
     # log2(group2 / group1) on a linear input scale, or group2 - group1 on a log2 one --
     # see DifferentialExpressionService._compute_log2_fold_change. None only on a linear
     # scale when a group mean is <= 0: log2(0/x) and log2(x/0) do not exist. On a log2
     # scale it is a difference, so it is always defined.
     log2_fold_change: Optional[float] = None
-    # None, not 0.0. These are only meaningful for a TWO-group contrast, and the
-    # analyze() loop sets them only on that path. Defaulting them to 0.0 meant
-    # every gene in a three-or-more-group (ANOVA / Kruskal-Wallis) analysis
-    # reported mean_group1 = mean_group2 = 0.0 and log2_fold_change = 0.0 --
-    # definite numeric claims that the group means are zero and there is no
-    # change, on data whose means are typically around 8 on the log2 scale.
-    # A missing quantity must read as missing, not as zero.
+    # None, not 0.0: a missing quantity must read as missing, not as zero.
     mean_group1: Optional[float] = None
     mean_group2: Optional[float] = None
-    guardian_confidence: float = 1.0
-    assumptions_passed: bool = True
-    # True if Guardian switched away from Student's t-test / one-way ANOVA -- to Welch's t-test
-    # (parametric), Mann-Whitney U or Kruskal-Wallis. Not a synonym for "nonparametric".
-    cascaded: bool = False
-    violations: List[str] = field(default_factory=list)
+    # The values of this gene that the test used: the samples of each group less its missing values.
+    n_group1: int = 0
+    n_group2: int = 0
     test_failed: bool = False
     test_failure_reason: str = ""
     # The alpha this gene was judged at. It used to be hard-coded to 0.05 inside to_dict()
@@ -81,66 +89,69 @@ class GeneResult:
     # drew were still coloured "significant".
     log2fc_threshold: Optional[float] = None
 
-    def to_dict(self) -> Dict[str, Any]:
-        # When the test failed, raw_p_value is NaN. JSON does not
-        # support NaN, so emit None and flag the failure for the
-        # caller. "significant" is False in this case (we cannot
-        # claim significance from a failed test).
-        raw_p = self.raw_p_value
-        adj_p = self.adjusted_p_value
-        if self.test_failed or (
-            isinstance(raw_p, float) and np.isnan(raw_p)
-        ):
-            raw_p_out: Any = None
-            adj_p_out: Any = None
-            significant = False
-        else:
-            raw_p_out = raw_p
-            adj_p_out = adj_p
-            significant = adj_p < self.alpha
-            if self.log2fc_threshold is not None:
-                # A gene with no defined fold change cannot clear a fold-change threshold.
-                significant = significant and (
-                    self.log2_fold_change is not None
-                    and abs(self.log2_fold_change) >= self.log2fc_threshold
-                )
+    @property
+    def computed(self) -> bool:
+        """True when the test returned a p-value for this gene."""
+        return not self.test_failed and math.isfinite(self.raw_p_value)
 
+    def significance(self) -> Optional[bool]:
+        """The one definition of significance: the per-gene table, the summary count and the
+        volcano plot all read it here. None for a gene that was not computed: a test that did
+        not run found neither a difference nor the absence of one."""
+        if not self.computed or not math.isfinite(self.adjusted_p_value):
+            return None
+        if self.adjusted_p_value >= self.alpha:
+            return False
+        if self.log2fc_threshold is not None:
+            # A gene with no defined fold change cannot clear a fold-change threshold.
+            return self.log2_fold_change is not None and abs(self.log2_fold_change) >= self.log2fc_threshold
+        return True
+
+    def to_dict(self) -> Dict[str, Any]:
+        # JSON has no NaN: a p-value or a statistic that does not exist is written as null.
+        def written(value, digits=None):
+            if value is None or not math.isfinite(value):
+                return None
+            return float(value) if digits is None else round(float(value), digits)
+
+        computed = self.computed
         return {
             "gene_name": self.gene_name,
             "test_used": self.test_used,
-            "statistic": round(self.statistic, 6) if not np.isnan(self.statistic) else None,
-            "raw_p_value": raw_p_out,
-            "adjusted_p_value": adj_p_out,
-            "log2_fold_change": (
-                round(self.log2_fold_change, 4) if self.log2_fold_change is not None else None
-            ),
-            "mean_group1": (
-                round(self.mean_group1, 4) if self.mean_group1 is not None else None
-            ),
-            "mean_group2": (
-                round(self.mean_group2, 4) if self.mean_group2 is not None else None
-            ),
-            "guardian_confidence": round(self.guardian_confidence, 4),
-            "assumptions_passed": self.assumptions_passed,
-            "cascaded": self.cascaded,
-            "violations": self.violations,
-            "test_failed": self.test_failed,
+            "statistic": written(self.statistic, 6) if computed else None,
+            "raw_p_value": written(self.raw_p_value) if computed else None,
+            "adjusted_p_value": written(self.adjusted_p_value) if computed else None,
+            "log2_fold_change": written(self.log2_fold_change, 4),
+            "mean_group1": written(self.mean_group1, 4),
+            "mean_group2": written(self.mean_group2, 4),
+            "n_group1": self.n_group1,
+            "n_group2": self.n_group2,
+            "test_failed": not computed,
             "test_failure_reason": self.test_failure_reason,
-            "significant": significant,
+            "significant": self.significance(),
         }
 
 
 @dataclass
 class DifferentialExpressionResult:
-    """Complete result of a differential expression analysis."""
+    """Complete result of a differential expression analysis.
+
+    When Guardian's decision for the matrix is that nothing is tested, ``test`` is None, the
+    counts and the two lists are None, and ``guardian_summary`` holds the reason.
+    """
     n_genes: int
     n_samples: int
     n_group1: int
     n_group2: int
     group1_name: str
     group2_name: str
-    n_significant: int = 0
-    n_cascaded: int = 0
+    # Samples that carry the label of neither compared group. They take no part in anything.
+    n_samples_not_compared: int = 0
+    # The one test of every gene (the registry's name), or None when no gene was tested.
+    test: Optional[str] = None
+    n_tested: Optional[int] = None         # genes with a p-value: what the correction is over
+    n_not_computed: Optional[int] = None   # genes without one, each with its reason
+    n_significant: Optional[int] = None
     fdr_method: str = "benjamini_hochberg"
     alpha: float = 0.05
     # The scale the caller declared the input matrix was on. Echoed back because it decides
@@ -148,9 +159,19 @@ class DifferentialExpressionResult:
     # scale, difference of means on a log2 one), and a reader of the output otherwise has no
     # way to tell which convention produced the numbers they are looking at.
     input_scale: str = "linear"
-    gene_results: List[GeneResult] = field(default_factory=list)
-    volcano_data: List[Dict] = field(default_factory=list)
+    log2fc_threshold: Optional[float] = None
+    gene_results: Optional[List[GeneResult]] = None
+    volcano_data: Optional[List[Dict]] = None
+    # The router's answer for the matrix, as the router returns it.
     guardian_summary: Dict[str, Any] = field(default_factory=dict)
+    # What the router says about an outcome type nobody declared, from all values of the two groups.
+    outcome_type_note: Optional[str] = None
+    # How to declare the unit of analysis, when nothing was tested because it was not declared.
+    how_to_declare: Optional[str] = None
+
+    @property
+    def tested(self) -> bool:
+        return self.test is not None
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -159,45 +180,45 @@ class DifferentialExpressionResult:
                 "n_samples": self.n_samples,
                 "n_group1": self.n_group1,
                 "n_group2": self.n_group2,
+                "n_samples_not_compared": self.n_samples_not_compared,
                 "group1_name": self.group1_name,
                 "group2_name": self.group2_name,
+                "test": self.test,
+                "n_tested": self.n_tested,
+                "n_not_computed": self.n_not_computed,
                 "n_significant": self.n_significant,
-                "n_cascaded": self.n_cascaded,
                 "fdr_method": self.fdr_method,
                 "alpha": self.alpha,
+                "log2fc_threshold": self.log2fc_threshold,
                 "input_scale": self.input_scale,
             },
-            "gene_results": [g.to_dict() for g in self.gene_results],
+            "gene_results": None if self.gene_results is None else [g.to_dict() for g in self.gene_results],
             "volcano_data": self.volcano_data,
             "guardian_summary": self.guardian_summary,
+            "outcome_type_note": self.outcome_type_note,
+            "how_to_declare": self.how_to_declare,
         }
 
 
 class DifferentialExpressionService:
-    """
-    Performs differential expression analysis with Guardian validation.
+    """Welch's t-test for every gene of a matrix, or for none.
 
-    For each gene:
-    - Checks normality (Shapiro-Wilk) for each group
-    - Checks variance homogeneity (Levene's test)
-    - If both pass: independent t-test (2 groups) or ANOVA (3+ groups)
-    - If normality fails: Mann-Whitney U (2 groups) or Kruskal-Wallis (3+ groups)
-    - If only variance homogeneity fails: Welch's t-test (2 groups) or Kruskal-Wallis (3+ groups)
-    - Records Guardian confidence score per gene
-
-    After all genes tested:
-    - Applies Benjamini-Hochberg FDR correction
-    - Generates volcano plot data (log2FC vs -log10 adjusted p)
+    Guardian's router decides once for the whole matrix, from what the request declares about
+    the samples (see the module's description). The test is the same for every gene: no
+    normality or variance test moves a gene to another one.
     """
 
     #: The scales this service knows how to compute a fold change on.
     VALID_INPUT_SCALES = ("linear", "log2")
 
+    # The unit of analysis must be declared: identifiers of the subjects, or the statement that
+    # every sample comes from a different one. Without either, no gene is tested.
+    policy = router.DEFAULT_POLICY
+
     def __init__(
         self,
         input_scale: str,
         alpha: float = 0.05,
-        normality_alpha: float = 0.05,
         log2fc_threshold: Optional[float] = None,
     ):
         """
@@ -214,6 +235,10 @@ class DifferentialExpressionService:
                 A caller that has not decided which scale its matrix is on cannot get a
                 correct fold change, so it is made to decide here rather than be given a
                 plausible wrong answer.
+            alpha: the level of the Benjamini-Hochberg correction, and the level at which
+                Guardian grades the normality of each gene (as for a single test).
+            log2fc_threshold: None for no fold-change filter. When set, a gene must clear
+                BOTH the adjusted p-value and the fold-change cutoff to be called significant.
         """
         if input_scale not in self.VALID_INPUT_SCALES:
             raise ValueError(
@@ -224,10 +249,6 @@ class DifferentialExpressionService:
             )
         self.input_scale = input_scale
         self.alpha = alpha
-        self.normality_alpha = normality_alpha
-        # None means "no fold-change filter". When set, a gene must clear BOTH the adjusted
-        # p-value and the fold-change cutoff to be called significant -- which is what the
-        # volcano plot's vertical lines have always implied, and never enforced.
         self.log2fc_threshold = log2fc_threshold
 
     def _compute_log2_fold_change(self, mean1: float, mean2: float) -> Optional[float]:
@@ -254,373 +275,237 @@ class DifferentialExpressionService:
             return float(np.log2(mean2 / mean1))
         return None
 
-    def _is_significant(self, gene) -> bool:
-        """One definition of significance, used by the per-gene table, the summary counts and
-        the volcano flags alike. There used to be two: 0.05 hard-coded in GeneResult.to_dict(),
-        and self.alpha everywhere else."""
-        adjusted = gene.adjusted_p_value
-        if gene.test_failed or adjusted is None or (isinstance(adjusted, float) and np.isnan(adjusted)):
-            return False
-        if adjusted >= self.alpha:
-            return False
-        if self.log2fc_threshold is not None:
-            if gene.log2_fold_change is None or abs(gene.log2_fold_change) < self.log2fc_threshold:
-                return False
-        return True
+    @staticmethod
+    def _groups_to_compare(labels: Sequence[Any], group1_name: Optional[str], group2_name: Optional[str]):
+        """The two groups of samples, each with its label and the positions of its samples.
+
+        A group that is named must be one of the labels. This used to fall back on the first two
+        labels in alphabetical order, under the names of the request: samples labelled "treated"
+        and "untreated" were then compared as "control" (the treated ones) against "treatment",
+        and every fold change had the opposite sign of the one the names promised.
+        """
+        try:
+            present = sorted(set(labels), key=str)
+        except TypeError:       # a label that is a list or an object: it names no group
+            raise ValueError("every group label must be a text or a number") from None
+        listed = ", ".join(repr(label) for label in present)
+        if len(present) < 2:
+            raise ValueError("At least 2 groups required for differential expression")
+        for which, name in (("group1_name", group1_name), ("group2_name", group2_name)):
+            if name is not None and name not in present:
+                raise ValueError(f"{which} {name!r} is not one of the groups of the samples: {listed}")
+        if group1_name is not None and group1_name == group2_name:
+            raise ValueError(f"group1_name and group2_name are both {group1_name!r}; two different groups are compared")
+        if group1_name is None or group2_name is None:
+            if len(present) > 2:
+                raise ValueError(
+                    f"The samples carry {len(present)} groups ({listed}). Two groups are compared: "
+                    "name them as group1_name and group2_name."
+                )
+            # Two groups and at most one name: the other name follows. With no name, the order of
+            # the labels decides which is group 1, and the answer says which it was.
+            if group1_name is None and group2_name is None:
+                group1_name, group2_name = present
+            elif group1_name is None:
+                group1_name = next(label for label in present if label != group2_name)
+            else:
+                group2_name = next(label for label in present if label != group1_name)
+        first = [i for i, label in enumerate(labels) if label == group1_name]
+        second = [i for i, label in enumerate(labels) if label == group2_name]
+        return (group1_name, first), (group2_name, second)
+
+    def _check_the_declarations(self, n_samples: int, first: List[int], second: List[int],
+                                unit_ids: Optional[Sequence[Hashable]], declared_independent: bool,
+                                outcome_type: Optional[str]) -> None:
+        """What a request declares is read by the gate that reads every other request of the
+        platform (router.make_context): the outcome types it knows, a level between 0 and 1, an
+        identifier for every sample. The gate is asked about the declarations only, so it gets
+        placeholders of the two groups' sizes in place of the values of a gene."""
+        if not isinstance(declared_independent, bool):
+            raise GuardianInputError("declared_independent must be true or false")
+        by_group = None
+        if unit_ids is not None:
+            if isinstance(unit_ids, (str, bytes, bytearray, Mapping)) or not hasattr(unit_ids, "__len__"):
+                raise GuardianInputError("unit_ids must be a list with one identifier for every sample")
+            if len(unit_ids) != n_samples:
+                raise GuardianInputError(
+                    f"unit_ids gives {len(unit_ids)} identifier(s) for {n_samples} samples; it must give "
+                    "one for every sample, in the order of the columns"
+                )
+            try:
+                hash(tuple(unit_ids))
+            except TypeError:
+                raise GuardianInputError("every identifier in unit_ids must be a text or a number") from None
+            by_group = [[unit_ids[i] for i in first], [unit_ids[i] for i in second]]
+        router.make_context(
+            [np.arange(float(len(first))), np.arange(float(len(second)))],
+            alpha=self.alpha, unit_ids=by_group, declared_independent=declared_independent,
+            outcome_type=outcome_type, policy=self.policy,
+        )
 
     def analyze(
         self,
         expression_matrix: np.ndarray,
         gene_names: List[str],
         group_labels: List[str],
-        group1_name: str = "control",
-        group2_name: str = "treatment",
+        group1_name: Optional[str] = None,
+        group2_name: Optional[str] = None,
+        *,
+        unit_ids: Optional[Sequence[Hashable]] = None,
+        declared_independent: bool = False,
+        outcome_type: Optional[str] = None,
     ) -> DifferentialExpressionResult:
         """
-        Run differential expression analysis.
+        Compare two groups of samples, gene by gene.
 
         Args:
             expression_matrix: numpy array of shape (n_genes, n_samples)
             gene_names: list of gene names (length = n_genes)
             group_labels: list of group labels per sample (length = n_samples)
-            group1_name: name of reference group
-            group2_name: name of comparison group
+            group1_name: label of the reference group
+            group2_name: label of the comparison group. The two may be left out when the samples
+                carry exactly two labels; samples that carry another label take no part.
+            unit_ids: one identifier per sample (length = n_samples) of the subject the sample
+                comes from: the patient, the animal, the culture.
+            declared_independent: the statement that every sample comes from a different subject.
+            outcome_type: what the values are: "continuous", "ordinal", "count" or "binary".
 
         Returns:
-            DifferentialExpressionResult with per-gene results and FDR-corrected p-values
+            DifferentialExpressionResult. When Guardian's decision is that nothing is tested
+            (the unit of analysis is not declared, samples share subjects, the outcome was
+            declared a count), it holds the decision and no result for any gene.
+
+        Raises:
+            ValueError: the matrix, the names or the labels cannot be read.
+            GuardianInputError: a declaration cannot be read.
         """
-        n_genes, n_samples = expression_matrix.shape
-        unique_groups = sorted(set(group_labels))
+        try:
+            matrix = np.asarray(expression_matrix, dtype=float)
+        except (TypeError, ValueError):
+            raise ValueError("the expression matrix holds values that are not numbers") from None
+        if matrix.ndim != 2 or 0 in matrix.shape:
+            raise ValueError("the expression matrix must have one row for every gene and one column for every sample")
+        n_genes, n_samples = matrix.shape
+        gene_names = list(gene_names)
+        if len(gene_names) != n_genes:
+            raise ValueError(f"gene_names gives {len(gene_names)} name(s) for {n_genes} genes")
+        labels = list(group_labels)
+        if len(labels) != n_samples:
+            raise ValueError(f"the samples have {len(labels)} group label(s) for {n_samples} samples")
 
-        if len(unique_groups) < 2:
-            raise ValueError("At least 2 groups required for differential expression")
+        (group1_name, g1_idx), (group2_name, g2_idx) = self._groups_to_compare(labels, group1_name, group2_name)
+        self._check_the_declarations(n_samples, g1_idx, g2_idx, unit_ids, declared_independent, outcome_type)
 
-        # Identify sample indices per group
-        group_indices = {}
-        for g in unique_groups:
-            group_indices[g] = [i for i, label in enumerate(group_labels) if label == g]
-
-        is_two_group = len(unique_groups) == 2
-        g1_idx = group_indices.get(group1_name, group_indices[unique_groups[0]])
-        g2_idx = group_indices.get(group2_name, group_indices[unique_groups[1]])
-
-        gene_results = []
-        n_cascaded = 0
-
-        for gene_i in range(n_genes):
-            row = expression_matrix[gene_i]
-
-            if is_two_group:
-                result = self._test_two_groups(
-                    gene_names[gene_i], row[g1_idx], row[g2_idx]
-                )
-            else:
-                groups_data = [row[group_indices[g]] for g in unique_groups]
-                result = self._test_multi_groups(gene_names[gene_i], groups_data)
-
-            # Compute fold change (for two-group)
-            if is_two_group:
-                mean1 = np.mean(row[g1_idx])
-                mean2 = np.mean(row[g2_idx])
-                result.mean_group1 = mean1
-                result.mean_group2 = mean2
-                result.log2_fold_change = self._compute_log2_fold_change(mean1, mean2)
-
-            if result.cascaded:
-                n_cascaded += 1
-
-            gene_results.append(result)
-
-        # Apply BH-FDR correction
-        raw_pvals = np.array([g.raw_p_value for g in gene_results])
-        adjusted_pvals = self._benjamini_hochberg(raw_pvals)
-
-        for i, gene_r in enumerate(gene_results):
-            gene_r.adjusted_p_value = adjusted_pvals[i]
-
-        for gene in gene_results:
-            gene.alpha = self.alpha
-            gene.log2fc_threshold = self.log2fc_threshold
-
-        n_significant = sum(1 for g in gene_results if self._is_significant(g))
-
-        # Generate volcano plot data
-        volcano_data = []
-        for g in gene_results:
-            # A gene with no fold change has no x-coordinate on a volcano plot, so it is not
-            # plotted -- rather than plotted at the fabricated -33.2 the epsilon used to give it.
-            if g.log2_fold_change is None:
-                continue
-            neg_log10_p = -np.log10(max(g.adjusted_p_value, 1e-300))
-            volcano_data.append({
-                "gene": g.gene_name,
-                "log2fc": round(g.log2_fold_change, 4),
-                "neg_log10_padj": round(neg_log10_p, 4),
-                "significant": self._is_significant(g),
-                "cascaded": g.cascaded,
-            })
-
-        # Guardian summary across all genes
-        confidences = [g.guardian_confidence for g in gene_results]
-        guardian_summary = {
-            "mean_confidence": round(np.mean(confidences), 4),
-            "min_confidence": round(np.min(confidences), 4),
-            "n_genes_cascaded": n_cascaded,
-            "cascade_rate": round(n_cascaded / n_genes, 4) if n_genes > 0 else 0,
-            "n_normality_violations": sum(
-                1 for g in gene_results
-                if any("normality" in v.lower() for v in g.violations)
-            ),
-            "n_variance_violations": sum(
-                1 for g in gene_results
-                if any("variance" in v.lower() for v in g.violations)
-            ),
-        }
-
-        return DifferentialExpressionResult(
+        # One decision for the matrix. It is taken from what was declared, never from the values.
+        guardian = router.summarise_feature_checks(
+            matrix, g1_idx, g2_idx, alpha=self.alpha, unit_ids=unit_ids,
+            declared_independent=declared_independent, outcome_type=outcome_type, policy=self.policy,
+        )
+        result = DifferentialExpressionResult(
             n_genes=n_genes,
             n_samples=n_samples,
             n_group1=len(g1_idx),
             n_group2=len(g2_idx),
             group1_name=group1_name,
             group2_name=group2_name,
-            n_significant=n_significant,
-            n_cascaded=n_cascaded,
+            n_samples_not_compared=n_samples - len(g1_idx) - len(g2_idx),
+            alpha=self.alpha,
+            log2fc_threshold=self.log2fc_threshold,
             input_scale=self.input_scale,
-            gene_results=gene_results,
-            volcano_data=volcano_data,
-            guardian_summary=guardian_summary,
+            guardian_summary=guardian,
         )
+        if outcome_type is None:
+            result.outcome_type_note = self._undeclared_outcome_type(matrix, g1_idx, g2_idx)
 
-    def _test_two_groups(
-        self, gene_name: str, group1: np.ndarray, group2: np.ndarray
-    ) -> GeneResult:
-        """Test a single gene between two groups with Guardian validation."""
-        violations = []
-        confidence_penalty = 0.0
-        cascaded = False
+        procedure = guardian["procedure_for_all_features"]
+        if procedure is None:
+            # Nothing is tested, and nothing is computed from the values of a gene.
+            if guardian["independence"] == "not_evaluable":
+                result.how_to_declare = HOW_TO_DECLARE
+            return result
+        if procedure != TEST:
+            raise RuntimeError(f"the router named {procedure!r} for the matrix; this module runs {TEST!r} only")
 
-        # Check normality for each group. When Shapiro-Wilk cannot be
-        # computed --- either because it raises (n too small in some
-        # scipy versions) or because it silently returns NaN (modern
-        # scipy on all-tied / all-NaN data) --- do NOT mark the group
-        # as passing normality. Force a cascade to nonparametric so
-        # the parametric test is not run on data whose assumptions
-        # could not be verified.
-        norm_pass = True
-        for label, data in [("group1", group1), ("group2", group2)]:
-            if len(data) >= 3:
-                try:
-                    w, p = shapiro_wilk(data)
-                except Exception as exc:
-                    violations.append(
-                        f"Normality test could not be computed ({label}): {exc}"
-                    )
-                    norm_pass = False
-                    confidence_penalty += 2.0
-                    logger.debug(
-                        "shapiro raised for %s: %s", gene_name, exc, exc_info=False
-                    )
-                    continue
-                # NaN result also means the test could not be evaluated
-                # (e.g., zero-variance input). Treat as un-checkable.
-                if np.isnan(p) or np.isnan(w):
-                    violations.append(
-                        f"Normality test returned NaN ({label}); likely zero-variance or degenerate input"
-                    )
-                    norm_pass = False
-                    confidence_penalty += 2.0
-                elif p < self.normality_alpha:
-                    violations.append(f"Normality violation ({label}): W={w:.4f}, p={p:.4f}")
-                    norm_pass = False
-                    confidence_penalty += 2.0 if p >= 0.01 else 3.0
+        gene_results = [self._compare(gene_names[i], matrix[i, g1_idx], matrix[i, g2_idx]) for i in range(n_genes)]
 
-        # Check variance homogeneity. Same conservative handling as
-        # above: if Levene cannot be computed (raised or returned NaN),
-        # force the cascade.
-        var_pass = True
+        # Benjamini-Hochberg over the genes that have a p-value.
+        adjusted = self._benjamini_hochberg(np.array([g.raw_p_value for g in gene_results]))
+        for gene, value in zip(gene_results, adjusted):
+            gene.adjusted_p_value = float(value)
+            gene.alpha = self.alpha
+            gene.log2fc_threshold = self.log2fc_threshold
+
+        volcano_data = []
+        for g in gene_results:
+            # A point needs both coordinates. A gene with no fold change has no x (it is not
+            # plotted at the -33.2 an epsilon used to give it), and a gene that was not computed
+            # has no y (it is not plotted at p = 1, as a gene that was tested and unchanged).
+            if g.log2_fold_change is None or not g.computed:
+                continue
+            volcano_data.append({
+                "gene": g.gene_name,
+                "log2fc": round(g.log2_fold_change, 4),
+                "neg_log10_padj": round(float(-np.log10(max(g.adjusted_p_value, 1e-300))), 4),
+                "significant": g.significance(),
+            })
+
+        result.test = TEST
+        result.gene_results = gene_results
+        result.volcano_data = volcano_data
+        result.n_tested = sum(1 for g in gene_results if g.computed)
+        result.n_not_computed = n_genes - result.n_tested
+        result.n_significant = sum(1 for g in gene_results if g.significance() is True)
+        return result
+
+    def _undeclared_outcome_type(self, matrix: np.ndarray, g1_idx: List[int], g2_idx: List[int]) -> str:
+        """What the router says when the outcome type was not declared: that it is treated as
+        continuous and, when all values are whole numbers or take two values only, that this
+        should be declared. For a single test it reads the two groups; here, every value of
+        the two groups of the matrix."""
+        pooled = [matrix[:, idx].ravel() for idx in (g1_idx, g2_idx)]
+        context = router.CheckContext(groups=tuple(values[np.isfinite(values)] for values in pooled),
+                                      alpha=self.alpha, policy=self.policy)
+        return router.diag_outcome_type(context).message
+
+    def _compare(self, gene_name: str, group1: np.ndarray, group2: np.ndarray) -> GeneResult:
+        """Welch's t-test for one gene.
+
+        The values pass the gate that the values of a single test pass (router.make_context): a
+        missing value is removed from its group, and a gene the gate refuses (fewer than two
+        values in a group, no variation in either group, a value that is not finite) is not
+        computed and carries the gate's reason.
+        """
+        finite = [values[np.isfinite(values)] for values in (group1, group2)]
+        means = [float(np.mean(values)) if values.size else None for values in finite]
+        gene = GeneResult(
+            gene_name=gene_name, test_used=TEST, statistic=float("nan"), raw_p_value=float("nan"),
+            mean_group1=means[0], mean_group2=means[1], n_group1=int(finite[0].size), n_group2=int(finite[1].size),
+        )
+        if means[0] is not None and means[1] is not None:
+            gene.log2_fold_change = self._compute_log2_fold_change(means[0], means[1])
         try:
-            f_lev, p_lev = stats.levene(group1, group2)
-        except Exception as exc:
-            violations.append(f"Variance test could not be computed: {exc}")
-            var_pass = False
-            confidence_penalty += 2.0
-            logger.debug("levene raised for %s: %s", gene_name, exc, exc_info=False)
-        else:
-            if np.isnan(p_lev) or np.isnan(f_lev):
-                violations.append(
-                    "Variance test returned NaN; likely zero-variance input"
-                )
-                var_pass = False
-                confidence_penalty += 2.0
-            elif p_lev < self.normality_alpha:
-                violations.append(
-                    f"Variance heterogeneity: Levene F={f_lev:.4f}, p={p_lev:.4f}"
-                )
-                var_pass = False
-                confidence_penalty += 2.0 if p_lev >= 0.01 else 3.0
-
-        # Compute confidence score
-        max_penalty = 3 * 3.0  # 3 checks × max weight
-        confidence = max(0, 1 - confidence_penalty / (max_penalty * 1.2))
-
-        # Choose test based on Guardian validation
-        if norm_pass and var_pass:
-            # Parametric: independent t-test
-            stat, p_val = stats.ttest_ind(group1, group2, equal_var=True)
-            test_used = "t_test"
-        elif norm_pass and not var_pass:
-            # Welch's t-test (unequal variances)
-            stat, p_val = stats.ttest_ind(group1, group2, equal_var=False)
-            test_used = "welch_t_test"
-            cascaded = True
-        else:
-            # Nonparametric: Mann-Whitney U. When the test cannot be
-            # computed (e.g., all values tied across both groups), do
-            # NOT silently substitute (0.0, 1.0) --- that marked
-            # potentially-true-positive genes "not significant" without
-            # the user knowing. Emit NaN and flag test_failed so the
-            # caller can exclude/inspect the gene.
-            test_used = "mann_whitney"
-            cascaded = True
-            try:
-                ranked = rank_tests.mann_whitney(group1, group2)
-                stat, p_val = ranked.statistic, ranked.pvalue
-                test_failed_local = False
-                failure_reason = ""
-            except ValueError as exc:
-                stat = float("nan")
-                p_val = float("nan")
-                test_failed_local = True
-                failure_reason = f"the Mann-Whitney test raised ValueError: {exc}"
-                logger.debug(
-                    "mannwhitneyu failed for %s: %s", gene_name, exc, exc_info=False
-                )
-                violations.append(failure_reason)
-
-            return GeneResult(
-                gene_name=gene_name,
-                test_used=test_used,
-                statistic=float(stat),
-                raw_p_value=float(p_val),
-                guardian_confidence=confidence,
-                assumptions_passed=norm_pass and var_pass,
-                cascaded=cascaded,
-                violations=violations,
-                test_failed=test_failed_local,
-                test_failure_reason=failure_reason,
-            )
-
-        return GeneResult(
-            gene_name=gene_name,
-            test_used=test_used,
-            statistic=float(stat),
-            raw_p_value=float(p_val),
-            guardian_confidence=confidence,
-            assumptions_passed=norm_pass and var_pass,
-            cascaded=cascaded,
-            violations=violations,
-        )
-
-    def _test_multi_groups(
-        self, gene_name: str, groups: List[np.ndarray]
-    ) -> GeneResult:
-        """Test a single gene across multiple groups with Guardian validation."""
-        violations = []
-        confidence_penalty = 0.0
-        cascaded = False
-
-        # Check normality per group. When Shapiro-Wilk cannot be
-        # computed (raised or returned NaN), force the cascade rather
-        # than silently letting the parametric test run on un-checkable
-        # data.
-        norm_pass = True
-        for i, data in enumerate(groups):
-            if len(data) >= 3:
-                try:
-                    w, p = shapiro_wilk(data)
-                except Exception as exc:
-                    violations.append(
-                        f"Normality test could not be computed (group {i+1}): {exc}"
-                    )
-                    norm_pass = False
-                    confidence_penalty += 2.0
-                    logger.debug(
-                        "shapiro raised for %s group %d: %s",
-                        gene_name, i + 1, exc, exc_info=False,
-                    )
-                    continue
-                if np.isnan(p) or np.isnan(w):
-                    violations.append(
-                        f"Normality test returned NaN (group {i+1}); "
-                        "likely zero-variance or degenerate input"
-                    )
-                    norm_pass = False
-                    confidence_penalty += 2.0
-                elif p < self.normality_alpha:
-                    violations.append(
-                        f"Normality violation (group {i+1}): p={p:.4f}"
-                    )
-                    norm_pass = False
-                    confidence_penalty += 2.0
-
-        # Check variance homogeneity (multi-group Levene). Same
-        # conservative handling as above.
-        var_pass = True
-        try:
-            f_lev, p_lev = stats.levene(*groups)
-        except Exception as exc:
-            violations.append(f"Variance test could not be computed: {exc}")
-            var_pass = False
-            confidence_penalty += 2.0
-            logger.debug(
-                "levene raised for %s: %s", gene_name, exc, exc_info=False
-            )
-        else:
-            if np.isnan(p_lev) or np.isnan(f_lev):
-                violations.append(
-                    "Variance test returned NaN; likely zero-variance input"
-                )
-                var_pass = False
-                confidence_penalty += 2.0
-            elif p_lev < self.normality_alpha:
-                violations.append(f"Variance heterogeneity: p={p_lev:.4f}")
-                var_pass = False
-                confidence_penalty += 2.0
-
-        max_penalty = (len(groups) + 1) * 3.0
-        confidence = max(0, 1 - confidence_penalty / (max_penalty * 1.2))
-
-        if norm_pass and var_pass:
-            stat, p_val = stats.f_oneway(*groups)
-            test_used = "anova"
-        else:
-            stat, p_val = stats.kruskal(*groups)
-            test_used = "kruskal_wallis"
-            cascaded = True
-
-        return GeneResult(
-            gene_name=gene_name,
-            test_used=test_used,
-            statistic=float(stat),
-            raw_p_value=float(p_val),
-            guardian_confidence=confidence,
-            assumptions_passed=norm_pass and var_pass,
-            cascaded=cascaded,
-            violations=violations,
-        )
+            context = router.make_context([group1, group2], alpha=self.alpha, policy=self.policy)
+        except GuardianInputError as refused:
+            gene.test_failed, gene.test_failure_reason = True, str(refused)
+            return gene
+        statistic, p_value = stats.ttest_ind(context.groups[0], context.groups[1], equal_var=False)
+        if not (math.isfinite(statistic) and math.isfinite(p_value)):
+            gene.test_failed = True
+            gene.test_failure_reason = "Welch's t-test has no finite p-value on these values"
+            return gene
+        gene.statistic, gene.raw_p_value = float(statistic), float(p_value)
+        return gene
 
     @staticmethod
     def _benjamini_hochberg(p_values: np.ndarray) -> np.ndarray:
-        """Apply Benjamini-Hochberg FDR correction."""
+        """Benjamini-Hochberg adjusted p-values. A gene without a p-value (NaN) is not part of
+        the correction and gets no adjusted p-value: NaN, where it used to get 1.0."""
         n = len(p_values)
+        adjusted = np.full(n, np.nan)
         if n == 0:
-            return np.array([])
+            return adjusted
 
-        # Handle NaN
         valid = ~np.isnan(p_values)
-        adjusted = np.ones(n)
-
         if valid.sum() == 0:
             return adjusted
 

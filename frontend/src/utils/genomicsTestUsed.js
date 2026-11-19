@@ -1,24 +1,19 @@
 /**
- * How the genomics results name the test each gene was given.
+ * How the genomics results name the test of a gene.
  *
- * Guardian starts every two-group gene on Student's t-test and switches away from it in two
- * different directions, only one of which is nonparametric: unequal variances route to Welch's
- * t-test, which is still a parametric test, and non-normality routes to Mann-Whitney U. The backend
- * marks both switches `cascaded`, and the results table used to describe every cascaded gene as
- * "Guardian cascaded to nonparametric" -- wrong for every gene that went to Welch (issue #31).
- * So the description is taken from `test_used`, the test that actually ran.
+ * Every gene of an analysis gets the same test: Guardian decides once for the whole matrix, and
+ * the answer names the test by its key in Guardian's registry. A gene whose values do not allow
+ * the test (no variation in either group, fewer than two values in a group) is not computed, and
+ * the answer carries the reason.
  */
 
 const TEST_NAMES = {
-  t_test: "Student's t-test (parametric)",
-  welch_t_test: "Welch's t-test (unequal variances)",
-  mann_whitney: 'Mann-Whitney U (nonparametric)',
-  anova: 'One-way ANOVA (parametric)',
-  kruskal_wallis: 'Kruskal-Wallis (nonparametric)',
+  welch_t: "Welch's t-test",
 };
 
-/** The tooltip for a gene's test chip: the test that ran, and whether Guardian switched to it. */
-export const describeTestUsed = ({ test_used: testUsed, cascaded }) => {
-  const name = TEST_NAMES[testUsed] || testUsed;
-  return cascaded ? `Guardian switched to ${name}` : name;
-};
+/** The name of a test for a reader. A key this page has no name for is shown as it is. */
+export const nameOfTest = (key) => TEST_NAMES[key] || key;
+
+/** The tooltip of a gene's test: the test that ran, or why none could. */
+export const describeTestUsed = ({ test_used: testUsed, test_failed: failed, test_failure_reason: reason }) =>
+  failed ? `Not computed: ${reason || 'no reason was given'}` : `${nameOfTest(testUsed)}, as for every gene`;

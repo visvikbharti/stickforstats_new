@@ -57,6 +57,8 @@ class TheUploadScreensRequestGetsTheKnownFoldChangeOnBothScales(TestCase):
             "group1_name": "control",
             "group2_name": "treatment",
             "alpha": 0.05,
+            # each column is a different culture: without this statement no gene is tested
+            "declared_independent": True,
             **extra,
         }
         response = self.client.post(reverse("api-v1:genomics-de"), body, format="json")

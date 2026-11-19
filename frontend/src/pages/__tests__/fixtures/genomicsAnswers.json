@@ -1,0 +1,411 @@
+{
+ "about": "Requests of the genomics page for the matrix below, and the answers of the server to them. A test of the server posts every request again and compares.",
+ "csv": "gene,ctrl_1,ctrl_2,ctrl_3,ctrl_4,ctrl_5,ctrl_6,treat_1,treat_2,treat_3,treat_4,treat_5,treat_6\nUP,80,90,100,110,120,100,410,360,390,440,480,400\nDOWN,800,900,1000,1100,1200,1000,105,118,96,130,122,109\nSAME,50,61,47,55,58,49,52,57,49,60,51,54\nSILENT,0,0,0,0,0,0,35,42,38,51,44,40\nFLAT,7,7,7,7,7,7,7,7,7,7,7,7",
+ "subjects": [
+  "P1",
+  "P1",
+  "P2",
+  "P3",
+  "P4",
+  "P5",
+  "P1",
+  "P6",
+  "P7",
+  "P7",
+  "P8",
+  "P9"
+ ],
+ "tested": {
+  "choices": "every sample from a different subject",
+  "request": {
+   "csv_data": "gene,ctrl_1,ctrl_2,ctrl_3,ctrl_4,ctrl_5,ctrl_6,treat_1,treat_2,treat_3,treat_4,treat_5,treat_6\nUP,80,90,100,110,120,100,410,360,390,440,480,400\nDOWN,800,900,1000,1100,1200,1000,105,118,96,130,122,109\nSAME,50,61,47,55,58,49,52,57,49,60,51,54\nSILENT,0,0,0,0,0,0,35,42,38,51,44,40\nFLAT,7,7,7,7,7,7,7,7,7,7,7,7",
+   "sample_groups": [
+    "control",
+    "control",
+    "control",
+    "control",
+    "control",
+    "control",
+    "treatment",
+    "treatment",
+    "treatment",
+    "treatment",
+    "treatment",
+    "treatment"
+   ],
+   "group1_name": "control",
+   "group2_name": "treatment",
+   "alpha": 0.05,
+   "input_scale": "linear",
+   "declared_independent": true
+  },
+  "answer": {
+   "summary": {
+    "n_genes": 5,
+    "n_samples": 12,
+    "n_group1": 6,
+    "n_group2": 6,
+    "n_samples_not_compared": 0,
+    "group1_name": "control",
+    "group2_name": "treatment",
+    "test": "welch_t",
+    "n_tested": 4,
+    "n_not_computed": 1,
+    "n_significant": 3,
+    "fdr_method": "benjamini_hochberg",
+    "alpha": 0.05,
+    "log2fc_threshold": null,
+    "input_scale": "linear"
+   },
+   "gene_results": [
+    {
+     "gene_name": "UP",
+     "test_used": "welch_t",
+     "statistic": -17.39548,
+     "raw_p_value": 1.8910380570036722e-06,
+     "adjusted_p_value": 7.564152228014689e-06,
+     "log2_fold_change": 2.0473,
+     "mean_group1": 100.0,
+     "mean_group2": 413.3333,
+     "n_group1": 6,
+     "n_group2": 6,
+     "test_failed": false,
+     "test_failure_reason": "",
+     "significant": true
+    },
+    {
+     "gene_name": "DOWN",
+     "test_used": "welch_t",
+     "statistic": 15.299236,
+     "raw_p_value": 1.9258485287895654e-05,
+     "adjusted_p_value": 2.5677980383860874e-05,
+     "log2_fold_change": -3.1414,
+     "mean_group1": 1000.0,
+     "mean_group2": 113.3333,
+     "n_group1": 6,
+     "n_group2": 6,
+     "test_failed": false,
+     "test_failure_reason": "",
+     "significant": true
+    },
+    {
+     "gene_name": "SAME",
+     "test_used": "welch_t",
+     "statistic": -0.178206,
+     "raw_p_value": 0.8624314563836182,
+     "adjusted_p_value": 0.8624314563836182,
+     "log2_fold_change": 0.0135,
+     "mean_group1": 53.3333,
+     "mean_group2": 53.8333,
+     "n_group1": 6,
+     "n_group2": 6,
+     "test_failed": false,
+     "test_failure_reason": "",
+     "significant": false
+    },
+    {
+     "gene_name": "SILENT",
+     "test_used": "welch_t",
+     "statistic": -18.430245,
+     "raw_p_value": 8.65059888781161e-06,
+     "adjusted_p_value": 1.730119777562322e-05,
+     "log2_fold_change": null,
+     "mean_group1": 0.0,
+     "mean_group2": 41.6667,
+     "n_group1": 6,
+     "n_group2": 6,
+     "test_failed": false,
+     "test_failure_reason": "",
+     "significant": true
+    },
+    {
+     "gene_name": "FLAT",
+     "test_used": "welch_t",
+     "statistic": null,
+     "raw_p_value": null,
+     "adjusted_p_value": null,
+     "log2_fold_change": 0.0,
+     "mean_group1": 7.0,
+     "mean_group2": 7.0,
+     "n_group1": 6,
+     "n_group2": 6,
+     "test_failed": true,
+     "test_failure_reason": "every group is constant; there is no within-group variation to test",
+     "significant": null
+    }
+   ],
+   "volcano_data": [
+    {
+     "gene": "UP",
+     "log2fc": 2.0473,
+     "neg_log10_padj": 5.1212,
+     "significant": true
+    },
+    {
+     "gene": "DOWN",
+     "log2fc": -3.1414,
+     "neg_log10_padj": 4.5904,
+     "significant": true
+    },
+    {
+     "gene": "SAME",
+     "log2fc": 0.0135,
+     "neg_log10_padj": 0.0643,
+     "significant": false
+    }
+   ],
+   "guardian_summary": {
+    "n_features": 5,
+    "n_group1": 6,
+    "n_group2": 6,
+    "normality": {
+     "critical": 0,
+     "not_evaluable": 2,
+     "warning": 0,
+     "minor": 0,
+     "none": 3
+    },
+    "expected_critical_by_chance": 0.0,
+    "independence": "satisfied",
+    "independence_basis": "declared",
+    "outcome_type": null,
+    "design": {},
+    "procedure_for_all_features": "welch_t",
+    "request_instead": null,
+    "reason": "Welch's t-test for every feature. No feature is switched to another test.",
+    "ruleset": "c1664164423d"
+   },
+   "outcome_type_note": "The outcome type was not declared; it is treated as continuous. All values are non-negative whole numbers; if they are counts, declare it.",
+   "how_to_declare": null
+  }
+ },
+ "shared_subjects": {
+  "choices": "the subject of each sample given; two subjects gave more than one sample",
+  "request": {
+   "csv_data": "gene,ctrl_1,ctrl_2,ctrl_3,ctrl_4,ctrl_5,ctrl_6,treat_1,treat_2,treat_3,treat_4,treat_5,treat_6\nUP,80,90,100,110,120,100,410,360,390,440,480,400\nDOWN,800,900,1000,1100,1200,1000,105,118,96,130,122,109\nSAME,50,61,47,55,58,49,52,57,49,60,51,54\nSILENT,0,0,0,0,0,0,35,42,38,51,44,40\nFLAT,7,7,7,7,7,7,7,7,7,7,7,7",
+   "sample_groups": [
+    "control",
+    "control",
+    "control",
+    "control",
+    "control",
+    "control",
+    "treatment",
+    "treatment",
+    "treatment",
+    "treatment",
+    "treatment",
+    "treatment"
+   ],
+   "group1_name": "control",
+   "group2_name": "treatment",
+   "alpha": 0.05,
+   "input_scale": "linear",
+   "unit_ids": [
+    "P1",
+    "P1",
+    "P2",
+    "P3",
+    "P4",
+    "P5",
+    "P1",
+    "P6",
+    "P7",
+    "P7",
+    "P8",
+    "P9"
+   ]
+  },
+  "answer": {
+   "summary": {
+    "n_genes": 5,
+    "n_samples": 12,
+    "n_group1": 6,
+    "n_group2": 6,
+    "n_samples_not_compared": 0,
+    "group1_name": "control",
+    "group2_name": "treatment",
+    "test": null,
+    "n_tested": null,
+    "n_not_computed": null,
+    "n_significant": null,
+    "fdr_method": "benjamini_hochberg",
+    "alpha": 0.05,
+    "log2fc_threshold": null,
+    "input_scale": "linear"
+   },
+   "gene_results": null,
+   "volcano_data": null,
+   "guardian_summary": {
+    "n_features": 5,
+    "n_group1": 6,
+    "n_group2": 6,
+    "normality": {
+     "critical": 0,
+     "not_evaluable": 2,
+     "warning": 0,
+     "minor": 0,
+     "none": 3
+    },
+    "expected_critical_by_chance": 0.0,
+    "independence": "violated",
+    "independence_basis": null,
+    "outcome_type": null,
+    "design": {
+     "n_observations": 12,
+     "n_units": 9,
+     "n_units_with_several_observations": 2,
+     "max_observations_per_unit": 3,
+     "n_units_repeated_within_a_group": 2,
+     "n_units_in_several_groups": 1,
+     "complete_blocks": false,
+     "aggregation_possible": false
+    },
+    "procedure_for_all_features": null,
+    "request_instead": null,
+    "reason": "12 observations come from 9 units; 2 units contribute more than one (maximum 3); 1 appear in more than one group. Observations are not independent. Use a model with the unit as a random or blocking factor; some units appear in more than one group, so per-unit averaging does not remove the dependence.",
+    "ruleset": "c1664164423d"
+   },
+   "outcome_type_note": "The outcome type was not declared; it is treated as continuous. All values are non-negative whole numbers; if they are counts, declare it.",
+   "how_to_declare": null
+  }
+ },
+ "counts": {
+  "choices": "every sample from a different subject, and the values declared as counts",
+  "request": {
+   "csv_data": "gene,ctrl_1,ctrl_2,ctrl_3,ctrl_4,ctrl_5,ctrl_6,treat_1,treat_2,treat_3,treat_4,treat_5,treat_6\nUP,80,90,100,110,120,100,410,360,390,440,480,400\nDOWN,800,900,1000,1100,1200,1000,105,118,96,130,122,109\nSAME,50,61,47,55,58,49,52,57,49,60,51,54\nSILENT,0,0,0,0,0,0,35,42,38,51,44,40\nFLAT,7,7,7,7,7,7,7,7,7,7,7,7",
+   "sample_groups": [
+    "control",
+    "control",
+    "control",
+    "control",
+    "control",
+    "control",
+    "treatment",
+    "treatment",
+    "treatment",
+    "treatment",
+    "treatment",
+    "treatment"
+   ],
+   "group1_name": "control",
+   "group2_name": "treatment",
+   "alpha": 0.05,
+   "input_scale": "linear",
+   "declared_independent": true,
+   "outcome_type": "count"
+  },
+  "answer": {
+   "summary": {
+    "n_genes": 5,
+    "n_samples": 12,
+    "n_group1": 6,
+    "n_group2": 6,
+    "n_samples_not_compared": 0,
+    "group1_name": "control",
+    "group2_name": "treatment",
+    "test": null,
+    "n_tested": null,
+    "n_not_computed": null,
+    "n_significant": null,
+    "fdr_method": "benjamini_hochberg",
+    "alpha": 0.05,
+    "log2fc_threshold": null,
+    "input_scale": "linear"
+   },
+   "gene_results": null,
+   "volcano_data": null,
+   "guardian_summary": {
+    "n_features": 5,
+    "n_group1": 6,
+    "n_group2": 6,
+    "normality": {
+     "critical": 0,
+     "not_evaluable": 2,
+     "warning": 0,
+     "minor": 0,
+     "none": 3
+    },
+    "expected_critical_by_chance": 0.0,
+    "independence": "satisfied",
+    "independence_basis": "declared",
+    "outcome_type": "count",
+    "design": {},
+    "procedure_for_all_features": null,
+    "request_instead": null,
+    "reason": "The outcome was declared as count; a test of means does not apply. Use a count model (for sequencing counts a negative binomial model such as edgeR or DESeq2; otherwise Poisson or negative binomial regression).",
+    "ruleset": "c1664164423d"
+   },
+   "outcome_type_note": null,
+   "how_to_declare": null
+  }
+ },
+ "not_declared": {
+  "choices": "nothing said about the samples (the page does not send this request; the API can)",
+  "request": {
+   "csv_data": "gene,ctrl_1,ctrl_2,ctrl_3,ctrl_4,ctrl_5,ctrl_6,treat_1,treat_2,treat_3,treat_4,treat_5,treat_6\nUP,80,90,100,110,120,100,410,360,390,440,480,400\nDOWN,800,900,1000,1100,1200,1000,105,118,96,130,122,109\nSAME,50,61,47,55,58,49,52,57,49,60,51,54\nSILENT,0,0,0,0,0,0,35,42,38,51,44,40\nFLAT,7,7,7,7,7,7,7,7,7,7,7,7",
+   "sample_groups": [
+    "control",
+    "control",
+    "control",
+    "control",
+    "control",
+    "control",
+    "treatment",
+    "treatment",
+    "treatment",
+    "treatment",
+    "treatment",
+    "treatment"
+   ],
+   "group1_name": "control",
+   "group2_name": "treatment",
+   "alpha": 0.05,
+   "input_scale": "linear"
+  },
+  "answer": {
+   "summary": {
+    "n_genes": 5,
+    "n_samples": 12,
+    "n_group1": 6,
+    "n_group2": 6,
+    "n_samples_not_compared": 0,
+    "group1_name": "control",
+    "group2_name": "treatment",
+    "test": null,
+    "n_tested": null,
+    "n_not_computed": null,
+    "n_significant": null,
+    "fdr_method": "benjamini_hochberg",
+    "alpha": 0.05,
+    "log2fc_threshold": null,
+    "input_scale": "linear"
+   },
+   "gene_results": null,
+   "volcano_data": null,
+   "guardian_summary": {
+    "n_features": 5,
+    "n_group1": 6,
+    "n_group2": 6,
+    "normality": {
+     "critical": 0,
+     "not_evaluable": 2,
+     "warning": 0,
+     "minor": 0,
+     "none": 3
+    },
+    "expected_critical_by_chance": 0.0,
+    "independence": "not_evaluable",
+    "independence_basis": null,
+    "outcome_type": null,
+    "design": {},
+    "procedure_for_all_features": null,
+    "request_instead": null,
+    "reason": "Independence was not assessed: no subject or sample identifier was supplied and the rows were not declared independent.",
+    "ruleset": "c1664164423d"
+   },
+   "outcome_type_note": "The outcome type was not declared; it is treated as continuous. All values are non-negative whole numbers; if they are counts, declare it.",
+   "how_to_declare": "Send \"unit_ids\": one identifier for every sample, in the order of the columns, naming the patient, animal or culture the sample comes from. If every sample comes from a different one, send \"declared_independent\": true instead."
+  }
+ }
+}

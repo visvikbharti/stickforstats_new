@@ -44,6 +44,7 @@ class FoldChangeOnALogScaleIsADifference(TestCase):
             group_labels=_two_group_labels(),
             group1_name="control",
             group2_name="treatment",
+            declared_independent=True,
         )
 
         gene = result.gene_results[0]
@@ -66,6 +67,7 @@ class FoldChangeOnALogScaleIsADifference(TestCase):
             group_labels=_two_group_labels(),
             group1_name="control",
             group2_name="treatment",
+            declared_independent=True,
         )
         self.assertAlmostEqual(result.gene_results[0].log2_fold_change, 3.0, places=10)
 
@@ -74,7 +76,9 @@ class FoldChangeOnALogScaleIsADifference(TestCase):
         # gene) and the difference is perfectly well defined. The linear-scale guard that
         # returns None for a zero mean must not fire here, or every unexpressed-in-one-arm
         # gene silently loses its fold change and drops off the volcano plot.
-        matrix = np.array([[0.0] * 6 + [4.0] * 6])
+        # The second group varies: a gene that is constant in both groups has no test, and so
+        # no point on the plot, whatever its fold change.
+        matrix = np.array([[0.0] * 6 + [3.5, 4.0, 4.5, 4.0, 3.8, 4.2]])
         service = DifferentialExpressionService(input_scale="log2")
 
         result = service.analyze(
@@ -83,6 +87,7 @@ class FoldChangeOnALogScaleIsADifference(TestCase):
             group_labels=_two_group_labels(),
             group1_name="control",
             group2_name="treatment",
+            declared_independent=True,
         )
         gene = result.gene_results[0]
         self.assertIsNotNone(gene.log2_fold_change)
@@ -102,6 +107,7 @@ class FoldChangeOnALogScaleIsADifference(TestCase):
             group_labels=_two_group_labels(),
             group1_name="control",
             group2_name="treatment",
+            declared_independent=True,
         )
         by_name = {g.gene_name: g for g in result.gene_results}
         self.assertAlmostEqual(by_name["DOWN"].log2_fold_change, -5.0, places=10)
@@ -122,6 +128,7 @@ class FoldChangeOnALinearScaleIsStillARatio(TestCase):
             group_labels=_two_group_labels(),
             group1_name="control",
             group2_name="treatment",
+            declared_independent=True,
         )
         gene = result.gene_results[0]
         self.assertAlmostEqual(gene.log2_fold_change, 2.0, places=10)
@@ -141,6 +148,7 @@ class FoldChangeOnALinearScaleIsStillARatio(TestCase):
             group_labels=_two_group_labels(),
             group1_name="control",
             group2_name="treatment",
+            declared_independent=True,
         )
         self.assertIsNone(result.gene_results[0].log2_fold_change)
         self.assertNotIn("G1", {p["gene"] for p in result.volcano_data})
@@ -172,6 +180,7 @@ class TheInputScaleCannotBeLeftUnstated(TestCase):
                     group_labels=_two_group_labels(),
                     group1_name="control",
                     group2_name="treatment",
+                    declared_independent=True,
                 )
                 self.assertEqual(result.input_scale, scale)
                 self.assertEqual(result.to_dict()["summary"]["input_scale"], scale)
@@ -186,6 +195,7 @@ class TheInputScaleCannotBeLeftUnstated(TestCase):
             group_labels=_two_group_labels(),
             group1_name="control",
             group2_name="treatment",
+            declared_independent=True,
         )
         linear = DifferentialExpressionService(input_scale="linear").analyze(**kwargs)
         log2 = DifferentialExpressionService(input_scale="log2").analyze(**kwargs)
@@ -199,70 +209,64 @@ class TheInputScaleCannotBeLeftUnstated(TestCase):
         )
 
 
-class MultiGroupMustNotReportAZeroFoldChangeTests(TestCase):
-    """A quantity that does not apply must read as missing, not as zero.
+class ThreeGroupsOfSamplesTests(TestCase):
+    """Two groups are compared. With three or more groups of samples the two have to be named,
+    and the samples of the others take no part.
 
-    ``log2_fold_change``, ``mean_group1`` and ``mean_group2`` describe a
-    TWO-group contrast, and ``analyze()`` assigns them only on that path. Their
-    dataclass defaults were 0.0, so every gene in a three-or-more-group analysis
-    reported:
-
-        log2_fold_change = 0.0, mean_group1 = 0.0, mean_group2 = 0.0
-
-    on data whose group means were about 8 on the log2 scale. "0.0" is not the
-    absence of a value, it is the claim that the means are zero and that there
-    is no change between groups -- both false, and both indistinguishable in the
-    output from a real two-group result that happened to be flat.
+    Until v1.3.0 a matrix with three or more groups got a one-way ANOVA or a Kruskal-Wallis test
+    per gene over all groups, whatever groups the request named; the answer then carried the two
+    names, the sizes of two groups and, at first, a fold change and two group means of 0.0.
     """
 
-    def _three_group_result(self):
+    def setUp(self):
         rng = np.random.default_rng(5)
-        matrix = rng.normal(8, 1, (5, 15))
-        matrix[:2, 10:] += 3.0
-        return DifferentialExpressionService(input_scale="log2").analyze(
-            expression_matrix=matrix,
-            group_labels=["A"] * 5 + ["B"] * 5 + ["C"] * 5,
-            gene_names=[f"g{i}" for i in range(5)],
-        )
+        self.matrix = rng.normal(8, 1, (5, 15))
+        self.matrix[:2, 10:] += 3.0
+        self.labels = ["A"] * 5 + ["B"] * 5 + ["C"] * 5
+        self.names = [f"g{i}" for i in range(5)]
 
-    def test_three_groups_report_no_fold_change_rather_than_zero(self):
-        result = self._three_group_result()
-        self.assertTrue(result.gene_results, "premise: genes were analysed")
-        for gene in result.gene_results:
+    def test_without_the_two_names_the_request_is_refused_and_the_groups_are_listed(self):
+        with self.assertRaises(ValueError) as refused:
+            DifferentialExpressionService(input_scale="log2").analyze(
+                expression_matrix=self.matrix, group_labels=self.labels, gene_names=self.names, declared_independent=True)
+        self.assertEqual(str(refused.exception),
+                         "The samples carry 3 groups ('A', 'B', 'C'). Two groups are compared: name them as "
+                         "group1_name and group2_name.")
+        with self.assertRaises(ValueError):       # one name is not enough either
+            DifferentialExpressionService(input_scale="log2").analyze(
+                expression_matrix=self.matrix, group_labels=self.labels, gene_names=self.names, group1_name="A",
+                declared_independent=True)
+
+    def test_the_two_named_groups_are_compared_and_the_third_takes_no_part(self):
+        service = DifferentialExpressionService(input_scale="log2")
+        result = service.analyze(expression_matrix=self.matrix, group_labels=self.labels, gene_names=self.names,
+                                 group1_name="A", group2_name="C", declared_independent=True)
+        self.assertEqual((result.n_samples, result.n_group1, result.n_group2, result.n_samples_not_compared), (15, 5, 5, 5))
+        self.assertEqual((result.group1_name, result.group2_name), ("A", "C"))
+        # the same numbers as a request that holds the samples of A and C only
+        only = np.concatenate([self.matrix[:, :5], self.matrix[:, 10:]], axis=1)
+        alone = service.analyze(expression_matrix=only, group_labels=["A"] * 5 + ["C"] * 5, gene_names=self.names,
+                                declared_independent=True)
+        self.assertEqual([g.to_dict() for g in result.gene_results], [g.to_dict() for g in alone.gene_results])
+        for i, gene in enumerate(result.gene_results):
             with self.subTest(gene=gene.gene_name):
-                self.assertIsNone(
-                    gene.log2_fold_change,
-                    f"{gene.gene_name} reported a fold change of "
-                    f"{gene.log2_fold_change} for a {gene.test_used} across "
-                    f"three groups, where no single contrast exists",
-                )
-                self.assertIsNone(gene.mean_group1)
-                self.assertIsNone(gene.mean_group2)
+                self.assertEqual(gene.test_used, "welch_t")
+                self.assertAlmostEqual(gene.log2_fold_change, self.matrix[i, 10:].mean() - self.matrix[i, :5].mean(), places=10)
+        # changing the samples of the third group changes nothing
+        other = self.matrix.copy()
+        other[:, 5:10] = 1000.0
+        changed = service.analyze(expression_matrix=other, group_labels=self.labels, gene_names=self.names,
+                                  group1_name="A", group2_name="C", declared_independent=True)
+        self.assertEqual([g.to_dict() for g in changed.gene_results], [g.to_dict() for g in result.gene_results])
 
-    def test_the_serialised_form_is_null_too(self):
-        for gene in self._three_group_result().gene_results:
-            d = gene.to_dict()
-            with self.subTest(gene=gene.gene_name):
-                self.assertIsNone(d["log2_fold_change"])
-                self.assertIsNone(d["mean_group1"])
-                self.assertIsNone(d["mean_group2"])
-
-    def test_three_groups_still_use_a_multi_group_test(self):
-        """Premise check: these genes must genuinely be on the multi-group path,
-        or the test above proves nothing."""
-        for gene in self._three_group_result().gene_results:
-            self.assertIn(gene.test_used, ("anova", "kruskal_wallis"))
-
-    def test_two_groups_still_report_real_means_and_a_real_fold_change(self):
-        """Guard against 'fixing' the above by nulling the two-group path too."""
-        rng = np.random.default_rng(5)
-        matrix = rng.normal(8, 1, (5, 15))
-        matrix[:2, 10:] += 3.0
+    def test_two_groups_need_no_names_and_report_real_means_and_a_real_fold_change(self):
         result = DifferentialExpressionService(input_scale="log2").analyze(
-            expression_matrix=matrix[:, :10],
+            expression_matrix=self.matrix[:, :10],
             group_labels=["A"] * 5 + ["B"] * 5,
-            gene_names=[f"g{i}" for i in range(5)],
+            gene_names=self.names,
+            declared_independent=True,
         )
+        self.assertEqual((result.group1_name, result.group2_name), ("A", "B"))
         for gene in result.gene_results:
             with self.subTest(gene=gene.gene_name):
                 self.assertIsNotNone(gene.log2_fold_change)

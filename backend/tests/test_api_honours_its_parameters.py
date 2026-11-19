@@ -260,6 +260,7 @@ class GenomicsUsesOneDefinitionOfSignificance(TestCase):
             group_labels=labels,
             group1_name="control",
             group2_name="treatment",
+            declared_independent=True,
         )
 
         # `GeneResult.to_dict()` hard-coded `adj_p < 0.05` while the summary and the volcano
@@ -296,6 +297,7 @@ class GenomicsUsesOneDefinitionOfSignificance(TestCase):
             group_labels=labels,
             group1_name="control",
             group2_name="treatment",
+            declared_independent=True,
         )
         by_name = {g.gene_name: g.to_dict() for g in result.gene_results}
 
