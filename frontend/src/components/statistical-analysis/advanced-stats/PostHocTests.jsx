@@ -11,7 +11,7 @@
  * - Fisher LSD (Least Significant Difference)
  */
 
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo } from 'react';
 import { tTestPValue, tCriticalValue, fCriticalValue, tukeyPValue, scheffePValue } from '../../../utils/statisticalDistributions';
 import {
   Box,
@@ -31,7 +31,6 @@ import {
   TableHead,
   TableRow,
   Divider,
-  CircularProgress,
   useTheme
 } from '@mui/material';
 import {
@@ -48,27 +47,19 @@ import {
 import CalculateIcon from '@mui/icons-material/Calculate';
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
 import CancelOutlinedIcon from '@mui/icons-material/CancelOutlined';
-import guardianService from '../../../services/GuardianService';
-import GuardianWarning from '../../Guardian/GuardianWarning';
-import { useSettings } from '../../../context/SettingsContext';
+import NotAssessedByGuardian from '../../Guardian/NotAssessedByGuardian';
 import { formatPValue, capPValue } from '../../../utils/formatStats';
 
 /**
  * Main Post-hoc Tests Component
  */
 const PostHocTests = ({ data }) => {
-  const { expertMode } = useSettings();
   const theme = useTheme();
   const isDarkMode = theme.palette.mode === 'dark';
   const [groupVariable, setGroupVariable] = useState('');
   const [dependentVar, setDependentVar] = useState('');
   const [testMethod, setTestMethod] = useState('tukey');
   const [alpha, setAlpha] = useState(0.05);
-
-  // Guardian Integration - Statistical Assumption Validation
-  const [guardianReport, setGuardianReport] = useState(null);
-  const [isCheckingAssumptions, setIsCheckingAssumptions] = useState(false);
-  const [isTestBlocked, setIsTestBlocked] = useState(false);
 
   /**
    * Detect column types
@@ -137,54 +128,6 @@ const PostHocTests = ({ data }) => {
       totalN: data.length
     };
   }, [data, groupVariable, dependentVar]);
-
-  /**
-   * Guardian Validation - Check ANOVA assumptions for post-hoc tests
-   * Post-hoc tests inherit ANOVA assumptions: normality, variance homogeneity, independence
-   */
-  useEffect(() => {
-    const validateAssumptions = async () => {
-      // Only validate if we have both variables selected and grouped data
-      if (!groupVariable || !dependentVar || !groupedData) {
-        setGuardianReport(null);
-        setIsTestBlocked(false);
-        return;
-      }
-
-      // Need at least 3 groups for post-hoc tests
-      if (groupedData.groups.length < 3) {
-        setGuardianReport(null);
-        setIsTestBlocked(false);
-        return;
-      }
-
-      setIsCheckingAssumptions(true);
-
-      try {
-        // Format data for Guardian: array of arrays (one per group)
-        const formattedData = groupedData.groups.map(group =>
-          groupedData.stats[group].values
-        );
-
-        // Call Guardian API with ANOVA test type (post-hoc inherits ANOVA assumptions)
-        const result = await guardianService.checkAssumptions(formattedData, 'anova', alpha);
-
-        setGuardianReport(result);
-
-        // Block test if critical violations detected; Expert Mode bypasses blocking
-        setIsTestBlocked(!expertMode && !result.can_proceed);
-      } catch (error) {
-        console.error('Guardian assumption check failed:', error);
-        // Fail open - don't block on Guardian errors
-        setGuardianReport(null);
-        setIsTestBlocked(false);
-      } finally {
-        setIsCheckingAssumptions(false);
-      }
-    };
-
-    validateAssumptions();
-  }, [groupVariable, dependentVar, groupedData, alpha, expertMode]);
 
   /**
    * Calculate pooled error term (MSE from ANOVA)
@@ -463,33 +406,11 @@ const PostHocTests = ({ data }) => {
         </Alert>
       </Paper>
 
-      {/* Guardian Assumption Validation */}
-      {isCheckingAssumptions && (
-        <Paper elevation={2} sx={{ p: 3, mb: 3, textAlign: 'center' }}>
-          <CircularProgress size={30} sx={{ mb: 2 }} />
-          <Typography variant="body2" color="text.secondary">
-            Validating statistical assumptions...
-          </Typography>
-        </Paper>
-      )}
+      {/* Pairwise comparisons after an ANOVA are not one of Guardian's procedures: the tab says so, and asks Guardian nothing. */}
+      <NotAssessedByGuardian analysis="A set of post-hoc comparisons" />
 
-      {guardianReport && (
-        <Box sx={{ mb: 3 }}>
-          <GuardianWarning
-            guardianReport={guardianReport}
-            onProceed={() => {
-              setIsTestBlocked(false);
-            }}
-            onSelectAlternative={(alt) => {
-              alert(`Alternative Test Selected: ${alt.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase())}\n\nPlease navigate to the appropriate test module to use this alternative.`);
-            }}
-            onViewEvidence={() => {}}
-          />
-        </Box>
-      )}
-
-      {/* Results - Only show if test is not blocked */}
-      {pairwiseComparisons && groupedData && !isTestBlocked && (
+      {/* Results */}
+      {pairwiseComparisons && groupedData && (
         <>
           {/* Summary Statistics */}
           <Paper elevation={2} sx={{ p: 3, mb: 3 }}>
@@ -631,20 +552,6 @@ const PostHocTests = ({ data }) => {
         </Alert>
       )}
 
-      {/* Guardian Blocking Message */}
-      {isTestBlocked && groupVariable && dependentVar && groupedData && (
-        <Paper elevation={2} sx={{ p: 3, bgcolor: isDarkMode ? theme.palette.warning.dark + '20' : theme.palette.warning.light + '30', border: `2px solid ${theme.palette.warning.main}` }}>
-          <Alert severity="error">
-            <Typography variant="body1" gutterBottom>
-              <strong>Post-hoc Test Blocked Due to Assumption Violations</strong>
-            </Typography>
-            <Typography variant="body2">
-              The Guardian system has detected critical violations of statistical assumptions required for post-hoc tests.
-              Please review the violations above and consider the recommended alternatives.
-            </Typography>
-          </Alert>
-        </Paper>
-      )}
     </Box>
   );
 };

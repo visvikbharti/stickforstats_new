@@ -306,11 +306,21 @@ class TheInterfaceTest(SimpleTestCase):
     def test_no_page_asks_the_check_about_a_name_outside_the_registry(self):
         outside = set(names())
         sent, unread, calls = self._names_sent_to_the_check()
-        self.assertGreaterEqual(calls, 20)       # the scan found the calls it is about
-        self.assertGreaterEqual(len(sent), 20)
+        # The scan found the calls it is about. A call that is added or taken away changes the number,
+        # and somebody looks at it.
+        self.assertEqual(calls, 18)
+        self.assertEqual(sorted({name for _, name in sent}),
+                         ["anova", "chi_square", "mann_whitney", "one_sample_t", "one_sample_t_test", "one_way_anova", "paired_t",
+                          "paired_t_test", "pearson", "regression", "repeated_measures", "t_test", "variance_test"])
         for where, name in sent:
             normalised = name.strip().lower().replace(" ", "_").replace("-", "_")
             self.assertNotIn(normalised, outside, f"{where} asks the check about {name!r}")
+        # Every name a page sends is the name of a procedure, but one: an interval calculator sends
+        # "variance_test", which the check does not recognise and refuses, so no panel appears for it.
+        procedures_by_name = set(GuardianCore().known_test_types())
+        self.assertEqual({name for _, name in sent} - procedures_by_name, {"variance_test"})
+        with self.assertRaises(UnknownTestTypeError):
+            GuardianCore()._canonical_test_type("variance_test")
         # One call takes its name from a helper in another file. A new call that this scan cannot read
         # fails here until somebody has looked at it.
         self.assertEqual(unread, [("modules/TTestCompleteModule.jsx", "request.testType")])
@@ -320,11 +330,30 @@ class TheInterfaceTest(SimpleTestCase):
         self.assertEqual(named, {"paired_t", "student_t", "welch_t"})
         self.assertEqual(named & outside, set())
 
-    def test_the_manova_tab_shows_the_marker_and_has_no_guardian_panel(self):
-        source = (self.SOURCES / "components/statistical-analysis/advanced-stats/MANOVA.jsx").read_text(encoding="utf-8")
-        self.assertIn('<NotAssessedByGuardian analysis="A MANOVA" />', source)
-        for gone in ("GuardianService", "GuardianWarning", "checkAssumptions", "can_proceed", "isTestBlocked", "Expert Mode"):
-            self.assertNotIn(gone, source)
+    def test_the_tabs_of_analyses_that_are_no_procedure_show_the_marker_and_have_no_guardian_panel(self):
+        # Three tabs of the analysis hub. Each asked the check (two of them under the name of another test), showed
+        # the answer as a Guardian panel and hid its own result after a critical finding.
+        tabs = {"MANOVA.jsx": "A MANOVA", "TwoWayANOVA.jsx": "A two-way ANOVA", "PostHocTests.jsx": "A set of post-hoc comparisons"}
+        for name, analysis in tabs.items():
+            source = (self.SOURCES / "components/statistical-analysis/advanced-stats" / name).read_text(encoding="utf-8")
+            self.assertEqual(source.count(f'<NotAssessedByGuardian analysis="{analysis}" />'), 1, name)
+            for gone in ("GuardianService", "guardianService", "GuardianWarning", "checkAssumptions", "can_proceed", "isTestBlocked",
+                         "Expert Mode", "expertMode"):
+                self.assertNotIn(gone, source, name)
+
+    def test_the_two_way_design_of_the_anova_module_shows_the_marker_and_asks_nothing(self):
+        source = (self.SOURCES / "modules/ANOVACompleteModule.jsx").read_text(encoding="utf-8")
+        self.assertIn("""      {anovaResults?.design === 'two_way' && (
+        <Grid item xs={12}>
+          <NotAssessedByGuardian analysis="A two-way ANOVA" sx={{ mb: 0 }} />
+        </Grid>
+      )}""", source)
+        # one call of the check is left: the one-way and the repeated-measures design
+        calls = re.findall(r"\.checkAssumptions\(([^)]*)\)", source)
+        self.assertEqual(calls, ["data, 'anova', 0.05, { design: spec.guardianDesign }"])
+        two_way = source[source.index("const handleTwoWaySubmit"):source.index("const TheoryTab")]
+        self.assertNotIn("guardianService", two_way)
+        self.assertNotIn("setGuardianReport(report", two_way)
 
     def test_the_pages_of_the_mixed_models_and_of_causal_inference_show_the_statement_of_the_server(self):
         # Each result block had a Guardian panel and a Guardian badge that the answers of these routes

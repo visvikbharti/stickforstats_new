@@ -41,6 +41,7 @@ import { getApiUrl, endpoints } from '../config/apiConfig';
 import guardianService from '../services/GuardianService';
 import GuardianFallbackCard from '../components/Guardian/GuardianFallbackCard';
 import { GuardianReportDisplay } from '../components/Guardian';
+import NotAssessedByGuardian from '../components/Guardian/NotAssessedByGuardian';
 import {
   adaptAnovaResponse,
   adaptTwoWayResponse,
@@ -392,10 +393,9 @@ const ANOVACompleteModule = () => {
     setAnovaData(cells);
     setFactorNames(names);
 
-    guardianService
-      .checkAssumptions(cells, 'anova', 0.05, { design: 'independent' })
-      .then(setGuardianReport)
-      .catch(() => setGuardianReport(null));
+    // No Guardian check: a two-way ANOVA is not one of Guardian's procedures. The cells of the
+    // design used to be sent as the groups of a one-way ANOVA, and the answer shown above a result
+    // it was not about.
 
     try {
       setLoading(true);
@@ -658,6 +658,12 @@ MS = Mean Square`}
             actionLabel="Run Kruskal-Wallis instead"
             onRun={runNonParametricFallback}
           />
+        </Grid>
+      )}
+
+      {anovaResults?.design === 'two_way' && (
+        <Grid item xs={12}>
+          <NotAssessedByGuardian analysis="A two-way ANOVA" sx={{ mb: 0 }} />
         </Grid>
       )}
 
