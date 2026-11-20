@@ -39,10 +39,14 @@ class TheLessonTakesTheTypedPValueTest(SimpleTestCase):
         self.assertIn("              helperText={pValue === null ? P_VALUE_REFUSED : ' '}\n", lesson)
 
     def test_what_a_p_value_is(self):
-        reader = (LESSONS / "observedPValue.js").read_text(encoding="utf-8")
-        self.assertIn("export const P_VALUE_REFUSED = 'A p-value is above 0 and at most 1.';", reader)
-        self.assertIn("  return p > 0 && p <= 1 ? p : null;", reader)
+        lesson = (LESSONS / "observedPValue.js").read_text(encoding="utf-8")
+        self.assertIn("export const P_VALUE_REFUSED = A_P_VALUE_IS;", lesson)
+        self.assertIn("export const readPValue = typedPValue;", lesson)
+        reader = (ROOT / "frontend" / "src" / "utils" / "typedNumber.js").read_text(encoding="utf-8")
+        self.assertIn("export const A_P_VALUE_IS = 'A p-value is above 0 and at most 1.';", reader)
+        self.assertIn("  return p !== null && p > 0 && p <= 1 ? p : null;", reader)
         self.assertIn(r"const A_NUMBER = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;", reader)
+        self.assertIn("  return Number.isFinite(value) ? value : null;", reader)
         self.assertNotIn("parseFloat", reader)
 
     def test_the_powers_that_the_lesson_and_its_test_show(self):

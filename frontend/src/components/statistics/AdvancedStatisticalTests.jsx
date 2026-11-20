@@ -53,6 +53,7 @@ import ScienceIcon from '@mui/icons-material/Science';
 import GuardianService from '../../services/GuardianService';
 import GuardianWarning from '../Guardian/GuardianWarning';
 import { formatPValue } from '../../utils/formatStats';
+import { A_P_VALUE_IS, typedPValue } from '../../utils/typedNumber';
 
 const AdvancedStatisticalTests = () => {
   const [activeTab, setActiveTab] = useState(0);
@@ -69,15 +70,17 @@ const AdvancedStatisticalTests = () => {
   const [isTestBlocked, setIsTestBlocked] = useState(false);
   
   // Multiple testing state
+  // Each field of a p-value holds what was typed. An empty field is no p-value: it is not corrected as a 0.
   const [multipleTests, setMultipleTests] = useState([
-    { name: 'Test 1', pValue: 0.012 },
-    { name: 'Test 2', pValue: 0.045 },
-    { name: 'Test 3', pValue: 0.089 },
-    { name: 'Test 4', pValue: 0.003 },
-    { name: 'Test 5', pValue: 0.023 }
+    { name: 'Test 1', pValue: '0.012' },
+    { name: 'Test 2', pValue: '0.045' },
+    { name: 'Test 3', pValue: '0.089' },
+    { name: 'Test 4', pValue: '0.003' },
+    { name: 'Test 5', pValue: '0.023' }
   ]);
   const [correctionMethod, setCorrectionMethod] = useState('bonferroni');
   const [adjustedResults, setAdjustedResults] = useState(null);
+  const [correctionRefused, setCorrectionRefused] = useState(null);
 
   // Power analysis state
   const [powerCurve, setPowerCurve] = useState([]);
@@ -350,7 +353,17 @@ const AdvancedStatisticalTests = () => {
 
   // Apply multiple testing corrections
   const applyMultipleTestingCorrection = () => {
-    const pValues = multipleTests.map(t => t.pValue);
+    // The fields are read here. A field that holds no p-value stops the correction: the page names it.
+    const read = multipleTests.map(t => typedPValue(t.pValue));
+    const without = multipleTests.filter((_, i) => read[i] === null).map(t => `"${t.name}"`);
+    if (without.length > 0) {
+      const named = without.length === 1 ? without[0] : `${without.slice(0, -1).join(', ')} and ${without[without.length - 1]}`;
+      setCorrectionRefused(`${named} ${without.length === 1 ? 'holds' : 'hold'} no p-value. ${A_P_VALUE_IS} No correction was applied.`);
+      setAdjustedResults(null);
+      return;
+    }
+    setCorrectionRefused(null);
+    const pValues = read;
     let results;
     
     switch (correctionMethod) {
@@ -367,7 +380,8 @@ const AdvancedStatisticalTests = () => {
         results = { adjustedPValues: pValues, rejected: pValues.map(p => p < alpha) };
     }
     
-    setAdjustedResults(results);
+    // The table of results shows the tests that were corrected, not the fields as they stand later.
+    setAdjustedResults({ ...results, tests: multipleTests.map((t, i) => ({ name: t.name, pValue: read[i] })) });
   };
 
   /**
@@ -736,13 +750,12 @@ const AdvancedStatisticalTests = () => {
                       value={test.pValue}
                       onChange={(e) => {
                         const newTests = [...multipleTests];
-                        newTests[index].pValue = parseFloat(e.target.value) || 0;
+                        newTests[index] = { ...test, pValue: e.target.value };
                         setMultipleTests(newTests);
                       }}
-                      type="number"
                       size="small"
                       sx={{ mr: 1 }}
-                      inputProps={{ min: 0, max: 1, step: 0.001 }}
+                      inputProps={{ inputMode: 'decimal' }}
                     />
                     <Button
                       size="small"
@@ -761,7 +774,7 @@ const AdvancedStatisticalTests = () => {
                   onClick={() => {
                     setMultipleTests([...multipleTests, { 
                       name: `Test ${multipleTests.length + 1}`, 
-                      pValue: 0.05 
+                      pValue: '0.05'
                     }]);
                   }}
                   sx={{ mb: 2 }}
@@ -786,6 +799,12 @@ const AdvancedStatisticalTests = () => {
                 >
                   Apply Correction
                 </Button>
+
+                {correctionRefused && (
+                  <Alert severity="error" sx={{ mt: 2 }} data-testid="correction-refused">
+                    {correctionRefused}
+                  </Alert>
+                )}
               </CardContent>
             </Card>
           </Grid>
@@ -809,7 +828,7 @@ const AdvancedStatisticalTests = () => {
                         </TableRow>
                       </TableHead>
                       <TableBody>
-                        {multipleTests.map((test, index) => (
+                        {adjustedResults.tests.map((test, index) => (
                           <TableRow key={index}>
                             <TableCell>{test.name}</TableCell>
                             <TableCell>{formatPValue(test.pValue)}</TableCell>
@@ -829,7 +848,7 @@ const AdvancedStatisticalTests = () => {
 
                   <Alert severity="info" sx={{ mt: 2 }}>
                     {correctionMethod === 'bonferroni' && (
-                      <span>Bonferroni: Adjusted α = {(alpha / multipleTests.length).toFixed(4)}</span>
+                      <span>Bonferroni: Adjusted α = {(alpha / adjustedResults.tests.length).toFixed(4)}</span>
                     )}
                     {correctionMethod === 'fdr' && (
                       <span>FDR control at {alpha * 100}%</span>

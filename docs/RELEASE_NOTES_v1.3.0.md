@@ -209,6 +209,31 @@ the field was the power for the value that had been put there: 41.7% for a typed
 The field holds what was typed now. A p-value is a number above 0 and at most 1. For anything else
 the lesson shows no power, and says under the field: "A p-value is above 0 and at most 1."
 
+## A field that is emptied is not read as 0
+
+Six fields, or groups of fields, read their text with `parseFloat(...) || 0`: an emptied field
+became 0, the field showed 0, and the page computed from that 0 as if it had been entered. A minus
+sign or a decimal point typed first was lost in the same way.
+
+- **The null value of the one-sample t-test in the hub** (`/statistical-analysis-tools`, Parametric
+  tab). An emptied field put the test against a null value of 0.
+- **The p-values of the Multiple Testing tab of `/statistics`.** An emptied field was corrected as a
+  p-value of 0: its row read "< 2.2e-16" and "Yes" under every method.
+- **The effect size of the power step of the study-design wizard.** An emptied field became an
+  effect size of 0: the step called it "small", and asked the server for a power curve and a sample
+  size for an effect of 0.
+- **The converters of effect sizes in Lesson 5 of `/power-learn`**, which printed the conversion of
+  0, and **the calculators of Lessons 6 and 7 of `/biophysics-learn`**, which printed
+  "Infinity M" for a dissociation constant and "0.00 nM" for an inhibition constant.
+
+Each of these fields holds what was typed now. A field that holds no number gives no number: the
+one-sample test does not run and the tab asks for the null value; the correction is not applied,
+and the page names the tests without a p-value ("A p-value is above 0 and at most 1."); the wizard
+asks for an effect size above 0 and calculates nothing; the lessons print a dash.
+
+The table of the Multiple Testing tab shows the tests that were corrected. It used to show the
+fields as they stood, beside adjusted values that had been computed before a field changed.
+
 ## Routes that are gone
 
 - **Six sets of routes of quality control.** `/api/v1/sqc-analysis/control-charts/`,

@@ -60,6 +60,7 @@ import {
 import { runTTest, runOneWayAnova } from '../utils/hubTestService';
 import { groupName, leftOutSentence, rowsThatTakePart } from '../utils/groupCells';
 import { formatPValue, formatPClause } from '../../../utils/formatStats';
+import { typedNumber } from '../../../utils/typedNumber';
 import guardianService from '../../../services/GuardianService';
 import GuardianWarning from '../../Guardian/GuardianWarning';
 import {
@@ -100,7 +101,10 @@ const ParametricTests = ({ data }) => {
   const [selectedColumn, setSelectedColumn] = useState('');
   const [selectedColumn2, setSelectedColumn2] = useState('');
   const [groupColumn, setGroupColumn] = useState('');
-  const [populationMean, setPopulationMean] = useState(0);
+  // The field of the null value holds what was typed. An empty field is no null value: the
+  // one-sample test does not run against a 0 that nobody entered.
+  const [populationMeanText, setPopulationMeanText] = useState('0');
+  const populationMean = typedNumber(populationMeanText);
   const [alpha, setAlpha] = useState(0.05);
 
   // Guardian Integration State
@@ -203,7 +207,7 @@ const ParametricTests = ({ data }) => {
     const groups = Object.values(groupedData);
 
     const ready =
-      (testType === 'one-sample' && columnData.length >= 2) ||
+      (testType === 'one-sample' && columnData.length >= 2 && populationMean !== null) ||
       (isTwoGroupTest(testType) &&
         groups.length === 2 &&
         groups[0].length >= 2 &&
@@ -226,7 +230,8 @@ const ParametricTests = ({ data }) => {
             testType,
             data1: isTwoGroupTest(testType) ? groups[0] : columnData,
             data2: isTwoGroupTest(testType) ? groups[1] : columnData2,
-            populationMean,
+            // only the one-sample test has a null value; the others are sent the 0 they always were
+            populationMean: testType === 'one-sample' ? populationMean : 0,
           });
 
     setTestLoading(true);
@@ -452,7 +457,7 @@ const ParametricTests = ({ data }) => {
 
       try {
         if (testType === 'one-sample') {
-          if (columnData.length < 2) return;
+          if (columnData.length < 2 || populationMean === null) return;
           dataToCheck = columnData;
           // The one-sample test by its name, with the null value it is tested against.
           backendTestType = 'one_sample_t';
@@ -687,10 +692,13 @@ const ParametricTests = ({ data }) => {
                 <TextField
                   fullWidth
                   label="Population Mean (μ₀)"
-                  type="number"
-                  value={populationMean}
-                  onChange={(e) => setPopulationMean(parseFloat(e.target.value) || 0)}
-                  helperText="Hypothesized population mean to compare against"
+                  value={populationMeanText}
+                  onChange={(e) => setPopulationMeanText(e.target.value)}
+                  error={populationMean === null}
+                  helperText={populationMean === null
+                    ? 'Enter the population mean to compare against, as a number. The test does not run without it.'
+                    : 'Hypothesized population mean to compare against'}
+                  inputProps={{ inputMode: 'decimal' }}
                 />
               </Grid>
             </>

@@ -52,6 +52,7 @@ import {
 } from '@mui/icons-material';
 import { useTheme } from '@mui/material';
 import { alpha } from '@mui/material/styles';
+import TypedNumberField from '../../../common/TypedNumberField';
 
 // Step titles for the lesson
 const steps = [
@@ -1094,27 +1095,25 @@ const Lesson05_EffectSize = ({ onComplete }) => {
 
             {converterTab === 0 && (
               <Box>
-                <TextField
+                <TypedNumberField
                   label="Cohen's d"
-                  type="number"
                   value={inputD}
-                  onChange={(e) => setInputD(parseFloat(e.target.value) || 0)}
+                  onNumber={setInputD}
                   size="small"
                   fullWidth
                   sx={{ mb: 2 }}
                   InputProps={{
-                    endAdornment: <InputAdornment position="end">→ r = {dToR(inputD).toFixed(3)}</InputAdornment>
+                    endAdornment: <InputAdornment position="end">→ r = {inputD === null ? '—' : dToR(inputD).toFixed(3)}</InputAdornment>
                   }}
                 />
-                <TextField
+                <TypedNumberField
                   label="Correlation r"
-                  type="number"
                   value={inputR}
-                  onChange={(e) => setInputR(parseFloat(e.target.value) || 0)}
+                  onNumber={setInputR}
                   size="small"
                   fullWidth
                   InputProps={{
-                    endAdornment: <InputAdornment position="end">→ d = {rToD(inputR).toFixed(3)}</InputAdornment>
+                    endAdornment: <InputAdornment position="end">→ d = {inputR === null ? '—' : rToD(inputR).toFixed(3)}</InputAdornment>
                   }}
                 />
                 <Paper sx={{ p: 2, mt: 2, bgcolor: theme.palette.grey[isDarkMode ? 800 : 100] }}>
@@ -1129,27 +1128,25 @@ const Lesson05_EffectSize = ({ onComplete }) => {
 
             {converterTab === 1 && (
               <Box>
-                <TextField
+                <TypedNumberField
                   label="Cohen's d"
-                  type="number"
                   value={inputD}
-                  onChange={(e) => setInputD(parseFloat(e.target.value) || 0)}
+                  onNumber={setInputD}
                   size="small"
                   fullWidth
                   sx={{ mb: 2 }}
                   InputProps={{
-                    endAdornment: <InputAdornment position="end">→ η² = {dToEta2(inputD).toFixed(3)}</InputAdornment>
+                    endAdornment: <InputAdornment position="end">→ η² = {inputD === null ? '—' : dToEta2(inputD).toFixed(3)}</InputAdornment>
                   }}
                 />
-                <TextField
+                <TypedNumberField
                   label="Eta-squared (η²)"
-                  type="number"
                   value={inputEta2}
-                  onChange={(e) => setInputEta2(parseFloat(e.target.value) || 0)}
+                  onNumber={setInputEta2}
                   size="small"
                   fullWidth
                   InputProps={{
-                    endAdornment: <InputAdornment position="end">→ d = {eta2ToD(inputEta2).toFixed(3)}</InputAdornment>
+                    endAdornment: <InputAdornment position="end">→ d = {inputEta2 === null ? '—' : eta2ToD(inputEta2).toFixed(3)}</InputAdornment>
                   }}
                 />
                 <Paper sx={{ p: 2, mt: 2, bgcolor: theme.palette.grey[isDarkMode ? 800 : 100] }}>
@@ -1164,16 +1161,15 @@ const Lesson05_EffectSize = ({ onComplete }) => {
 
             {converterTab === 2 && (
               <Box>
-                <TextField
+                <TypedNumberField
                   label="Eta-squared (η²)"
-                  type="number"
                   value={inputEta2}
-                  onChange={(e) => setInputEta2(parseFloat(e.target.value) || 0)}
+                  onNumber={setInputEta2}
                   size="small"
                   fullWidth
                   sx={{ mb: 2 }}
                   InputProps={{
-                    endAdornment: <InputAdornment position="end">→ f = {eta2ToF(inputEta2).toFixed(3)}</InputAdornment>
+                    endAdornment: <InputAdornment position="end">→ f = {inputEta2 === null ? '—' : eta2ToF(inputEta2).toFixed(3)}</InputAdornment>
                   }}
                 />
                 <Alert severity="info" sx={{ mt: 2 }}>
