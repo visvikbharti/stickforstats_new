@@ -403,10 +403,10 @@ class HighPrecisionTTestView(APIView):
                     return default
                 return entry.get("is_met", default)
 
+            # A normality check that rejects is reported under "assumptions". It is no reason to
+            # name another test: choosing between a test and its rank counterpart from a normality
+            # test on the same data changes the error rate of the test that is then run.
             if assumptions:
-                if not _met("normality_data1") or (test_type == "two_sample" and not _met("normality_data2")):
-                    recommendations.append("Data may not be normally distributed. Consider the Mann-Whitney U test.")
-
                 if test_type == "two_sample" and not _met("equal_variance"):
                     recommendations.append("Variances appear unequal. Welch's t-test is recommended.")
 
@@ -871,11 +871,8 @@ class HighPrecisionANOVAView(guardian_scope.MarksItsOtherAnalysesMixin, APIView)
                     return default
                 return entry.get("is_met", default)
 
+            # As for the t-test: a normality check that rejects is reported, and names no other test.
             if assumptions:
-                normality_violated = any(not _met(f"normality_group_{i + 1}") for i in range(len(groups)))
-                if normality_violated:
-                    recommendations.append("Normality assumption violated. Consider the Kruskal-Wallis test.")
-
                 if not _met("homogeneity"):
                     recommendations.append("Homogeneity of variances violated. Consider Welch's ANOVA.")
 

@@ -208,6 +208,28 @@ class WhatARequestMayHoldTest(TestCase):
             self.assertAlmostEqual(answer.json()["result"]["p_value"], stats.fisher_exact([[5, 0], [1, 6]])[1], places=12)
 
 
+class NoAdviceAfterANormalityCheckSectionTest(SimpleTestCase):
+    """The section that says three answers no longer advise a test after a normality check. What the
+    answers hold is tested in tests/test_no_answer_advises_a_test_after_a_normality_check.py; here,
+    that the section names the routes of that test and the sentences the code no longer holds."""
+
+    def setUp(self):
+        text = NOTES.read_text(encoding="utf-8")
+        start = text.index("## No answer advises a test after a normality check")
+        self.flat = " ".join(text[start:text.index("\n## ", start + 1)].split())
+
+    def test_the_three_routes_and_the_sentences(self):
+        self.assertEqual(sorted(re.findall(r"`POST /(api/[^`]+)`", self.flat)),
+                         ["api/guardian/validate/normality/", "api/v1/stats/anova/", "api/v1/stats/ttest/"])
+        views = (ROOT / "backend/api/v1/views.py").read_text(encoding="utf-8")
+        for sentence in ("Data may not be normally distributed. Consider the Mann-Whitney U test.",
+                         "Normality assumption violated. Consider the Kruskal-Wallis test."):
+            self.assertIn(f'"{sentence}"', self.flat)
+            self.assertNotIn(sentence, views)
+        self.assertNotIn('"recommendation": outcome.recommendation', (ROOT / "backend/core/guardian/views.py").read_text(encoding="utf-8"))
+        self.assertIn("The two sentences are gone from `recommendations`, and the answer of the normality check has no recommendation.", self.flat)
+
+
 class TheRoutesThatAreGoneTest(SimpleTestCase):
     """The section "Routes that are gone": each address it names has no route, and each it says stays has one."""
 

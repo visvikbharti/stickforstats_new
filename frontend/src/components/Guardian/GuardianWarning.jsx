@@ -442,9 +442,11 @@ const GuardianWarning = ({
                     <Typography variant="body2" sx={{ ml: 2, mt: 0.5 }}>
                       {getEducationalContent(violation.assumption)}
                     </Typography>
-                    <Typography variant="body2" sx={{ ml: 2, mt: 0.5, fontStyle: 'italic' }}>
-                      💡 {violation.recommendation}
-                    </Typography>
+                    {violation.recommendation && (
+                      <Typography variant="body2" sx={{ ml: 2, mt: 0.5, fontStyle: 'italic' }}>
+                        💡 {violation.recommendation}
+                      </Typography>
+                    )}
                   </Box>
                 ))}
               </Paper>
@@ -484,9 +486,11 @@ const GuardianWarning = ({
                     <strong>Test Statistic:</strong> {selectedViolation.statistic}
                   </Typography>
                 )}
-                <Typography variant="body2" sx={{ mb: 2 }}>
-                  <strong>Recommendation:</strong> {selectedViolation.recommendation}
-                </Typography>
+                {selectedViolation.recommendation && (
+                  <Typography variant="body2" sx={{ mb: 2 }}>
+                    <strong>Recommendation:</strong> {selectedViolation.recommendation}
+                  </Typography>
+                )}
                 {selectedViolation.visual_evidence && (
                   <Button
                     variant="outlined"

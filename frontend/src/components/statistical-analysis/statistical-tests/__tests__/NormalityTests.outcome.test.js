@@ -6,7 +6,7 @@ import { normalityOutcomeAsReport } from '../normalityOutcome';
 
 const outcome = (extra) => ({
   assumption: 'normality', status: 'satisfied', is_normal: true, assessed: true, test_name: 'Shapiro-Wilk',
-  statistic: 0.98, p_value: 0.81, severity: 'none', reason: null, message: '', recommendation: '', n: 20,
+  statistic: 0.98, p_value: 0.81, severity: 'none', reason: null, message: '', n: 20,
   missing_removed: 0, ...extra,
 });
 
@@ -25,8 +25,11 @@ test('a violation carries the statistic and the p-value of the check', () => {
   }));
   expect(report.violations).toEqual([{
     assumption: 'normality', test_name: 'Shapiro-Wilk', severity: 'critical', p_value: 2.25e-7, statistic: 0.48,
-    message: 'Normality rejected in the column (W = 0.4833, p = 2.25e-7); smallest n = 20.', recommendation: '',
+    message: 'Normality rejected in the column (W = 0.4833, p = 2.25e-7); smallest n = 20.',
   }]);
+  // The check names no other test, and an answer that held advice would not be passed on.
+  const advised = normalityOutcomeAsReport(outcome({ status: 'violated', recommendation: 'Use a rank test instead.' }));
+  expect(advised.violations[0]).not.toHaveProperty('recommendation');
   expect(report.can_proceed).toBe(true);        // a diagnostic stops nothing
 });
 

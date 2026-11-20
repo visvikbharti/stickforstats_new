@@ -20,8 +20,7 @@ export const normalityOutcomeAsReport = (outcome) => {
           severity: outcome.severity,
           p_value: outcome.p_value,
           statistic: outcome.statistic,
-          message: outcome.message,
-          recommendation: outcome.recommendation || ''
+          message: outcome.message
         }]
       : [],
     not_evaluable: outcome.status === 'not_evaluable'

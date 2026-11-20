@@ -253,7 +253,6 @@ class GuardianValidateNormalityView(APIView):
                 "severity": outcome.severity,
                 "reason": None if outcome.reason is None else outcome.reason.value,
                 "message": outcome.message,
-                "recommendation": outcome.recommendation,
                 "n": int(values.size),
                 "missing_removed": int(supplied.size - values.size),
             },

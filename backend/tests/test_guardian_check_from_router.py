@@ -604,9 +604,10 @@ class ADiagnosticOnlyRequestTest(SimpleTestCase):
     def test_the_answer_is_the_typed_outcome_and_nothing_else(self):
         body = self._post(_scores(20).tolist()).json()
         self.assertEqual(sorted(body), ["assessed", "assumption", "is_normal", "message", "missing_removed", "n", "p_value",
-                                        "reason", "recommendation", "severity", "statistic", "status", "test_name"])
+                                        "reason", "severity", "statistic", "status", "test_name"])
         self.assertEqual((body["status"], body["is_normal"], body["assessed"], body["n"]), ("satisfied", True, True, 20))
-        for absent in ("procedure", "selected", "can_proceed", "confidence_score", "alternative_tests", "recommendations"):
+        # it names no test and gives no advice: the check of a column is a finding, and nothing follows from it here
+        for absent in ("procedure", "selected", "can_proceed", "confidence_score", "alternative_tests", "recommendations", "recommendation"):
             self.assertNotIn(absent, body)
 
     def test_a_skewed_column_is_violated_with_the_statistic_of_the_test(self):

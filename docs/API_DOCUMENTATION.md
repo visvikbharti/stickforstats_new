@@ -658,7 +658,7 @@ A normality check of one column. It is a diagnostic: it names no test to run, ma
 | `reason` | why the check could not be made: `"too_few_observations"` (fewer than 3 values), `"zero_variance"` (all values identical), `"heavily_tied"` (too few distinct values), `"non_finite_result"` or `"diagnostic_error"` (the test returned no usable number, or raised); otherwise `null` |
 | `test_name` | `"Shapiro-Wilk"` for up to 5,000 values, `"Anderson-Darling"` above |
 | `statistic`, `p_value` | the statistic of that test (W or A²) and its p-value; `null` when the check could not be made. The Anderson-Darling p-value comes from an approximation that returns nothing below 1e-12: at that value it is an upper bound. |
-| `severity`, `message`, `recommendation` | the finding in words |
+| `severity`, `message` | the finding in words |
 | `n`, `missing_removed` | the number of values used, and the number left out |
 
 A column on which the test cannot be computed is neither normal nor non-normal: the answer is `"not_evaluable"` with the reason, and it is not an error. A request that cannot be read (no data, more than one column, values that are not numbers, an `alpha` outside 0 to 1) is answered with 400.
@@ -683,7 +683,6 @@ POST /api/guardian/validate/normality/
   "severity": "critical",
   "reason": null,
   "message": "Normality rejected in the column (W = 0.5411, p = 3.61e-5); smallest n = 12.",
-  "recommendation": "Consider a transformation, or a rank-based test if a rank-based question is acceptable.",
   "n": 12,
   "missing_removed": 0
 }
@@ -709,7 +708,6 @@ POST /api/guardian/validate/normality/
   "severity": "none",
   "reason": null,
   "message": "",
-  "recommendation": "",
   "n": 9,
   "missing_removed": 1
 }
@@ -735,7 +733,6 @@ POST /api/guardian/validate/normality/
   "severity": "none",
   "reason": "too_few_observations",
   "message": "Normality was not assessed for the column: n = 2 is below 3.",
-  "recommendation": "",
   "n": 2,
   "missing_removed": 0
 }

@@ -102,6 +102,20 @@ texts, codes and `true` or `false` name categories there. This section is about 
 body of a request; an uploaded file is read by the reader of its route.
 
 
+## No answer advises a test after a normality check
+
+Three answers told the caller to run another test when a normality check of the same data
+rejected. `POST /api/v1/stats/ttest/` said "Data may not be normally distributed. Consider the
+Mann-Whitney U test." and `POST /api/v1/stats/anova/` said "Normality assumption violated. Consider
+the Kruskal-Wallis test.", both under `recommendations`; `POST /api/guardian/validate/normality/`
+said "Consider transformation (log, sqrt) or use non-parametric tests" under
+`details.recommendation`. Choosing between a test and its rank counterpart from a normality test
+on the same data changes the error rate of the test that is then run. The two sentences are gone
+from `recommendations`, and the answer of the normality check has no recommendation. The checks
+are reported as before: `assumptions` in the first two answers, and the statistic, the p-value
+and a message in the third.
+
+
 ## Routes that are gone
 
 - **Six sets of routes of quality control.** `/api/v1/sqc-analysis/control-charts/`,
