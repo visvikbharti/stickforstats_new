@@ -107,13 +107,15 @@ test('an emptied field stays empty, and no test is asked for against a 0 that no
   await set(field, '5');
   expect(nullValuesAsked()[mockAsked.length - 1]).toBe(5);
   const before = mockAsked.length;
+  const checksBefore = mockChecked.length;
   await set(field, '');
   expect(field.value).toBe('');
   expect(mockAsked.length).toBe(before);
   expect(screen.getByText(NEEDED)).toBeInTheDocument();
   // Guardian is not asked about a test without a null value either
-  const checksBefore = mockChecked.length;
+  expect(mockChecked.length).toBe(checksBefore);
   await set(field, ' ');
+  expect(mockAsked.length).toBe(before);
   expect(mockChecked.length).toBe(checksBefore);
 });
 

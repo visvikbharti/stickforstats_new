@@ -150,13 +150,17 @@ describe('Lesson 6 of /biophysics-learn: the dissociation constant from the two 
     expect(box()).toBe('Calculated Kd: 5.00e-10 M (0.50 nM)');
   });
 
-  test('an emptied koff gives a dash for the half-life as well', () => {
+  test('an emptied koff gives a dash for the constant and for the half-life, not a constant of 0', () => {
     const koff = openAt(<Lesson6 />, 'koff (s⁻¹)');
+    const box = () => screen.getByTestId('calculated-kd').textContent;
     const halfLife = () => screen.getByTestId('half-life-of-the-complex').textContent;
     expect(halfLife()).toBe('Half-life of complex: t1/2 = ln(2)/koff = 693.0 seconds');
     set(koff, '');
+    expect(box()).toBe('Calculated Kd: — M (— nM)');
     expect(halfLife()).toBe('Half-life of complex: t1/2 = ln(2)/koff = — seconds');
+    // a typed 0 is a number: the constant is 0, and the half-life, which divides by it, is a dash
     set(koff, '0');
+    expect(box()).toBe('Calculated Kd: 0.00e+0 M (0.00 nM)');
     expect(halfLife()).toBe('Half-life of complex: t1/2 = ln(2)/koff = — seconds');
   });
 });
