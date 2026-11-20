@@ -148,7 +148,8 @@ test("the independent t-test is Student's, and the check is asked about Student'
   // "t_test" is Welch's t-test on the server; the pooled-variance test is asked for as "student_t".
   expect(guardianService.checkAssumptions).toHaveBeenLastCalledWith(expect.anything(), 'student_t', 0.05, { design: 'independent' });
   await waitFor(() => expect(ttestBodies.length).toBeGreaterThan(0));
-  ttestBodies.forEach((body) => expect(body).not.toHaveProperty('equal_variance'));
+  // The route computes Welch's test unless it is asked for equal variances: Student's is asked for.
+  ttestBodies.forEach((body) => expect(body.equal_variance).toBe(true));
   expect(screen.queryByText(/Variance check \(information only\)/)).not.toBeInTheDocument();
   expect(screen.queryByText("Welch's t-test Results")).not.toBeInTheDocument();
 });

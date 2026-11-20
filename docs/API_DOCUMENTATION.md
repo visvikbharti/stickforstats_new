@@ -110,36 +110,60 @@ High-precision statistical tests computed with mpmath (50 decimal digits). All t
 ```json
 POST /api/v1/stats/ttest/
 {
-  "test_type": "independent",
-  "group1": [23.1, 25.4, 22.8, 24.5, 26.1, 23.9],
-  "group2": [28.3, 27.1, 29.5, 26.8, 30.2, 27.9],
-  "alpha": 0.05,
-  "alternative": "two-sided",
-  "equal_variance": true
+  "test_type": "two_sample",
+  "data1": [23.1, 25.4, 22.8, 24.5, 26.1, 23.9],
+  "data2": [28.3, 27.1, 29.5, 26.8, 30.2, 27.9],
+  "alternative": "two-sided"
 }
 ```
 
-**Response** (200):
+`test_type` is `"one_sample"`, `"two_sample"` or `"paired"`. A two-sample request is Welch's
+t-test. Student's t-test, which pools the two variances, is computed when the request asks for
+equal variances with `"equal_var": true`. For one sample, `"mu"` holds the value to test against.
+
+**Response** (200), shortened:
 ```json
 {
-  "test_name": "Independent Samples t-test",
-  "statistic": "-4.892451234567890123456789012345678901234567890123",
-  "p_value": "0.000621834567890123456789012345678901234567890123",
-  "degrees_of_freedom": 10,
-  "effect_size": {
-    "type": "Cohen's d",
-    "value": -2.82,
-    "interpretation": "Large effect"
+  "test_type": "two_sample",
+  "procedure": "welch_t",
+  "test_name": "Welch's t-test",
+  "high_precision_result": {
+    "t_statistic": "-5.276573450468614...",
+    "p_value": "0.0003606671115023805...",
+    "df": "9.989459928908296",
+    "mean1": "24.3",
+    "mean2": "28.3",
+    "mean_difference": "-4.0",
+    "ci_lower": "-5.689321740345479...",
+    "ci_upper": "-2.310678259654520...",
+    "ci_level": 0.95,
+    "cohens_d": -3.0464311020268875
   },
-  "confidence_interval": [-6.72, -2.48],
-  "summary_statistics": {
-    "group1": {"mean": 24.30, "std": 1.24, "n": 6},
-    "group2": {"mean": 28.30, "std": 1.30, "n": 6}
+  "assumptions": {
+    "equal_variance": {
+      "procedure": "welch_t",
+      "reported_as": "information",
+      "reason": "Not an assumption of Welch's test.",
+      "counterpart": null,
+      "status": "satisfied",
+      "is_met": null,
+      "severity": null,
+      "test_name": "Brown-Forsythe (median-centred Levene)",
+      "test_statistic": 0.0,
+      "p_value": 1.0,
+      "message": ""
+    }
   },
-  "apa_format": "t(10) = -4.89, p < .001, d = -2.82",
-  "precision": "50 decimal digits (mpmath)"
+  "recommendations": []
 }
 ```
+
+`procedure` is the name of the test in the Guardian registry and `test_name` its label. The
+block on equal variances says what that check is for the test that ran: `"information"` for
+Welch's t-test, where equal variances are no assumption, and `"assumption"` for Student's t-test,
+where the block also holds the reason and names `welch_t` in `counterpart`. The answer also
+holds the checks of normality and of far values, a comparison with standard precision, and
+`effect_size_ci`, the interval of Cohen's d from the noncentral t distribution.
 
 ### Regression Analysis
 
@@ -2187,10 +2211,9 @@ curl http://localhost:8000/api/v1/health/
 curl -X POST http://localhost:8000/api/v1/stats/ttest/ \
   -H "Content-Type: application/json" \
   -d '{
-    "test_type": "independent",
-    "group1": [23.1, 25.4, 22.8, 24.5],
-    "group2": [28.3, 27.1, 29.5, 26.8],
-    "alpha": 0.05
+    "test_type": "two_sample",
+    "data1": [23.1, 25.4, 22.8, 24.5],
+    "data2": [28.3, 27.1, 29.5, 26.8]
   }'
 
 # Autonomous query with file upload

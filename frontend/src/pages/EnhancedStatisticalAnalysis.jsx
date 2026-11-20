@@ -284,6 +284,14 @@ const EnhancedStatisticalAnalysis = () => {
               <LightbulbIcon /> Result Interpretation
             </Typography>
             <List>
+              {/* The answer names the test that ran: Welch's t-test for two groups, which does not
+                  pool the variances. */}
+              {typeof results.test_name === 'string' && (
+                <ListItem data-testid="test-that-ran">
+                  <ListItemIcon><InfoIcon color="info" /></ListItemIcon>
+                  <ListItemText primary="Test" secondary={results.test_name} />
+                </ListItem>
+              )}
               <ListItem>
                 <ListItemIcon>
                   {pValue < 0.05 ? <CheckCircleIcon color="success" /> : <WarningIcon color="warning" />}

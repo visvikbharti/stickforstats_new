@@ -39,7 +39,11 @@ logger = logging.getLogger(__name__)
 # ANOVA reports the Greenhouse-Geisser corrected p-value as `p_value` in every case; it used to
 # report the uncorrected one there, and a "recommended" one chosen by Mauchly's test beside it.
 # And a regression request that asks for plots is answered `visualizations: null` with a note.
-CACHE_SCHEMA_VERSION = 7
+# v8 (version 1.3.0): a two-sample t-test request that does not ask for equal variances is
+# answered with Welch's t-test; it used to be Student's. The answer names the test, and its block on
+# equal variances has another shape. And the interval of Cohen's d in that answer is another one:
+# the cached one was searched for d as if it were the t statistic.
+CACHE_SCHEMA_VERSION = 8
 
 
 def generate_cache_key(prefix, data_dict, version=CACHE_SCHEMA_VERSION):

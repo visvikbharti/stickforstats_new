@@ -105,14 +105,20 @@ export const runTTest = async ({ testType, data1, data2, populationMean = 0, alt
     parameters: { mu: populationMean },
   };
   if (testType !== 'one-sample') body.data2 = data2;
-  // Welch's t-test: the backend's two-sample test with Welch-Satterthwaite df.
+  // The backend's two-sample test is Welch's unless the request asks for equal variances. The hub
+  // offers both tests by name and asks for each: Welch's with its Welch-Satterthwaite df, and
+  // Student's pooled test for "independent".
   if (testType === 'welch_t_test') body.equal_variance = false;
+  if (testType === 'independent') body.equal_variance = true;
 
   const response = await post(endpoints.stats.ttest, body);
   const hp = response.high_precision_result || {};
 
   return {
     testName: response.test_type || testType,
+    // the test that ran, as the answer names it: its name in the registry and its label
+    procedure: response.procedure || null,
+    procedureLabel: response.test_name || null,
     // A null t-statistic means the test is UNDEFINED for this input (e.g. both groups are
     // constant, so t = 0/0). It stays null all the way to the screen.
     statistic: num(hp.t_statistic),

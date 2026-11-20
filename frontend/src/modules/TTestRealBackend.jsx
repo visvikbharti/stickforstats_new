@@ -26,6 +26,7 @@ import { getApiUrl, endpoints } from '../config/apiConfig';
 import useGuardianReport from '../hooks/useGuardianReport';
 import { GuardianReportDisplay, GuardianBadge } from '../components/Guardian';
 import { isSignificant, formatPValue } from '../utils/formatStats';
+import { describeEqualVariance, formatDegreesOfFreedom } from '../utils/equalVarianceCheck';
 
 /**
  * "N decimal places" for a 50-digit decimal STRING from the backend -- and an em dash when there
@@ -54,6 +55,7 @@ const TTestRealBackend = () => {
   const [testType, setTestType] = useState('two_sample');
   const [loading, setLoading] = useState(false);
   const [results, setResults] = useState(null);
+  const [testName, setTestName] = useState(null);
   const [error, setError] = useState(null);
   const [assumptions, setAssumptions] = useState(null);
   const [animationKey, setAnimationKey] = useState(0);
@@ -92,6 +94,7 @@ const TTestRealBackend = () => {
     setLoading(true);
     setError(null);
     setResults(null);
+    setTestName(null);
     setAssumptions(null);
 
     try {
@@ -120,6 +123,8 @@ const TTestRealBackend = () => {
       // Extract high-precision results
       setResults(response.high_precision_result);
       setAssumptions(response.assumptions);
+      // the answer names the test that ran: Welch's for two samples, unless it was asked otherwise
+      setTestName(typeof response.test_name === 'string' ? response.test_name : null);
 
       // Show precision achieved
       // High precision results achieved
@@ -168,6 +173,11 @@ const TTestRealBackend = () => {
                   Results (50 Decimal Precision)
                 </Typography>
               </Box>
+              {testName && (
+                <Typography variant="body2" color="textSecondary" data-testid="test-that-ran">
+                  Test: {testName}
+                </Typography>
+              )}
               {resultsGuardian.hasGuardianContext && (
                 <GuardianBadge
                   confidenceScore={resultsGuardian.confidenceScore}
@@ -245,7 +255,7 @@ const TTestRealBackend = () => {
                 Degrees of Freedom
               </Typography>
               <Typography variant="body1">
-                {results.degrees_of_freedom || results.df}
+                {formatDegreesOfFreedom(results.degrees_of_freedom ?? results.df)}
               </Typography>
             </Grid>
 
@@ -298,7 +308,9 @@ const TTestRealBackend = () => {
     const normalityP = norm2
       ? `${formatPValue(norm1?.p_value)}, ${formatPValue(norm2?.p_value)}`
       : formatPValue(norm1?.p_value);
-    const eqVar = assumptions.equal_variance;
+    // The answer says what the check of equal variances is for the test that ran: information
+    // for Welch's test, an assumption for Student's. It is worded here as the answer reports it.
+    const eqVar = describeEqualVariance(assumptions.equal_variance);
 
     return (
       <Card sx={{ mt: 3 }}>
@@ -322,13 +334,20 @@ const TTestRealBackend = () => {
 
             {eqVar && (
               <Grid item xs={12} md={4}>
-                <Alert severity={eqVar.is_met ? "success" : "warning"}>
+                <Alert severity={eqVar.severity} data-testid="equal-variance">
                   <Typography variant="body2">
-                    <strong>Equal Variance:</strong> {eqVar.is_met ? "✅ Met" : "⚠️ Violated"}
+                    <strong>Equal Variance:</strong> {eqVar.verdict}
                   </Typography>
-                  <Typography variant="caption">
-                    p-value: {formatPValue(eqVar.p_value)}
-                  </Typography>
+                  {eqVar.detail && (
+                    <Typography variant="caption" component="div">
+                      {eqVar.detail}
+                    </Typography>
+                  )}
+                  {eqVar.pValue !== null && (
+                    <Typography variant="caption">
+                      p-value: {formatPValue(eqVar.pValue)}
+                    </Typography>
+                  )}
                 </Alert>
               </Grid>
             )}
@@ -446,6 +465,7 @@ const TTestRealBackend = () => {
                   setSample1('');
                   setSample2('');
                   setResults(null);
+                  setTestName(null);
                   setError(null);
                   setAssumptions(null);
                 }}

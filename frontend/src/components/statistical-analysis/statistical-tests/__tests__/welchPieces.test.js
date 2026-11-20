@@ -46,10 +46,32 @@ describe('runTTest', () => {
     expect(result.ciLevel).toBe(0.95);
   });
 
-  test('the independent t-test request is unchanged', async () => {
-    await runTTest({ testType: 'independent', data1: groups.Treatment, data2: groups.Control });
+  test("the independent t-test asks for equal variances: the route computes Welch's test unless it is asked", async () => {
+    const result = await runTTest({ testType: 'independent', data1: groups.Treatment, data2: groups.Control });
     expect(bodies[0].test_type).toBe('two_sample');
+    expect(bodies[0].equal_variance).toBe(true);
+    // the pooled test of the captured answer: whole degrees of freedom
+    expect(result.df).toBe(48);
+  });
+
+  test('a test on one sample, and a paired test, say nothing of the variances', async () => {
+    await runTTest({ testType: 'one-sample', data1: groups.Treatment, populationMean: 90 });
+    await runTTest({ testType: 'paired', data1: groups.Treatment, data2: groups.Control });
     expect(bodies[0]).not.toHaveProperty('equal_variance');
+    expect(bodies[1]).not.toHaveProperty('equal_variance');
+  });
+
+  test('the name of the test that ran is read from the answer', async () => {
+    global.fetch = jest.fn(async () => ({
+      ok: true,
+      json: async () => ({ ...captured.ttest_welch, procedure: 'welch_t', test_name: "Welch's t-test" }),
+    }));
+    const result = await runTTest({ testType: 'welch_t_test', data1: groups.Treatment, data2: groups.Control });
+    expect([result.procedure, result.procedureLabel]).toEqual(['welch_t', "Welch's t-test"]);
+    // an answer that names no test leaves both empty
+    global.fetch = jest.fn(async () => ({ ok: true, json: async () => captured.ttest_welch }));
+    const unnamed = await runTTest({ testType: 'welch_t_test', data1: groups.Treatment, data2: groups.Control });
+    expect([unnamed.procedure, unnamed.procedureLabel]).toEqual([null, null]);
   });
 });
 

@@ -217,11 +217,12 @@ class TTestEqualVarianceFlagTests(TestCase):
             float(response.data["standard_precision_result"]["t_statistic"]), self.WELCH_T, places=8
         )
 
-    def test_a_null_flag_is_tolerated_and_falls_back_to_students(self):
-        """`null` meant "not supplied" before the field was declared; keep it that way."""
+    def test_a_null_flag_is_tolerated_and_is_a_request_that_says_nothing(self):
+        """`null` meant "not supplied" before the field was declared; keep it that way. A request
+        that says nothing of the variances gets Welch's test."""
         t, df = self._run(equal_variance=None)
-        self.assertAlmostEqual(t, self.STUDENT_T, places=8)
-        self.assertAlmostEqual(df, self.STUDENT_DF, places=8)
+        self.assertAlmostEqual(t, self.WELCH_T, places=8)
+        self.assertAlmostEqual(df, self.WELCH_DF, places=8)
 
     def test_a_malformed_flag_is_rejected_rather_than_silently_ignored(self):
         """Silently discarding this flag is precisely the bug being fixed."""
@@ -230,10 +231,11 @@ class TTestEqualVarianceFlagTests(TestCase):
         )
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST, response.data)
 
-    def test_no_flag_runs_students_pooled_t(self):
+    def test_no_flag_runs_welchs_t(self):
+        """Until version 1.3.0 a request without the flag ran Student's pooled t-test."""
         t, df = self._run()
-        self.assertAlmostEqual(t, self.STUDENT_T, places=8)
-        self.assertAlmostEqual(df, self.STUDENT_DF, places=8)
+        self.assertAlmostEqual(t, self.WELCH_T, places=8)
+        self.assertAlmostEqual(df, self.WELCH_DF, places=8)
 
     def test_flat_equal_variance_false_runs_welch(self):
         """This is the exact payload TTestCompleteModule and DataPipeline send."""

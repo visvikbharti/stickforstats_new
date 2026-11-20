@@ -91,7 +91,8 @@ class WelchOnTheDemoFileTests(TestCase):
         self.assertAlmostEqual(float(hp["p_value"]), reference.pvalue, places=10)
 
     def test_the_independent_t_test_is_unchanged(self):
-        hp = self._ttest()
+        # Student's t-test is asked for by its assumption: a request that says nothing gets Welch's
+        hp = self._ttest(equal_variance=True)
         self.assertAlmostEqual(float(hp["t_statistic"]), -2.2830, places=4)
         self.assertEqual(float(hp["df"]), 48)
         self.assertAlmostEqual(float(hp["p_value"]), 0.0269, places=4)

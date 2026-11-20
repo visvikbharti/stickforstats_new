@@ -67,6 +67,46 @@ both sides of every size named above, with and without ties, and with every arra
 for small samples. Another order of the rows, or of the two groups, changes no bit of a result.
 
 
+## Changes of a default
+
+### The t-test route computes Welch's t-test unless it is asked for equal variances
+
+A two-sample request to `POST /api/v1/stats/ttest/` that says nothing about the variances was
+answered with Student's t-test, which pools them. It is answered with Welch's t-test now, as the
+engine and Guardian's check answer a request for "a t-test". The p-value, the degrees of freedom
+and the confidence interval of such a request differ from version 1.2.0. Compute such results
+again, or ask for the test you mean.
+
+- **Student's t-test is computed when the request asks for equal variances**: `"equal_var": true`
+  (or `"equal_variance": true`, or `"parameters": {"equal_var": true}`).
+- **The answer names the test that ran**: `procedure` holds its name in the Guardian registry
+  (`welch_t`, `independent_t`, `paired_t`, `one_sample_t`), and `test_name` its label.
+- **The check of equal variances is reported with the test that ran**
+  (`assumptions.equal_variance`), as the engine reports it. For Welch's t-test equal variances are
+  no assumption: the check is reported for information, with the reason "Not an assumption of
+  Welch's test.", and is neither met nor unmet. For Student's t-test it is an assumption: unmet,
+  the block holds the reason and names `welch_t` beside it (`counterpart`). A check that could not
+  be made is "not_evaluated", neither met nor unmet; version 1.2.0 reported it as not met.
+- **No sentence advises another test.** Version 1.2.0 put "Variances appear unequal. Welch's
+  t-test is recommended." into `recommendations`, also when Welch's t-test was the test that ran.
+- Inside `parameters`, `equal_var` holds `true` or `false`. Version 1.2.0 read its value as Python
+  does, so the text "no" asked for Student's t-test; such a request is answered 400 now.
+- On the site, the analysis hub asks for each of its two t-tests by name, so its "Independent
+  Samples t-test" is still Student's. `/modules/t-test-real` and `/enhanced-analysis` send two
+  groups and nothing else: they show Welch's t-test now, and name it. The lesson at
+  `/modules/hypothesis-testing` sends two groups and nothing else as well.
+
+Two samples of eight values, 5.1, 4.8, 6.0, 5.5, 4.9, 5.7, 6.2, 5.0 and 7.9, 9.4, 6.6, 10.8, 8.1,
+7.2, 11.5, 9.0, sent to the code of version 1.2.0 and to this branch:
+
+| Request | Version 1.2.0 | Version 1.3.0 |
+|---|---|---|
+| nothing about the variances | Student's: 14 degrees of freedom, p = 0.0000933, difference -4.767 to -2.058 | Welch's: 8.33 degrees of freedom, p = 0.000561, difference -4.859 to -1.966 |
+| `"equal_var": true` | Student's, the same numbers | Student's, the same numbers |
+| `"equal_var": false` | Welch's, p = 0.000561 | Welch's, p = 0.000561 |
+| `"parameters": {"equal_var": "no"}` | Student's | status 400 |
+
+
 ## The chi-square test of a 2 x 2 table has one p-value
 
 A chi-square test of independence on a 2 x 2 table that ran through the engine

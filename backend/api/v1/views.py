@@ -8,7 +8,9 @@ from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework import status
 from rest_framework.permissions import AllowAny
+from core.guardian import procedures as guardian_procedures
 from core.guardian import scope as guardian_scope
+from core.guardian.guardian_core import GuardianCore, GuardianInputError, UnknownTestTypeError
 from django.views.decorators.cache import cache_page
 from django.utils.decorators import method_decorator
 
@@ -56,9 +58,59 @@ def _json_safe(value):
     return value
 
 
+# The procedure of the Guardian registry that a t-test request computes. A two-sample request is
+# Welch's t-test unless it asks for equal variances.
+T_TEST_PROCEDURES = {"one_sample": "one_sample_t", "paired": "paired_t"}
+
+
+def equal_variance_as_the_engine_reports_it(procedure, groups, alpha):
+    """The equal-variance check of a test on independent groups, taken from the engine's decision
+    for that procedure and worded by the registry.
+
+    For Welch's t-test and Welch's ANOVA equal variances are no assumption: the check is reported
+    for information, with the registry's reason, and it is neither met nor unmet. For Student's
+    t-test and the classical one-way ANOVA it is an assumption: unmet, it is the registry's
+    warning, with its reason and the procedure the registry names beside it. A check that could
+    not be made says so; it is never counted as met.
+    """
+    entry = next(a for a in guardian_procedures.REGISTRY[procedure].assumptions if a.name == "equal_variance")
+    an_assumption = entry.on_violation != "inform"
+    reported = {
+        "procedure": procedure,
+        "reported_as": "assumption" if an_assumption else "information",
+        "reason": entry.why,
+        "counterpart": entry.alternative,
+        "status": "not_evaluated", "is_met": None, "severity": None,
+        "test_name": None, "test_statistic": None, "p_value": None, "message": None,
+    }
+    try:
+        decision, _context, _note = GuardianCore().decide(groups, procedure, alpha)
+    except (GuardianInputError, UnknownTestTypeError) as refusal:
+        reported["message"] = f"The check was not made: {refusal}"
+        return reported
+    outcome = next((o for o in decision.trace[-1].outcomes if o.assumption == "equal_variance"), None)
+    if outcome is None:
+        reported["message"] = "The check was not made: " + ("; ".join(decision.notes) if getattr(decision, "notes", None) else "the request was stopped before it.")
+        return reported
+    status_of_the_check = outcome.status.value
+    evaluated = status_of_the_check in ("satisfied", "violated")
+    reported.update({
+        "status": status_of_the_check if evaluated else "not_evaluated",
+        "is_met": (status_of_the_check == "satisfied") if an_assumption and evaluated else None,
+        "severity": outcome.severity if an_assumption and status_of_the_check == "violated" else None,
+        "test_name": outcome.diagnostic, "test_statistic": outcome.statistic, "p_value": outcome.p_value,
+        "message": outcome.message,
+    })
+    return reported
+
+
 class HighPrecisionTTestView(APIView):
     """
     High-precision t-test implementation with assumption checking.
+
+    A two-sample request is Welch's t-test. Student's t-test with the pooled variance is computed
+    only when the request asks for equal variances ("equal_var": true). The answer names the test
+    that ran: "procedure" holds its name in the Guardian registry, "test_name" its label.
 
     This endpoint provides:
     - 50 decimal place precision
@@ -81,7 +133,7 @@ class HighPrecisionTTestView(APIView):
             "data2": [numbers] (optional),
             "parameters": {
                 "mu": 0 (for one-sample),
-                "equal_var": true (for two-sample),
+                "equal_var": false (for two-sample; true asks for Student's t-test),
                 "confidence": 0.95
             },
             "options": {
@@ -112,8 +164,20 @@ class HighPrecisionTTestView(APIView):
             parameters = validated_data.get("parameters", {})
             options = validated_data.get("options", {})
 
+            # Which test a two-sample request computes: Welch's, unless it asks for equal variances.
+            # The serializer has read the top-level field; "parameters" comes as it was sent, and
+            # there Python's own reading would make the text "no" a yes.
+            equal_var = parameters.get("equal_var")
+            if equal_var is None:
+                equal_var = False
+            if not isinstance(equal_var, bool):
+                return Response({"error": '"equal_var" must be true or false.'}, status=status.HTTP_400_BAD_REQUEST)
+            procedure = T_TEST_PROCEDURES.get(test_type) or ("independent_t" if equal_var else "welch_t")
+
             response_data = {
                 "test_type": test_type,
+                "procedure": procedure,
+                "test_name": guardian_procedures.REGISTRY[procedure].label,
                 "high_precision_result": None,
                 "standard_precision_result": None,
                 "assumptions": None,
@@ -147,16 +211,12 @@ class HighPrecisionTTestView(APIView):
                         "warning": normality_result2.warning_message,
                     }
 
-                    # Check equal variance for two-sample test
+                    # Equal variances, for a two-sample test: as the engine's decision reports them for
+                    # the test that runs. For Welch's test that is information; for Student's it is
+                    # an assumption, and the registry names Welch's test beside it.
                     if test_type == "two_sample":
-                        variance_result = assumption_checker.check_homoscedasticity(np.array(data1), np.array(data2))
-                        assumptions["equal_variance"] = {
-                            "is_met": variance_result.is_met,
-                            "p_value": variance_result.p_value,
-                            "test_statistic": variance_result.test_statistic,
-                            "confidence": variance_result.confidence,
-                            "warning": variance_result.warning_message,
-                        }
+                        assumptions["equal_variance"] = equal_variance_as_the_engine_reports_it(
+                            procedure, [data1, data2], validated_data.get("alpha", 0.05))
 
                 # Check sample size
                 size_result = assumption_checker.check_sample_size(len(data1), "ttest")
@@ -204,7 +264,6 @@ class HighPrecisionTTestView(APIView):
                 mu = Decimal(str(mu_value))
                 hp_result = calculator.t_statistic_one_sample(data1, mu, alternative=alternative)
             elif test_type == "two_sample":
-                equal_var = parameters.get("equal_var", True)
                 hp_result = calculator.t_statistic_two_sample(
                     data1, data2, equal_var, alternative=alternative
                 )
@@ -332,7 +391,7 @@ class HighPrecisionTTestView(APIView):
                     t_stat, p_val = scipy_stats.ttest_ind(
                         data1,
                         data2,
-                        equal_var=parameters.get("equal_var", True),
+                        equal_var=equal_var,
                         alternative=alternative,
                     )
                 elif test_type == "paired":
@@ -368,8 +427,10 @@ class HighPrecisionTTestView(APIView):
 
             if options.get("validate_results", True) and not skip_validation:
                 logger.info("Validating results against R/Python")
+                # the validator is told which of the two tests ran: left to its own default it
+                # would compare Welch's result with Student's
                 validation_suite = validator.validate_t_test(
-                    np.array(data1), np.array(data2) if data2 else None, test_type, **parameters
+                    np.array(data1), np.array(data2) if data2 else None, test_type, **dict(parameters, equal_var=equal_var)
                 )
 
                 response_data["validation"] = {
@@ -405,11 +466,10 @@ class HighPrecisionTTestView(APIView):
 
             # A normality check that rejects is reported under "assumptions". It is no reason to
             # name another test: choosing between a test and its rank counterpart from a normality
-            # test on the same data changes the error rate of the test that is then run.
+            # test on the same data changes the error rate of the test that is then run. The same
+            # holds for the check of equal variances: Welch's test is the default, the check is
+            # reported with the test that ran, and no sentence here is made from it.
             if assumptions:
-                if test_type == "two_sample" and not _met("equal_variance"):
-                    recommendations.append("Variances appear unequal. Welch's t-test is recommended.")
-
                 if not _met("outliers_data1"):
                     recommendations.append("Outliers detected. Consider robust alternatives or a transformation.")
 

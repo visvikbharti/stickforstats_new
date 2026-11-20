@@ -443,12 +443,15 @@ class TheTTestRouteTest(Posts, TestCase):
                     body["equal_var"], expected, other = True, student, welch
                 else:                                      # the request names neither
                     expected, other = None, None
+                named = "independent_t" if form == 1 else "welch_t"
             elif form == 3:
+                named = "paired_t"
                 a, b = pairs_of(rng, kind)
                 body = {"test_type": "paired", "data1": a.tolist(), "data2": b.tolist()}
                 expected, other = one_sample_t(a - b, 0.0), welch_t(a, b)
                 rejected, rival = normality_rejected(a - b), signed_rank_exact(a - b)
             else:
+                named = "one_sample_t"
                 a = one_sample_of(rng, kind)
                 body = {"test_type": "one_sample", "data1": a.tolist(), "mu": 9.0}
                 expected, other = one_sample_t(a, 9.0), one_sample_t(a, 0.0)
@@ -456,8 +459,10 @@ class TheTTestRouteTest(Posts, TestCase):
             answer = self.post(self.URL, body)
             result = answer["high_precision_result"]
             self.assertEqual(answer["test_type"], body["test_type"])
+            # the answer names the test that ran, by its name in the registry
+            self.assertEqual(answer["procedure"], named)
             if expected is None:
-                # Whichever of the two t-tests an unnamed request gets, it gets it whatever the data.
+                # A request that names neither t-test gets Welch's, whatever the data.
                 matches = {name for name, (_t, df, p) in (("welch", welch), ("student", student))
                            if close(result["p_value"], p) and abs(float(result["df"]) - df) <= 1e-8 * df}
                 self.assertEqual(len(matches), 1, (matches, result["p_value"]))
@@ -468,7 +473,7 @@ class TheTTestRouteTest(Posts, TestCase):
             self.assertTrue(close(result["p_value"], p), (body["test_type"], kind, result["p_value"], p))
             self.assertAlmostEqual(float(result["df"]), df, delta=1e-8 * df)
             halves.add(kind, rejected, not close(result["p_value"], rival) and not close(result["p_value"], other[2]))
-        self.assertEqual(len(unnamed), 1, unnamed)
+        self.assertEqual(unnamed, {"welch"})
         halves.check(self)
 
 
