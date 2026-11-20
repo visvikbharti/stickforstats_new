@@ -49,6 +49,7 @@ import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
 import CancelOutlinedIcon from '@mui/icons-material/CancelOutlined';
 import NotAssessedByGuardian from '../../Guardian/NotAssessedByGuardian';
 import { formatPValue, capPValue } from '../../../utils/formatStats';
+import { groupName, leftOutSentence, rowsThatTakePart } from '../utils/groupCells';
 
 /**
  * Main Post-hoc Tests Component
@@ -85,6 +86,9 @@ const PostHocTests = ({ data }) => {
     return { numeric, categorical };
   }, [data]);
 
+  // Said in the module when rows were left out.
+  const rowsLeftOut = groupVariable && dependentVar ? leftOutSentence(rowsThatTakePart(data, [groupVariable])) : null;
+
   /**
    * Organize data by groups
    */
@@ -93,8 +97,9 @@ const PostHocTests = ({ data }) => {
 
     const groups = {};
 
-    data.forEach(row => {
-      const group = String(row[groupVariable] || 'Missing');
+    // A row whose cell in the group column is empty takes no part: no group is made for it. A group coded 0 is the group "0".
+    rowsThatTakePart(data, [groupVariable]).rows.forEach(row => {
+      const group = groupName(row[groupVariable]);
       const value = parseFloat(row[dependentVar]);
 
       if (isNaN(value)) return;
@@ -405,6 +410,12 @@ const PostHocTests = ({ data }) => {
           </Typography>
         </Alert>
       </Paper>
+
+      {rowsLeftOut && (
+        <Alert severity="info" sx={{ mb: 3 }} data-testid="rows-left-out">
+          {rowsLeftOut}
+        </Alert>
+      )}
 
       {/* Pairwise comparisons after an ANOVA are not one of Guardian's procedures: the tab says so, and asks Guardian nothing. */}
       <NotAssessedByGuardian analysis="A set of post-hoc comparisons" />

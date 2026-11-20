@@ -58,6 +58,7 @@ import {
   calculateDescriptiveStats
 } from '../utils/statisticalUtils';
 import { runTTest, runOneWayAnova } from '../utils/hubTestService';
+import { groupName, leftOutSentence, rowsThatTakePart } from '../utils/groupCells';
 import { formatPValue, formatPClause } from '../../../utils/formatStats';
 import guardianService from '../../../services/GuardianService';
 import GuardianWarning from '../../Guardian/GuardianWarning';
@@ -157,12 +158,15 @@ const ParametricTests = ({ data }) => {
   /**
    * Get grouped data (for independent t-test or ANOVA)
    */
+  // A row whose cell in the group column is empty takes no part: no group is made for it. A group coded 0 is the group "0".
+  const partaking = useMemo(() => rowsThatTakePart(data, [groupColumn]), [data, groupColumn]);
+
   const groupedData = useMemo(() => {
     if (!selectedColumn || !groupColumn || !data) return {};
 
     const groups = {};
-    data.forEach(row => {
-      const groupValue = String(row[groupColumn] || 'Unknown');
+    partaking.rows.forEach(row => {
+      const groupValue = groupName(row[groupColumn]);
       const dataValue = parseFloat(row[selectedColumn]);
 
       if (isNaN(dataValue)) return;
@@ -174,7 +178,10 @@ const ParametricTests = ({ data }) => {
     });
 
     return groups;
-  }, [data, selectedColumn, groupColumn]);
+  }, [data, selectedColumn, groupColumn, partaking]);
+
+  // Said on the tab when a test that uses the group column leaves rows out.
+  const rowsLeftOut = groupColumn && (isTwoGroupTest(testType) || testType === 'anova') ? leftOutSentence(partaking) : null;
 
   /**
    * Every test on this tab now runs on the BACKEND.
@@ -797,6 +804,12 @@ const ParametricTests = ({ data }) => {
           )}
         </Grid>
       </Paper>
+
+      {rowsLeftOut && (
+        <Alert severity="info" sx={{ mb: 3 }} data-testid="rows-left-out">
+          {rowsLeftOut}
+        </Alert>
+      )}
 
       {/* Guardian Loading State */}
       {guardianLoading && (

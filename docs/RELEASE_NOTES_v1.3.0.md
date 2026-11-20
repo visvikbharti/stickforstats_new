@@ -162,6 +162,32 @@ A result changes where a pasted column held a blank line, a word or a decimal co
 the fields of the signed-rank test or of the Friedman test held different numbers of values. The
 page computed a result from such fields; it refuses them now.
 
+## In the hub, a group coded 0 is a group, and a row without a group takes no part
+
+Five modules of the hub named the groups of a column by a test that a 0 and an empty cell both
+failed: the Parametric, the Non-Parametric and the Categorical tab of Statistical Tests, and the
+two-way ANOVA and the post-hoc tests of Advanced Statistics. A group, a factor level or a category
+that a file coded as 0 was shown as "Unknown" or "Missing". The rows whose cell in that column was
+empty were a group of that name and took part in the analysis; when the column also coded a group
+as 0, they were counted with it. No message said how many rows had an empty cell.
+
+A group coded 0 is the group "0" now. A row whose cell in the group, factor or category column is
+empty takes no part in that analysis: no group is made for it, and it joins no other. The module
+says how many rows were left out and for which column, for example: "3 of 15 rows take no part in
+this analysis: their cell in the column "dose" is empty."
+
+A result changes for a file that has an empty cell in such a column. A table of smoking, coded 1
+and 0, against an outcome, with eight rows whose smoking cell is empty, was tested as
+[[8, 12], [15, 13]], p = 0.35; it is tested as [[14, 6], [8, 12]], p = 0.057. An independent
+t-test (Student's) of a group coded 0 against a group "high", six values each, was computed with
+three rows without a group among the first six, p = 0.81; it is computed on the two groups,
+p = 0.0000044. With the groups written as words, the rows with an empty cell were a further group:
+a t-test and a Mann-Whitney test then found three groups and did not run, and an ANOVA, a
+Kruskal-Wallis test, a two-way ANOVA and the post-hoc comparisons included that group. They are
+computed on the groups of the file now.
+
+A row whose measurement is not a number was left out without a word before, and still is.
+
 ## Routes that are gone
 
 - **Six sets of routes of quality control.** `/api/v1/sqc-analysis/control-charts/`,

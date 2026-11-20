@@ -59,6 +59,7 @@ import { CodeExportPanel } from '../../common';
 import { DebuggerPanel } from '../../statistical-debugger';
 import { useSettings } from '../../../context/SettingsContext';
 import { runChiSquareIndependence } from '../utils/hubTestService';
+import { groupName, leftOutSentence, rowsThatTakePart } from '../utils/groupCells';
 import { formatPValue, formatNumber, formatPClause } from '../../../utils/formatStats';
 
 // The chi-square upper tail used to be implemented right here, in the browser: a Lanczos
@@ -148,12 +149,16 @@ const CategoricalTests = ({ data }) => {
    * Extract categorical data for Guardian export
    * For categorical tests, we encode categories as numeric indices for statistical validation
    */
+  // A row with an empty cell in either variable takes no part: no category is made for it. A category coded 0 is the category "0".
+  const partaking = useMemo(() => rowsThatTakePart(data, [variable1, variable2]), [data, variable1, variable2]);
+  const rowsLeftOut = variable1 && variable2 ? leftOutSentence(partaking) : null;
+
   const categoryData = useMemo(() => {
     if (!variable1 || !variable2 || !data || data.length === 0) return [];
 
     // Extract both categorical variables and encode them as numeric indices
-    const var1Values = data.map(row => String(row[variable1] || 'Missing'));
-    const var2Values = data.map(row => String(row[variable2] || 'Missing'));
+    const var1Values = partaking.rows.map(row => groupName(row[variable1]));
+    const var2Values = partaking.rows.map(row => groupName(row[variable2]));
 
     // Create category-to-index mapping
     const uniqueVar1 = [...new Set(var1Values)];
@@ -167,7 +172,7 @@ const CategoricalTests = ({ data }) => {
     const encoded2 = var2Values.map(v => var2Map[v]);
 
     return [...encoded1, ...encoded2];
-  }, [data, variable1, variable2]);
+  }, [data, variable1, variable2, partaking]);
 
   /**
    * Build contingency table
@@ -181,8 +186,8 @@ const CategoricalTests = ({ data }) => {
     let grandTotal = 0;
 
     // Get unique categories
-    const categories1 = [...new Set(data.map(row => String(row[variable1] || 'Missing')))].sort();
-    const categories2 = [...new Set(data.map(row => String(row[variable2] || 'Missing')))].sort();
+    const categories1 = [...new Set(partaking.rows.map(row => groupName(row[variable1])))].sort();
+    const categories2 = [...new Set(partaking.rows.map(row => groupName(row[variable2])))].sort();
 
     // Initialize table
     categories1.forEach(cat1 => {
@@ -195,9 +200,9 @@ const CategoricalTests = ({ data }) => {
     });
 
     // Count observations
-    data.forEach(row => {
-      const val1 = String(row[variable1] || 'Missing');
-      const val2 = String(row[variable2] || 'Missing');
+    partaking.rows.forEach(row => {
+      const val1 = groupName(row[variable1]);
+      const val2 = groupName(row[variable2]);
 
       if (table[val1] && table[val1][val2] !== undefined) {
         table[val1][val2]++;
@@ -215,7 +220,7 @@ const CategoricalTests = ({ data }) => {
       categories1,
       categories2
     };
-  }, [data, variable1, variable2]);
+  }, [data, variable1, variable2, partaking]);
 
   /**
    * The chi-square test is run by the backend.
@@ -491,6 +496,12 @@ const CategoricalTests = ({ data }) => {
           </Typography>
         </Alert>
       </Paper>
+
+      {rowsLeftOut && (
+        <Alert severity="info" sx={{ mb: 3 }} data-testid="rows-left-out">
+          {rowsLeftOut}
+        </Alert>
+      )}
 
       {/* Guardian Loading State */}
       {guardianLoading && (

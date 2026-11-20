@@ -53,6 +53,7 @@ import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
 import CancelOutlinedIcon from '@mui/icons-material/CancelOutlined';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import { calculateDescriptiveStats } from '../utils/statisticalUtils';
+import { groupName, leftOutSentence, rowsThatTakePart } from '../utils/groupCells';
 import { isExactPValue, methodChipLabel, pValueMethodOf, pValueRowNote } from './rankTestMethod';
 import guardianService from '../../../services/GuardianService';
 import { formatPValue, formatNumber } from '../../../utils/formatStats';
@@ -220,12 +221,15 @@ const NonParametricTests = ({ data }) => {
   /**
    * Get grouped data (for Mann-Whitney and Kruskal-Wallis)
    */
+  // A row whose cell in the group column is empty takes no part: no group is made for it. A group coded 0 is the group "0".
+  const partaking = useMemo(() => rowsThatTakePart(data, [groupColumn]), [data, groupColumn]);
+
   const groupedData = useMemo(() => {
     if (!selectedColumn || !groupColumn || !data) return {};
 
     const groups = {};
-    data.forEach(row => {
-      const groupValue = String(row[groupColumn] || 'Unknown');
+    partaking.rows.forEach(row => {
+      const groupValue = groupName(row[groupColumn]);
       const dataValue = parseFloat(row[selectedColumn]);
 
       if (isNaN(dataValue)) return;
@@ -237,7 +241,10 @@ const NonParametricTests = ({ data }) => {
     });
 
     return groups;
-  }, [data, selectedColumn, groupColumn]);
+  }, [data, selectedColumn, groupColumn, partaking]);
+
+  // Said on the tab when a test that uses the group column leaves rows out.
+  const rowsLeftOut = groupColumn && (testType === 'mann-whitney' || testType === 'kruskal-wallis') ? leftOutSentence(partaking) : null;
 
   /**
    * Get paired data for Wilcoxon Signed-Rank test
@@ -762,6 +769,12 @@ const NonParametricTests = ({ data }) => {
           )}
         </Grid>
       </Paper>
+
+      {rowsLeftOut && (
+        <Alert severity="info" sx={{ mb: 3 }} data-testid="rows-left-out">
+          {rowsLeftOut}
+        </Alert>
+      )}
 
       {/* Backend Error Display */}
       {backendError && (

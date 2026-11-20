@@ -12,6 +12,7 @@
 
 import React, { useState, useMemo } from 'react';
 import { fTestPValue } from '../../../utils/statisticalDistributions';
+import { groupName, leftOutSentence, rowsThatTakePart } from '../utils/groupCells';
 import {
   Box,
   Typography,
@@ -97,9 +98,10 @@ const TwoWayANOVA = ({ data }) => {
     const factorALevels = new Set();
     const factorBLevels = new Set();
 
-    data.forEach(row => {
-      const levelA = String(row[factorA] || 'Missing');
-      const levelB = String(row[factorB] || 'Missing');
+    // A row with an empty cell in either factor takes no part: no level is made for it. A level coded 0 is the level "0".
+    rowsThatTakePart(data, [factorA, factorB]).rows.forEach(row => {
+      const levelA = groupName(row[factorA]);
+      const levelB = groupName(row[factorB]);
       const value = parseFloat(row[dependentVar]);
 
       if (isNaN(value)) return;
@@ -120,6 +122,11 @@ const TwoWayANOVA = ({ data }) => {
       factorBLevels: Array.from(factorBLevels).sort()
     };
   }, [data, factorA, factorB, dependentVar]);
+
+  // Said in the module when rows were left out.
+  const rowsLeftOut = factorA && factorB && dependentVar && factorA !== factorB
+    ? leftOutSentence(rowsThatTakePart(data, [factorA, factorB]))
+    : null;
 
   /**
    * Calculate Two-way ANOVA
@@ -454,6 +461,12 @@ const TwoWayANOVA = ({ data }) => {
           </Typography>
         </Alert>
       </Paper>
+
+      {rowsLeftOut && (
+        <Alert severity="info" sx={{ mb: 3 }} data-testid="rows-left-out">
+          {rowsLeftOut}
+        </Alert>
+      )}
 
       {/* A two-way ANOVA is not one of Guardian's procedures: the tab says so, and asks Guardian nothing. */}
       <NotAssessedByGuardian analysis="A two-way ANOVA" />
