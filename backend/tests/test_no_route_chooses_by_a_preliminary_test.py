@@ -42,7 +42,8 @@ import json
 import math
 import re
 import sys
-from itertools import combinations
+from functools import lru_cache
+from itertools import combinations, permutations
 from unittest import mock
 
 import numpy as np
@@ -296,9 +297,26 @@ def pearson(x, y):
     return r, 2 * stats.t.sf(abs(t), x.size - 2)
 
 
+@lru_cache(maxsize=None)
+def squared_rank_differences_of_every_ordering(n):
+    """For each of the n! orderings of n ranks, the sum of the squared differences to 1 .. n."""
+    orderings = np.array(list(permutations(range(n))), dtype=np.int64)
+    return ((orderings - np.arange(n)) ** 2).sum(axis=1)
+
+
 def spearman(x, y):
-    """Pearson's formula on the ranks, with the t approximation."""
-    return pearson(ranks(x), ranks(y))
+    """Spearman's rho with its two-sided p-value, for values without ties. Up to 9 rows every
+    ordering is counted: twice the smaller share of the orderings at least as far from no relation
+    as this one, at most 1. Above that it is Pearson's formula on the ranks with the t
+    approximation, and never below 2 / n!, the smallest value a count of n rows can give."""
+    rho, p = pearson(ranks(x), ranks(y))
+    n = x.size
+    if n > 9:
+        return rho, max(p, 2 / math.factorial(n))
+    observed = int(round(float(((ranks(x) - ranks(y)) ** 2).sum())))
+    every = squared_rank_differences_of_every_ordering(n)
+    smaller_tail = min(int((every <= observed).sum()), int((every >= observed).sum()))
+    return rho, min(1.0, 2 * smaller_tail / math.factorial(n))
 
 
 def kendall_exact(x, y):
@@ -334,7 +352,8 @@ def least_squares(x, y):
 
 
 def chi_square(table, continuity=False):
-    """Pearson's chi-square statistic of independence, and with Yates' continuity correction."""
+    """Pearson's chi-square statistic of independence. With `continuity`, Yates' correction, which
+    the chi-square route applies when a request asks for it and the engine never applies."""
     table = np.asarray(table, float)
     expected = np.outer(table.sum(axis=1), table.sum(axis=0)) / table.sum()
     distance = np.abs(table - expected)
@@ -744,8 +763,8 @@ def request_for(rng, name, kind):
     assert name == "chi_square_independence", name
     shape = (2, 2) if rng.integers(2) else (int(rng.integers(2, 4)), int(rng.integers(3, 5)))
     table = table_of(rng, kind, shape)
-    # On a 2 x 2 table the engine's chi-square test carries Yates' continuity correction.
-    return {"observed": table.tolist()}, {"declared_independent": True}, chi_square(table, shape == (2, 2))[1], smallest_expected_count(table) < 5
+    # The engine's chi-square test has no continuity correction, on a 2 x 2 table as on a larger one.
+    return {"observed": table.tolist()}, {"declared_independent": True}, chi_square(table)[1], smallest_expected_count(table) < 5
 
 
 def what_runs(name, data):

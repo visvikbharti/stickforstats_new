@@ -146,6 +146,17 @@ class TheValuesOfARequestTest(Posts, TestCase):
             self.says(self.post(url, dict(body, expression_matrix=[A + B, A])),
                       "expression_matrix must be rows of numbers of equal length", way)
 
+    def test_what_is_no_table_gets_the_sentence_of_the_route(self):
+        """The gate has a sentence of its own for rows of unequal length, for a mapping and for a
+        row that is no list. The route answers each with its one sentence, which names the field."""
+        no_table = {"a mapping": {"g1": A + B, "g2": A + B}, "a row that is a number": [A + B, 3],
+                    "a row that is a text": [A + B, "abc"], "a value that is a list": [A + B, [[1.0]] + (A + B)[1:]]}
+        for way in ("differential expression", "the volcano plot"):
+            url, body = requests_with(A)[way]
+            for name, matrix in no_table.items():
+                self.says(self.post(url, dict(body, expression_matrix=matrix)),
+                          "expression_matrix must be rows of numbers of equal length", (way, name))
+
     def test_every_route_that_asks_guardian_is_sent_such_values_here(self):
         sent = {resolve(url).route for url, _body in requests_with(A).values()}
         self.assertEqual(sent | set(READ_FROM_A_FILE) | {"api/v1/autonomous/query/"}, ASKS_GUARDIAN)

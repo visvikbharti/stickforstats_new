@@ -206,6 +206,53 @@ version 1.2.0, and what is not finished.
   the computation of the server.
 - **Until it is fixed:** use the Repeated Measures design of `/modules/anova`.
 
+## The chi-square test of independence
+
+This test is a Guardian procedure.
+
+### A chi-square test of a 2 x 2 table through the engine has another p-value than in version 1.2.0
+
+- **Where:** a chi-square test of independence on a 2 x 2 table, computed by the engine: `POST
+  /api/v1/autonomous/cascade/`. No page of the site calls that route.
+- **What happens:** version 1.2.0 computed this test with Yates' continuity correction in the
+  engine and without it on `POST /api/v1/categorical/chi-square/independence/`, and neither answer
+  named its method. Both compute Pearson's chi-square without the correction now, and say so. For
+  the table [[30, 20], [25, 35]] the engine answered p = 0.085 and answers p = 0.056. Without the
+  correction the test can reject a true null hypothesis more often than its level says. Counted
+  over every table of two groups of 10 to 100 subjects with one proportion of 0.1 to 0.5: in the
+  33 designs in which the chi-square test runs for at least half of the samples, a test at the 5%
+  level rejects in at most 6.1% of the samples in which it runs. With the correction it rejects
+  in at most 4.0% of them, and in fewer than 2.5% in 13 of the 33 designs.
+- **What to do:** compute such a result again. Where the corrected value is wanted, send the
+  table to `POST /api/v1/categorical/chi-square/independence/` with `"yates_correction": true`;
+  the answer names the method.
+
+## The rank correlations
+
+Spearman's rank correlation and Kendall's tau are Guardian procedures.
+
+### P-values of few pairs, and of rows in perfect order, differ from version 1.2.0
+
+- **Where:** Spearman's rho and Kendall's tau, on `POST /api/v1/stats/correlation/` and through the
+  engine (`POST /api/v1/autonomous/cascade/`).
+- **What happens:** version 1.2.0 computed Spearman's p-value from the t distribution at every
+  size, so rows in perfect order had p = 0: for 4 pairs, where no p-value can be below 0.083, the
+  route said "highly significant (p < 0.001)". Both rank correlations count every ordering now
+  for 3 to 9 pairs, tied values included, and Kendall's tau without tied values below 50 pairs.
+  Above that Spearman's p-value is the t approximation and never below 2 / n!, and Kendall's is
+  the normal approximation. The answer names the method. Four limits remain. A rank correlation
+  of 3 or 4 pairs cannot reach p = 0.05, and nothing says so before the test runs. From 10 pairs
+  on Spearman's p-value is an approximation. With tied values it can be far too small there: two
+  variables of two values each that agree in all of 10 pairs get p = 0.00000055 from Spearman's
+  test, which is 2 / 10!, and p = 0.0027 from Kendall's, where the count over every ordering gives
+  p = 0.0079, the p-value of Fisher's exact test of the same table. For 9 such pairs both are
+  counted. No page shows the method of the p-value of a correlation yet; the answer of the route
+  holds it (`p_value_method`).
+- **What to do:** compute again a result of Spearman's rho with fewer than 10 pairs or with rows
+  in perfect order, and a result of Kendall's tau with tied values up to 9 pairs or without tied
+  values from 34 to 49 pairs. For two variables of two values each, send the table of counts to
+  Fisher's exact test.
+
 ## The question page (`/smart-analysis`)
 
 The tests this page runs are Guardian procedures.
@@ -275,9 +322,10 @@ The tests of this section are Guardian procedures.
 - **What happens:** two observations belong to one subject when their identifiers are equal as
   they were written. "s1" and "S1" are two subjects, and so are "01" and "1". A request in which
   one subject is written in two such ways is read as an independent design, and a test that
-  assumes independence runs. Three ways of writing a subject twice are refused, because they
-  come from how a column was read: a number in one group and a text in the other (1 and "1"), a
-  text with spaces at its ends beside the same text without them, and an identifier that is
+  assumes independence runs. What the eye cannot tell apart is refused, because it comes from
+  how a column was read or copied: a number in one group and a text in the other (1 and "1"),
+  two texts that look the same and are written differently (spaces at the ends, a character
+  without a width, a letter with its accent written in two ways), and an identifier that is
   missing.
 - **What to do:** write every subject in one spelling and one case before sending.
 

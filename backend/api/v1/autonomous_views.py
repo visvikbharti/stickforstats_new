@@ -25,7 +25,7 @@ from rest_framework.parsers import MultiPartParser, FormParser, JSONParser
 import logging
 
 from core.services.smart_profiler import SmartProfiler
-from core.guardian.guardian_core import GuardianCore, GuardianInputError, UnknownTestTypeError
+from core.guardian.guardian_core import GuardianCore, GuardianInputError, UnknownTestTypeError, read_yes_or_no_fields
 from core.guardian.router import GuardianExecutionError
 from core.services.cascade_engine import AutonomousCascadeEngine
 from core.services.plain_language_translator import PlainLanguageTranslator, OutputMode
@@ -299,25 +299,19 @@ class CascadeExecuteView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        def flag(name, default=False):
-            value = request.data.get(name, default)
-            if isinstance(value, bool):
-                return value
-            if isinstance(value, str) and value.strip().lower() in ("true", "false"):
-                return value.strip().lower() == "true"
-            raise GuardianInputError(f'"{name}" must be true or false')
-
         try:
+            # What the request declares with a yes or a no reaches the engine as it was sent: true
+            # or false. The text "true" was read as a yes here; it is refused now, like every other
+            # value that is neither, and a field that is absent has the engine's default.
+            declared = read_yes_or_no_fields(request.data, ("matched", "declared_independent", "check_assumptions"))
             order = str(request.data.get("observation_order") or "").strip().lower()
             engine = AutonomousCascadeEngine()
             result = engine.execute_with_cascade(
                 data, test_name, alpha=alpha,
                 unit_ids=request.data.get("unit_ids"),
-                matched=flag("matched"),
-                declared_independent=flag("declared_independent"),
                 outcome_type=request.data.get("outcome_type") or None,
                 sequential=order in GuardianCore._SEQUENTIAL_ORDER_VALUES,
-                check_assumptions=flag("check_assumptions", True),
+                **declared,
             )
         except (GuardianInputError, UnknownTestTypeError) as e:
             # The request cannot be assessed: the caller's to correct, not a server error.

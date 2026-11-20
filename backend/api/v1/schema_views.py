@@ -290,15 +290,21 @@ COMPONENT_SCHEMAS = {
     # -- categorical ----------------------------------------------------
     "ChiSquareRequest": {
         "type": "object",
-        "required": ["observed"],
+        "required": ["contingency_table"],
         "properties": {
-            "observed": {
+            "contingency_table": {
                 "type": "array",
                 "items": {"type": "array", "items": {"type": "number"}},
-                "description": "Contingency table as a 2-D array.",
+                "description": "Contingency table as a 2-D array of counts.",
                 "example": [[10, 20], [30, 40]],
             },
-            "correction": {"type": "boolean", "default": True, "description": "Apply Yates correction for 2x2 tables."},
+            "alpha": {"type": "number", "default": 0.05},
+            "yates_correction": {
+                "type": "boolean",
+                "default": False,
+                "description": "true applies Yates' continuity correction to a 2 x 2 table. Without it the test is "
+                               "Pearson's chi-square with no continuity correction. The answer names the method.",
+            },
         },
     },
     "ChiSquareResponse": {

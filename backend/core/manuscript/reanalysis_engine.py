@@ -117,7 +117,7 @@ def verify_claim(request: ClaimVerificationRequest) -> ClaimVerdict:
                                              alpha=request.alpha, max_cascades=0,
                                              matched=_claims_a_matched_design(intended, spec.as_engine_data()),
                                              matched_source="reported_test",
-                                             sequential=bool(spec.rows_sequential))
+                                             sequential=spec.rows_sequential)
     except Exception as exc:  # degenerate input must surface, never silently pass
         return ClaimVerdict(verdict=Verdict.INSUFFICIENT_DATA, recomputed_test=intended,
                             test_failed=True, test_failure_reason=f"engine error: {str(exc)[:140]}", **base)
@@ -130,6 +130,7 @@ def verify_claim(request: ClaimVerificationRequest) -> ClaimVerdict:
 
     tres = res.result
     # 4. assumptions, with the T14 independence-gate
+    # the engine has read `rows_sequential` as True or False by now, and refused anything else
     crit = _critical_after_independence_gate(res.guardian_report, bool(spec.rows_sequential))
     assumptions_ok = (len(crit) == 0)
 

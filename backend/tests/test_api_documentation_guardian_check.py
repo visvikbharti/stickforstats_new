@@ -138,17 +138,28 @@ class TheCheckIsDocumentedAsItAnswersTest(SimpleTestCase):
         with_null = self._post({"test_type": "welch_t", "data": [[1.5, None, 3.5, 2.0], second], "declared_independent": True,
                                 "outcome_type": "continuous"})
         self.assertEqual((with_null.status_code, with_null.json()["notes"]), (200, ["1 missing value(s) were removed from group 1"]))
-        self.assertIn("Texts or numbers, each unit written one way: identifiers are compared as written (`KNOWN_ISSUES.md`). |", table)
+        self.assertIn("Texts or whole numbers, each unit written one way: identifiers are compared as written (`KNOWN_ISSUES.md`). |", table)
         subjects = ["s1", "s2", "s3", "s4"]
 
-        def answered(others):
-            response = self._post({"test_type": "welch_t", "data": [first, second], "unit_ids": [subjects, others]})
+        def answered(others, ours=subjects):
+            response = self._post({"test_type": "welch_t", "data": [first, second], "unit_ids": [ours, others]})
             return response.status_code, response.json().get("can_proceed")
 
         self.assertEqual(answered(subjects), (200, False))                                  # one subject in both groups
         self.assertEqual(answered([subject.upper() for subject in subjects]), (200, True))  # compared as written
         self.assertEqual(answered(["s1 ", "t2", "t3", "t4"]), (400, None))                  # one subject written in two ways
         self.assertEqual(answered([1, 2, 3, 4]), (400, None))                               # texts in one group, numbers in the other
+        self.assertEqual(answered([5, 6, 7, 8], ours=[1, 2, 3, 4]), (200, True))            # whole numbers in both
+        self.assertEqual(answered([5, 6, 7, 8], ours=[1, 2, 3, 4.5]), (400, None))          # a number with decimals
+        # a yes or a no
+        self.assertIn("A yes/no field holds `true` or `false`: anything else, `null` and the text `\"true\"` included, is refused with "
+                      "status 400. |", table)
+        for name in ("matched", "declared_independent", "check_assumptions", "welch"):
+            self.assertIn(f"| `{name}` | `true` or `false` |", table)
+            for value in (None, "true"):
+                response = self._post({"test_type": "welch_t", "data": [first, second], name: value})
+                self.assertEqual(response.status_code, 400, (name, value))      # the status first: an answer need not hold an error
+                self.assertEqual(response.json()["error"], f'"{name}" must be true or false.')
 
     def test_the_routes_it_lists_are_the_routes_of_the_guardian_app(self):
         table = self.section[self.section.index("| Method | Endpoint |"):self.section.index("**The checks.**")]

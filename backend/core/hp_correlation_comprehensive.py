@@ -77,6 +77,11 @@ class CorrelationResult:
     r_squared: Optional[Decimal] = None
     standard_error: Optional[Decimal] = None
 
+    # How the p-value of a rank correlation was computed ("exact", "exact, given the ties",
+    # "t approximation", "normal approximation", ...), and whether a value occurs more than once.
+    p_value_method: Optional[str] = None
+    tied_values: Optional[bool] = None
+
     # Distribution analysis
     x_distribution: Optional[str] = None
     y_distribution: Optional[str] = None
@@ -232,14 +237,18 @@ class HighPrecisionCorrelation:
         # Update the correlation type
         result.correlation_type = "Spearman"
 
-        # For Spearman, use t-distribution (same as Pearson), matching R's cor.test(method="spearman")
-        n = len(x)
-        if n > 20 and result.correlation_coefficient is not None:
-            rs = result.correlation_coefficient
-            if abs(rs) < 1:
-                t_stat = rs * ((Decimal(n - 2)) / (Decimal(1) - rs**2)).sqrt()
-                result.test_statistic = t_stat
-                result.p_value = hp_t_sf_two_sided(t_stat, n - 2)
+        # The p-value is the one the engine reports for the same data, from one place: every
+        # ordering counted up to 9 pairs, ties included; above that the t approximation, never below
+        # 2 / n!. The t distribution alone gives 0 for a perfect correlation of 8 pairs, where the
+        # exact value is 2 / 8!. A variable without variation has no coefficient and no p-value.
+        if result.correlation_coefficient is not None:
+            from core.guardian import router
+
+            _rho, p, how = router.spearman_test(x_arr, y_arr)
+            result.p_value = Decimal(repr(p))
+            result.p_value_method = how["method"]
+            result.tied_values = bool(how["tied_values"])
+            result.interpretation = self._interpret_correlation(result.correlation_coefficient, result.p_value)
 
         return result
 
@@ -288,9 +297,13 @@ class HighPrecisionCorrelation:
         else:
             tau = (concordant - discordant) / denominator
 
-        # Use scipy's kendalltau for correct tie-adjusted p-value
-        tau_scipy, p_scipy = stats.kendalltau(x_arr, y_arr)
-        p_value = Decimal(str(p_scipy))
+        # The p-value is the one the engine reports for the same data, from one place: exact up to 9
+        # pairs with ties and below 50 pairs without, the normal approximation otherwise. SciPy's own
+        # choice between the two depends on the data and on its version.
+        from core.guardian import router
+
+        _tau, p_router, how = router.kendall_test(x_arr, y_arr)
+        p_value = Decimal(repr(p_router))
 
         # Tie-corrected variance for Kendall's tau-b (Hollander & Wolfe, 1999)
         # Group ties in x and y
@@ -333,6 +346,8 @@ class HighPrecisionCorrelation:
             sample_size=n,
             correlation_type="Kendall's Tau",
             standard_error=se,
+            p_value_method=how["method"],
+            tied_values=bool(how["tied_values"]),
             interpretation=self._interpret_correlation(tau, p_value),
         )
 

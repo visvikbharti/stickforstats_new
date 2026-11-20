@@ -10,6 +10,7 @@ Version: 1.0.0
 
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
+from core.guardian import router
 from core.guardian import scope as guardian_scope
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
@@ -23,6 +24,10 @@ from .parameter_adapter import parameter_adapter
 
 # Set up logging
 logger = logging.getLogger(__name__)
+
+# What the chi-square route calls its test when the request asks for Yates' correction of a 2 x 2 table.
+# Without that word in the request the method is the engine's, router.CHI_SQUARE_METHOD.
+CHI_SQUARE_WITH_YATES = "Pearson's chi-square, with Yates' continuity correction"
 
 # Initialize calculator
 categorical_calculator = HighPrecisionCategorical()
@@ -98,6 +103,10 @@ def chi_square_independence_test(request):
         # to a p-value of 0.03.
         alpha = float(data.get("alpha", 0.05))
         yates_correction = data.get("yates_correction", False)
+        # True or false, and nothing else: to Python the text "no" is true, and the correction
+        # would be applied for a caller who wrote that it should not be.
+        if not isinstance(yates_correction, bool):
+            return Response({"error": '"yates_correction" must be true or false.'}, status=status.HTTP_400_BAD_REQUEST)
 
         # Perform calculation with 50 decimal precision
         calculator = HighPrecisionCategorical(alpha=alpha)
@@ -105,10 +114,16 @@ def chi_square_independence_test(request):
 
         logger.info(f"Chi-square test completed for user {request.user.id}")
 
+        # The answer names its method, in the words of the engine. Without a word in the request
+        # the test has no continuity correction, as the engine's has none: one table, one p-value.
+        results = result.to_dict()
+        results["method"] = (CHI_SQUARE_WITH_YATES if results.get("yates_correction") else router.CHI_SQUARE_METHOD)
+        results["continuity_correction"] = bool(results.get("yates_correction"))
+
         return Response(
             {
                 "success": True,
-                "results": result.to_dict(),
+                "results": results,
                 "precision": "50 decimal places",
                 "method": "chi_square_independence",
             },

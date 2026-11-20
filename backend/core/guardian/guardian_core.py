@@ -8,7 +8,7 @@ Validates assumptions before analysis and provides actionable recommendations.
 import numpy as np
 import pandas as pd
 from scipy import stats
-from typing import Dict, List, Optional, Any, Tuple
+from typing import Dict, List, Optional, Any, Sequence, Tuple
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from decimal import getcontext
@@ -510,6 +510,25 @@ def read_groups(data: Any) -> List[np.ndarray]:
     return [router._as_numbers(group) for group in groups]
 
 
+def read_yes_or_no_fields(payload: Any, names: Sequence[str]) -> Dict[str, bool]:
+    """The yes/no fields of a request body, as they were sent: {name: True or False} for the
+    fields of `names` that the body holds.
+
+    A field that is present holds JSON's true or false. Anything else is the caller's error: null,
+    a text ("true", "no"), a number, a list. Nothing here turns a text or a number into a yes or a
+    no. A field that is absent is left out, so that the default of the engine stands for it.
+    """
+    declared = {}
+    for name in names:
+        if name not in payload:
+            continue
+        value = payload[name]
+        if not isinstance(value, bool):
+            raise GuardianInputError(f'"{name}" must be true or false.')
+        declared[name] = value
+    return declared
+
+
 def read_table(data: Any) -> Tuple[np.ndarray, Optional[int]]:
     """The table of counts of a contingency test, and how it was obtained.
 
@@ -796,15 +815,19 @@ class GuardianCore:
         """
         from . import router      # the router binds this module's validators
 
+        # A yes or a no is asked first, by the router's own reader and with its sentence: True or
+        # False, and nothing else. To Python "no", 2 and [False] are true, and 0, "" and None are
+        # false: `matched or chosen` below would read each of them as a declaration nobody made.
+        matched = router._yes_or_no(matched, "matched")
+        declared_independent = router._yes_or_no(declared_independent, "declared_independent")
+        sequential = router._yes_or_no(sequential, "sequential")
+        check_assumptions = router._yes_or_no(check_assumptions, "check_assumptions")
+        welch = router._yes_or_no(welch, "welch")
         target = self._canonical_test_type(test_type)
         if target not in procedures.REGISTRY:
             raise UnknownTestTypeError(
                 f"{test_type!r} is not a test the router decides. It decides: " + ", ".join(sorted(procedures.REGISTRY))
             )
-        for name, value in (("matched", matched), ("declared_independent", declared_independent),
-                            ("check_assumptions", check_assumptions), ("welch", welch), ("sequential", sequential)):
-            if not isinstance(value, bool):
-                raise GuardianInputError(f"{name} must be true or false")
         try:
             design = procedures.normalise_design(design)
         except ValueError as error:

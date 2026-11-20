@@ -119,7 +119,7 @@ class OneReaderTest(SimpleTestCase):
         for name in ("matched", "declared_independent", "check_assumptions", "welch"):
             for value in ("true", "false", 1, 0, None, "yes"):
                 with self.subTest(name=name, value=value):
-                    with self.assertRaisesRegex(GuardianInputError, f"{name} must be true or false"):
+                    with self.assertRaisesRegex(GuardianInputError, f"^{name} must be True or False$"):
                         self.guardian.check([self.a, self.b], "student_t", **{name: value})
 
 
@@ -420,7 +420,7 @@ class TheEndpointsTest(SimpleTestCase):
     def test_a_yes_or_no_field_is_read_strictly(self):
         self.assertEqual(YES_NO_FIELDS, ("matched", "declared_independent", "check_assumptions", "welch"))
         for name in YES_NO_FIELDS:
-            for value in ("false", "true", 0, 1, "no"):
+            for value in ("false", "true", 0, 1, "no", None):
                 with self.subTest(name=name, value=value):
                     response = self._post(CHECK, {"data": [self.a, self.wide], "test_type": "student_t", name: value})
                     self.assertEqual(response.status_code, 400, response.content[:200])

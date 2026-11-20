@@ -348,8 +348,8 @@ class FishersExactTestHasALargestTableTest(SimpleTestCase):
     def test_the_limit_is_part_of_the_ruleset(self):
         self.assertEqual(R.FISHER_LARGEST_TOTAL, self.LIMIT)
         with mock.patch.object(R, "FISHER_LARGEST_TOTAL", self.LIMIT - 1):
-            self.assertNotEqual(R.ruleset_hash(), "2c3a0377daaa")
-        self.assertEqual(R.ruleset_hash(), "2c3a0377daaa")
+            self.assertNotEqual(R.ruleset_hash(), "acc791ab5efc")
+        self.assertEqual(R.ruleset_hash(), "acc791ab5efc")
 
     def test_above_it_the_test_stops_and_says_why(self):
         sparse = 0

@@ -681,31 +681,42 @@ class AutonomousCascadeEngine:
         )
 
     def _exec_spearman(self, arrays: List[np.ndarray], alpha: float) -> TestResult:
-        rho, p = stats.spearmanr(arrays[0], arrays[1])
+        # The p-value and its method come from the router. Up to 9 pairs every ordering of one
+        # variable against the other is counted, ties included. Above that it is the t
+        # approximation, and never below 2 / n!, the smallest value an exact p-value of n pairs can
+        # take: SciPy alone gives 0 for a perfect correlation. The result names the method.
+        rho, p, details = router.spearman_test(arrays[0], arrays[1])
         return TestResult(
             test_name="Spearman Rank Correlation",
             statistic=float(rho),
             p_value=float(p),
             effect_size=float(rho**2),
             effect_size_name="rho-squared",
-            additional={"rho": float(rho)},
+            additional={"rho": float(rho), **details},
         )
 
     def _exec_kendall(self, arrays: List[np.ndarray], alpha: float) -> TestResult:
-        tau, p = stats.kendalltau(arrays[0], arrays[1])
+        # From the router as well: exact up to 9 pairs with ties, and below 50 pairs without; the
+        # normal approximation otherwise. The method follows from the number of pairs and the ties
+        # alone, and the result names it: SciPy's own choice depends on the data and on its version.
+        tau, p, details = router.kendall_test(arrays[0], arrays[1])
         return TestResult(
             test_name="Kendall's Tau",
             statistic=float(tau),
             p_value=float(p),
             effect_size=float(abs(tau)),
             effect_size_name="|tau|",
+            additional=dict(details),
         )
 
     def _exec_chi_square(self, arrays: List[np.ndarray], alpha: float) -> TestResult:
         # arrays[0] is the table of counts the router assessed (declared, or built from two
         # columns of category labels by _contingency_table).
         table = np.asarray(arrays[0], dtype=float)
-        chi2, p, dof, expected = stats.chi2_contingency(table)
+        # Without the continuity correction, for a table of any size, and the result says so. SciPy
+        # applies Yates' correction to a 2 x 2 table unless it is told not to, and its result does
+        # not say so. A 2 x 2 table reaches this test only when every expected count is at least 5.
+        chi2, p, dof, expected = stats.chi2_contingency(table, correction=False)
         n = float(table.sum())
         min_dim = min(table.shape) - 1
         return TestResult(
@@ -715,6 +726,7 @@ class AutonomousCascadeEngine:
             effect_size=float(np.sqrt(chi2 / (n * min_dim))) if n > 0 and min_dim > 0 else None,
             effect_size_name="Cramer's V",
             degrees_of_freedom=float(dof),
+            additional={"method": router.CHI_SQUARE_METHOD, "continuity_correction": False},
         )
 
     def _exec_fisher_exact(self, arrays: List[np.ndarray], alpha: float) -> TestResult:

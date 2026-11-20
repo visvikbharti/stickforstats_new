@@ -190,11 +190,18 @@ POST /api/v1/regression/multiple/
 ```json
 POST /api/v1/categorical/chi-square/independence/
 {
-  "observed": [[50, 30], [20, 40]],
-  "alpha": 0.05,
-  "correct": true
+  "contingency_table": [[50, 30], [20, 40]],
+  "alpha": 0.05
 }
 ```
+
+The test is Pearson's chi-square without a continuity correction, for a table of any size, and the
+answer says so: `results.method` is "Pearson's chi-square, no continuity correction" and
+`results.continuity_correction` is `false`. The engine behind `/api/v1/autonomous/cascade/`
+computes the same test and reports the same p-value for the same table. With
+`"yates_correction": true` in the request, a 2 x 2 table is tested with Yates' correction, and
+`results.method` is "Pearson's chi-square, with Yates' continuity correction". The field holds
+`true` or `false`; anything else is refused with status 400.
 
 ### Nonparametric Tests
 
@@ -293,9 +300,9 @@ Send the data and the name of the test. The answer says whether the test runs on
 | `test_type` | text | no (default `"t_test"`) | The test. A name is one procedure: `"t_test"` is Welch's t-test whatever the number of columns. |
 | `alpha` | number between 0 and 1 | no (default 0.05) | The level of the assumption checks. |
 | `design` | `"one_sample"`, `"paired"`, `"independent"`, `"between"` or `"repeated"` | no | With a t-test or ANOVA name it picks the procedure. `"paired"` and `"repeated"` are also read as the statement that the rows are matched. |
-| `matched` | `true` or `false` | no | Row i is the same unit in every column. |
+| `matched` | `true` or `false` | no | Row i is the same unit in every column. A yes/no field holds `true` or `false`: anything else, `null` and the text `"true"` included, is refused with status 400. |
 | `declared_independent` | `true` or `false` | no | Every row is a different unit. |
-| `unit_ids` | one list of identifiers per column | no | Which unit each observation comes from. Texts or numbers, each unit written one way: identifiers are compared as written (`KNOWN_ISSUES.md`). |
+| `unit_ids` | one list of identifiers per column | no | Which unit each observation comes from. Texts or whole numbers, each unit written one way: identifiers are compared as written (`KNOWN_ISSUES.md`). |
 | `outcome_type` | `"continuous"`, `"ordinal"`, `"count"` or `"binary"` | no | The type of the outcome. |
 | `mu0` | number | no (default 0) | The null value of a test on one column. |
 | `observation_order` | `"sequential"` | no | The rows are in time or sequence order. Only linear regression has a check that uses it. |
@@ -383,7 +390,7 @@ POST /api/guardian/check/
     }
   ],
   "check_assumptions": true,
-  "ruleset": "56ba86e3e6f8",
+  "ruleset": "843441db3dde",
   "guardian_status": {
     "level": "success",
     "message": "Every assumption was assessed and none was violated.",
@@ -462,7 +469,7 @@ POST /api/guardian/check/
     }
   ],
   "check_assumptions": true,
-  "ruleset": "56ba86e3e6f8",
+  "ruleset": "843441db3dde",
   "guardian_status": {
     "level": "info",
     "message": "2 assumptions could not be assessed, so the assumptions are not verified. No violation was found in the checks that ran.",
@@ -541,7 +548,7 @@ POST /api/guardian/check/
     }
   ],
   "check_assumptions": true,
-  "ruleset": "56ba86e3e6f8",
+  "ruleset": "843441db3dde",
   "guardian_status": {
     "level": "danger",
     "message": "The test runs. A critical finding was reported for: variance_homogeneity. Read it with the result.",
@@ -595,7 +602,7 @@ POST /api/guardian/check/
     }
   ],
   "check_assumptions": true,
-  "ruleset": "56ba86e3e6f8",
+  "ruleset": "843441db3dde",
   "guardian_status": {
     "level": "danger",
     "message": "Paired t-test does not run: Matching was not assessed: the design was not declared as matched and no identifiers were supplied.",

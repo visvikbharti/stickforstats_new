@@ -67,6 +67,142 @@ both sides of every size named above, with and without ties, and with every arra
 for small samples. Another order of the rows, or of the two groups, changes no bit of a result.
 
 
+## The chi-square test of a 2 x 2 table has one p-value
+
+A chi-square test of independence on a 2 x 2 table that ran through the engine
+(`POST /api/v1/autonomous/cascade/`) has another p-value than in version 1.2.0. Compute such
+results again. No page of the site calls that route.
+
+### What changed
+
+- **The engine applies no continuity correction.** Version 1.2.0 computed the engine's chi-square
+  test of a 2 x 2 table with Yates' continuity correction, because SciPy applies it unless it is
+  told not to, and the answer did not say so. `POST /api/v1/categorical/chi-square/independence/`
+  computed the same test without the correction. One table had two p-values on the platform.
+- **Both answers name the method**: "Pearson's chi-square, no continuity correction"
+  (`results.method` and `results.continuity_correction` in the answer of the route,
+  `additional.method` and `additional.continuity_correction` in an answer of the engine).
+- **The route applies the correction when the request asks for it**, with
+  `"yates_correction": true`, as before, and names "Pearson's chi-square, with Yates' continuity
+  correction". The field holds `true` or `false`. Version 1.2.0 read its value as Python does, so
+  the texts "no" and "false" applied the correction; such a request is answered 400 now.
+- A 2 x 2 table with an expected count under 5 is computed as Fisher's exact test by the engine,
+  as before.
+- The schema of the API (`GET /api/v1/schema/`) described a request with the fields `observed`
+  and `correction`, the second true unless the request said otherwise. The route reads
+  `contingency_table` and `yates_correction`, and the schema says so now.
+
+### Example
+
+The table [[30, 20], [25, 35]] was sent to the code of version 1.2.0 and to this branch, both with
+SciPy 1.17.1.
+
+| Request | Version 1.2.0 | Version 1.3.0 |
+|---|---|---|
+| `POST /api/v1/categorical/chi-square/independence/` | 0.0555 | 0.0555, "Pearson's chi-square, no continuity correction" |
+| `POST /api/v1/autonomous/cascade/` | 0.0848 | 0.0555, "Pearson's chi-square, no continuity correction" |
+| the first route, with `"yates_correction": true` | 0.0848 | 0.0848, "Pearson's chi-square, with Yates' continuity correction" |
+| the first route, with `"yates_correction": "no"` | 0.0848 | status 400 |
+
+### A known limit
+
+Without the correction the chi-square test of a 2 x 2 table can reject a true null hypothesis
+slightly more often than its level says. `KNOWN_ISSUES.md` has the entry, with the designs that
+were counted.
+
+
+## Spearman's rho and Kendall's tau of few pairs have an exact p-value
+
+P-values of Spearman's rank correlation of 3 to 9 pairs, of rows in perfect order at any size, and
+of Kendall's tau with tied values up to 9 pairs or without tied values from 34 to 49 pairs differ
+from version 1.2.0. Compute such results again.
+
+### What changed
+
+- **Every ordering is counted up to 9 pairs.** Under the null hypothesis every ordering of one
+  variable against the other is equally likely. For 3 to 9 pairs both rank correlations count all
+  of them, tied values included. The two-sided p-value is twice the smaller tail, at most 1.
+- **Kendall's tau without tied values is counted below 50 pairs.** From 50 pairs on, and with tied
+  values above 9 pairs, its p-value is SciPy's normal approximation.
+- **Spearman's rho of 10 pairs and more** keeps the t approximation, and its p-value is never
+  below 2 / n!, the smallest value an exact p-value of n pairs can take.
+- **Rows in perfect order no longer have p = 0.** Version 1.2.0 computed Spearman's p-value from
+  the t distribution at every size. For rows in perfect order t is infinite and the p-value was
+  0, for 4 pairs as for 12.
+- **One place.** `POST /api/v1/stats/correlation/` and the engine take the p-value of a rank
+  correlation from the same function, so the two report the same number for the same rows.
+- **Every result names its method**: "exact", "exact, given the ties", "t approximation",
+  "normal approximation" or "normal approximation with the correction for ties"
+  (`p_value_method` and `tied_values` in the answer of the route, `additional.method` and
+  `additional.tied_values` in an answer of the engine).
+- **The sentence of the route follows the p-value it reports.**
+
+### Examples
+
+Each line was sent to `POST /api/v1/stats/correlation/` and to `POST /api/v1/autonomous/cascade/`
+in the code of version 1.2.0 and in this branch, both with SciPy 1.17.1. In each version the two
+routes gave the same p-value.
+
+| Sample | Version 1.2.0 | Version 1.3.0 |
+|---|---|---|
+| Four pairs in perfect order, Spearman | 0; "highly significant (p < 0.001)" | 0.0833, "exact"; "not significant (p ≥ 0.05)" |
+| Eight pairs in perfect order, Spearman | 0 | 0.0000496, "exact" |
+| Twelve pairs in perfect order, Spearman | 0 | 0.0000000042, "t approximation" |
+| Five pairs, rho = 0.9 (x 1 to 5; y 2, 1, 3, 4, 5), Spearman | 0.0374; "significant (p < 0.05)" | 0.0833, "exact"; "not significant (p ≥ 0.05)" |
+| Nine pairs with tied values (x 1, 2, 2, 4, 5, 6, 7, 8, 9; y 2, 1, 4, 3, 6, 6, 9, 7, 8), Spearman | 0.00127 | 0.00236, "exact, given the ties" |
+| The same nine pairs, Kendall | 0.00614 | 0.00509, "exact, given the ties" |
+| Forty pairs without tied values, tau = 0.549, Kendall | 0.00000061 | 0.00000014, "exact" |
+
+### Known limits
+
+- A rank correlation of 3 or 4 pairs cannot reach p = 0.05: the smallest p-values are 0.33 and
+  0.083. The answer holds that p-value; nothing says so before the test runs.
+- From 10 pairs on, Spearman's p-value is the t approximation and no count. Where the floor of
+  2 / n! applies, the method still reads "t approximation".
+- With tied values that floor is far below the exact p-value. Two variables of two values each
+  that agree in all of 10 pairs get p = 0.00000055 from Spearman's test and p = 0.0027 from
+  Kendall's, where the count over every ordering gives p = 0.0079. `KNOWN_ISSUES.md` has the
+  entry.
+- Kendall's tau with tied values above 9 pairs, and without tied values from 50 pairs on, has the
+  normal approximation.
+- From 178 pairs on, 2 / n! is below the smallest number that double precision holds, and rows in
+  perfect order get p = 0 from Spearman's test.
+- Both p-values are two-sided.
+- No page shows the method of the p-value of a correlation yet. The answer of the route holds it.
+
+### How the exact p-values are tested
+
+`backend/tests/test_one_table_one_p_value_and_exact_rank_correlations.py` counts every ordering
+with code of its own, in whole numbers, and compares the p-values of the route and of the engine
+with that count, with and without tied values. The 500 random requests to the correlation route
+and to the engine in `backend/tests/test_no_route_chooses_by_a_preliminary_test.py` are compared
+with a count as well.
+
+
+## A yes or a no in a request is true or false
+
+Version 1.3.0 adds fields with which a request says a yes or a no about its data: `matched`,
+`declared_independent` and `check_assumptions` on `POST /api/guardian/check/`, on the two exports
+of its report and on `POST /api/v1/autonomous/cascade/`; `welch` on the check and its exports;
+`declared_independent` on the two routes under `/api/v1/genomics/`. Each holds `true` or `false`.
+Anything else is answered with status 400 and names the field, for example
+`"declared_independent" must be true or false.`: `null`, a number, a list, and a text, "true" and
+"no" included. To Python every text with a character in it is true, so a route that asked Python
+would read "no" as a yes. A field that is left out has its default.
+
+A caller of the Python functions (`GuardianCore.check`, `GuardianCore.decide`, the engine) gets
+`GuardianInputError`, "declared_independent must be True or False", for anything that is not
+True or False of Python or of numpy.
+
+No request has a yes/no field for rows in time or sequence order. `POST /api/guardian/check/` and
+`POST /api/v1/autonomous/cascade/` read that from the text field `observation_order`.
+
+Identifiers (`unit_ids`) are texts or whole numbers. A number with decimals is refused, and so
+are two identifiers that look the same and are written differently: spaces at the ends, a
+character without a width, a letter with its accent written in two ways. `KNOWN_ISSUES.md` has
+the entry.
+
+
 ## What a request may hold in the place of a number
 
 The routes that ask Guardian read the values of a request in one place, and they read numbers:

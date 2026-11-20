@@ -23,13 +23,15 @@ from .guardian_core import (
     GuardianReport,
     NotAssessedByGuardian,
     UnknownTestTypeError,
+    read_yes_or_no_fields,
 )
 from .report_generator import GuardianReportGenerator
 from .transformation_engine import TransformationEngine
 
 
-# The yes/no fields of a request. Each is read strictly: a value that is not true or false is refused,
-# never guessed ("false" as a text would otherwise count as yes).
+# The yes/no fields of a request. Each is read strictly, by read_yes_or_no_fields: a field that is
+# present holds true or false, and anything else is refused, null included. Nothing is guessed
+# ("false" as a text would otherwise count as yes) and no text is turned into a yes or a no.
 YES_NO_FIELDS = ("matched", "declared_independent", "check_assumptions", "welch")
 
 
@@ -52,19 +54,14 @@ def report_for_request(payload) -> GuardianReport:
     canonical = GuardianCore()._canonical_test_type(test_type)
     if canonical in procedures.UNREGISTERED:
         raise NotAssessedByGuardian(canonical)
+    # What is declared with a yes or a no is read before the data, as the engine reads it: a
+    # declaration that cannot be read is named even when the data cannot be read either.
+    declared = read_yes_or_no_fields(payload, YES_NO_FIELDS)
     data = payload.get("data")
     if data is None or (hasattr(data, "__len__") and len(data) == 0):
         raise GuardianInputError("Data is required")
     if not isinstance(data, (list, dict)):
         raise GuardianInputError("Data must be a list or dictionary of lists")
-    declared = {}
-    for name in YES_NO_FIELDS:
-        value = payload.get(name)
-        if value is None:
-            continue
-        if not isinstance(value, bool):
-            raise GuardianInputError(f'"{name}" must be true or false.')
-        declared[name] = value
     return GuardianCore().check(
         data,
         test_type,

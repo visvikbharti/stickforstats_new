@@ -144,4 +144,7 @@ class HighPrecisionCorrelationView(APIView):
             "r_squared": _s(result.r_squared),
             "standard_error": _s(result.standard_error),
             "interpretation": result.interpretation,
+            # for a rank correlation: how its p-value was computed, in the engine's words
+            "p_value_method": result.p_value_method,
+            "tied_values": result.tied_values,
         }

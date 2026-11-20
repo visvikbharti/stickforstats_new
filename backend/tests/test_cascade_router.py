@@ -407,7 +407,9 @@ class ExecutionTest(SimpleTestCase):
         answer = (["yes"] * 3 + ["no"]) * 10
         result = self.engine.execute_with_cascade({"sex": sex, "answer": answer}, "chi_square_independence", declared_independent=True)
         table = pd.crosstab(pd.Series(sex), pd.Series(answer)).values
-        self.assertAlmostEqual(result.result.p_value, stats.chi2_contingency(table)[1], places=12)
+        # no continuity correction, and the result names the method
+        self.assertAlmostEqual(result.result.p_value, stats.chi2_contingency(table, correction=False)[1], places=12)
+        self.assertEqual(result.result.additional, {"method": "Pearson's chi-square, no continuity correction", "continuity_correction": False})
         self.assertEqual(result.result.effect_size_name, "Cramer's V")
         # as a list of two columns too
         as_list = self.engine.execute_with_cascade([sex, answer], "chi_square_independence", declared_independent=True)
@@ -419,7 +421,7 @@ class ExecutionTest(SimpleTestCase):
         self.assertIn("built from two columns of 2 category labels", bare.guardian_report["notes"][-1])
         # A table sent as a table, in each form the engine has always taken, is read as that table.
         counts = [[30, 20], [25, 35]]
-        expected = stats.chi2_contingency(counts)[1]
+        expected = stats.chi2_contingency(counts, correction=False)[1]
         for sent in ({"observed": counts}, {"table": counts}, [counts], (counts,), np.array(counts)):
             declared = self.engine.execute_with_cascade(sent, "chi_square_independence", declared_independent=True)
             self.assertFalse(any("built from two columns" in note for note in declared.guardian_report["notes"]))
@@ -586,7 +588,7 @@ class TheManuscriptVerifierTest(SimpleTestCase):
 
     def test_a_table_of_counts_is_re_run_as_that_table(self):
         counts = [[30, 20], [25, 35]]
-        expected = stats.chi2_contingency(counts)
+        expected = stats.chi2_contingency(counts, correction=False)
         verdict = self._verify(float(expected[0]), "chi-square test", claim_type="chi_square",
                                intended_test="chi_square_independence", table=counts)
         self.assertAlmostEqual(verdict.recomputed_statistic, expected[0], places=10)

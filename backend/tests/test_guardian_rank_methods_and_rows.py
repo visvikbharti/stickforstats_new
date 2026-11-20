@@ -396,13 +396,20 @@ class RowsThatRemainAndChecksThatAnswerNothingTest(SimpleTestCase):
 class TheFingerprintCoversTheRulesInTheCodeTest(SimpleTestCase):
     def test_a_rule_or_a_limit_that_changes_gives_another_ruleset(self):
         before = R.ruleset_hash()
-        self.assertEqual((len(R.CODE_RULES), len(R.RESULT_RULES)), (3, 7))
+        self.assertEqual((len(R.CODE_RULES), len(R.RESULT_RULES)), (3, 10))
         self.assertIn("an exact two-sided p-value is twice the smaller tail", R.RESULT_RULES)
+        self.assertEqual(R.RESULT_RULES[7:], (
+            "a chi-square test has no continuity correction, and the result names the method",
+            "a rank correlation is exact, given the ties, within the sizes this fingerprint lists",
+            "the p-value of Spearman's rho from the t distribution is not below the smallest exact one",
+        ))
         changes = {
             "CODE_RULES": R.CODE_RULES[:-1], "RESULT_RULES": R.RESULT_RULES[:-1],
             "MATCHED_SOURCES": dict(R.MATCHED_SOURCES, reported_test=("declared", R.MATCHED_SOURCES["reported_test"][1])),
             "SIGNED_RANK_EXACT_UP_TO": 50, "MANN_WHITNEY_EXACT_BOTH_UP_TO": 20, "MANN_WHITNEY_EXACT_SMALLER_UP_TO": 9,
             "MANN_WHITNEY_EXACT_LARGER_UP_TO": 2000,
+            # the sizes within which a rank correlation is exact
+            "RANK_CORRELATION_EXACT_UP_TO": 8, "KENDALL_EXACT_WITHOUT_TIES_UP_TO": 30,
         }
         for name, value in changes.items():
             with self.subTest(changed=name):

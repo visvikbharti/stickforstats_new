@@ -8,11 +8,13 @@ message says which sentence to look at.
 
 import importlib
 import json
+import math
 import re
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from scipy import stats
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.test import SimpleTestCase, TestCase, override_settings
@@ -46,7 +48,9 @@ class TheFileAndTheRegistryTest(SimpleTestCase):
             self.assertTrue(entry.endswith(f"({scope.NOT_ASSESSED})"), entry)
         rank_tests, rest = ours.split("\n## Differential expression (the genomics page)\n")
         expression, rest = rest.split("\n## Repeated-measures ANOVA\n")
-        repeated, rest = rest.split("\n## The question page (`/smart-analysis`)\n")
+        repeated, rest = rest.split("\n## The chi-square test of independence\n")
+        chi_square, rest = rest.split("\n## The rank correlations\n")
+        rank_correlations, rest = rest.split("\n## The question page (`/smart-analysis`)\n")
         question_page, rest = rest.split("\n## The routes of the tests\n")
         routes, unit_of_analysis = rest.split("\n## The unit of analysis\n")
         self.assertEqual(re.findall(r"^### (.+)$", unit_of_analysis, re.M), ["Identifiers are compared as written"])
@@ -72,7 +76,16 @@ class TheFileAndTheRegistryTest(SimpleTestCase):
         self.assertEqual(about_repeated_measures, [
             "The p-value is the corrected one in every case: results differ from version 1.2.0",
             "The Repeated Measures tab of the analysis hub computes in the browser"])
-        for entry in about_the_two_tests + about_expression + about_repeated_measures:
+        about_the_chi_square_test = re.findall(r"^### (.+)$", chi_square, re.M)
+        self.assertEqual(about_the_chi_square_test,
+                         ["A chi-square test of a 2 x 2 table through the engine has another p-value than in version 1.2.0"])
+        about_the_rank_correlations = re.findall(r"^### (.+)$", rank_correlations, re.M)
+        self.assertEqual(about_the_rank_correlations, ["P-values of few pairs, and of rows in perfect order, differ from version 1.2.0"])
+        self.assertIn("\nThis test is a Guardian procedure.", chi_square)
+        self.assertIn("\nSpearman's rank correlation and Kendall's tau are Guardian procedures.", rank_correlations)
+        self.assertEqual({"chi_square_independence", "spearman", "kendall"} - set(procedures.REGISTRY), set())
+        for entry in (about_the_two_tests + about_expression + about_repeated_measures + about_the_chi_square_test
+                      + about_the_rank_correlations):
             self.assertNotIn(scope.NOT_ASSESSED, entry)
         self.assertIn("\nThis test is a Guardian procedure.", repeated)
         self.assertIn("repeated_measures_anova", procedures.REGISTRY)
@@ -782,8 +795,9 @@ class TheUnitOfAnalysisTest(TestCase):
         for needed in ("### Identifiers are compared as written",
                        '"s1" and "S1" are two subjects, and so are "01" and "1".',
                        "is read as an independent design, and a test that assumes independence runs.",
-                       'a number in one group and a text in the other (1 and "1"), a text with spaces at its ends beside the same '
-                       "text without them, and an identifier that is missing."):
+                       'a number in one group and a text in the other (1 and "1"), two texts that look the same and are written '
+                       "differently (spaces at the ends, a character without a width, a letter with its accent written in two ways), "
+                       "and an identifier that is missing."):
             self.assertIn(needed, self.flat)
         for route in ("`POST /api/guardian/check/`", "`POST /api/v1/autonomous/cascade/`", "the two genomics routes"):
             self.assertIn(route, self.flat[self.flat.index("### Identifiers are compared as written"):])
@@ -800,15 +814,19 @@ class TheUnitOfAnalysisTest(TestCase):
         # written one way, the same subjects stop the test of independent groups
         check, engine, genomics = (response.json() for response in self._answers(subjects, subjects))
         self.assertEqual((check["can_proceed"], engine["result"], genomics["summary"]["test"]), (False, None, None))
-        # the three ways of writing that are refused
-        refused = {
-            "unit_ids hold texts and numbers": (list(range(1, 7)), [str(i) for i in range(1, 7)]),
-            "differ only by spaces at their ends": (["s1 "] + subjects[1:], ["s1"] + [f"t{i}" for i in range(2, 7)]),
-            "without an identifier": ([None] + subjects[1:], [f"t{i}" for i in range(1, 7)]),
-        }
-        for sentence, (first, second) in refused.items():
+        # what the eye cannot tell apart is refused
+        others = [f"t{i}" for i in range(2, 7)]
+        look_alike = "which look the same and are two units as they stand; write each unit one way"
+        refused = [
+            ("unit_ids hold texts and numbers", list(range(1, 7)), [str(i) for i in range(1, 7)]),
+            (look_alike, ["s1 "] + subjects[1:], ["s1"] + others),                     # a space at the end
+            (look_alike, ["s1\u200b"] + subjects[1:], ["s1"] + others),                # a character without a width
+            (look_alike, ["caf\u00e9"] + subjects[1:], ["cafe\u0301"] + others),       # an accent written in two ways
+            ("without an identifier", [None] + subjects[1:], [f"t{i}" for i in range(1, 7)]),
+        ]
+        for sentence, first, second in refused:
             for response in self._answers(first, second):
-                self.assertEqual(response.status_code, 400, sentence)
+                self.assertEqual(response.status_code, 400, (sentence, first[0]))
                 self.assertIn(sentence, response.json()["error"])
 
 
@@ -981,3 +999,129 @@ class TheQuestionIsNotReadTest(TestCase):
         for call in ("queryAnalysis", "setQueryResult", "setSuggestions", "handleSubmit"):
             self.assertNotIn(call, step)
 
+
+
+@override_settings(SECURE_SSL_REDIRECT=False, RATE_LIMIT_ENABLED=False,
+                   CACHES={"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache", "LOCATION": "known-issues-tables"}})
+class TheChiSquareTestAndTheRankCorrelationsTest(TestCase):
+    """The entry on the chi-square test of a 2 x 2 table and the entry on the two rank correlations."""
+
+    TABLE = [[30, 20], [25, 35]]
+    ENGINE, ROUTE, CORRELATION = "/api/v1/autonomous/cascade/", "/api/v1/categorical/chi-square/independence/", "/api/v1/stats/correlation/"
+    SRC = Path(settings.BASE_DIR).parent / "frontend" / "src"
+
+    def setUp(self):
+        self.flat = " ".join(FILE.read_text(encoding="utf-8").split())
+
+    def _post(self, url, body):
+        response = self.client.post(url, json.dumps(body), content_type="application/json")
+        self.assertEqual(response.status_code, 200, response.content[:300])
+        return response.json()
+
+    def _sources(self):
+        return [path for path in sorted(self.SRC.rglob("*.js*")) if "__tests__" not in path.parts and ".test." not in path.name]
+
+    def test_the_table_of_the_entry(self):
+        for needed in ("### A chi-square test of a 2 x 2 table through the engine has another p-value than in version 1.2.0",
+                       "For the table [[30, 20], [25, 35]] the engine answered p = 0.085 and answers p = 0.056.",
+                       "No page of the site calls that route."):
+            self.assertIn(needed, self.flat)
+        engine = self._post(self.ENGINE, {"test": "chi_square_independence", "data": {"observed": self.TABLE}, "declared_independent": True})
+        route = self._post(self.ROUTE, {"contingency_table": self.TABLE})["results"]
+        asked = self._post(self.ROUTE, {"contingency_table": self.TABLE, "yates_correction": True})["results"]
+        without = "Pearson's chi-square, no continuity correction"
+        self.assertEqual((f"{engine['result']['p_value']:.3f}", f"{float(route['p_value']):.3f}", f"{float(asked['p_value']):.3f}"),
+                         ("0.056", "0.056", "0.085"))
+        self.assertEqual((engine["result"]["additional"]["method"], route["method"], asked["method"]),
+                         (without, without, "Pearson's chi-square, with Yates' continuity correction"))
+        # what version 1.2.0 computed in the engine: SciPy's own choice for a 2 x 2 table
+        self.assertEqual(f"{stats.chi2_contingency(self.TABLE)[1]:.3f}", "0.085")
+        # no page calls the engine's route: the function that would is named in its own file and nowhere else
+        named = [path.name for path in self._sources() if "executeCascade" in path.read_text(encoding="utf-8")]
+        self.assertEqual(named, ["AutonomousService.js"])
+        # and the address of the route stands on the page that lists the API, and in no other file
+        listed = [path.name for path in self._sources() if "autonomous/cascade" in path.read_text(encoding="utf-8")]
+        self.assertEqual(listed, ["APIDocsPage.jsx"])
+
+    def test_how_often_the_test_rejects_without_the_correction(self):
+        """Two groups with one proportion of successes. Every table is listed with its probability,
+        so nothing is simulated. The chi-square test runs when every expected count is at least 5."""
+        for needed in ("in the 33 designs in which the chi-square test runs for at least half of the samples, a test at the 5% level "
+                       "rejects in at most 6.1% of the samples in which it runs.",
+                       "With the correction it rejects in at most 4.0% of them, and in fewer than 2.5% in 13 of the 33 designs."):
+            self.assertIn(needed, self.flat)
+        sizes = [(10, 10), (15, 15), (20, 20), (30, 30), (50, 50), (100, 100), (10, 30), (15, 45), (20, 60), (30, 90), (12, 20), (25, 40)]
+        self.assertEqual((min(min(pair) for pair in sizes), max(max(pair) for pair in sizes)), (10, 100))
+        plain, corrected = [], []
+        for n1, n2 in sizes:
+            for proportion in (0.1, 0.2, 0.3, 0.4, 0.5):
+                a = np.arange(n1 + 1, dtype=float)[:, None]             # successes in the first group
+                c = np.arange(n2 + 1, dtype=float)[None, :]             # and in the second
+                probability = stats.binom.pmf(a, n1, proportion) * stats.binom.pmf(c, n2, proportion)
+                total, successes = n1 + n2, a + c
+                smallest_expected = min(n1, n2) * np.minimum(successes, total - successes) / total
+                runs = smallest_expected >= 5
+                cross = np.abs(a * (n2 - c) - c * (n1 - a))
+                margins = n1 * n2 * successes * (total - successes)
+                with np.errstate(divide="ignore", invalid="ignore"):
+                    pearson = np.where(margins > 0, total * cross ** 2 / margins, 0.0)
+                    yates = np.where(margins > 0, total * np.maximum(cross - total / 2, 0.0) ** 2 / margins, 0.0)
+                share = float(probability[runs].sum())
+                if share < 0.5:
+                    continue
+                plain.append(float(probability[runs & (stats.chi2.sf(pearson, 1) < 0.05)].sum()) / share)
+                corrected.append(float(probability[runs & (stats.chi2.sf(yates, 1) < 0.05)].sum()) / share)
+        self.assertEqual(len(plain), 33)
+        self.assertEqual((f"{100 * max(plain):.1f}", f"{100 * max(corrected):.1f}"), ("6.1", "4.0"))
+        self.assertEqual(sum(1 for level in corrected if level < 0.025), 13)
+
+    def test_the_rank_correlations_of_the_entry(self):
+        for needed in ("## The rank correlations", "### P-values of few pairs, and of rows in perfect order, differ from version 1.2.0",
+                       "for 4 pairs, where no p-value can be below 0.083,",
+                       "A rank correlation of 3 or 4 pairs cannot reach p = 0.05, and nothing says so before the test runs.",
+                       "No page shows the method of the p-value of a correlation yet; the answer of the route holds it (`p_value_method`).",
+                       "without tied values from 34 to 49 pairs."):
+            self.assertIn(needed, self.flat)
+        # four pairs in perfect order: the smallest p-value of four pairs, and no sentence that calls it significant
+        for method in ("spearman", "kendall"):
+            answer = self._post(self.CORRELATION, {"x": [1, 2, 3, 4], "y": [2.1, 3.9, 6.2, 8.1], "method": method})
+            result = answer["high_precision_result"]
+            self.assertEqual((f"{float(result['p_value']):.3f}", result["p_value_method"]), ("0.083", "exact"))
+            self.assertIn("not significant", answer["interpretation"])
+            three = self._post(self.CORRELATION, {"x": [1, 2, 3], "y": [2.1, 3.9, 6.2], "method": method})["high_precision_result"]
+            self.assertEqual(f"{float(three['p_value']):.2f}", "0.33")
+        # with tied values the floor of 2 / n! is far below the count: two values, 10 pairs that all agree
+        for needed in ("two variables of two values each that agree in all of 10 pairs get p = 0.00000055 from Spearman's test, which is "
+                       "2 / 10!, and p = 0.0027 from Kendall's, where the count over every ordering gives p = 0.0079, the p-value of "
+                       "Fisher's exact test of the same table. For 9 such pairs both are counted."):
+            self.assertIn(needed, self.flat)
+        ten = [0, 0, 0, 0, 0, 1, 1, 1, 1, 1]
+        found = {method: self._post(self.CORRELATION, {"x": ten, "y": ten, "method": method})["high_precision_result"]
+                 for method in ("spearman", "kendall")}
+        self.assertEqual((f"{float(found['spearman']['p_value']):.8f}", found["spearman"]["p_value_method"]), ("0.00000055", "t approximation"))
+        self.assertEqual(float(found["spearman"]["p_value"]), 2 / math.factorial(10))
+        self.assertEqual((f"{float(found['kendall']['p_value']):.4f}", found["kendall"]["p_value_method"]),
+                         ("0.0027", "normal approximation with the correction for ties"))
+        # the count: of the 252 ways to place five ones among ten rows, two agree or disagree in every row
+        self.assertEqual((math.comb(10, 5), f"{2 / math.comb(10, 5):.4f}", f"{stats.fisher_exact([[5, 0], [0, 5]])[1]:.4f}"), (252, "0.0079", "0.0079"))
+        nine = ten[1:]
+        for method in ("spearman", "kendall"):
+            counted = self._post(self.CORRELATION, {"x": nine, "y": nine, "method": method})["high_precision_result"]
+            self.assertEqual((float(counted["p_value"]), counted["p_value_method"]), (2 / math.comb(9, 4), "exact, given the ties"))
+        # what version 1.2.0 computed for Spearman's rho of four pairs in perfect order: SciPy's p-value
+        self.assertEqual(float(stats.spearmanr([1, 2, 3, 4], [2.1, 3.9, 6.2, 8.1]).pvalue), 0.0)
+        # Kendall's tau without tied values: SciPy's own choice, which version 1.2.0 called, is the
+        # count up to 33 pairs and from 50 pairs on it is the approximation that this version names
+        rng = np.random.default_rng(3449)
+        from core.guardian import router
+
+        same = {}
+        for n in (10, 33, 34, 49, 50, 60):
+            x, y = rng.normal(0, 1, n), rng.normal(0, 1, n)
+            own, here = float(stats.kendalltau(x, y)[1]), router.kendall_test(x, y)[1]
+            same[n] = abs(own - here) <= 1e-12 * here
+        self.assertEqual(same, {10: True, 33: True, 34: False, 49: False, 50: True, 60: True})
+        # where the method is read in the client: the page of the rank tests and the ANOVA page
+        reads = [str(path.relative_to(self.SRC)) for path in self._sources() if "p_value_method" in path.read_text(encoding="utf-8")]
+        self.assertEqual(reads, ["components/statistical-analysis/statistical-tests/rankTestMethod.js", "modules/ANOVACompleteModule.jsx",
+                                 "modules/anovaResultAdapter.js", "services/NonParametricTestsService.js"])

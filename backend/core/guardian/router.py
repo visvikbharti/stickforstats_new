@@ -26,12 +26,16 @@ whole matrix, and no test chosen feature by feature.
 """
 import datetime
 import decimal
+import fractions
 import hashlib
+import itertools
 import json
 import math
 import numbers
+import unicodedata
 import warnings
 from dataclasses import dataclass, replace
+from functools import lru_cache
 from typing import Any, Callable, Dict, Hashable, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
@@ -175,6 +179,17 @@ EXACT_COUNT_ADDITIONS_AT_MOST = 2 ** 31
 EXACT_COUNT_WAYS_AT_MOST = 2 ** 1000
 TOO_LARGE_TO_COUNT = "this sample is too large for the exact count"
 ALTERNATIVES = ("two-sided", "less", "greater")
+# A rank correlation. With at most this many pairs every ordering of one variable
+# against the other is counted, ties included: 9! = 362,880 orderings. R's cor.test is exact for
+# Spearman's rho up to the same size.
+RANK_CORRELATION_EXACT_UP_TO = 9
+# Kendall's tau without ties is counted by the pairs that stand out of order, for fewer than 50
+# pairs. That is where R's cor.test stops being exact by default.
+KENDALL_EXACT_WITHOUT_TIES_UP_TO = 49
+# 2 / n! is the smallest two-sided p-value of n pairs. From 178 pairs on it is below the smallest
+# number double precision holds.
+SMALLEST_EXACT_P_UP_TO = 177
+CHI_SQUARE_METHOD = "Pearson's chi-square, no continuity correction"
 # Rules that change a result and no decision. Part of the fingerprint, like CODE_RULES.
 RESULT_RULES = (
     "differences that are equal up to rounding are ranked as ties",
@@ -184,6 +199,9 @@ RESULT_RULES = (
     "the tails of an exact count are summed with correct rounding",
     "a feature of a matrix is graded on its own usable values",
     "an outcome type nobody declared is reported once for a matrix, from the values that are tested",
+    "a chi-square test has no continuity correction, and the result names the method",
+    "a rank correlation is exact, given the ties, within the sizes this fingerprint lists",
+    "the p-value of Spearman's rho from the t distribution is not below the smallest exact one",
 )
 # Rules that can change a decision and live in the code, not in the registry or the policy. They
 # are part of the fingerprint: a decision made before one of them existed carries another ruleset.
@@ -285,15 +303,76 @@ def _size_of(*arrays: np.ndarray) -> float:
     return max((float(np.max(np.abs(a))) for a in arrays if a.size), default=0.0)
 
 
-def _not_a_list(value: Any) -> bool:
-    """A text, bytes or a mapping can be walked through like a list, and is not one."""
-    return isinstance(value, (str, bytes, bytearray, Mapping))
+def _has(value: Any, name: str) -> bool:
+    try:
+        return hasattr(value, name)
+    except Exception:                     # an object that fails when it is asked what it has
+        return False
+
+
+def _says_what_it_holds(value: Any) -> bool:
+    """An array or a number of numpy, or a column or a table of pandas."""
+    return _has(value, "dtype") or _has(value, "dtypes")
+
+
+def _plain(value: Any) -> Any:
+    """A list or a tuple of a class of its own (a named tuple) as the list or the tuple it is built
+    on. It is read by the methods of list and tuple themselves, which such a class cannot replace:
+    what the class says of its own length or of its own items is not asked."""
+    if isinstance(value, list) and type(value) is not list:
+        return list(list.__iter__(value))
+    if isinstance(value, tuple) and type(value) is not tuple:
+        return tuple(tuple.__iter__(value))
+    return value
+
+
+def _can_be_walked(value: Any) -> bool:
+    """By its own iterator, or item by item from 0: the two ways in which Python walks."""
+    return _has(value, "__iter__") or _has(value, "__getitem__")
+
+
+def _items(value: Any) -> Optional[List[Any]]:
+    """The items of what is read as a list of one dimension, and None for everything else.
+
+    What the gate walks through: a list, a tuple or a range of Python, and what says
+    what it holds. Nothing else is walked. A generator can be read once only and need not end, a
+    set has no order, and raw memory read byte by byte gives numbers that nobody sent."""
+    value = _plain(value)
+    if type(value) in (list, tuple, range):
+        return list(value)
+    if _says_what_it_holds(value):
+        try:
+            a = np.asarray(value)
+        except Exception:                 # whatever numpy cannot lay out as an array
+            return None
+        return list(a) if a.ndim == 1 else None
+    return None
+
+
+def _text_of(value: Any) -> Optional[str]:
+    """The text, for a text of Python or of numpy, and None for everything else. A class of its own
+    that is built on str can answer every comparison with yes."""
+    kind = type(value)
+    return value if kind is str else str(value) if kind is np.str_ else None
+
+
+def _yes_or_no(value: Any, name: str) -> bool:
+    """A declaration is True or False. Python's own reading of anything else is a
+    design that nobody declared: to Python "no", 2, [False] and NaN are all true."""
+    if isinstance(value, (bool, np.bool_)):
+        return bool(value)
+    raise GuardianInputError(f"{name} must be True or False")
 
 
 # What the input gate says of values it does not read as numbers. Left to numpy's own conversion,
 # "1_000" was 1000 and "nan" a missing value, True was 1, a complex number lost its imaginary
 # part, and a date became a count of nanoseconds.
 NOT_NUMBERS = "the data hold values that are not numbers"
+TABLE_NOT_COUNTS = ("a contingency table holds counts; these values are not whole numbers "
+                    "(percentages and means cannot be tested this way)")
+NOT_READ_AS_A_LIST = ("the data must come as a list, a tuple or an array of numbers; a generator, a set, a mapping "
+                      "or another container is not read")
+ROWS_OF_UNEQUAL_LENGTH = "the rows do not hold the same number of values; a table needs one length for every row"
 TEXT_NOT_NUMBERS = "the data hold text, not numbers; send every value as a number"
 BOOLEANS_NOT_NUMBERS = "the data hold True and False, not numbers; for a binary outcome send the table of counts"
 COMPLEX_NOT_NUMBERS = "the data hold complex numbers; a test needs real numbers"
@@ -318,9 +397,66 @@ def _only_numbers(values: Any, nested: bool = True) -> bool:
     if type(values) not in (list, tuple):
         return False
     kinds = set(map(type, values))
-    if all(issubclass(kind, numbers.Real) and not issubclass(kind, bool) for kind in kinds):
+    if all(_plain_number(kind) for kind in kinds):
         return True
     return nested and all(_only_numbers(row, nested=False) for row in values)
+
+
+def _plain_number(kind: type) -> bool:
+    """A float or a whole number of Python, or a number of numpy that double precision holds as it
+    is or rounds to its neighbour. Every other kind of number (a Fraction, a long double, a class
+    of its own) is read value by value, so that one that falls outside double precision is seen."""
+    if kind in (float, int):
+        return True
+    return issubclass(kind, (np.floating, np.integer)) and np.dtype(kind).itemsize <= 8
+
+
+class _BelowEveryDouble(GuardianInputError):
+    """A value that is not zero and would be read as zero. Its sentence is the one of every value
+    beyond double precision; a table of counts says of such a cell that it is no whole number."""
+
+
+def _refuse_beyond_a_double(value: Any, number: float) -> None:
+    """`value` read as `number`: not zero and read as zero, or finite and read as infinite.
+    Decimal("1e-400") and a small Fraction become 0.0, a long double of 1e400
+    becomes infinity."""
+    try:
+        below = number == 0.0 and bool(value != 0)
+        above = math.isinf(number) and not bool(value == math.inf or value == -math.inf)
+    except Exception:                     # a number of a class of its own that cannot be compared
+        raise GuardianInputError(NOT_NUMBERS) from None
+    if below:
+        raise _BelowEveryDouble(BEYOND_DOUBLE_PRECISION)
+    if above:
+        raise GuardianInputError(BEYOND_DOUBLE_PRECISION)
+
+
+def _refuse_rows_not_read(rows: Sequence[Any]) -> None:
+    """Inside a list: a row is a list, a tuple, a range or an array. Any other
+    container is refused before numpy walks through it; a text keeps its own sentence. Rows of
+    different lengths are not a table."""
+    lengths, single_values, not_read = set(), False, False
+    for row in rows:
+        if type(row) in (list, tuple, range):
+            lengths.add(len(row))
+        elif _says_what_it_holds(row):
+            if getattr(row, "ndim", 0):   # an array or a column; a number of numpy is one value
+                try:
+                    lengths.add(len(row))
+                except Exception:
+                    raise GuardianInputError(NOT_NUMBERS) from None
+            else:
+                single_values = True
+        elif _can_be_walked(row) and not isinstance(row, (str, bytes, bytearray)):
+            not_read = True
+        else:
+            single_values = True
+    if not_read:
+        # Among single values it is a value that is not a number. In the place of a row it is a
+        # row that is not read.
+        raise GuardianInputError(NOT_NUMBERS if single_values else NOT_READ_AS_A_LIST)
+    if len(lengths) > 1 and not single_values:
+        raise GuardianInputError(ROWS_OF_UNEQUAL_LENGTH)
 
 
 def _number_or_missing(value: Any) -> float:
@@ -332,23 +468,27 @@ def _number_or_missing(value: Any) -> float:
         raise GuardianInputError(BOOLEANS_NOT_NUMBERS)
     if isinstance(value, (numbers.Real, decimal.Decimal)):
         try:
-            return float(value)
+            number = float(value)
         except OverflowError:             # a whole number beyond 1.8e308
             raise GuardianInputError(BEYOND_DOUBLE_PRECISION) from None
         except (TypeError, ValueError):   # a signalling NaN
             raise GuardianInputError(NOT_NUMBERS) from None
+        _refuse_beyond_a_double(value, number)
+        return number
     if isinstance(value, (str, bytes, bytearray)):
         raise GuardianInputError(TEXT_NOT_NUMBERS)
     if isinstance(value, numbers.Complex):
         raise GuardianInputError(COMPLEX_NOT_NUMBERS)
     if isinstance(value, _DATES):
         raise GuardianInputError(DATES_NOT_NUMBERS)
-    if hasattr(value, "__len__"):         # a list inside a column: rows of unequal length, for one
+    if _has(value, "__len__"):            # a list inside a column: rows of unequal length, for one
         raise GuardianInputError(NOT_NUMBERS)
     try:
         missing = bool(value != value)
     except (TypeError, ValueError):       # pandas' NA: its comparison has no truth value
         missing = True
+    except Exception:                     # a value that fails when it is compared
+        missing = False
     if not missing:
         raise GuardianInputError(NOT_NUMBERS)
     return math.nan
@@ -366,7 +506,18 @@ def _as_numbers(values: Any) -> np.ndarray:
         except OverflowError:             # a whole number beyond 1.8e308
             raise GuardianInputError(BEYOND_DOUBLE_PRECISION) from None
         except (TypeError, ValueError):   # rows of unequal length
+            _refuse_rows_not_read(values)
             raise GuardianInputError(NOT_NUMBERS) from None
+    if isinstance(values, (list, tuple)):
+        values = [_plain(row) for row in _plain(values)]
+        if _only_numbers(values):         # rows that are named tuples of numbers
+            return _as_numbers(values)
+        _refuse_rows_not_read(values)
+    elif not (isinstance(values, range) or _says_what_it_holds(values)):
+        # Not a list, a tuple, a range or an array: it is not walked through.
+        if _can_be_walked(values) and not isinstance(values, (str, bytes, bytearray)):
+            raise GuardianInputError(NOT_READ_AS_A_LIST)
+        return np.array(_number_or_missing(values))    # one value, or the sentence for what it is
     mask = np.ma.getmaskarray(values) if isinstance(values, np.ma.MaskedArray) else None
     held = values if mask is None else np.ma.getdata(values)
     try:
@@ -387,6 +538,16 @@ def _as_numbers(values: Any) -> np.ndarray:
         raise GuardianInputError(DATES_NOT_NUMBERS)
     if kind == "O":
         a = np.array([_number_or_missing(v) for v in a.ravel().tolist()], dtype=float).reshape(a.shape)
+    elif kind == "f" and a.dtype.itemsize > 8:
+        # A long double can hold what no double holds. numpy would read it as
+        # infinity, with a warning, or as zero, without one.
+        with np.errstate(over="ignore", under="ignore"):
+            as_double = a.astype(float)
+        if ((as_double == 0.0) & (a != 0)).any():
+            raise _BelowEveryDouble(BEYOND_DOUBLE_PRECISION)
+        if (np.isinf(as_double) & np.isfinite(a)).any():
+            raise GuardianInputError(BEYOND_DOUBLE_PRECISION)
+        a = as_double
     elif kind in "iuf":
         a = a.astype(float)
     else:
@@ -394,80 +555,129 @@ def _as_numbers(values: Any) -> np.ndarray:
     return a if mask is None else np.where(mask, np.nan, a)
 
 
-def _identifier_fault(value: Any) -> Optional[str]:
-    """None for an identifier that can be used: a text with a character in it, or a finite number.
-    "missing" for None, a text without a character, NaN, NaT and pandas' NA. Otherwise what the
-    value is, for the sentence that refuses it."""
+# In double precision 2**53 and 2**53 + 1 are one number. A whole number that arrives as a float of
+# that size or more may stand for either, so it cannot tell two units apart.
+FIRST_AMBIGUOUS_IDENTIFIER = 2.0 ** 53
+
+
+def _seen(text: str) -> str:
+    """A text as the eye sees it: a letter with its accent in one form, no character
+    without a width or a shape of its own (the categories Cf and Cc of Unicode: a zero-width space,
+    a byte order mark, a control character), every kind of space one space, and none at the ends."""
+    kept = []
+    for character in unicodedata.normalize("NFC", text):
+        if character.isspace():
+            kept.append(" ")
+        elif unicodedata.category(character) not in ("Cf", "Cc"):
+            kept.append(character)
+    return " ".join("".join(kept).split())
+
+
+def _identifier(value: Any) -> Tuple[Optional[Hashable], Optional[str]]:
+    """The identifier and None, for a value that can be one: a text of Python or numpy with a
+    character in it, as it is written, or a whole number (of Python or numpy, or written as a
+    Fraction or a Decimal), as a whole number of Python. Otherwise
+    None and the fault: "missing" for None, a text without a character, NaN, NaT and pandas' NA,
+    and else what the value is, for the sentence that refuses it.
+
+    Only these kinds are compared with each other. A class of its own that is built
+    on str or on a number can answer every comparison with yes, or fail when it is compared. A
+    number with decimals is not an identifier: 0.1 + 0.2 and 0.3 are two units to Python. A float
+    is a whole number below 2**53 or no identifier."""
     if value is None:
-        return "missing"
-    if isinstance(value, str):
-        return None if value.strip() else "missing"
-    if isinstance(value, (bool, np.bool_)):
-        return "True or False"
-    if isinstance(value, decimal.Decimal):
-        return "missing" if value.is_nan() else None if value.is_finite() else "an infinite number"
-    if isinstance(value, numbers.Real):
-        if value != value:
-            return "missing"
-        try:
-            return "an infinite number" if math.isinf(value) else None
-        except OverflowError:             # a whole number or a fraction beyond 1.8e308 is finite
-            return None
+        return None, "missing"
+    kind = type(value)
+    text = _text_of(value)
+    if text is not None:
+        return (text, None) if _seen(text) else (None, "missing")
+    if kind in (bool, np.bool_):
+        return None, "True or False"
+    if kind is int or issubclass(kind, np.integer):
+        return int(value), None
+    if kind is float or issubclass(kind, np.floating):
+        number = float(value)
+        if number != number:
+            return None, "missing"
+        if math.isinf(number):
+            return None, "an infinite number"
+        if number != math.floor(number):
+            return None, "a number with decimals"
+        if abs(number) >= FIRST_AMBIGUOUS_IDENTIFIER:
+            return None, "a number of 2**53 or more that was not sent as a whole number"
+        return int(number), None
+    if isinstance(value, str):            # a class of its own that is built on str
+        return None, f"a value of the type {kind.__name__}"
+    if kind is fractions.Fraction:
+        return (int(value), None) if value.denominator == 1 else (None, "a number with decimals")
+    if kind is decimal.Decimal:
+        if value.is_nan():
+            return None, "missing"
+        if value.is_infinite():
+            return None, "an infinite number"
+        return (int(value), None) if value == value.to_integral_value() else (None, "a number with decimals")
     if isinstance(value, (bytes, bytearray)):
-        return "bytes"
-    if hasattr(value, "__len__"):
-        return "a mapping" if isinstance(value, Mapping) else "a list of values"
-    try:
-        if bool(value != value):          # NaT
-            return "missing"
-    except (TypeError, ValueError):       # pandas' NA: its comparison has no truth value
-        return "missing"
-    if isinstance(value, numbers.Complex):
-        return "a complex number"
+        return None, "bytes"
+    if isinstance(value, Mapping):
+        return None, "a mapping"
     if isinstance(value, _DATES):
-        return "a date or a time"
-    return f"a value of the type {type(value).__name__}"
+        return None, "missing" if bool(value != value) else "a date or a time"   # NaT is not itself
+    if isinstance(value, (numbers.Number, decimal.Decimal)):
+        return None, "a complex number" if isinstance(value, numbers.Complex) and not isinstance(
+            value, numbers.Real) else f"a number of the type {kind.__name__}"
+    if _has(value, "__len__"):
+        return None, "a list of values"
+    try:
+        missing = bool(value != value)
+    except (TypeError, ValueError):       # pandas' NA: comparing it has no truth value
+        missing = True
+    except Exception:                     # an object that fails when it is compared
+        missing = False
+    return None, "missing" if missing else f"a value of the type {kind.__name__}"
 
 
-def _refuse_unusable_identifiers(ids: Sequence[Sequence[Any]]) -> None:
-    """One way of writing for every unit. The unit of analysis is read from the
-    identifiers by comparing them, so two ways of writing one unit are two units: the design then
-    looks independent, and the test that assumes independence is let through."""
-    faults = [[_identifier_fault(value) for value in u] for u in ids]
-    for i, found in enumerate(faults):
-        other = [fault for fault in found if fault not in (None, "missing")]
+def _usable_identifiers(ids: Sequence[Sequence[Any]]) -> List[Tuple[Hashable, ...]]:
+    """One way of writing for every unit. The unit of analysis is read from
+    the identifiers by comparing them, so two ways of writing one unit are two units: the design
+    then looks independent, and the test that assumes independence is let through. Returned: the
+    identifiers as they are compared, a text as it was written and a whole number as a whole number
+    of Python."""
+    read = [[_identifier(value) for value in u] for u in ids]
+    for i, found in enumerate(read):
+        other = [fault for _, fault in found if fault not in (None, "missing")]
         if other:
-            raise GuardianInputError("every identifier in unit_ids must be a text or a number; "
+            raise GuardianInputError("every identifier in unit_ids must be a text or a whole number; "
                                      f"group {i + 1} holds {other[0]}")
     # A row without an identifier has no unit. Read as it stands, None is one unit that owns
     # every such row, and NaN is a new unit in each row: both are designs nobody declared.
-    for i, found in enumerate(faults):
-        without = found.count("missing")
+    for i, found in enumerate(read):
+        without = sum(1 for _, fault in found if fault == "missing")
         if without:
             raise GuardianInputError(f"group {i + 1} has {without} row(s) without an identifier; give "
                                      "every row an identifier, or declare the design instead")
+    usable = [tuple(identifier for identifier, _ in found) for found in read]
     # 1 and "1" are two units to Python. A column of identifiers that was read as numbers in one
     # group and as text in the other would turn a paired design into an independent one.
-    texts = {isinstance(value, str) for u in ids for value in u}
+    texts = {isinstance(value, str) for u in usable for value in u}
     if len(texts) == 2:
         raise GuardianInputError("unit_ids hold texts and numbers; 1 and '1' are two units as they stand. "
                                  "Write every identifier as a text, or every one as a number")
     if texts == {True}:
         written: Dict[str, str] = {}
-        for u in ids:
+        for u in usable:
             for value in u:
-                first = written.setdefault(value.strip(), value)
+                first = written.setdefault(_seen(value), value)
                 if first != value:
-                    raise GuardianInputError(f"unit_ids hold {str(first)!r} and {str(value)!r}, which differ only "
-                                             "by spaces at their ends and are two units as they stand; write "
-                                             "each unit one way")
+                    raise GuardianInputError(f"unit_ids hold {ascii(first)} and {ascii(value)}, which look the "
+                                             "same and are two units as they stand; write each unit one way")
+    return usable
 
 
 @dataclass(frozen=True)
 class CheckContext:
     """`groups` is what the diagnostics and the tests see: no missing value, no infinity.
-    `raw` and `unit_ids` are the values and identifiers as supplied, row for row. The unit of
-    analysis is read from the identifiers as supplied; a missing value does not change the design.
+    `raw` and `unit_ids` are the values and identifiers as supplied, row for row; an identifier that
+    is a whole number is a whole number of Python. The unit of analysis is read from the
+    identifiers as supplied; a missing value does not change the design.
     """
     groups: Tuple[np.ndarray, ...]
     alpha: float = 0.05
@@ -515,14 +725,23 @@ def make_context(groups: Sequence[Any] = (), *, alpha: float = 0.05, unit_ids=No
     own, or data in which no group varies. What the rows that remain allow, once incomplete rows
     are gone, is judged by the router, in one place for every way of conveying the design.
     """
-    if not (outcome_type is None or isinstance(outcome_type, str)) or outcome_type not in OUTCOME_TYPES:
-        raise GuardianInputError(f"outcome_type must be one of {OUTCOME_TYPES[1:]}")
+    matched = _yes_or_no(matched, "matched")
+    declared_independent = _yes_or_no(declared_independent, "declared_independent")
+    sequential = _yes_or_no(sequential, "sequential")
+    check_assumptions = _yes_or_no(check_assumptions, "check_assumptions")
+    if outcome_type is not None:
+        outcome_type = _text_of(outcome_type)
+        if outcome_type not in OUTCOME_TYPES[1:]:
+            raise GuardianInputError(f"outcome_type must be one of {OUTCOME_TYPES[1:]}")
     if matched and declared_independent:
         raise GuardianInputError("declare the design as matched or the rows as independent, not both")
     # numbers.Real: a Python or a numpy number. True is a number to Python and not to a reader
     # (numpy's own bool is not a Real, so it needs no clause).
     # Compared as it is: float(10 ** 400) is an OverflowError, and 10 ** 400 < 1.0 is simply False.
-    if isinstance(alpha, bool) or not isinstance(alpha, numbers.Real) or not 0.0 < alpha < 1.0:
+    # The number is used in double precision, so it is asked again as it is used:
+    # a Fraction below the smallest double was an alpha of 0.0.
+    if (isinstance(alpha, bool) or not isinstance(alpha, numbers.Real) or not 0.0 < alpha < 1.0
+            or not 0.0 < float(alpha) < 1.0):
         raise GuardianInputError("alpha must be a number strictly between 0 and 1")
     try:
         usable_null = not isinstance(mu0, bool) and isinstance(mu0, numbers.Real) and math.isfinite(mu0)
@@ -530,16 +749,16 @@ def make_context(groups: Sequence[Any] = (), *, alpha: float = 0.05, unit_ids=No
         usable_null = False
     if not usable_null:
         raise GuardianInputError("the null value (mu0) must be a finite number")
-    if not isinstance(matched_source, str) or matched_source not in MATCHED_SOURCES:
+    _refuse_beyond_a_double(mu0, float(mu0))
+    matched_source = _text_of(matched_source)
+    if matched_source not in MATCHED_SOURCES:
         raise GuardianInputError(f"matched_source must be one of {tuple(MATCHED_SOURCES)}")
     # A table sent as the groups has rows and columns, and nothing says which of them are the
-    # groups: a 6 x 2 array was read as six groups of two.
-    try:
-        if _not_a_list(groups) or getattr(groups, "ndim", 1) != 1:
-            raise TypeError
-        as_sent = list(groups)
-    except Exception:                     # a TypeError, or whatever an object raises while it is walked through
-        raise GuardianInputError(GROUPS_NOT_A_LIST) from None
+    # groups: a 6 x 2 array was read as six groups of two. What is not a list is not
+    # walked through: an iterable without an end never came back.
+    as_sent = _items(groups)
+    if as_sent is None:
+        raise GuardianInputError(GROUPS_NOT_A_LIST)
     arrays = [_as_numbers(g) for g in as_sent]
     for i, a in enumerate(arrays):
         if a.ndim != 1:   # a table sent as one group, or a single number
@@ -551,19 +770,16 @@ def make_context(groups: Sequence[Any] = (), *, alpha: float = 0.05, unit_ids=No
         # A text is a sequence too: "mouse1" for a group of six rows would be read as the six
         # units m, o, u, s, e and 1, and two groups labelled "mouse1" and "mouse2" as five units
         # measured twice. The keys of a mapping are not identifiers of rows either.
-        try:
-            if _not_a_list(unit_ids):
-                raise TypeError
-            supplied = list(unit_ids)
-            if any(_not_a_list(u) for u in supplied):
-                raise TypeError
-            ids = [tuple(u) for u in supplied]
-        except Exception:                 # a TypeError, or whatever an object raises while it is walked through
+        # The same holds for a table of identifiers: nothing says which of its rows and columns
+        # are the groups.
+        supplied = _items(unit_ids)
+        per_group = None if supplied is None else [_items(u) for u in supplied]
+        if per_group is None or any(u is None for u in per_group):
             raise GuardianInputError("unit_ids must be one list of identifiers per group; a text, bytes "
-                                     "or a mapping is not a list of identifiers") from None
-        if len(ids) != len(arrays) or any(len(u) != a.size for u, a in zip(ids, arrays)):
+                                     "or a mapping is not a list of identifiers")
+        if len(per_group) != len(arrays) or any(len(u) != a.size for u, a in zip(per_group, arrays)):
             raise GuardianInputError("unit_ids must give exactly one identifier per observation in every group")
-        _refuse_unusable_identifiers(ids)
+        ids = _usable_identifiers(per_group)
     if any(np.isinf(a).any() for a in arrays):
         raise GuardianInputError(INFINITE_VALUES)
     own = [a[np.isfinite(a)] for a in arrays]   # each group without its own missing values
@@ -602,16 +818,19 @@ def make_context(groups: Sequence[Any] = (), *, alpha: float = 0.05, unit_ids=No
         try:
             tab = _as_numbers(table)
         except GuardianInputError as refusal:
-            # A count beyond 1.8e308 gets the sentence of a count above 2**53. Everything else
-            # (words, True and False, dates, rows of unequal length) is one thing to the caller.
+            # A count beyond 1.8e308 gets the sentence of a count above 2**53, and a cell that is
+            # not zero and below every double the sentence of a cell that is no whole number.
+            # Everything else (words, True and False, dates, rows of unequal
+            # length) is one thing to the caller.
+            if isinstance(refusal, _BelowEveryDouble):
+                raise GuardianInputError(TABLE_NOT_COUNTS) from None
             if str(refusal) == BEYOND_DOUBLE_PRECISION:
                 raise GuardianInputError("a count above 2**53 cannot be held exactly in double precision") from None
             raise GuardianInputError("the table cannot be read as a rectangle of numbers") from None
         if tab.ndim != 2 or min(tab.shape) < 2 or not np.isfinite(tab).all() or (tab < 0).any():
             raise GuardianInputError("a contingency table must be 2-D, at least 2 x 2, finite and non-negative")
         if not np.array_equal(tab, np.round(tab)):
-            raise GuardianInputError("a contingency table holds counts; these values are not whole numbers "
-                                     "(percentages and means cannot be tested this way)")
+            raise GuardianInputError(TABLE_NOT_COUNTS)
         if float(tab.max()) > LARGEST_EXACT_COUNT:
             raise GuardianInputError("a count above 2**53 cannot be held exactly in double precision")
     if not arrays and tab is None:
@@ -621,7 +840,7 @@ def make_context(groups: Sequence[Any] = (), *, alpha: float = 0.05, unit_ids=No
                         missing=tuple(missing), matched=matched, matched_source=matched_source,
                         declared_independent=declared_independent, outcome_type=outcome_type,
                         sequential=sequential, mu0=float(mu0), table=tab,
-                        check_assumptions=bool(check_assumptions))
+                        check_assumptions=check_assumptions)
 
 
 def _p_text(p: float) -> str:
@@ -924,7 +1143,8 @@ def diag_unit_independence(ctx: CheckContext) -> CheckOutcome:
               "a model with the unit as a random or blocking factor." if s["aggregation_possible"] else
               "Use a model with the unit as a random or blocking factor; some units appear in more than one "
               "group, so per-unit averaging does not remove the dependence.")
-    return CheckOutcome(assumption, diagnostic, Status.VIOLATED, severity="critical", details=s,
+    return CheckOutcome(assumption, diagnostic, Status.VIOLATED, severity="critical",
+                        details={**s, "basis": "identifiers"},
                         message=summary + " Observations are not independent.", recommendation=advice)
 
 
@@ -957,7 +1177,7 @@ def diag_row_independence(ctx: CheckContext) -> CheckOutcome:
         also = " The rows were also declared independent; the identifiers contradict that." \
             if ctx.declared_independent else ""
         return CheckOutcome(
-            assumption, diagnostic, Status.VIOLATED, severity="critical", details=details,
+            assumption, diagnostic, Status.VIOLATED, severity="critical", details={**details, "basis": "identifiers"},
             message=(f"{len(rows)} rows come from {len(counts)} units; {repeated} units contribute more than "
                      f"one row (maximum {max(counts.values())}). Rows are not independent." + also),
             recommendation="Reduce the data to one row per unit and say what that discards, or use a model "
@@ -1014,7 +1234,8 @@ def diag_matching_complete(ctx: CheckContext) -> CheckOutcome:
                             recommendation="If the same units were measured in every group, give each unit "
                                            "the same identifier in every group, or leave the identifiers "
                                            "out and declare the design as matched.")
-    return CheckOutcome(assumption, diagnostic, Status.VIOLATED, severity="critical", details=s,
+    return CheckOutcome(assumption, diagnostic, Status.VIOLATED, severity="critical",
+                        details={**s, "basis": "identifiers"},
                         message="A paired or blocked test was requested, but the identifiers do not form "
                                 "complete blocks: the same units do not appear exactly once in every group.",
                         recommendation="Use a model with the unit as a random or blocking factor.")
@@ -1368,6 +1589,8 @@ def ruleset_hash(registry: Mapping[str, ProcedureSpec] = REGISTRY, policy: Sever
                                    "mann_whitney_smaller": MANN_WHITNEY_EXACT_SMALLER_UP_TO,
                                    "mann_whitney_larger": MANN_WHITNEY_EXACT_LARGER_UP_TO},
         "matched_sources": {key: basis for key, (basis, _) in sorted(MATCHED_SOURCES.items())},
+        "rank_correlations_exact_up_to": {"pairs": RANK_CORRELATION_EXACT_UP_TO,
+                                          "kendall_without_ties": KENDALL_EXACT_WITHOUT_TIES_UP_TO},
     }
     return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()[:12]
 
@@ -1820,7 +2043,7 @@ def route(requested: str, ctx: CheckContext, *, registry: Mapping[str, Procedure
 
 
 # ---------------------------------------------------------------------------
-# 6. The signed-rank and the Mann-Whitney test: the method is chosen here, by the data
+# 6. The two rank tests and the two rank correlations: the method is chosen here, by the data
 # ---------------------------------------------------------------------------
 def _tied(values: np.ndarray) -> bool:
     return int(np.unique(values).size) < int(values.size)
@@ -1850,9 +2073,10 @@ def _in_common_steps(doubled: np.ndarray) -> np.ndarray:
 
 
 def _named_alternative(alternative: Any) -> str:
-    if not isinstance(alternative, str) or alternative not in ALTERNATIVES:
+    named = _text_of(alternative)
+    if named not in ALTERNATIVES:
         raise GuardianInputError(f"alternative must be one of {ALTERNATIVES}")
-    return alternative
+    return named
 
 
 def _one_column(values: Any, what: str) -> np.ndarray:
@@ -1865,7 +2089,8 @@ def _one_column(values: Any, what: str) -> np.ndarray:
 
 
 def exact_p_signed_rank(d: Any, alternative: str = "two-sided") -> float:
-    """Exact p-value of the signed-rank test for non-zero differences `d`, ties included.
+    """Exact p-value of the signed-rank test for the differences `d`, ties included. A difference
+    of zero takes no part, as in signed_rank_test.
 
     Under the null every pattern of signs is equally likely. The patterns are not listed, they are
     counted: after each difference, share[s] is the share of the patterns so far whose positive
@@ -1885,6 +2110,7 @@ def exact_p_signed_rank(d: Any, alternative: str = "two-sided") -> float:
     here."""
     alternative = _named_alternative(alternative)
     d = _one_column(d, "the differences")
+    d = d[d != 0]                         # as signed_rank_test does
     if d.size == 0:
         return 1.0
     doubled = _in_common_steps(_doubled_midranks(np.abs(d)))
@@ -2014,6 +2240,129 @@ def _run_mann_whitney(c: CheckContext):
     return statistic, p, None, how
 
 
+@lru_cache(maxsize=None)
+def _orderings(n: int) -> np.ndarray:
+    """Every ordering of 0 .. n - 1, one in each row: n! rows."""
+    rows = np.array(list(itertools.permutations(range(n))), dtype=np.int8)
+    rows.setflags(write=False)
+    return rows
+
+
+def _twice_the_smaller_tail(scores: np.ndarray, observed: int) -> float:
+    """Every ordering is equally likely under the null. Twice the smaller of the two tails at the
+    observed score, at most 1. Two whole numbers and one division: the same on every
+    machine."""
+    at_most, at_least = int((scores <= observed).sum()), int((scores >= observed).sum())
+    return min(1.0, 2.0 * min(at_most, at_least) / int(scores.size))
+
+
+def _smallest_exact_p(n: int) -> float:
+    """2 / n!: no two-sided p-value of a rank correlation of n pairs is smaller. Above
+    SMALLEST_EXACT_P_UP_TO pairs it is 0.0 in double precision, and n! is not computed."""
+    return 2 / math.factorial(n) if n <= SMALLEST_EXACT_P_UP_TO else 0.0
+
+
+def _exact_p_spearman(x: np.ndarray, y: np.ndarray) -> float:
+    """Spearman's rho rises and falls with the sum of the products of the two ranks of a row. That
+    sum is counted for every ordering of `y` against `x`, in doubled midranks, which are whole
+    numbers."""
+    a, b = _doubled_midranks(x).astype(np.int32), _doubled_midranks(y).astype(np.int32)
+    return _twice_the_smaller_tail(b[_orderings(int(a.size))] @ a, int(a @ b))
+
+
+def _pairs_in_order(a: np.ndarray, b: np.ndarray) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """For every pair of rows: the two rows, and which of them is larger in `a` and in `b`."""
+    i, j = np.triu_indices(int(a.size), 1)
+    return i, j, np.sign(a[i] - a[j]).astype(np.int8), np.sign(b[i] - b[j]).astype(np.int8)
+
+
+def _exact_p_kendall(x: np.ndarray, y: np.ndarray) -> float:
+    """Kendall's tau rises and falls with the number of pairs of rows in the same order in both
+    variables minus the number in opposite order. That number is counted for every ordering of `y`
+    against `x`."""
+    a, b = _doubled_midranks(x).astype(np.int8), _doubled_midranks(y).astype(np.int8)
+    i, j, in_x, in_y = _pairs_in_order(a, b)
+    ordered = b[_orderings(int(a.size))]
+    scores = (np.sign(ordered[:, i] - ordered[:, j]) * in_x).sum(axis=1, dtype=np.int64)
+    return _twice_the_smaller_tail(scores, int((in_y.astype(np.int64) * in_x).sum()))
+
+
+def _orderings_out_of_order_at_most(n: int, c: int) -> int:
+    """Of the n! orderings of n different values: the number in which at most c pairs stand out of
+    order. The j-th value stands out of order with 0, 1, ... or j - 1 of the values before it.
+    Counted in the whole numbers of Python, which have no largest value: nothing is rounded."""
+    counts = [1] + [0] * c                    # one value, and no pair
+    for j in range(2, n + 1):
+        at_most, total = [], 0
+        for count in counts:
+            total += count
+            at_most.append(total)
+        counts = [at_most[k] - (at_most[k - j] if k >= j else 0) for k in range(c + 1)]
+    return sum(counts)
+
+
+def _exact_p_kendall_without_ties(x: np.ndarray, y: np.ndarray) -> float:
+    """Twice the smaller tail of the count of pairs out of order, at most 1. Two whole numbers and
+    one division: the same on every machine."""
+    _, _, in_x, in_y = _pairs_in_order(x, y)
+    pairs = int(in_x.size)
+    out_of_order = int((in_x * in_y < 0).sum())
+    tail = _orderings_out_of_order_at_most(int(x.size), min(out_of_order, pairs - out_of_order))
+    return min(1.0, 2 * tail / math.factorial(int(x.size)))
+
+
+def _two_variables(x: Any, y: Any) -> Tuple[np.ndarray, np.ndarray]:
+    x, y = _one_column(x, "each variable"), _one_column(y, "each variable")
+    if x.size != y.size:
+        raise GuardianInputError("the two variables must hold one value per row each")
+    if x.size < 3:                        # with two rows every correlation is 1 or -1
+        raise GuardianInputError("a rank correlation needs at least 3 rows")
+    if _distinct(x, stop_at=2) < 2 or _distinct(y, stop_at=2) < 2:
+        raise GuardianInputError("a variable that takes a single value has no rank correlation")
+    return x, y
+
+
+def spearman_test(x: Any, y: Any) -> Tuple[float, float, Dict[str, Any]]:
+    """Spearman's rank correlation of `x` and `y`: rho, the two-sided p-value, and how it was
+    computed.
+
+    Up to RANK_CORRELATION_EXACT_UP_TO pairs the p-value is exact, given the ties: every ordering of
+    one variable against the other is counted. Above that it is scipy's, from the t distribution,
+    and never below 2 / n!, the smallest value an exact p-value of n pairs can take. scipy alone
+    returns 0 for a perfect correlation of 8 pairs, where the exact value is 2 / 8! = 0.00005, and
+    0.037 for rho = 0.9 with 5 pairs, where it is 10 / 120 = 0.083."""
+    x, y = _two_variables(x, y)
+    n, tied = int(x.size), _tied(x) or _tied(y)
+    r = stats.spearmanr(x, y)
+    rho, p = float(r[0]), float(r[1])
+    if n <= RANK_CORRELATION_EXACT_UP_TO:
+        p, method = _exact_p_spearman(x, y), "exact, given the ties" if tied else "exact"
+    else:
+        p, method = max(p, _smallest_exact_p(n)), "t approximation"
+    return rho, p, {"pairs": n, "tied_values": tied, "method": method}
+
+
+def kendall_test(x: Any, y: Any) -> Tuple[float, float, Dict[str, Any]]:
+    """Kendall's tau-b of `x` and `y`: tau, the two-sided p-value, and how it was computed
+
+
+    Exact, given the ties, up to RANK_CORRELATION_EXACT_UP_TO pairs; exact without ties up to
+    KENDALL_EXACT_WITHOUT_TIES_UP_TO pairs; above that scipy's normal approximation, which stays far
+    above 2 / n! by itself. The method is chosen here, by the number of pairs and the ties alone,
+    and named in the result: scipy's own choice depends on the data and on its version."""
+    x, y = _two_variables(x, y)
+    n, tied = int(x.size), _tied(x) or _tied(y)
+    r = stats.kendalltau(x, y, method="asymptotic")
+    tau, p = float(r[0]), float(r[1])
+    if n <= RANK_CORRELATION_EXACT_UP_TO:
+        p, method = _exact_p_kendall(x, y), "exact, given the ties" if tied else "exact"
+    elif not tied and n <= KENDALL_EXACT_WITHOUT_TIES_UP_TO:
+        p, method = _exact_p_kendall_without_ties(x, y), "exact"
+    else:
+        method = "normal approximation with the correction for ties" if tied else "normal approximation"
+    return tau, p, {"pairs": n, "tied_values": tied, "method": method}
+
+
 # ---------------------------------------------------------------------------
 # 7. The checks that already exist as validators, under the names the registry uses
 # ---------------------------------------------------------------------------
@@ -2087,12 +2436,9 @@ def _columns_of(listed: Any, name: str, n_samples: int) -> List[int]:
     [1, 0, 1, 1], which names column 1 three times."""
     refusal = GuardianInputError(f"{name} must list the columns of its samples as whole numbers from 0 to "
                                  f"{n_samples - 1}, each column once")
-    try:
-        if _not_a_list(listed):
-            raise TypeError
-        columns = list(listed)
-    except Exception:
-        raise refusal from None
+    columns = _items(listed)
+    if columns is None:
+        raise refusal
     for column in columns:
         if isinstance(column, (bool, np.bool_)) or not isinstance(column, numbers.Integral) \
                 or not 0 <= column < n_samples:
@@ -2144,15 +2490,9 @@ def summarise_feature_checks(matrix: Any, group1: Sequence[int], group2: Sequenc
         raise GuardianInputError(f"column {in_both[0]} is listed in both groups; a sample belongs to one group")
     ids = None
     if unit_ids is not None:
-        one_per_column = GuardianInputError("unit_ids must give one identifier per column of the matrix")
-        try:
-            if _not_a_list(unit_ids):
-                raise TypeError
-            per_column = list(unit_ids)
-        except Exception:
-            raise one_per_column from None
-        if len(per_column) != n_samples:
-            raise one_per_column
+        per_column = _items(unit_ids)
+        if per_column is None or len(per_column) != n_samples:
+            raise GuardianInputError("unit_ids must give one identifier per column of the matrix")
         ids = [[per_column[column] for column in first], [per_column[column] for column in second]]
     # The design is assessed once, through the gate of a single test: alpha, the declarations and
     # the identifiers of the samples compared. The numbers given to it stand for the samples. No
@@ -2162,6 +2502,7 @@ def summarise_feature_checks(matrix: Any, group1: Sequence[int], group2: Sequenc
     ctx = make_context([np.arange(len(first)) + 0.5, np.arange(len(second)) + len(first) + 0.5], alpha=alpha,
                        unit_ids=ids, declared_independent=declared_independent, outcome_type=outcome_type,
                        policy=policy)
+    outcome_type = ctx.outcome_type          # as the gate read it: a text of Python, or None
     x1, x2 = values[:, first], values[:, second]
     if np.isinf(x1).any() or np.isinf(x2).any():
         raise GuardianInputError(INFINITE_VALUES)

@@ -79,11 +79,12 @@ def _analysis_for_request(data, default_log2fc_threshold=None):
     elif "expression_matrix" in data:
         # The gate of the router says what a number is: a number written as text, a word and
         # true or false are refused with its sentences. What it cannot lay out as a table (rows
-        # of unequal length, for one) gets the sentence of this route.
+        # of unequal length, a mapping, a row that is no list) gets the sentence of this route,
+        # which names the field.
         try:
             matrix = router._as_numbers(data["expression_matrix"])
         except GuardianInputError as refusal:
-            if str(refusal) != router.NOT_NUMBERS:
+            if str(refusal) not in (router.NOT_NUMBERS, router.ROWS_OF_UNEQUAL_LENGTH, router.NOT_READ_AS_A_LIST):
                 raise
             raise ValueError("expression_matrix must be rows of numbers of equal length") from None
         gene_names = data.get("gene_names") or [f"Gene_{i + 1}" for i in range(len(matrix))]
