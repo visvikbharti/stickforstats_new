@@ -6,6 +6,9 @@ the test was computed on the others without a word. These tests hold the line of
 builds the rows, the two answers of the route that the release notes quote, and the section of the
 release notes. What the page sends is read by a test of the client:
 frontend/src/modules/__tests__/NonParametricFriedman.aValueOfZero.test.jsx.
+
+Since the fields of the page hold their text (test_the_fields_of_the_nonparametric_page.py), a row
+is line i of every field, and fields of different lengths are refused before a row is built.
 """
 import json
 from pathlib import Path
@@ -37,12 +40,15 @@ class TheFriedmanPageKeepsAValueOfZeroTest(TestCase):
         self.assertEqual(results["sample_sizes"], [len(rows), 3])
         return float(results["p_value"])
 
-    def test_the_page_leaves_a_subject_out_only_when_a_condition_has_no_value_for_it(self):
+    def test_the_page_builds_a_row_from_line_i_of_every_field_and_tests_no_value_by_truth(self):
         page = PAGE.read_text(encoding="utf-8")
-        self.assertIn("dataGroups.map(g => (g.values[i] === undefined ? null : g.values[i])).filter(v => v !== null);", page)
+        self.assertIn("const rowsOfSubjects = columns[0].map((_, subject) => columns.map((column) => column[subject]));", page)
+        self.assertIn("            rowsOfSubjects,\n", page)
+        # the rows are built only after every field was read and found to hold the same number of values
+        self.assertIn("selectedTest === 'wilcoxon' || selectedTest === 'friedman'\n    );\n    if (read.refusal) {", page)
         # no value of a subject is tested by truth any more: a 0 would fail such a test
-        self.assertNotIn("g.values[i] || null", page)
-        self.assertNotIn("g.values[i] ||", page)
+        for by_truth in ("g.values[i] || null", "g.values[i] ||", "|| null).filter", ".filter(v => v)", ".filter(Boolean)"):
+            self.assertNotIn(by_truth, page)
 
     def test_the_two_answers_that_the_release_notes_quote(self):
         with_the_subject, without = self._p(EIGHT), self._p(SEVEN)
@@ -60,5 +66,5 @@ class TheFriedmanPageKeepsAValueOfZeroTest(TestCase):
         for sentence in ("On `/modules/nonparametric-real` the Friedman test builds one row for each subject",
                          "A value of 0 is a value now, and its subject is sent with the others.",
                          "A result changes where the data hold a 0.",
-                         "A subject for whom one condition has no value is still left out, and the page does not say so."):
+                         "No subject is left out any more: conditions with different numbers of values are refused"):
             self.assertIn(sentence, section)

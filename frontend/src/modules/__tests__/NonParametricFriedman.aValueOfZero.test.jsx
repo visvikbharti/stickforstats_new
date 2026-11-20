@@ -8,6 +8,9 @@
  *
  * This file gives the page three conditions for eight subjects, each column in one piece as a
  * paste gives it, presses "Perform Test" and reads the request the page makes.
+ *
+ * Conditions with different numbers of values are refused by the page, so that no subject is left
+ * out and none is built from two: NonParametricFields.thePage.test.jsx holds that.
  */
 import React from 'react';
 import '@testing-library/jest-dom';
@@ -101,10 +104,13 @@ test('with 0.5 in the place of the 0, every subject is sent', async () => {
   expect(rows[1]).toEqual([0.5, 2, 4]);
 });
 
-test('a subject for whom one condition has no value is left out, as before', async () => {
-  // the third condition has seven values: the eighth subject has no complete row
-  const conditions = { ...CONDITIONS, 'In-Person': CONDITIONS['In-Person'].slice(0, 7) };
-  const { rows } = await giveAndRun(conditions);
-  expect(rows).toHaveLength(7);
-  expect(rows).toEqual(ROWS.slice(0, 7));
+test('a 0 as the last value of a condition is sent, and so is a 0 written as 0.0 or -0', async () => {
+  const { rows } = await giveAndRun({
+    'Self Study': ['3', '0.0', '5', '4', '6', '2', '7', '0'],
+    'Online Course': ['5', '2', '6', '6', '7', '4', '9', '-0'],
+    'In-Person': ['8', '4', '9', '7', '9', '6', '12', '0'],
+  });
+  expect(rows).toHaveLength(8);
+  expect(rows[1]).toEqual([0, 2, 4]);
+  expect(rows[7].map((value) => Math.abs(value))).toEqual([0, 0, 0]);
 });

@@ -128,7 +128,39 @@ with a 0 under the first condition, the page sent seven rows and the answer was 
 seven, p = 0.00091; it sends eight, and the answer is the test of the eight, p = 0.00034. The
 Friedman test on the Statistical Tests page of the hub read its columns another way and kept a 0.
 
-A subject for whom one condition has no value is still left out, and the page does not say so.
+No subject is left out any more: conditions with different numbers of values are refused, as the
+next section says.
+
+## The data fields of the non-parametric page keep what is entered
+
+On `/modules/nonparametric-real` each data field showed the numbers it had read, and read them
+again at every key. So the key Enter did nothing, and a second line could not be typed; the keys
+1 . 5 left 15, and the keys - 2 left 2. A column could be pasted. But a blank line or a word in a
+pasted column was dropped, and the values after it moved up one line: in the Wilcoxon signed-rank
+test and in the Friedman test they were then paired with the values of another subject, and in
+the Mann-Whitney and the Kruskal-Wallis test a value was lost. A line `1,5` was read as 1, and a
+line `12abc` as 12. The page said none of it.
+
+A field holds the text as it was entered now, and the text is read when "Perform Test" is
+pressed.
+
+- One number on each line. Spaces, tabs and carriage returns at the ends of a line are not part of
+  it, and empty lines after the last value are ignored.
+- A number has digits, and may have a sign, a decimal point and an exponent: `7`, `-2`, `1.5`,
+  `.5`, `1e-3`. Nothing else is read as a number: not `1,5`, `1 000`, `1_000`, `12abc`, `0x10`,
+  `NaN` or `Infinity`, and not a minus sign that is not the hyphen of the keyboard.
+- A line that is no number, and an empty line before the last value, stop the request. The page
+  names the field, the number of the line and what stands there; it sends nothing, and the fields
+  keep their text.
+- The Wilcoxon signed-rank test and the Friedman test read line 1 of every field as one subject
+  and line 2 as the next. They need the same number of values in every field; otherwise the
+  request stops, and the page gives the count of each field. The Mann-Whitney test and the
+  Kruskal-Wallis test take fields of different lengths.
+- A missing value cannot be entered on this page, and the page says so near the fields.
+
+A result changes where a pasted column held a blank line, a word or a decimal comma, and where
+the fields of the signed-rank test or of the Friedman test held different numbers of values. The
+page computed a result from such fields; it refuses them now.
 
 ## Routes that are gone
 
