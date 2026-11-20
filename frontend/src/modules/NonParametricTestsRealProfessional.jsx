@@ -255,7 +255,8 @@ const NonParametricTestsRealProfessional = () => {
           const blockedData = [];
           const maxLength = Math.max(...dataGroups.map(g => g.values.length));
           for (let i = 0; i < maxLength; i++) {
-            const block = dataGroups.map(g => g.values[i] || null).filter(v => v !== null);
+            // A value of 0 is a value. Only a condition that has no value for this subject leaves the subject out.
+            const block = dataGroups.map(g => (g.values[i] === undefined ? null : g.values[i])).filter(v => v !== null);
             if (block.length === dataGroups.length) {
               blockedData.push(block);
             }

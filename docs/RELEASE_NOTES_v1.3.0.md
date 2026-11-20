@@ -116,6 +116,20 @@ are reported as before: `assumptions` in the first two answers, and the statisti
 and a message in the third.
 
 
+## The Friedman test of the non-parametric page keeps a subject who has a value of 0
+
+On `/modules/nonparametric-real` the Friedman test builds one row for each subject from the values
+under the conditions. It read a value of 0 as a missing value: a subject with a 0 under any
+condition was left out of the request, and the test was computed on the other subjects without a
+word. A value of 0 is a value now, and its subject is sent with the others.
+
+A result changes where the data hold a 0. For eight subjects under three conditions, the second
+with a 0 under the first condition, the page sent seven rows and the answer was the test of the
+seven, p = 0.00091; it sends eight, and the answer is the test of the eight, p = 0.00034. The
+Friedman test on the Statistical Tests page of the hub read its columns another way and kept a 0.
+
+A subject for whom one condition has no value is still left out, and the page does not say so.
+
 ## Routes that are gone
 
 - **Six sets of routes of quality control.** `/api/v1/sqc-analysis/control-charts/`,
