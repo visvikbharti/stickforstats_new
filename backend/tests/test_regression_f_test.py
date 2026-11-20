@@ -3,7 +3,7 @@ The F test of a least-squares fit, as the regression routes report it.
 
 The p-value of the F test is the first p-value of the answer. It was computed as one minus the
 distribution function, in double precision: a p-value below about 1e-16 was reported as 0, and
-one below about 1e-10 kept only a few correct digits. A fit without residual variation was
+between about 1e-16 and 1e-10 it lost digits, the more the smaller it was. A fit without residual variation was
 reported as F = 0 with p = 1. The p-values of the coefficients had been corrected before; the F
 test had not.
 
@@ -192,6 +192,26 @@ class TheReleaseNoteTest(TestCase):
 
         self.assertEqual(1 - special.betainc(0.5, 5.0, f / (f + 10)), 0.0)
         self.assertIn("with `f_p_value` 0.", self.section)
+
+    def test_the_second_example_which_lost_its_last_digits(self):
+        y = [2.9, 3.1, 7.0, 7.2, 10.9, 11.3, 14.8, 15.1, 18.9, 19.2, 22.8, 23.1]
+        said = " ".join(self.section.split())
+        self.assertIn("with y = " + ", ".join(str(v) for v in y) + " on the same x the answer gave 2.23265900e-10, and it gives "
+                      "2.23265894e-10 now.", said)
+        self.assertIn("between about 1e-16 and 1e-10 it lost digits, the more the smaller it was.", said)
+        response = self.client.post(URL, data=json.dumps({"type": "simple_linear", "X": self.X, "y": y}), content_type="application/json")
+        self.assertEqual(response.status_code, 200, response.content[:300])
+        answer = response.json()
+        f = float(answer["statistics"]["f_statistic"])
+        self.assertEqual((f'{float(answer["statistics"]["f_p_value"]):.8e}', f'{float(answer["p_values"]["X1"]):.8e}'),
+                         ("2.23265894e-10", "2.23265894e-10"))
+        # what the answer gave: one minus the distribution function, which was computed in double
+        # precision and then read from the digits a double prints
+        from decimal import Decimal
+
+        from scipy import special
+
+        self.assertEqual(f"{1 - Decimal(repr(float(special.betainc(0.5, 5.0, f / (f + 10))))):.8e}", "2.23265900e-10")
 
     def test_the_routes_it_names_are_routes_of_the_regression_view(self):
         from django.urls import resolve

@@ -133,11 +133,14 @@ test of the whole model under `statistics`, before the tests of the coefficients
 
 - **The p-value of the F test is no longer reported as 0.** It was computed as one minus the
   distribution function, in double precision. Every p-value below about 1e-16 came out as exactly
-  0, and one below about 1e-10 kept only a few correct digits. It is now computed as the upper tail
-  itself, at the precision of the other p-values of the answer. Example: for the twelve rows
+  0, and between about 1e-16 and 1e-10 it lost digits, the more the smaller it was. It is now
+  computed as the upper tail itself, at the precision of the other p-values of the answer. Example:
+  for the twelve rows
   x = 1, 2, ..., 12 and y = 2.1, 3.9, 6.2, 7.8, 10.1, 12.2, 13.8, 16.1, 18.0, 20.2, 22.1, 23.9 the
   answer gave F = 23212.0 on 1 and 10 degrees of freedom with `f_p_value` 0. It gives 3.6e-18 now,
-  which is the p-value of the slope, as it must be with one predictor.
+  which is the p-value of the slope, as it must be with one predictor. A second example, for the
+  digits: with y = 2.9, 3.1, 7.0, 7.2, 10.9, 11.3, 14.8, 15.1, 18.9, 19.2, 22.8, 23.1 on the same x
+  the answer gave 2.23265900e-10, and it gives 2.23265894e-10 now.
 - **A fit without residual variation reports no F test.** When the response is an exact function of
   the predictors, F divides by a residual variance of zero. Where such a request was answered, the
   answer said `f_statistic` 0 and `f_p_value` 1: the weakest result there is, for a model that
