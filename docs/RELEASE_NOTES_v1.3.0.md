@@ -186,6 +186,13 @@ a t-test and a Mann-Whitney test then found three groups and did not run, and an
 Kruskal-Wallis test, a two-way ANOVA and the post-hoc comparisons included that group. They are
 computed on the groups of the file now.
 
+The encoding of the Data Preprocessing module read a 0 in the same way, in a column whose first row
+holds text. One-hot encoding made no column for a category coded 0, so its rows had 0 in every new
+column, as the rows with an empty cell had; label encoding left it as 0, which is the code of the
+first category. Every distinct value gets a column or a code of its own now, 0 included. A row
+with an empty cell has no value in the new columns of one-hot encoding, and keeps its empty cell
+under label encoding.
+
 A row whose measurement is not a number was left out without a word before, and still is.
 
 ## Routes that are gone

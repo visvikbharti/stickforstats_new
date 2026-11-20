@@ -5,6 +5,8 @@
  * Used by the Data Preprocessing module.
  */
 
+import { groupName, isEmptyCell } from './groupCells';
+
 /**
  * Handle missing values in dataset
  * @param {Array} data - Array of data objects
@@ -160,8 +162,21 @@ export const encodeCategorical = (data, method = 'none') => {
 
   if (categoricalColumns.length === 0) return data;
 
+  // Every distinct value of a column gets a column or a code of its own, 0 included. An empty cell
+  // is a missing value: it gets no column and no code, and its row stays without a value.
+  const distinct = {};
+  categoricalColumns.forEach(col => {
+    const names = [];
+    data.forEach(r => {
+      if (isEmptyCell(r[col])) return;
+      const name = groupName(r[col]);
+      if (!names.includes(name)) names.push(name);
+    });
+    distinct[col] = names;
+  });
+
   if (method === 'onehot') {
-    // One-hot encoding: Create binary columns for each category
+    // One-hot encoding: one column of 1 and 0 for each distinct value
     const encodedData = data.map(row => {
       const newRow = { ...row };
 
@@ -170,13 +185,13 @@ export const encodeCategorical = (data, method = 'none') => {
         // Remove original column
         delete newRow[col];
 
-        // Get unique values for this column
-        const uniqueValues = [...new Set(data.map(r => r[col]).filter(v => v))];
-
-        // Create binary columns
-        uniqueValues.forEach(uniqueVal => {
-          const newColName = `${col}_${uniqueVal}`;
-          newRow[newColName] = value === uniqueVal ? 1 : 0;
+        distinct[col].forEach(name => {
+          const newColName = `${col}_${name}`;
+          if (isEmptyCell(value)) {
+            newRow[newColName] = '';
+          } else {
+            newRow[newColName] = groupName(value) === name ? 1 : 0;
+          }
         });
       });
 
@@ -185,23 +200,13 @@ export const encodeCategorical = (data, method = 'none') => {
     return encodedData;
 
   } else if (method === 'label') {
-    // Label encoding: Assign numeric values to categories
-    const labelMaps = {};
-
-    categoricalColumns.forEach(col => {
-      const uniqueValues = [...new Set(data.map(r => r[col]).filter(v => v))];
-      labelMaps[col] = {};
-      uniqueValues.forEach((value, idx) => {
-        labelMaps[col][value] = idx;
-      });
-    });
-
+    // Label encoding: a whole number for each distinct value, in the order of first appearance
     const encodedData = data.map(row => {
       const newRow = { ...row };
       categoricalColumns.forEach(col => {
         const value = row[col];
-        if (value && labelMaps[col][value] !== undefined) {
-          newRow[col] = labelMaps[col][value];
+        if (!isEmptyCell(value)) {
+          newRow[col] = distinct[col].indexOf(groupName(value));
         }
       });
       return newRow;

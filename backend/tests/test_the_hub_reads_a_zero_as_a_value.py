@@ -52,6 +52,23 @@ class TheHubReadsAZeroAsAValueTest(TestCase):
         self.assertNotIn("||  '", reader)
         self.assertNotIn("!cell", reader)
 
+    def test_the_encoding_lists_the_distinct_values_without_a_test_by_truth(self):
+        encoding = (HUB / "utils" / "dataProcessingUtils.js").read_text(encoding="utf-8")
+        function = encoding[encoding.index("export const encodeCategorical"):encoding.index("export const getPreprocessingSummary")]
+        self.assertIn("import { groupName, isEmptyCell } from './groupCells';", encoding)
+        for by_truth in (".filter(v => v)", "if (value &&", "filter(Boolean)"):
+            self.assertNotIn(by_truth, function)
+        self.assertIn("      if (isEmptyCell(r[col])) return;\n      const name = groupName(r[col]);", function)
+        self.assertIn("          if (isEmptyCell(value)) {\n            newRow[newColName] = '';", function)
+        self.assertIn("        if (!isEmptyCell(value)) {\n          newRow[col] = distinct[col].indexOf(groupName(value));", function)
+        section = one_line(NOTES.read_text(encoding="utf-8").split(TITLE)[1].split("\n## ")[0])
+        for sentence in ("One-hot encoding made no column for a category coded 0, so its rows had 0 in every new column, as the rows with an "
+                         "empty cell had; label encoding left it as 0, which is the code of the first category.",
+                         "Every distinct value gets a column or a code of its own now, 0 included.",
+                         "A row with an empty cell has no value in the new columns of one-hot encoding, and keeps its empty cell under label "
+                         "encoding."):
+            self.assertIn(sentence, section)
+
     def test_the_upload_still_gives_a_zero_as_a_number_and_an_empty_cell_as_an_empty_text(self):
         upload = (HUB / "data-profiling" / "DataProfiling.jsx").read_text(encoding="utf-8")
         self.assertIn("              obj[header] = !isNaN(numValue) && value !== '' ? numValue : value;\n", upload)
