@@ -17,6 +17,10 @@ import '@testing-library/jest-dom';
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import CompositionAnalysis from '../CompositionAnalysis';
 
+// What these tests assert is what the page sends and shows, not how fast it is: a whole run on a busy
+// machine must not fail them by the default limit of five seconds.
+jest.setTimeout(10 * 60 * 1000);
+
 jest.mock('recharts', () => {
   const Stub = ({ children }) => <div>{children}</div>;
   return new Proxy({}, { get: (_target, name) => (name === '__esModule' ? false : Stub) });

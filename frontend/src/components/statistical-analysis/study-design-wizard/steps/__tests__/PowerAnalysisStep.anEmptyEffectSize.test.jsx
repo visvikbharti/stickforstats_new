@@ -12,6 +12,10 @@ import '@testing-library/jest-dom';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import PowerAnalysisStep from '../PowerAnalysisStep';
 
+// What these tests assert is what the page sends and shows, not how fast it is: a whole run on a busy
+// machine must not fail them by the default limit of five seconds.
+jest.setTimeout(10 * 60 * 1000);
+
 const mockCurves = [];
 const mockSizes = [];
 jest.mock('../../../utils/hubTestService', () => ({

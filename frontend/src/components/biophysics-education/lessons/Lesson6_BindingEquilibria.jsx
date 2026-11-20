@@ -35,7 +35,6 @@ import {
   TableCell,
   TableHead,
   TableRow,
-  TextField,
   InputAdornment
 } from '@mui/material';
 import {
@@ -610,11 +609,11 @@ const Lesson6_BindingEquilibria = () => {
             </Grid>
 
             <Paper sx={{ p: 2, bgcolor: (theme) => alpha(theme.palette.primary.main, theme.palette.mode === 'dark' ? 0.12 : 0.08) }}>
-              <Typography variant="body1">
+              <Typography variant="body1" data-testid="calculated-kd">
                 <strong>Calculated K<sub>d</sub>:</strong> {shownOr(kdOfTheCalculator, (kd) => kd.toExponential(2))} M
                 ({shownOr(kdOfTheCalculator, (kd) => (kd * 1e9).toFixed(2))} nM)
               </Typography>
-              <Typography variant="body2" sx={{ mt: 1 }}>
+              <Typography variant="body2" sx={{ mt: 1 }} data-testid="half-life-of-the-complex">
                 <strong>Half-life of complex:</strong> t<sub>1/2</sub> = ln(2)/k<sub>off</sub> = {shownOr(kdCalculator.koff === null ? null : 0.693 / kdCalculator.koff, (t) => t.toFixed(1))} seconds
               </Typography>
             </Paper>

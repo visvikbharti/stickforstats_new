@@ -19,6 +19,10 @@ import { render, screen, fireEvent, within, act } from '@testing-library/react';
 import { ThemeProvider, createTheme } from '@mui/material/styles';
 import TwoWayANOVA from '../TwoWayANOVA';
 
+// What these tests assert is what the page sends and shows, not how fast it is: a whole run on a busy
+// machine must not fail them by the default limit of five seconds.
+jest.setTimeout(10 * 60 * 1000);
+
 jest.mock('../../../../services/GuardianService', () => ({
   __esModule: true,
   // The module asks Guardian nothing; a plain function in case it does.

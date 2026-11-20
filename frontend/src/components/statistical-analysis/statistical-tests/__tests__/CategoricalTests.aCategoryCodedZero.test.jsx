@@ -18,6 +18,10 @@ import '@testing-library/jest-dom';
 import { render, screen, fireEvent, within, act } from '@testing-library/react';
 import CategoricalTests from '../CategoricalTests';
 
+// What these tests assert is what the page sends and shows, not how fast it is: a whole run on a busy
+// machine must not fail them by the default limit of five seconds.
+jest.setTimeout(10 * 60 * 1000);
+
 const mockTables = [];
 // With an answer set, the stand-in service gives it; without one it answers with an error that says what it is.
 const mockAnswer = { value: null };

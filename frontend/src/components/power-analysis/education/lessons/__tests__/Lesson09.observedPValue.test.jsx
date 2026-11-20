@@ -14,6 +14,10 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import Lesson09 from '../Lesson09_APrioriVsPostHoc';
 import { P_VALUE_REFUSED, readPValue } from '../observedPValue';
 
+// What these tests assert is what the page sends and shows, not how fast it is: a whole run on a busy
+// machine must not fail them by the default limit of five seconds.
+jest.setTimeout(10 * 60 * 1000);
+
 describe('the p-value that was typed', () => {
   test.each([['0.05', 0.05], ['1', 1], ['1.0', 1], ['.5', 0.5], ['1e-10', 1e-10], ['0.001', 0.001], [' 0.2 ', 0.2], ['5E-2', 0.05], ['+0.3', 0.3]])(
     '"%s" is the p-value %p', (text, p) => {

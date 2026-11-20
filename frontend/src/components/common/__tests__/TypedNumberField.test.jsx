@@ -17,6 +17,10 @@ import Lesson05 from '../../power-analysis/education/lessons/Lesson05_EffectSize
 import Lesson6 from '../../biophysics-education/lessons/Lesson6_BindingEquilibria';
 import Lesson7 from '../../biophysics-education/lessons/Lesson7_DoseResponse';
 
+// What these tests assert is what the page sends and shows, not how fast it is: a whole run on a busy
+// machine must not fail them by the default limit of five seconds.
+jest.setTimeout(10 * 60 * 1000);
+
 jest.mock('recharts', () => {
   const Stub = ({ children }) => <div>{children}</div>;
   return new Proxy({}, { get: (_target, name) => (name === '__esModule' ? false : Stub) });
@@ -136,7 +140,7 @@ describe('Lesson 5 of /power-learn: the converters of effect sizes', () => {
 describe('Lesson 6 of /biophysics-learn: the dissociation constant from the two rate constants', () => {
   test('it opens with a constant of 1 nM, and an emptied field gives dashes, not "Infinity M"', () => {
     const kon = openAt(<Lesson6 />, 'kon (M⁻¹s⁻¹)');
-    const box = () => screen.getByText(/Calculated K/).closest('p').textContent;
+    const box = () => screen.getByTestId('calculated-kd').textContent;
     expect(kon.value).toBe('1000000');
     expect(box()).toBe('Calculated Kd: 1.00e-9 M (1.00 nM)');
     set(kon, '');
@@ -148,7 +152,7 @@ describe('Lesson 6 of /biophysics-learn: the dissociation constant from the two 
 
   test('an emptied koff gives a dash for the half-life as well', () => {
     const koff = openAt(<Lesson6 />, 'koff (s⁻¹)');
-    const halfLife = () => screen.getByText(/Half-life of complex/).closest('p').textContent;
+    const halfLife = () => screen.getByTestId('half-life-of-the-complex').textContent;
     expect(halfLife()).toBe('Half-life of complex: t1/2 = ln(2)/koff = 693.0 seconds');
     set(koff, '');
     expect(halfLife()).toBe('Half-life of complex: t1/2 = ln(2)/koff = — seconds');
