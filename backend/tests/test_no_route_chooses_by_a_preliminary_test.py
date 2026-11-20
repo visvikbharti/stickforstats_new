@@ -25,19 +25,30 @@ the reason, and nothing is computed in its place.
 
 THE ROUTES. The nineteen that compute a test themselves (the t-tests, the two ANOVA routes, the
 correlations, the eight routes of the regression view, five rank tests, two tests on tables), the
-engine's route with all 18 procedures, and Guardian's check with its JSON export. The
+engine's route with all 18 procedures, Guardian's check with its JSON export, the question route,
+the route of the volcano plot and the three routes of the manuscript check. The
 differential-expression route has its 500 requests in
-``tests/test_genomics_one_test_for_every_gene.py``. NOT HERE YET: the question route, the route of
-the volcano plot and the three routes of the manuscript verifier.
+``tests/test_genomics_one_test_for_every_gene.py``. ``EveryRouteOfTheTwoListsHasItsRequestsTest``
+reads the two lists of ``tests/test_every_route_is_sorted.py`` and fails for a route that is in
+neither table of this module.
+
+THE MANUSCRIPT CHECK takes the test from the sentence of the manuscript, and the data do not
+change it. What it reads of a t statistic is the degrees of freedom as printed: whole, it
+recomputes Student's t-test; fractional, Welch's. The words beside the statistic are not read.
 """
 
+import inspect
 import json
 import math
+import re
+import sys
 from itertools import combinations
 from unittest import mock
 
 import numpy as np
-from django.test import TestCase, override_settings
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import SimpleTestCase, TestCase, override_settings
+from django.urls import resolve
 from scipy import stats
 
 from core.guardian import procedures
@@ -340,6 +351,18 @@ def fisher_exact(table):
     probability = [math.comb(first_column, i) * math.comb(n - first_column, first_row - i) / math.comb(n, first_row)
                    if 0 <= first_row - i <= n - first_column else 0.0 for i in range(first_column + 1)]
     return min(1.0, sum(p for p in probability if p <= probability[a] * (1 + 1e-7)))
+
+
+def benjamini_hochberg(p_values):
+    """The adjusted p-values of Benjamini and Hochberg's rule, in the order given."""
+    m = len(p_values)
+    order = sorted(range(m), key=lambda i: p_values[i])
+    adjusted, smallest = [0.0] * m, 1.0
+    for rank in range(m, 0, -1):
+        i = order[rank - 1]
+        smallest = min(smallest, p_values[i] * m / rank)
+        adjusted[i] = smallest
+    return adjusted
 
 
 def close(reported, expected):
@@ -829,3 +852,285 @@ class GuardiansCheckTest(Posts, TestCase):
                 without = self.post("/api/guardian/check/", body)
             for field in self.DECISION + ("critical_findings", "notes", "assumptions_checked"):
                 self.assertEqual(with_pictures[field], without[field], (name, field))
+
+
+# ---- the routes that are given a table and decide what to compute on it ------------------------
+
+@override_settings(**SETTINGS)
+class TheQuestionRouteTest(Posts, TestCase):
+    """The route is given a table and a question. It answers the first question the table can
+    answer: two groups, three or more groups, or two columns of numbers. The test follows from
+    that shape of the table and not from the values in it."""
+
+    URL = "/api/v1/autonomous/query/"
+
+    def test_five_hundred_random_requests(self):
+        rng = np.random.default_rng(3960)
+        halves, ran = Halves(), {}
+        for request in range(REQUESTS):
+            kind, form = kind_of(request), (request // 2) % 3
+            if form == 0:
+                a, b = groups_of(rng, kind, 2)
+                rows = [{"group": label, "value": float(v)} for label, values in (("a", a), ("b", b)) for v in values]
+                name, p = "welch_t", welch_t(a, b)[2]
+                rejected = normality_rejected(a, b) or variances_rejected([a, b])
+                rivals = (student_t(a, b)[2], stats.mannwhitneyu(a, b).pvalue)
+            elif form == 1:
+                groups = groups_of(rng, kind, int(rng.integers(3, 6)))
+                rows = [{"group": f"g{i}", "value": float(v)} for i, values in enumerate(groups) for v in values]
+                name, p = "welch_anova", welch_f(groups)[3]
+                rejected = normality_rejected(*groups) or variances_rejected(groups)
+                rivals = (one_way_f(groups)[3], kruskal_wallis(groups)[1])
+            else:
+                x, y = two_variables(rng, kind)
+                rows = [{"x": float(u), "y": float(v)} for u, v in zip(x, y)]
+                name, p = "pearson", pearson(x, y)[1]
+                rejected, rivals = normality_rejected(x, y), (spearman(x, y)[1],)
+            cascade = self.post(self.URL, {"query": "What do the data say?", "data": rows})["cascade_result"]
+            self.assertEqual((cascade["original_test"], cascade["final_test"], cascade["n_cascades"]), (name, name, 0), kind)
+            self.assertIs(cascade["guardian_report"]["rerouted"], False)
+            reported = cascade["result"]["p_value"]
+            self.assertTrue(close(reported, p), (name, kind, reported, p))
+            halves.add(kind, rejected, not any(close(reported, rival) for rival in rivals))
+            ran[name] = ran.get(name, 0) + 1
+        halves.check(self)
+        self.assertEqual(sorted(ran), ["pearson", "welch_anova", "welch_t"])
+        self.assertGreaterEqual(min(ran.values()), REQUESTS // 3 - 1, ran)
+
+
+@override_settings(**SETTINGS)
+class TheVolcanoRouteTest(Posts, TestCase):
+    """The route of the volcano plot reports the adjusted p-value of every gene on a logarithmic
+    scale, to four decimals. It is the p-value of Welch's t-test, adjusted over the genes of the
+    request by Benjamini and Hochberg's rule, whatever the values of a gene look like."""
+
+    URL = "/api/v1/genomics/volcano-plot/"
+    GENES = 3
+
+    @staticmethod
+    def _gene(rng, kind, n1, n2):
+        if kind == "satisfying":
+            return rng.normal(10, 2, n1), rng.normal(10 + rng.normal(0, 1), 2, n2)
+        how = int(rng.integers(3))
+        if how == 0:       # skewed
+            return rng.lognormal(1, 1.5, n1), rng.lognormal(1.4, 1.5, n2)
+        if how == 1:       # unequal variances
+            return rng.normal(10, 0.1, n1), rng.normal(10, 3, n2)
+        a, b = rng.normal(10, 1, n1), rng.normal(10, 1, n2)   # a far value
+        a[0] = 500.0
+        return a, b
+
+    def test_five_hundred_random_requests(self):
+        rng = np.random.default_rng(3961)
+        halves = Halves()
+        for request in range(REQUESTS):
+            kind = kind_of(request)
+            n1, n2 = (int(n) for n in rng.integers(6, 16, 2))
+            genes = [self._gene(rng, kind, n1, n2) for _ in range(self.GENES)]
+            body = {"expression_matrix": [np.r_[a, b].tolist() for a, b in genes], "sample_groups": ["a"] * n1 + ["b"] * n2,
+                    "declared_independent": True, "input_scale": "linear"}
+            answer = self.post(self.URL, body)
+            self.assertEqual((answer["summary"]["test"], answer["guardian_summary"]["procedure_for_all_features"]), ("welch_t", "welch_t"))
+            self.assertEqual((answer["summary"]["n_tested"], len(answer["volcano_data"])), (self.GENES, self.GENES))
+            reported = [point["neg_log10_padj"] for point in answer["volcano_data"]]
+
+            def on_the_scale_of_the_plot(test):
+                return [-math.log10(p) for p in benjamini_hochberg([test(a, b) for a, b in genes])]
+
+            for got, expected in zip(reported, on_the_scale_of_the_plot(lambda a, b: welch_t(a, b)[2])):
+                self.assertAlmostEqual(got, expected, delta=6e-5, msg=kind)     # four decimals
+            rivals = (on_the_scale_of_the_plot(lambda a, b: student_t(a, b)[2]),
+                      on_the_scale_of_the_plot(lambda a, b: stats.mannwhitneyu(a, b).pvalue))
+            a, b = genes[0]
+            halves.add(kind, normality_rejected(a, b) or variances_rejected([a, b]),
+                       all(any(abs(got - other) > 2e-4 for got, other in zip(reported, rival)) for rival in rivals))
+        halves.check(self)
+
+
+@override_settings(**SETTINGS)
+class TheVerifierRoutesTest(Posts, TestCase):
+    """The manuscript check recomputes a reported test on the table that came with the manuscript.
+    Which test it recomputes follows from the sentence, never from the table: a t statistic with
+    whole degrees of freedom is recomputed as Student's t-test and one with fractional degrees of
+    freedom as Welch's, r as Pearson's correlation and rho as Spearman's."""
+
+    ANALYZE, BUNDLE, REPORT = "/api/v1/verify/analyze/", "/api/v1/verify/bundle/", "/api/v1/verify/report/"
+
+    def setUp(self):
+        from api.v1 import verify_views
+
+        # Without a sign-in the three routes allow 30 requests an hour, and a test sends 500.
+        for throttle in verify_views.VERIFY_THROTTLES:
+            patcher = mock.patch.object(throttle, "allow_request", return_value=True)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    @staticmethod
+    def _printed(p):
+        return "p < .001" if p < 0.001 else f"p = {p:.3f}"
+
+    def _manuscript(self, rng, request):
+        """The text of a manuscript with one result, the table the result was computed from, the
+        test the sentence stands for with its p-value, what a preliminary test says about the
+        table, and the p-values the result could be mistaken for."""
+        kind, form = kind_of(request), (request // 2) % 4
+        if form in (0, 1):
+            a, b = groups_of(rng, kind, 2)
+            table = "group,value\n" + "".join(f"control,{v!r}\n" for v in a.tolist()) + "".join(f"treated,{v!r}\n" for v in b.tolist())
+            student, welch = student_t(a, b), welch_t(a, b)
+            rejected = normality_rejected(a, b) or variances_rejected([a, b])
+            if form == 0:       # a result of Student's t-test
+                sentence = f"t({round(student[1])}) = {student[0]:.2f}, {self._printed(student[2])}"
+                name, p, rivals = "independent_t", student[2], (welch[2],)
+            else:               # a result of Welch's t-test, its degrees of freedom printed to two decimals
+                degrees = f"{welch[1]:.2f}"
+                sentence = f"t({degrees}) = {welch[0]:.2f}, {self._printed(welch[2])}"
+                # Degrees of freedom that are whole as printed are read as Student's.
+                name, p, rivals = (("welch_t", welch[2], (student[2],)) if float(degrees) != round(float(degrees))
+                                   else ("independent_t", student[2], (welch[2],)))
+            text = f"Methods. Two groups were compared. Results. The treated group differed from the control group ({sentence})."
+            return kind, text, table, name, p, rejected, rivals + (stats.mannwhitneyu(a, b).pvalue,)
+        x, y = two_variables(rng, kind)
+        table = "dose,response\n" + "".join(f"{u!r},{v!r}\n" for u, v in zip(x.tolist(), y.tolist()))
+        (r, p_r), (rho, p_rho) = pearson(x, y), spearman(x, y)
+        if form == 2:
+            sentence, name, p, rivals = f"r({len(x) - 2}) = {r:.2f}, {self._printed(p_r)}", "pearson", p_r, (p_rho,)
+        else:
+            sentence, name, p, rivals = f"Spearman's rho = {rho:.2f}, {self._printed(p_rho)}", "spearman", p_rho, (p_r,)
+        text = f"Methods. Dose and response were measured. Results. Dose and response were related ({sentence})."
+        return kind, text, table, name, p, normality_rejected(x, y), rivals
+
+    def _recomputed(self, response, name, p, kind):
+        self.assertEqual(response.status_code, 200, response.content[:300])
+        answer = response.json()
+        self.assertEqual(len(answer["claims"]), 1, answer["claims"])
+        claim = answer["claims"][0]
+        self.assertIs(claim["test_failed"], False, claim["test_failure_reason"])
+        self.assertEqual(claim["recomputed"]["test"], name, (kind, claim["claim_text"]))
+        self.assertTrue(close(claim["recomputed"]["p_value"], p), (name, kind, claim["recomputed"]["p_value"], p))
+        return answer, claim["recomputed"]
+
+    def test_five_hundred_random_requests_to_the_route_of_one_manuscript_and_to_the_stored_report(self):
+        rng = np.random.default_rng(3962)
+        halves, ran = Halves(), {}
+        for request in range(REQUESTS):
+            kind, text, table, name, p, rejected, rivals = self._manuscript(rng, request)
+            response = self.client.post(self.ANALYZE, {"text": text, "data": SimpleUploadedFile("data.csv", table.encode(), content_type="text/csv")})
+            answer, recomputed = self._recomputed(response, name, p, kind)
+            # the report that was stored for the run says the same
+            stored = self.client.get(f"{self.REPORT}{answer['run_id']}/", {"token": answer["report_token"]})
+            self.assertEqual(stored.status_code, 200, stored.content[:300])
+            self.assertEqual(stored.json()["claims"][0]["recomputed"], recomputed)
+            halves.add(kind, rejected, not any(close(recomputed["p_value"], rival) for rival in rivals))
+            ran[name] = ran.get(name, 0) + 1
+        halves.check(self)
+        self.assertEqual(sorted(ran), ["independent_t", "pearson", "spearman", "welch_t"])
+
+    def test_five_hundred_random_requests_to_the_route_of_a_bundle(self):
+        rng = np.random.default_rng(3963)
+        halves, ran = Halves(), {}
+        for request in range(REQUESTS):
+            kind, text, table, name, p, rejected, rivals = self._manuscript(rng, request)
+            response = self.client.post(self.BUNDLE, {"files": [SimpleUploadedFile("paper.txt", text.encode(), content_type="text/plain"),
+                                                                 SimpleUploadedFile("data.csv", table.encode(), content_type="text/csv")]})
+            _answer, recomputed = self._recomputed(response, name, p, kind)
+            halves.add(kind, rejected, not any(close(recomputed["p_value"], rival) for rival in rivals))
+            ran[name] = ran.get(name, 0) + 1
+        halves.check(self)
+        self.assertEqual(sorted(ran), ["independent_t", "pearson", "spearman", "welch_t"])
+
+
+# ---- every route of the two lists ---------------------------------------------------------------
+
+class EveryRouteOfTheTwoListsHasItsRequestsTest(SimpleTestCase):
+    """``tests/test_every_route_is_sorted.py`` lists the routes that run a test of the registry:
+    those that ask Guardian, and those that do not yet. Each of them is named here with the test
+    that sends it its random requests, or with the reason why no test of the registry runs behind
+    it. A route that joins one of the two lists and is not named here fails this test."""
+
+    @staticmethod
+    def _tables():
+        from tests import test_genomics_one_test_for_every_gene as genomics
+
+        regression = [(TheRegressionRoutesTest, name) for name in (
+            "test_the_first_route", "test_the_second_route", "test_the_route_named_linear", "test_the_route_named_multiple",
+            "test_the_route_named_polynomial", "test_the_route_named_logistic", "test_the_route_named_ridge", "test_the_route_named_lasso")]
+        requests = {
+            "/api/v1/stats/ttest/": (TheTTestRouteTest, "test_five_hundred_random_requests"),
+            "/api/v1/stats/anova/": (TheAnovaRoutesTest, "test_five_hundred_random_requests_to_the_general_route"),
+            "/api/v1/anova/repeated-measures/": (TheAnovaRoutesTest, "test_five_hundred_random_requests_to_the_route_of_repeated_measures"),
+            "/api/v1/stats/correlation/": (TheCorrelationRouteTest, "test_five_hundred_random_requests"),
+            **dict(zip(TheRegressionRoutesTest.ROUTES, regression)),
+            "/api/v1/nonparametric/mann-whitney/": (TheRankTestRoutesTest, "test_mann_whitney"),
+            "/api/v1/nonparametric/wilcoxon/": (TheRankTestRoutesTest, "test_wilcoxon"),
+            "/api/v1/nonparametric/sign/": (TheRankTestRoutesTest, "test_the_sign_test"),
+            "/api/v1/nonparametric/kruskal-wallis/": (TheRankTestRoutesTest, "test_kruskal_wallis"),
+            "/api/v1/nonparametric/friedman/": (TheRankTestRoutesTest, "test_friedman"),
+            "/api/v1/categorical/chi-square/independence/": (TheTableRoutesTest, "test_the_chi_square_test_of_independence"),
+            "/api/v1/categorical/fishers/": (TheTableRoutesTest, "test_fishers_exact_test"),
+            "/api/v1/autonomous/cascade/": (TheEngineRouteTest, "test_five_hundred_random_requests_over_the_eighteen_procedures"),
+            "/api/guardian/check/": (GuardiansCheckTest, "test_five_hundred_random_requests_to_the_check"),
+            "/api/guardian/export/json/": (GuardiansCheckTest, "test_five_hundred_random_requests_to_the_json_export"),
+            "/api/v1/autonomous/query/": (TheQuestionRouteTest, "test_five_hundred_random_requests"),
+            "/api/v1/genomics/volcano-plot/": (TheVolcanoRouteTest, "test_five_hundred_random_requests"),
+            "/api/v1/genomics/differential-expression/": (genomics.TheTestAndItsPValueDoNotFollowTheDataTest, "test_the_route"),
+            "/api/v1/verify/analyze/": (TheVerifierRoutesTest, "test_five_hundred_random_requests_to_the_route_of_one_manuscript_and_to_the_stored_report"),
+            "/api/v1/verify/report/": (TheVerifierRoutesTest, "test_five_hundred_random_requests_to_the_route_of_one_manuscript_and_to_the_stored_report"),
+            "/api/v1/verify/bundle/": (TheVerifierRoutesTest, "test_five_hundred_random_requests_to_the_route_of_a_bundle"),
+        }
+        no_test_of_the_registry_runs = {
+            "/api/guardian/validate/normality/": "a normality check of one column; it names no test to run and runs none",
+            "/api/guardian/detect/outliers/": "it marks the far values of a column; it runs no test and reports no p-value",
+            "/api/guardian/export/pdf/": "the report of the check as a PDF: tests/test_guardian_export_fixture.py holds it to the "
+                                         "check, and the JSON export of the same report has its 500 requests here",
+        }
+        return requests, no_test_of_the_registry_runs
+
+    @staticmethod
+    def _route(url):
+        # the stored report is asked for by the identifier of a run
+        return resolve(url + "00000000-0000-0000-0000-000000000000/" if url == TheVerifierRoutesTest.REPORT else url).route
+
+    def test_every_route_of_the_two_lists_is_in_one_of_the_two_tables(self):
+        from tests.test_every_route_is_sorted import ASKS_GUARDIAN, NOT_YET
+
+        requests, no_test = self._tables()
+        self.assertEqual(sorted(self._route(url) for url in requests), sorted((ASKS_GUARDIAN | NOT_YET) - {self._route(url) for url in no_test}))
+        self.assertEqual({self._route(url) for url in no_test} - ASKS_GUARDIAN, set())
+        self.assertEqual(len(requests) + len(no_test), len(ASKS_GUARDIAN | NOT_YET))
+
+    @staticmethod
+    def _addresses_in(case, name):
+        """The addresses a test sends to, read in its source: written out, or held by its class
+        (URL, ROUTES, ANALYZE, BUNDLE, REPORT) or by its module (URL)."""
+        source = inspect.getsource(getattr(case, name))
+        found = set(re.findall(r'"(/api/[^"{]*)"', source))
+        found |= {getattr(case, held) for held in re.findall(r"self\.(URL|ANALYZE|BUNDLE|REPORT)\b", source)}
+        found |= {case.ROUTES[int(index)] for index in re.findall(r"self\.ROUTES\[(\d+)\]", source)}
+        if re.search(r"\bpost\(URL\b", source):
+            found.add(sys.modules[case.__module__].URL)
+        return found
+
+    def test_the_test_that_is_named_for_a_route_exists_and_sends_to_it(self):
+        requests, _no_test = self._tables()
+        for url, (case, name) in requests.items():
+            with self.subTest(url):
+                self.assertTrue(callable(getattr(case, name, None)), (case.__name__, name))
+                self.assertIn(url, self._addresses_in(case, name))
+                self.assertIn("REQUESTS", inspect.getsource(case))
+
+    @override_settings(**SETTINGS)
+    def test_the_routes_behind_which_no_test_of_the_registry_runs(self):
+        _requests, no_test = self._tables()
+        column = [3.1, 4.7, 5.2, 5.9, 6.4, 7.7, 8.0, 9.6, 30.5]
+        normality = self.client.post("/api/guardian/validate/normality/", data=json.dumps({"data": column}), content_type="application/json")
+        outliers = self.client.post("/api/guardian/detect/outliers/", data=json.dumps({"data": column}), content_type="application/json")
+        self.assertEqual((normality.status_code, outliers.status_code), (200, 200))
+        # the name of a test of the registry stands nowhere in either answer, and the second holds no p-value
+        for answer in (normality.json(), outliers.json()):
+            written = json.dumps(answer)
+            self.assertEqual([name for name in procedures.REGISTRY if f'"{name}"' in written], [])
+            self.assertEqual([key for key in ("selected", "procedure", "final_test", "requested") if key in answer], [])
+        self.assertNotIn("p_value", json.dumps(outliers.json()))
+        self.assertEqual(sorted(no_test), ["/api/guardian/detect/outliers/", "/api/guardian/export/pdf/", "/api/guardian/validate/normality/"])
+
