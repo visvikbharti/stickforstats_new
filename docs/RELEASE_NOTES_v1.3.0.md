@@ -179,6 +179,54 @@ and to the engine in `backend/tests/test_no_route_chooses_by_a_preliminary_test.
 with a count as well.
 
 
+## The confidence interval of Cohen's d
+
+The interval of Cohen's d in the answer of `POST /api/v1/stats/ttest/` (`effect_size_ci`) differs
+from version 1.2.0 in every case. Compute such an interval again. No page of the site shows this
+field; a caller of the API reads it.
+
+### What changed
+
+- **The limits are searched for the observed t.** The interval is the one from the noncentral t
+  distribution: its limits are the two noncentralities under which the observed t statistic,
+  d * sqrt(n1 * n2 / (n1 + n2)), stands at the upper and at the lower tail of the level. Version
+  1.2.0 searched them for an observed t that was d itself. When that search failed it put d plus
+  and minus two standard errors in its place, on the wrong scale and without a word. The answer
+  named the method "noncentral" all the same.
+- **A limit that cannot be found gives no interval**, and the result says so.
+- Hedges' g takes the limits of d with its own correction.
+
+### Examples
+
+Each line was computed with the code of version 1.2.0 and with this branch. R 4.4.1 and SciPy
+1.17.1, each with its own noncentral t distribution, give the interval of this branch.
+
+| Cohen's d, and the two groups | Version 1.2.0 | Version 1.3.0 |
+|---|---|---|
+| 0.511, 100 and 100 | -0.205 to 0.552 | 0.229 to 0.792 |
+| 2.746, 100 and 100 | 0.108 to 2.802 | 2.357 to 3.131 |
+| -2.804, 20 and 20 | -3.085 to 3.162 | -3.677 to -1.912 |
+| 1.058, 6 and 6 | -0.566 to 1.758 | -0.185 to 2.256 |
+
+How often the 95% interval held the true effect, in 4,000 samples of two normal groups:
+
+| True effect, and the two groups | Version 1.2.0 | Version 1.3.0 |
+|---|---|---|
+| 0.8, 50 and 50 | 65.6% | 95.2% |
+| 0.5, 200 and 200 | 58.0% | 95.5% |
+| 1.5, 10 and 30 | 77.3% | 94.2% |
+| 0, 15 and 15 | 100.0% | 95.0% |
+
+For a true effect of 0.8 and two groups of 50, the interval of version 1.2.0 held 0 in every one
+of the 4,000 samples.
+
+### How it is tested
+
+`backend/tests/test_the_interval_of_cohens_d.py` compares the limits with a search of its own on
+SciPy's distribution function, with five intervals that R computed, and with the share of 4,000
+samples in which the interval holds the true effect.
+
+
 ## A yes or a no in a request is true or false
 
 Version 1.3.0 adds fields with which a request says a yes or a no about its data: `matched`,
