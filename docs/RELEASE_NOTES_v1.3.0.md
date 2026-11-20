@@ -200,6 +200,15 @@ their own, with the label "(empty cell)".
 
 A row whose measurement is not a number was left out without a word before, and still is.
 
+## The lesson on post hoc power takes the p-value that was typed
+
+In Lesson 9 of `/power-learn`, the field "Observed p-value" replaced what it could not use. A typed
+0, and an empty field, became 0.08; a 2 became 0.999 and a -1 became 0.001. The "power" shown beside
+the field was the power for the value that had been put there: 41.7% for a typed 0.
+
+The field holds what was typed now. A p-value is a number above 0 and at most 1. For anything else
+the lesson shows no power, and says under the field: "A p-value is above 0 and at most 1."
+
 ## Routes that are gone
 
 - **Six sets of routes of quality control.** `/api/v1/sqc-analysis/control-charts/`,

@@ -41,6 +41,7 @@ import {
   Block,
 } from '@mui/icons-material';
 import { alpha as alphaFn } from '@mui/material/styles';
+import { P_VALUE_REFUSED, readPValue } from './observedPValue';
 
 const steps = [
   'A Priori: The Right Way',
@@ -53,7 +54,10 @@ const steps = [
 const Lesson09_APrioriVsPostHoc = ({ onComplete }) => {
   const [activeStep, setActiveStep] = useState(0);
   const [completedSteps, setCompletedSteps] = useState(new Set());
-  const [pValue, setPValue] = useState(0.08);
+  // The field holds what was typed. A p-value is above 0 and at most 1: anything else is refused,
+  // and no power is shown for it.
+  const [pText, setPText] = useState('0.08');
+  const pValue = readPValue(pText);
 
   // Calculate "observed power" (to show it's just a transformation of p)
   const normalCDF = useCallback((x) => {
@@ -349,19 +353,24 @@ const Lesson09_APrioriVsPostHoc = ({ onComplete }) => {
           <Grid item xs={12} md={4}>
             <TextField
               label="Observed p-value"
-              type="number"
-              value={pValue}
-              onChange={(e) => setPValue(Math.max(0.001, Math.min(0.999, parseFloat(e.target.value) || 0.08)))}
-              inputProps={{ step: 0.01, min: 0.001, max: 0.999 }}
+              value={pText}
+              onChange={(e) => setPText(e.target.value)}
+              error={pValue === null}
+              helperText={pValue === null ? P_VALUE_REFUSED : ' '}
+              inputProps={{ inputMode: 'decimal' }}
               fullWidth
             />
           </Grid>
           <Grid item xs={12} md={4}>
-            <Paper sx={{ p: 2, bgcolor: (theme) => alphaFn(pValue < 0.05 ? theme.palette.success.main : theme.palette.error.main, theme.palette.mode === 'dark' ? 0.12 : 0.08), textAlign: 'center' }}>
+            <Paper sx={{ p: 2, bgcolor: (theme) => alphaFn(pValue === null ? theme.palette.text.disabled : (pValue < 0.05 ? theme.palette.success.main : theme.palette.error.main), theme.palette.mode === 'dark' ? 0.12 : 0.08), textAlign: 'center' }}>
               <Typography variant="body2" color="text.secondary">Post Hoc "Power"</Typography>
-              <Typography variant="h4" sx={{ color: pValue < 0.05 ? '#4caf50' : '#f44336' }}>
-                {(observedPower() * 100).toFixed(1)}%
-              </Typography>
+              {pValue === null ? (
+                <Typography variant="h4" color="text.disabled" data-testid="observed-power">—</Typography>
+              ) : (
+                <Typography variant="h4" sx={{ color: pValue < 0.05 ? '#4caf50' : '#f44336' }} data-testid="observed-power">
+                  {(observedPower() * 100).toFixed(1)}%
+                </Typography>
+              )}
             </Paper>
           </Grid>
           <Grid item xs={12} md={4}>
