@@ -124,10 +124,10 @@ test('a file in which every row has a group says nothing of rows left out', asyn
   expect(saidOfRows()).toBeNull();
 });
 
-test('a test that uses no group column says nothing of rows without a group', async () => {
+test('choosing a test that uses no group column takes the sentence away with the group column', async () => {
   await open(TWO_DOSES, 'Mann-Whitney U Test (2 independent groups)');
   expect(saidOfRows()).toBe('3 of 15 rows take no part in this analysis: their cell in the column "dose" is empty.');
-  // the group column stays chosen; the signed-rank test does not use it
+  // choosing another test clears the group column, and the signed-rank test has none
   choose(0, 'Wilcoxon Signed-Rank Test (paired samples)');
   await settle();
   expect(saidOfRows()).toBeNull();

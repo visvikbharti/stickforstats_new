@@ -243,8 +243,9 @@ const NonParametricTests = ({ data }) => {
     return groups;
   }, [data, selectedColumn, groupColumn, partaking]);
 
-  // Said on the tab when a test that uses the group column leaves rows out.
-  const rowsLeftOut = groupColumn && (testType === 'mann-whitney' || testType === 'kruskal-wallis') ? leftOutSentence(partaking) : null;
+  // Said on the tab when rows were left out. Only a test that uses the group column has one chosen:
+  // choosing another test clears it.
+  const rowsLeftOut = groupColumn ? leftOutSentence(partaking) : null;
 
   /**
    * Get paired data for Wilcoxon Signed-Rank test

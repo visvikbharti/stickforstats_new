@@ -165,10 +165,10 @@ test('one row left out is said in the singular, and no row left out is not said 
   expect(saidOfRows()).toBeNull();
 });
 
-test('a test that uses no group column says nothing of rows without a group', async () => {
+test('choosing a test that uses no group column takes the sentence away with the group column', async () => {
   await open(TWO_DOSES, 'Independent Samples t-test');
   expect(saidOfRows()).toBe(THREE_LEFT_OUT);
-  // the group column stays chosen; the one-sample test does not use it
+  // choosing another test clears the group column, and the one-sample test has none
   choose(0, 'One-Sample t-test');
   await settle();
   expect(saidOfRows()).toBeNull();
