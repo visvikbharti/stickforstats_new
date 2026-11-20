@@ -44,6 +44,7 @@ import {
   CartesianGrid
 } from 'recharts';
 import PieChartIcon from '@mui/icons-material/PieChart';
+import { classOfCell } from '../utils/groupCells';
 
 /**
  * Main Composition Analysis Component
@@ -97,7 +98,8 @@ const CompositionAnalysis = ({ data }) => {
     const grouped = {};
 
     data.forEach(row => {
-      const category = String(row[categoryColumn] || 'Unknown');
+      // A category coded 0 is the class "0". Rows with an empty cell are a class of their own, whose label says so.
+      const category = classOfCell(row[categoryColumn]);
       const value = valueColumn ? parseFloat(row[valueColumn]) : 1;
 
       if (valueColumn && isNaN(value)) return;

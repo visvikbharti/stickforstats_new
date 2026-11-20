@@ -69,6 +69,28 @@ class TheHubReadsAZeroAsAValueTest(TestCase):
                          "encoding."):
             self.assertIn(sentence, section)
 
+    def test_the_two_charts_show_the_rows_with_an_empty_cell_as_a_class_that_says_so(self):
+        reader = (HUB / "utils" / "groupCells.js").read_text(encoding="utf-8")
+        self.assertIn("export const EMPTY_CELL_LABEL = '(empty cell)';", reader)
+        self.assertIn("export const classOfCell = (cell) => (isEmptyCell(cell) ? EMPTY_CELL_LABEL : groupName(cell));", reader)
+        for chart in ("ComparativeAnalysis.jsx", "CompositionAnalysis.jsx"):
+            source = (HUB / "visualizations" / chart).read_text(encoding="utf-8")
+            self.assertEqual(source.count("      const category = classOfCell(row[categoryColumn]);\n"), 1, chart)
+            self.assertIsNone(NAMED_BY_TRUTH.search(source), chart)
+        section = one_line(NOTES.read_text(encoding="utf-8").split(TITLE)[1].split("\n## ")[0])
+        self.assertIn('The category is the class "0" now. A chart describes the file and tests nothing, so it still shows the rows with an '
+                      'empty cell: as a class of their own, with the label "(empty cell)".', section)
+
+    def test_no_module_of_the_hub_names_a_cell_by_truth(self):
+        found = []
+        for path in sorted(HUB.rglob("*")):
+            if path.suffix not in (".js", ".jsx") or "__tests__" in path.parts:
+                continue
+            for number, line in enumerate(path.read_text(encoding="utf-8").split("\n"), 1):
+                if NAMED_BY_TRUTH.search(line):
+                    found.append(f"{path.relative_to(HUB)}:{number}")
+        self.assertEqual(found, [])
+
     def test_the_upload_still_gives_a_zero_as_a_number_and_an_empty_cell_as_an_empty_text(self):
         upload = (HUB / "data-profiling" / "DataProfiling.jsx").read_text(encoding="utf-8")
         self.assertIn("              obj[header] = !isNaN(numValue) && value !== '' ? numValue : value;\n", upload)

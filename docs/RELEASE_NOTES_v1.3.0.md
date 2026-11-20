@@ -193,6 +193,11 @@ first category. Every distinct value gets a column or a code of its own now, 0 i
 with an empty cell has no value in the new columns of one-hot encoding, and keeps its empty cell
 under label encoding.
 
+The comparative and the composition chart of the Visualization Suite labelled a category coded 0
+"Unknown" and counted the rows with an empty cell in it. The category is the class "0" now. A chart
+describes the file and tests nothing, so it still shows the rows with an empty cell: as a class of
+their own, with the label "(empty cell)".
+
 A row whose measurement is not a number was left out without a word before, and still is.
 
 ## Routes that are gone

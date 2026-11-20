@@ -20,6 +20,15 @@ export const isEmptyCell = (cell) =>
 /** The name of the group that a cell stands for. For a cell that is not empty. */
 export const groupName = (cell) => String(cell);
 
+/** The label of the class that a chart may make of the rows whose cell is empty. It says what they are. */
+export const EMPTY_CELL_LABEL = '(empty cell)';
+
+/**
+ * The class of a cell in a chart: its group, or a class of its own for an empty cell. A chart
+ * describes the file and tests nothing, so it may show these rows; an analysis leaves them out.
+ */
+export const classOfCell = (cell) => (isEmptyCell(cell) ? EMPTY_CELL_LABEL : groupName(cell));
+
 /**
  * The rows that take part in an analysis that groups by `columns`: those with a cell in every one
  * of them. Also the number of rows left out, and for each column the number of rows whose cell
