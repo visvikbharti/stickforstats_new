@@ -12,9 +12,10 @@ One test for every gene, and one decision for the whole matrix.
        variance test. The normality of each gene is graded by the policy that grades a single
        test, and the grades are counted in the answer, for information.
     3. A gene whose values the platform would refuse for a single test (fewer than two values in
-       a group, no variation in either group, values that are not finite) is not computed, and
-       says why. It gets no p-value, is not called significant or not significant, and is not
-       part of the correction.
+       a group, no variation in either group, values beyond double precision) is not tested, and
+       says why. The router lists such genes for the matrix, and the answer counts them by the
+       reason. Such a gene gets no p-value, is not called significant or not significant, and is
+       not part of the correction. A matrix in which no gene can be tested is refused.
     4. Benjamini-Hochberg over the genes that were computed.
     5. The fold change, on the scale the caller declared.
 
@@ -40,6 +41,15 @@ logger = logging.getLogger(__name__)
 
 # The one test of this module: its name in Guardian's registry.
 TEST = "welch_t"
+
+# The router's three lists of genes that are not to be tested. A gene on one of them is refused by
+# the gate of a single test, in the gate's own sentence; these words are for a gene that is listed
+# and passes that gate all the same, which the tests of the router say does not happen.
+NOT_TESTED = {
+    "too_few_values": "fewer than two usable values in a group",
+    "beyond_double_precision": "the values are too large or too small in magnitude for double-precision arithmetic",
+    "no_variation": "no group varies",
+}
 
 # Said with an answer in which nothing was tested because the unit of analysis was not declared.
 HOW_TO_DECLARE = (
@@ -151,6 +161,8 @@ class DifferentialExpressionResult:
     test: Optional[str] = None
     n_tested: Optional[int] = None         # genes with a p-value: what the correction is over
     n_not_computed: Optional[int] = None   # genes without one, each with its reason
+    # Of those, the genes the router listed as not to be tested, counted by the reason.
+    not_tested: Optional[Dict[str, int]] = None
     n_significant: Optional[int] = None
     fdr_method: str = "benjamini_hochberg"
     alpha: float = 0.05
@@ -164,7 +176,8 @@ class DifferentialExpressionResult:
     volcano_data: Optional[List[Dict]] = None
     # The router's answer for the matrix, as the router returns it.
     guardian_summary: Dict[str, Any] = field(default_factory=dict)
-    # What the router says about an outcome type nobody declared, from all values of the two groups.
+    # What the router says about an outcome type nobody declared, once for the matrix; None when
+    # the type was declared.
     outcome_type_note: Optional[str] = None
     # How to declare the unit of analysis, when nothing was tested because it was not declared.
     how_to_declare: Optional[str] = None
@@ -186,6 +199,7 @@ class DifferentialExpressionResult:
                 "test": self.test,
                 "n_tested": self.n_tested,
                 "n_not_computed": self.n_not_computed,
+                "not_tested": self.not_tested,
                 "n_significant": self.n_significant,
                 "fdr_method": self.fdr_method,
                 "alpha": self.alpha,
@@ -414,8 +428,7 @@ class DifferentialExpressionService:
             input_scale=self.input_scale,
             guardian_summary=guardian,
         )
-        if outcome_type is None:
-            result.outcome_type_note = self._undeclared_outcome_type(matrix, g1_idx, g2_idx)
+        result.outcome_type_note = guardian["outcome_type_note"]
 
         procedure = guardian["procedure_for_all_features"]
         if procedure is None:
@@ -426,7 +439,9 @@ class DifferentialExpressionService:
         if procedure != TEST:
             raise RuntimeError(f"the router named {procedure!r} for the matrix; this module runs {TEST!r} only")
 
-        gene_results = [self._compare(gene_names[i], matrix[i, g1_idx], matrix[i, g2_idx]) for i in range(n_genes)]
+        # A gene the router lists as not to be tested is not tested.
+        listed = {row: reason for reason, rows in guardian["not_tested"].items() for row in rows}
+        gene_results = [self._compare(gene_names[i], matrix[i, g1_idx], matrix[i, g2_idx], listed.get(i)) for i in range(n_genes)]
 
         # Benjamini-Hochberg over the genes that have a p-value.
         adjusted = self._benjamini_hochberg(np.array([g.raw_p_value for g in gene_results]))
@@ -454,26 +469,18 @@ class DifferentialExpressionService:
         result.volcano_data = volcano_data
         result.n_tested = sum(1 for g in gene_results if g.computed)
         result.n_not_computed = n_genes - result.n_tested
+        result.not_tested = {reason: len(rows) for reason, rows in guardian["not_tested"].items()}
         result.n_significant = sum(1 for g in gene_results if g.significance() is True)
         return result
 
-    def _undeclared_outcome_type(self, matrix: np.ndarray, g1_idx: List[int], g2_idx: List[int]) -> str:
-        """What the router says when the outcome type was not declared: that it is treated as
-        continuous and, when all values are whole numbers or take two values only, that this
-        should be declared. For a single test it reads the two groups; here, every value of
-        the two groups of the matrix."""
-        pooled = [matrix[:, idx].ravel() for idx in (g1_idx, g2_idx)]
-        context = router.CheckContext(groups=tuple(values[np.isfinite(values)] for values in pooled),
-                                      alpha=self.alpha, policy=self.policy)
-        return router.diag_outcome_type(context).message
-
-    def _compare(self, gene_name: str, group1: np.ndarray, group2: np.ndarray) -> GeneResult:
+    def _compare(self, gene_name: str, group1: np.ndarray, group2: np.ndarray, not_tested: Optional[str] = None) -> GeneResult:
         """Welch's t-test for one gene.
 
         The values pass the gate that the values of a single test pass (router.make_context): a
         missing value is removed from its group, and a gene the gate refuses (fewer than two
-        values in a group, no variation in either group, a value that is not finite) is not
-        computed and carries the gate's reason.
+        values in a group, no variation in either group, values beyond double precision) is not
+        tested and carries the gate's reason. `not_tested` is the list the router put the gene
+        on, if it put it on one: such a gene is not tested.
         """
         finite = [values[np.isfinite(values)] for values in (group1, group2)]
         means = [float(np.mean(values)) if values.size else None for values in finite]
@@ -487,6 +494,9 @@ class DifferentialExpressionService:
             context = router.make_context([group1, group2], alpha=self.alpha, policy=self.policy)
         except GuardianInputError as refused:
             gene.test_failed, gene.test_failure_reason = True, str(refused)
+            return gene
+        if not_tested is not None:
+            gene.test_failed, gene.test_failure_reason = True, NOT_TESTED[not_tested]
             return gene
         statistic, p_value = stats.ttest_ind(context.groups[0], context.groups[1], equal_var=False)
         if not (math.isfinite(statistic) and math.isfinite(p_value)):

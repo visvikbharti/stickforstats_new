@@ -199,6 +199,7 @@ def volcano_plot_data(request):
                 "test": result.test,
                 "n_tested": result.n_tested,
                 "n_not_computed": result.n_not_computed,
+                "not_tested": result.not_tested,
                 "n_significant": result.n_significant,
             },
             "guardian_summary": result.guardian_summary,

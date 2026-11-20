@@ -211,6 +211,23 @@ const NORMALITY_GRADES = [
   ['not_evaluable', 'not assessable'],
 ];
 
+// Why the server does not test a gene, in the order of its three lists. Such a gene has no grade.
+const NOT_TESTED_REASONS = [
+  ['too_few_values', 'with fewer than two usable values in a group'],
+  ['no_variation', 'with no variation in either group'],
+  ['beyond_double_precision', 'with values beyond double precision'],
+];
+
+// The genes of the matrix that the server lists as not to be tested: how many, and how many for
+// each reason. An answer without the lists has none.
+const genesNotGraded = (guardian) => {
+  const listed = guardian.not_tested || {};
+  const reasons = NOT_TESTED_REASONS
+    .map(([key, words]) => [(listed[key] || []).length, words])
+    .filter(([count]) => count > 0);
+  return { count: reasons.reduce((sum, [count]) => sum + count, 0), reasons };
+};
+
 const GenomicsAnalysisPage = () => {
   const [file, setFile] = useState(null);
   const [csvData, setCsvData] = useState('');
@@ -367,6 +384,7 @@ const GenomicsAnalysisPage = () => {
 
   // Guardian's decision for the matrix: either every gene was tested, or none.
   const guardian = result?.guardian_summary;
+  const notGraded = guardian ? genesNotGraded(guardian) : { count: 0, reasons: [] };
   const tested = Boolean(result && result.summary.test);
 
   return (
@@ -686,8 +704,10 @@ const GenomicsAnalysisPage = () => {
             <Typography variant="body2" data-testid="normality-counts">
               Guardian grades the normality of each gene by the rule it uses for a single test. The
               grades are counted here for information: no gene's test depends on its grade. Of{' '}
-              {guardian.n_features} genes:{' '}
+              {guardian.n_features - notGraded.count} genes:{' '}
               {NORMALITY_GRADES.map(([key, words]) => `${guardian.normality[key]} ${words}`).join(', ')}.
+              {notGraded.count > 0 &&
+                ` ${notGraded.count} ${notGraded.count === 1 ? 'gene of the matrix is' : 'genes of the matrix are'} not graded, because a single test of ${notGraded.count === 1 ? 'it' : 'them'} would be refused: ${notGraded.reasons.map(([count, words]) => `${count} ${words}`).join(', ')}.`}
               {guardian.expected_critical_by_chance > 0 &&
                 ` About ${guardian.expected_critical_by_chance} would be graded critical by chance if every gene were normal.`}
             </Typography>

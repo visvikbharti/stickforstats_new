@@ -186,9 +186,48 @@ class AGeneThatWasNotComputedInTheWholeAnalysis(SimpleTestCase):
         self.assertEqual(with_it, {g.gene_name: g.adjusted_p_value for g in without.gene_results})
         self.assertEqual(len(with_it), 7)
 
-    def test_a_matrix_in_which_no_gene_can_be_computed(self):
-        result = self._result(np.full((8, 12), 3.0))
-        self.assertEqual((result.test, result.n_tested, result.n_not_computed, result.n_significant), ("welch_t", 0, 8, 0))
-        self.assertEqual(result.volcano_data, [])
-        self.assertTrue(all(g.to_dict()["adjusted_p_value"] is None for g in result.gene_results))
+    def test_a_matrix_in_which_no_gene_can_be_tested_is_refused(self):
+        with self.assertRaisesRegex(GuardianInputError, "no feature of the matrix can be tested"):
+            self._result(np.full((8, 12), 3.0))
+
+    def test_a_gene_on_the_router_s_list_is_not_tested_whatever_a_single_test_would_say(self):
+        # The list of the router decides which genes are tested. The gate of a single test refuses the same genes
+        # today; here a gene that it accepts is put on the list, and the service must leave it untested.
+        from unittest import mock
+
+        from core.services.genomics import differential_expression
+
+        self.assertIsNone(gate_reason(self.matrix[0, :6], self.matrix[0, 6:]))
+        summarise = router.summarise_feature_checks
+
+        def with_the_first_gene_listed(*args, **kwargs):
+            summary = summarise(*args, **kwargs)
+            listed = dict(summary["not_tested"])
+            listed["beyond_double_precision"] = [0]
+            return dict(summary, not_tested=listed)
+
+        untouched = self._result()
+        with mock.patch.object(router, "summarise_feature_checks", side_effect=with_the_first_gene_listed):
+            result = self._result()
+        self.assertTrue(untouched.gene_results[0].computed)
+        gene = result.gene_results[0]
+        self.assertFalse(gene.computed)
+        self.assertEqual((gene.test_failed, gene.test_failure_reason),
+                         (True, differential_expression.NOT_TESTED["beyond_double_precision"]))
+        self.assertIsNone(gene.to_dict()["raw_p_value"])
+        self.assertEqual(gene.to_dict()["log2_fold_change"], untouched.gene_results[0].to_dict()["log2_fold_change"])
+        self.assertEqual(result.not_tested, {"too_few_values": 0, "beyond_double_precision": 1, "no_variation": 1})
+        self.assertEqual((result.n_tested, untouched.n_tested), (6, 7))
+
+    def test_a_matrix_in_which_one_gene_can_be_tested(self):
+        matrix = np.full((8, 12), 3.0)
+        matrix[2] = self.matrix[0]
+        result = self._result(matrix)
+        self.assertEqual((result.test, result.n_tested, result.n_not_computed), ("welch_t", 1, 7))
+        self.assertEqual(result.not_tested, {"too_few_values": 0, "beyond_double_precision": 0, "no_variation": 7})
+        self.assertEqual(result.guardian_summary["not_tested"]["no_variation"], [0, 1, 3, 4, 5, 6, 7])
+        self.assertEqual([g.gene_name for g in result.gene_results if g.computed], ["G2"])
+        self.assertTrue(all(g.to_dict()["adjusted_p_value"] is None for g in result.gene_results if not g.computed))
+        self.assertTrue(all("no within-group variation" in g.test_failure_reason for g in result.gene_results if not g.computed))
+        self.assertLessEqual(len(result.volcano_data), 1)
         json.dumps(result.to_dict(), allow_nan=False)

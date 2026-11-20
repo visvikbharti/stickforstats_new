@@ -396,7 +396,7 @@ class RowsThatRemainAndChecksThatAnswerNothingTest(SimpleTestCase):
 class TheFingerprintCoversTheRulesInTheCodeTest(SimpleTestCase):
     def test_a_rule_or_a_limit_that_changes_gives_another_ruleset(self):
         before = R.ruleset_hash()
-        self.assertEqual((len(R.CODE_RULES), len(R.RESULT_RULES)), (3, 4))
+        self.assertEqual((len(R.CODE_RULES), len(R.RESULT_RULES)), (3, 7))
         self.assertIn("an exact two-sided p-value is twice the smaller tail", R.RESULT_RULES)
         changes = {
             "CODE_RULES": R.CODE_RULES[:-1], "RESULT_RULES": R.RESULT_RULES[:-1],

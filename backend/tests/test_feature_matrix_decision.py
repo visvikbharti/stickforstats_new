@@ -63,9 +63,28 @@ class OneDecisionForTheMatrixTest(SimpleTestCase):
         matrix[:4, :10] = 7.0                 # four features without any variation in the first group
         matrix[4:6, 10:] = np.nan             # two features without a value in the second group
         summary = router.summarise_feature_checks(matrix, range(10), range(10, 20), declared_independent=True)
-        self.assertEqual(summary["normality"]["not_evaluable"], 6)
-        self.assertEqual(sum(summary["normality"].values()), 30)
+        # The two features without a value in the second group are not tested: they are listed, and not graded.
+        self.assertEqual(summary["not_tested"], {"too_few_values": [4, 5], "beyond_double_precision": [], "no_variation": []})
+        # The four whose first group does not vary are tested, and their normality cannot be assessed in that group.
+        self.assertEqual(summary["normality"]["not_evaluable"], 4)
+        self.assertEqual(sum(summary["normality"].values()) + sum(len(rows) for rows in summary["not_tested"].values()), 30)
         self.assertLessEqual(summary["normality"]["none"], 24)
+
+    def test_a_feature_with_missing_values_is_graded_on_the_values_it_has(self):
+        # 35 samples a group; in every feature 10 values of the first group are missing. The policy grades one step
+        # milder from 30 values on, and that size is the feature's own: 25 here, as for a single test of the feature.
+        skewed = np.random.default_rng(20261119).lognormal(0, 1.5, size=(200, 70))
+        skewed[:, :10] = np.nan
+        summary = router.summarise_feature_checks(skewed, range(35), range(35, 70), declared_independent=True)
+        one_by_one = [router.diag_normality_per_group(router.make_context([row[:35], row[35:]])).severity for row in skewed]
+        self.assertGreater(one_by_one.count("critical"), 100)
+        self.assertEqual({grade: summary["normality"][grade] for grade in ("critical", "warning", "minor")},
+                         {grade: one_by_one.count(grade) for grade in ("critical", "warning", "minor")})
+        self.assertEqual(summary["features_with_missing_values"], 200)
+        # with no value missing the smaller group has 35 values, and no feature is graded critical
+        complete = np.random.default_rng(20261119).lognormal(0, 1.5, size=(200, 70))
+        summary = router.summarise_feature_checks(complete, range(35), range(35, 70), declared_independent=True)
+        self.assertEqual((summary["normality"]["critical"], summary["features_with_missing_values"]), (0, 0))
 
     def test_the_level_of_the_request_grades_the_features_as_it_grades_a_single_test(self):
         matrix = np.random.default_rng(9).lognormal(0, 1.5, size=(120, 22))
@@ -76,7 +95,10 @@ class OneDecisionForTheMatrixTest(SimpleTestCase):
                 router.diag_normality_per_group(router.make_context([row[:10], row[10:]], alpha=alpha)).severity == "critical"
                 for row in matrix)
             self.assertEqual(summary["normality"]["critical"], one_by_one, alpha)
-            self.assertEqual(summary["expected_critical_by_chance"], round(120 * (1 - (1 - alpha / 10) ** 2), 1))
+            # two tests a feature, each critical by chance with the smaller of alpha / 10 and the largest p-value
+            # the policy still grades critical
+            by_chance = min(alpha / router.DEFAULT_POLICY.normality_critical_divisor, router.DEFAULT_POLICY.borderline_p)
+            self.assertEqual(summary["expected_critical_by_chance"], round(120 * (1 - (1 - by_chance) ** 2), 1))
             counts[alpha] = one_by_one
         self.assertLess(counts[0.01], counts[0.05])
         self.assertLess(counts[0.05], counts[0.2])

@@ -51,6 +51,11 @@
     "test": "welch_t",
     "n_tested": 4,
     "n_not_computed": 1,
+    "not_tested": {
+     "too_few_values": 0,
+     "beyond_double_precision": 0,
+     "no_variation": 1
+    },
     "n_significant": 3,
     "fdr_method": "benjamini_hochberg",
     "alpha": 0.05,
@@ -160,20 +165,29 @@
     "n_group2": 6,
     "normality": {
      "critical": 0,
-     "not_evaluable": 2,
+     "not_evaluable": 1,
      "warning": 0,
      "minor": 0,
      "none": 3
     },
     "expected_critical_by_chance": 0.0,
+    "features_with_missing_values": 0,
+    "not_tested": {
+     "too_few_values": [],
+     "beyond_double_precision": [],
+     "no_variation": [
+      4
+     ]
+    },
     "independence": "satisfied",
     "independence_basis": "declared",
     "outcome_type": null,
+    "outcome_type_note": "The outcome type was not declared; it is treated as continuous. All values are non-negative whole numbers; if they are counts, declare it.",
     "design": {},
     "procedure_for_all_features": "welch_t",
     "request_instead": null,
     "reason": "Welch's t-test for every feature. No feature is switched to another test.",
-    "ruleset": "c1664164423d"
+    "ruleset": "2c3a0377daaa"
    },
    "outcome_type_note": "The outcome type was not declared; it is treated as continuous. All values are non-negative whole numbers; if they are counts, declare it.",
    "how_to_declare": null
@@ -228,6 +242,7 @@
     "test": null,
     "n_tested": null,
     "n_not_computed": null,
+    "not_tested": null,
     "n_significant": null,
     "fdr_method": "benjamini_hochberg",
     "alpha": 0.05,
@@ -242,15 +257,24 @@
     "n_group2": 6,
     "normality": {
      "critical": 0,
-     "not_evaluable": 2,
+     "not_evaluable": 1,
      "warning": 0,
      "minor": 0,
      "none": 3
     },
     "expected_critical_by_chance": 0.0,
+    "features_with_missing_values": 0,
+    "not_tested": {
+     "too_few_values": [],
+     "beyond_double_precision": [],
+     "no_variation": [
+      4
+     ]
+    },
     "independence": "violated",
     "independence_basis": null,
     "outcome_type": null,
+    "outcome_type_note": "The outcome type was not declared; it is treated as continuous. All values are non-negative whole numbers; if they are counts, declare it.",
     "design": {
      "n_observations": 12,
      "n_units": 9,
@@ -264,7 +288,7 @@
     "procedure_for_all_features": null,
     "request_instead": null,
     "reason": "12 observations come from 9 units; 2 units contribute more than one (maximum 3); 1 appear in more than one group. Observations are not independent. Use a model with the unit as a random or blocking factor; some units appear in more than one group, so per-unit averaging does not remove the dependence.",
-    "ruleset": "c1664164423d"
+    "ruleset": "2c3a0377daaa"
    },
    "outcome_type_note": "The outcome type was not declared; it is treated as continuous. All values are non-negative whole numbers; if they are counts, declare it.",
    "how_to_declare": null
@@ -307,6 +331,7 @@
     "test": null,
     "n_tested": null,
     "n_not_computed": null,
+    "not_tested": null,
     "n_significant": null,
     "fdr_method": "benjamini_hochberg",
     "alpha": 0.05,
@@ -321,20 +346,29 @@
     "n_group2": 6,
     "normality": {
      "critical": 0,
-     "not_evaluable": 2,
+     "not_evaluable": 1,
      "warning": 0,
      "minor": 0,
      "none": 3
     },
     "expected_critical_by_chance": 0.0,
+    "features_with_missing_values": 0,
+    "not_tested": {
+     "too_few_values": [],
+     "beyond_double_precision": [],
+     "no_variation": [
+      4
+     ]
+    },
     "independence": "satisfied",
     "independence_basis": "declared",
     "outcome_type": "count",
+    "outcome_type_note": null,
     "design": {},
     "procedure_for_all_features": null,
     "request_instead": null,
     "reason": "The outcome was declared as count; a test of means does not apply. Use a count model (for sequencing counts a negative binomial model such as edgeR or DESeq2; otherwise Poisson or negative binomial regression).",
-    "ruleset": "c1664164423d"
+    "ruleset": "2c3a0377daaa"
    },
    "outcome_type_note": null,
    "how_to_declare": null
@@ -375,6 +409,7 @@
     "test": null,
     "n_tested": null,
     "n_not_computed": null,
+    "not_tested": null,
     "n_significant": null,
     "fdr_method": "benjamini_hochberg",
     "alpha": 0.05,
@@ -389,20 +424,29 @@
     "n_group2": 6,
     "normality": {
      "critical": 0,
-     "not_evaluable": 2,
+     "not_evaluable": 1,
      "warning": 0,
      "minor": 0,
      "none": 3
     },
     "expected_critical_by_chance": 0.0,
+    "features_with_missing_values": 0,
+    "not_tested": {
+     "too_few_values": [],
+     "beyond_double_precision": [],
+     "no_variation": [
+      4
+     ]
+    },
     "independence": "not_evaluable",
     "independence_basis": null,
     "outcome_type": null,
+    "outcome_type_note": "The outcome type was not declared; it is treated as continuous. All values are non-negative whole numbers; if they are counts, declare it.",
     "design": {},
     "procedure_for_all_features": null,
     "request_instead": null,
     "reason": "Independence was not assessed: no subject or sample identifier was supplied and the rows were not declared independent.",
-    "ruleset": "c1664164423d"
+    "ruleset": "2c3a0377daaa"
    },
    "outcome_type_note": "The outcome type was not declared; it is treated as continuous. All values are non-negative whole numbers; if they are counts, declare it.",
    "how_to_declare": "Send \"unit_ids\": one identifier for every sample, in the order of the columns, naming the patient, animal or culture the sample comes from. If every sample comes from a different one, send \"declared_independent\": true instead."

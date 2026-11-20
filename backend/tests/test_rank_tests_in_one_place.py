@@ -49,6 +49,16 @@ def counted_tails(sums, observed):
     return (Fraction(sum(s <= observed for s in sums), len(sums)), Fraction(sum(s >= observed for s in sums), len(sums)))
 
 
+def tails_of_the_signed_rank_test(differences):
+    """The two one-sided p-values of the module for these differences: (less, greater)."""
+    return tuple(rank_tests.signed_rank(differences, alternative=alternative).pvalue for alternative in ("less", "greater"))
+
+
+def tails_of_the_mann_whitney_test(x, y):
+    """The two one-sided p-values of the module for these two samples: (less, greater)."""
+    return tuple(rank_tests.mann_whitney(x, y, alternative).pvalue for alternative in ("less", "greater"))
+
+
 def signed_rank_tails_by_count(differences):
     ranks = [Fraction(r).limit_denominator(2) for r in stats.rankdata([abs(d) for d in differences])]
     sums = [sum(r for r, s in zip(ranks, signs) if s) for signs in itertools.product((0, 1), repeat=len(ranks))]
@@ -133,12 +143,12 @@ class TheHelperTest(SimpleTestCase):
         rng = np.random.default_rng(5)
         for _ in range(60):
             d = rng.choice([-3.0, -2.0, -1.0, 1.0, 1.0, 2.0, 3.0], int(rng.integers(3, 12)))
-            lower, upper = rank_tests.signed_rank_tails(d)
+            lower, upper = tails_of_the_signed_rank_test(d)
             self.assertEqual(min(1.0, 2 * min(lower, upper)), router.exact_p_signed_rank(d))
             self.assertEqual((lower, upper), tuple(float(tail) for tail in signed_rank_tails_by_count(d.tolist())))
             x = rng.integers(1, 4, int(rng.integers(2, 6))).astype(float)
             y = rng.integers(1, 5, int(rng.integers(2, 7))).astype(float)
-            lower, upper = rank_tests.rank_sum_tails(x, y)
+            lower, upper = tails_of_the_mann_whitney_test(x, y)
             self.assertEqual(min(1.0, 2 * min(lower, upper)), router.exact_p_rank_sum(x, y))
             self.assertEqual((lower, upper), tuple(float(tail) for tail in rank_sum_tails_by_count(x.tolist(), y.tolist())))
 
@@ -167,7 +177,7 @@ class TheHelperTest(SimpleTestCase):
                    rng.choice(np.arange(1.0, 9.0), router.SIGNED_RANK_EXACT_UP_TO) * rng.choice([-1.0, 1.0], router.SIGNED_RANK_EXACT_UP_TO)]
         for d in samples:
             with self.subTest(test="signed-rank", n=d.size):
-                lower, upper = rank_tests.signed_rank_tails(d)
+                lower, upper = tails_of_the_signed_rank_test(d)
                 counted = rank_counts.signed_rank_tails(d.tolist())
                 for mine, theirs in zip((lower, upper), counted):
                     self.assertLessEqual(abs(mine - float(theirs)), 1e-12 * float(theirs))
@@ -179,7 +189,7 @@ class TheHelperTest(SimpleTestCase):
                   (rng.integers(1, 30, 1000).astype(float), rng.integers(5, 40, 8).astype(float))]
         for x, y in groups:
             with self.subTest(test="Mann-Whitney", sizes=(x.size, y.size)):
-                lower, upper = rank_tests.rank_sum_tails(x, y)
+                lower, upper = tails_of_the_mann_whitney_test(x, y)
                 counted = rank_counts.rank_sum_tails(x.tolist(), y.tolist())
                 for mine, theirs in zip((lower, upper), counted):
                     self.assertLessEqual(abs(mine - float(theirs)), 1e-12 * float(theirs))
@@ -187,11 +197,11 @@ class TheHelperTest(SimpleTestCase):
                 for alternative, tail in (("less", lower), ("greater", upper)):
                     self.assertEqual(rank_tests.mann_whitney(x, y, alternative).pvalue, tail)
 
-    def test_the_tails_refuse_a_sample_that_is_too_large_to_count(self):
+    def test_the_counts_refuse_a_sample_that_is_too_large_to_count(self):
         nearly_equal_sums = np.array([(1.0 if i % 2 else -1.0) * (i + 1) for i in range(5000)])
-        for call in (lambda: rank_tests.signed_rank_tails(nearly_equal_sums),
-                     lambda: rank_tests.rank_sum_tails(np.arange(8.0) + 0.5, np.arange(20000.0)),
-                     lambda: rank_tests.rank_sum_tails(np.arange(20000.0), np.arange(8.0) + 0.5)):
+        for call in (lambda: router.exact_p_signed_rank(nearly_equal_sums, "less"),
+                     lambda: router.exact_p_rank_sum(np.arange(8.0) + 0.5, np.arange(20000.0), "greater"),
+                     lambda: router.exact_p_rank_sum(np.arange(20000.0), np.arange(8.0) + 0.5, "less")):
             with self.assertRaisesRegex(ValueError, "too large for the exact count"):
                 call()
         # the functions that answer a request never get there: outside the sizes they ask for the approximation
@@ -371,7 +381,7 @@ class TheOtherCallersTest(SimpleTestCase):
 
 class TheTwoTestsAreCalledInOnePlaceTest(SimpleTestCase):
     # The module that computes them and the router whose functions it calls. A call anywhere else fails here.
-    ALLOWED = {"core/utils/rank_tests.py": 2, "core/guardian/router.py": 2}
+    ALLOWED = {"core/guardian/router.py": 2}
     NAMES = ("wilcoxon", "mannwhitneyu")
     # The one method each of the two functions is asked for by name. The exact p-values are counted by the router.
     APPROXIMATION = {"wilcoxon": "approx", "mannwhitneyu": "asymptotic"}

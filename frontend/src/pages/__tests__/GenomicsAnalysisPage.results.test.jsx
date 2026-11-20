@@ -101,18 +101,42 @@ describe('an analysis in which the genes were tested', () => {
     await showResults();
     const counts = screen.getByTestId('normality-counts');
     expect(counts).toHaveTextContent("no gene's test depends on its grade");
-    expect(counts).toHaveTextContent('Of 5 genes: 0 critical, 0 warning, 0 minor, 3 no finding, 2 not assessable.');
+    // the grades are of the genes that take part; the fifth gene has the same value in every sample
+    expect(ANSWER.guardian_summary).toMatchObject({ n_features: 5, not_tested: { too_few_values: [], beyond_double_precision: [], no_variation: [4] } });
+    expect(counts).toHaveTextContent(
+      'Of 4 genes: 0 critical, 0 warning, 0 minor, 3 no finding, 1 not assessable. 1 gene of the matrix is not graded, because a single test of it would be refused: 1 with no variation in either group.'
+    );
     expect(counts).not.toHaveTextContent('by chance');       // the server expects none here
   });
 
   test('the number expected by chance is shown when the server expects some', async () => {
     const answer = JSON.parse(JSON.stringify(ANSWER));
-    answer.guardian_summary.normality = { critical: 2, warning: 1, minor: 0, none: 2, not_evaluable: 0 };
+    answer.guardian_summary.normality = { critical: 2, warning: 1, minor: 0, none: 1, not_evaluable: 0 };
     answer.guardian_summary.expected_critical_by_chance = 1.4;
     await showResults(answer);
     expect(screen.getByTestId('normality-counts')).toHaveTextContent(
-      'Of 5 genes: 2 critical, 1 warning, 0 minor, 2 no finding, 0 not assessable. About 1.4 would be graded critical by chance if every gene were normal.'
+      'Of 4 genes: 2 critical, 1 warning, 0 minor, 1 no finding, 0 not assessable. 1 gene of the matrix is not graded, because a single test of it would be refused: 1 with no variation in either group. About 1.4 would be graded critical by chance if every gene were normal.'
     );
+  });
+
+  test('the genes that are not graded are counted by the reason, and a matrix without such a gene says nothing of them', async () => {
+    const several = JSON.parse(JSON.stringify(ANSWER));
+    several.guardian_summary.n_features = 9;
+    several.guardian_summary.not_tested = { too_few_values: [5, 6], beyond_double_precision: [7], no_variation: [4, 8] };
+    await showResults(several);
+    expect(screen.getByTestId('normality-counts')).toHaveTextContent(
+      'Of 4 genes: 0 critical, 0 warning, 0 minor, 3 no finding, 1 not assessable. 5 genes of the matrix are not graded, because a single test of them would be refused: 2 with fewer than two usable values in a group, 2 with no variation in either group, 1 with values beyond double precision.'
+    );
+  });
+
+  test('every gene of the matrix is graded when the server lists none as not to be tested', async () => {
+    const every = JSON.parse(JSON.stringify(ANSWER));
+    every.guardian_summary.not_tested = { too_few_values: [], beyond_double_precision: [], no_variation: [] };
+    every.guardian_summary.normality = { critical: 0, warning: 0, minor: 0, none: 4, not_evaluable: 1 };
+    await showResults(every);
+    const counts = screen.getByTestId('normality-counts');
+    expect(counts).toHaveTextContent('Of 5 genes: 0 critical, 0 warning, 0 minor, 4 no finding, 1 not assessable.');
+    expect(counts).not.toHaveTextContent('not graded');
   });
 
   test('a gene that could not be computed is not shown as not significant', async () => {

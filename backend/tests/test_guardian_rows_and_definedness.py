@@ -471,8 +471,13 @@ class TheInputGateTest(SimpleTestCase):
         self.assertEqual(R.make_context([self.a, self.b], alpha=0.01).alpha, 0.01)
 
     def test_values_and_identifiers(self):
-        with self.assertRaisesRegex(GuardianInputError, "the data hold values that are not numbers"):
+        with self.assertRaisesRegex(GuardianInputError, "the data hold text, not numbers; send every value as a number"):
             R.make_context([["low", "high", "low"], [1, 2, 3]])
+        # a number written as a text is a text: the gate does not guess what the sender meant
+        with self.assertRaisesRegex(GuardianInputError, "the data hold text, not numbers; send every value as a number"):
+            R.make_context([["1.5", "2.5", "4"], [1, 2, 3]])
+        with self.assertRaisesRegex(GuardianInputError, "the data hold True and False, not numbers"):
+            R.make_context([[True, False, True], [1, 2, 3]])
         with self.assertRaisesRegex(GuardianInputError, "the data hold values that are not numbers"):
             R.make_context([[1.0, 2.0, object()], [1, 2, 3]])
         with self.assertRaisesRegex(GuardianInputError, "group 1 is not one column of numbers"):
@@ -515,7 +520,7 @@ class NamingEndsTest(SimpleTestCase):
 
 class TheFingerprintCoversTheNewRulesTest(SimpleTestCase):
     def test_the_ruleset_and_the_rules(self):
-        self.assertEqual(R.ruleset_hash(), "c1664164423d")
+        self.assertEqual(R.ruleset_hash(), "2c3a0377daaa")
         self.assertEqual(set(R.NOT_DEFINED_WHEN), set(P.UNDEFINED_RULES))
         with_a_rule = sorted(s.key for s in P.REGISTRY.values() if s.undefined is not None)
         self.assertEqual(with_a_rule, ["chi_square_independence", "fisher_exact", "friedman", "kendall", "paired_t", "pearson",

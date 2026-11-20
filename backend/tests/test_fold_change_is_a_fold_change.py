@@ -21,7 +21,20 @@ silently get the wrong convention.
 import numpy as np
 from django.test import TestCase
 
-from core.services.genomics.differential_expression import DifferentialExpressionService
+from core.services.genomics import differential_expression
+
+
+class DifferentialExpressionService(differential_expression.DifferentialExpressionService):
+    """The service, given one more gene than a test names. The genes of these tests are flat within
+    each group, so that their fold change can be read by eye; the service refuses a matrix in which
+    no gene can be tested, and a gene that varies makes these matrices ones it answers. The fold
+    change of a flat gene is computed all the same: it is not a test."""
+
+    def analyze(self, expression_matrix, gene_names, group_labels, **more):
+        matrix = np.asarray(expression_matrix, dtype=float)
+        varies = 3.0 + (np.arange(matrix.shape[1]) * 37 % 11) / 4.0
+        return super().analyze(expression_matrix=np.vstack([matrix, varies]), gene_names=list(gene_names) + ["a gene that varies"],
+                               group_labels=group_labels, **more)
 
 
 def _two_group_labels(n_per_group=6):
@@ -227,18 +240,18 @@ class ThreeGroupsOfSamplesTests(TestCase):
 
     def test_without_the_two_names_the_request_is_refused_and_the_groups_are_listed(self):
         with self.assertRaises(ValueError) as refused:
-            DifferentialExpressionService(input_scale="log2").analyze(
+            differential_expression.DifferentialExpressionService(input_scale="log2").analyze(
                 expression_matrix=self.matrix, group_labels=self.labels, gene_names=self.names, declared_independent=True)
         self.assertEqual(str(refused.exception),
                          "The samples carry 3 groups ('A', 'B', 'C'). Two groups are compared: name them as "
                          "group1_name and group2_name.")
         with self.assertRaises(ValueError):       # one name is not enough either
-            DifferentialExpressionService(input_scale="log2").analyze(
+            differential_expression.DifferentialExpressionService(input_scale="log2").analyze(
                 expression_matrix=self.matrix, group_labels=self.labels, gene_names=self.names, group1_name="A",
                 declared_independent=True)
 
     def test_the_two_named_groups_are_compared_and_the_third_takes_no_part(self):
-        service = DifferentialExpressionService(input_scale="log2")
+        service = differential_expression.DifferentialExpressionService(input_scale="log2")
         result = service.analyze(expression_matrix=self.matrix, group_labels=self.labels, gene_names=self.names,
                                  group1_name="A", group2_name="C", declared_independent=True)
         self.assertEqual((result.n_samples, result.n_group1, result.n_group2, result.n_samples_not_compared), (15, 5, 5, 5))
@@ -260,7 +273,7 @@ class ThreeGroupsOfSamplesTests(TestCase):
         self.assertEqual([g.to_dict() for g in changed.gene_results], [g.to_dict() for g in result.gene_results])
 
     def test_two_groups_need_no_names_and_report_real_means_and_a_real_fold_change(self):
-        result = DifferentialExpressionService(input_scale="log2").analyze(
+        result = differential_expression.DifferentialExpressionService(input_scale="log2").analyze(
             expression_matrix=self.matrix[:, :10],
             group_labels=["A"] * 5 + ["B"] * 5,
             gene_names=self.names,

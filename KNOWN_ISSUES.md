@@ -153,16 +153,16 @@ say where its results differ from version 1.2.0, and what the analysis does not 
   and counted for information.
 - **What to do:** do not take this analysis for one of those packages.
 
-### The count of normality grades when values are missing
+### A matrix in which no gene can be tested is refused
 
-- **Where:** `guardian_summary.normality` in the answers of the two routes.
-- **What happens:** the grade of a gene is one step milder when the smaller group has 30 values
-  or more. For this count the size is the number of samples of the group, also for a gene with
-  missing values: a gene with 25 values in a group of 35 samples is graded as if it had 35, where
-  the same values sent as a single test are graded for 25. The counts are for information; no
-  test depends on them.
-- **Until it is fixed:** for a matrix with missing values, do not read the counts as the grades
-  that single tests of its genes would get.
+- **Where:** the two routes.
+- **What happens:** a gene is not tested when a single test of it would be refused: fewer than two
+  usable values in a group, no variation in either group, or values beyond double precision. Such
+  a gene is in the answer with its fold change and the reason, and `summary.not_tested` counts
+  these genes by the reason. When this holds for every gene of the matrix, the request is
+  answered with status 400 and one sentence, and with no fold change.
+- **What to do:** to get the fold changes of such a matrix, compute them outside the platform, or
+  send the genes with at least one gene that can be tested.
 
 ## Repeated-measures ANOVA
 
@@ -265,6 +265,21 @@ The tests of this section are Guardian procedures.
   the answers of those say "not assessed by Guardian" (next section).
 - **What to do:** send the same data and the name of the test to `POST /api/guardian/check/`, and
   read its answer beside the result.
+
+## The unit of analysis
+
+### Identifiers are compared as written
+
+- **Where:** `unit_ids`, in a request to `POST /api/guardian/check/`, to `POST
+  /api/v1/autonomous/cascade/` and to the two genomics routes.
+- **What happens:** two observations belong to one subject when their identifiers are equal as
+  they were written. "s1" and "S1" are two subjects, and so are "01" and "1". A request in which
+  one subject is written in two such ways is read as an independent design, and a test that
+  assumes independence runs. Three ways of writing a subject twice are refused, because they
+  come from how a column was read: a number in one group and a text in the other (1 and "1"), a
+  text with spaces at its ends beside the same text without them, and an identifier that is
+  missing.
+- **What to do:** write every subject in one spelling and one case before sending.
 
 ## What Guardian assesses, and what it does not
 

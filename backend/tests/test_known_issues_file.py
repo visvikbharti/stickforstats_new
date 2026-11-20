@@ -47,7 +47,9 @@ class TheFileAndTheRegistryTest(SimpleTestCase):
         rank_tests, rest = ours.split("\n## Differential expression (the genomics page)\n")
         expression, rest = rest.split("\n## Repeated-measures ANOVA\n")
         repeated, rest = rest.split("\n## The question page (`/smart-analysis`)\n")
-        question_page, routes = rest.split("\n## The routes of the tests\n")
+        question_page, rest = rest.split("\n## The routes of the tests\n")
+        routes, unit_of_analysis = rest.split("\n## The unit of analysis\n")
+        self.assertEqual(re.findall(r"^### (.+)$", unit_of_analysis, re.M), ["Identifiers are compared as written"])
         self.assertEqual(re.findall(r"^### (.+)$", question_page, re.M),
                          ["The question page runs the first test the data suggest, whatever the question says"])
         self.assertIn("\nThe tests this page runs are Guardian procedures.", question_page)
@@ -65,7 +67,7 @@ class TheFileAndTheRegistryTest(SimpleTestCase):
             "One test for every gene, or none: results differ from version 1.2.0",
             "Samples of the same subject, and counts, are not analysed",
             "A t-test for each gene by itself",
-            "The count of normality grades when values are missing"])
+            "A matrix in which no gene can be tested is refused"])
         about_repeated_measures = re.findall(r"^### (.+)$", repeated, re.M)
         self.assertEqual(about_repeated_measures, [
             "The p-value is the corrected one in every case: results differ from version 1.2.0",
@@ -722,27 +724,92 @@ class DifferentialExpressionTest(TestCase):
 
         self.assertEqual(differential_expression.TEST, "welch_t")
 
-    def test_the_count_of_normality_grades_when_values_are_missing(self):
-        from core.guardian import router
+    def test_a_matrix_in_which_no_gene_can_be_tested_is_refused(self):
+        for needed in ("### A matrix in which no gene can be tested is refused",
+                       "Such a gene is in the answer with its fold change and the reason, and `summary.not_tested` counts these "
+                       "genes by the reason.",
+                       "the request is answered with status 400 and one sentence, and with no fold change."):
+            self.assertIn(needed, self.flat)
+        # the entry that stood here until the count of the matrix became the count of the single tests
+        self.assertNotIn("is graded as if it had 35", self.flat)
+        flat = [[3.0] * 10, [5.0] * 5 + [9.0] * 5]
+        status, answer = self._post(expression_matrix=flat, input_scale="linear")
+        self.assertEqual((status, sorted(answer)), (400, ["error", "error_type"]))
+        self.assertIn("no feature of the matrix can be tested", answer["error"])
+        with_one_more = flat + [self.matrix[0].tolist()]
+        for url in (self.URL, self.VOLCANO):
+            status, answer = self._post(url, expression_matrix=with_one_more, input_scale="linear")
+            self.assertEqual(status, 200)
+            self.assertEqual(answer["summary"]["not_tested"], {"too_few_values": 0, "beyond_double_precision": 0, "no_variation": 2})
+            self.assertEqual((answer["summary"]["n_tested"], answer["summary"]["n_not_computed"]), (1, 2))
+        status, answer = self._post(expression_matrix=with_one_more, input_scale="linear")
+        not_tested = [gene for gene in answer["gene_results"] if gene["test_failed"]]
+        self.assertEqual([(gene["log2_fold_change"] is not None, gene["raw_p_value"]) for gene in not_tested], [(True, None), (True, None)])
+        self.assertTrue(all("no within-group variation" in gene["test_failure_reason"] for gene in not_tested))
+        # the three reasons are the router's three lists
+        self.assertEqual(sorted(answer["guardian_summary"]["not_tested"]), ["beyond_double_precision", "no_variation", "too_few_values"])
+        few = [[1.0, None, None, None, None, 2.0, 3.0, 4.0, 5.0, 6.5], self.matrix[0].tolist()]
+        status, answer = self._post(expression_matrix=few, input_scale="linear")
+        self.assertEqual((status, answer["summary"]["not_tested"]["too_few_values"]), (200, 1))
+        self.assertIn("at least 2 are required", answer["gene_results"][0]["test_failure_reason"])
 
-        self.assertIn("a gene with 25 values in a group of 35 samples is graded as if it had 35, where the same values sent as "
-                      "a single test are graded for 25.", self.flat)
-        skewed = np.random.default_rng(20261119).lognormal(0, 1.5, size=(200, 70))
-        skewed[:, :10] = np.nan
-        answer = self._post(expression_matrix=[[None if np.isnan(v) else float(v) for v in row] for row in skewed],
-                            sample_groups=["a"] * 35 + ["b"] * 35, input_scale="linear")[1]
-        counted = answer["guardian_summary"]["normality"]
-        one_by_one = [router.diag_normality_per_group(router.make_context([row[:35], row[35:]])).severity for row in skewed]
-        self.assertEqual({g["n_group1"] for g in answer["gene_results"]}, {25})
-        # the count of the matrix has no critical grade; the single tests of the same genes have
-        self.assertEqual(counted["critical"], 0)
-        self.assertGreater(one_by_one.count("critical"), 100)
-        # and with no value missing the two agree
-        complete = np.random.default_rng(20261119).lognormal(0, 1.5, size=(200, 70))
-        answer = self._post(expression_matrix=complete.tolist(), sample_groups=["a"] * 35 + ["b"] * 35)[1]
-        one_by_one = [router.diag_normality_per_group(router.make_context([row[:35], row[35:]])).severity for row in complete]
-        self.assertEqual(answer["guardian_summary"]["normality"]["warning"], one_by_one.count("warning"))
-        self.assertEqual(answer["guardian_summary"]["normality"]["critical"], one_by_one.count("critical"))
+
+@override_settings(SECURE_SSL_REDIRECT=False, RATE_LIMIT_ENABLED=False,
+                   CACHES={"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache", "LOCATION": "known-issues-units"}})
+class TheUnitOfAnalysisTest(TestCase):
+    """The entry on the identifiers of the unit of analysis, on the three kinds of route that take them."""
+
+    A = [9.1, 10.4, 8.7, 11.2, 9.9, 10.8]
+    B = [10.9, 12.3, 9.5, 13.1, 11.0, 12.6]
+
+    def setUp(self):
+        self.flat = " ".join(FILE.read_text(encoding="utf-8").split())
+
+    def _answers(self, first, second):
+        """What the check, the engine's route and the genomics route answer for these identifiers of the two groups."""
+        post = lambda url, body: self.client.post(url, json.dumps(body), content_type="application/json")   # noqa: E731
+        matrix = [self.A + self.B, [2 * a + 0.1 * i for i, a in enumerate(self.A + self.B)]]
+        return (
+            post("/api/guardian/check/", {"test_type": "welch_t", "data": [self.A, self.B], "unit_ids": [first, second],
+                                          "outcome_type": "continuous"}),
+            post("/api/v1/autonomous/cascade/", {"test": "welch_t", "data": {"a": self.A, "b": self.B},
+                                                 "unit_ids": {"a": first, "b": second}, "outcome_type": "continuous"}),
+            post("/api/v1/genomics/differential-expression/", {"expression_matrix": matrix, "sample_groups": ["x"] * 6 + ["y"] * 6,
+                                                               "unit_ids": first + second, "input_scale": "linear"}),
+        )
+
+    def test_identifiers_are_compared_as_written(self):
+        for needed in ("### Identifiers are compared as written",
+                       '"s1" and "S1" are two subjects, and so are "01" and "1".',
+                       "is read as an independent design, and a test that assumes independence runs.",
+                       'a number in one group and a text in the other (1 and "1"), a text with spaces at its ends beside the same '
+                       "text without them, and an identifier that is missing."):
+            self.assertIn(needed, self.flat)
+        for route in ("`POST /api/guardian/check/`", "`POST /api/v1/autonomous/cascade/`", "the two genomics routes"):
+            self.assertIn(route, self.flat[self.flat.index("### Identifiers are compared as written"):])
+        subjects = [f"s{i}" for i in range(1, 7)]
+        # one subject written in two ways is two subjects, and the test of independent groups runs
+        for first, second in ((subjects, [s.upper() for s in subjects]), ([f"0{i}" for i in range(1, 7)], [str(i) for i in range(1, 7)])):
+            check, engine, genomics = (response.json() for response in self._answers(first, second))
+            self.assertEqual((check["can_proceed"], check["selected"]), (True, "welch_t"))
+            self.assertIn("12 observations from 12 distinct units", json.dumps(check))
+            self.assertEqual(engine["final_test"], "welch_t")
+            self.assertIsNotNone(engine["result"]["p_value"])
+            self.assertEqual((genomics["summary"]["test"], genomics["guardian_summary"]["independence"],
+                              genomics["guardian_summary"]["independence_basis"]), ("welch_t", "satisfied", "identifiers"))
+        # written one way, the same subjects stop the test of independent groups
+        check, engine, genomics = (response.json() for response in self._answers(subjects, subjects))
+        self.assertEqual((check["can_proceed"], engine["result"], genomics["summary"]["test"]), (False, None, None))
+        # the three ways of writing that are refused
+        refused = {
+            "unit_ids hold texts and numbers": (list(range(1, 7)), [str(i) for i in range(1, 7)]),
+            "differ only by spaces at their ends": (["s1 "] + subjects[1:], ["s1"] + [f"t{i}" for i in range(2, 7)]),
+            "without an identifier": ([None] + subjects[1:], [f"t{i}" for i in range(1, 7)]),
+        }
+        for sentence, (first, second) in refused.items():
+            for response in self._answers(first, second):
+                self.assertEqual(response.status_code, 400, sentence)
+                self.assertIn(sentence, response.json()["error"])
 
 
 @override_settings(SECURE_SSL_REDIRECT=False, RATE_LIMIT_ENABLED=False,

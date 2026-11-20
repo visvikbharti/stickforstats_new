@@ -24,6 +24,8 @@ of this file. The tests themselves are run by the engine that calls `route()`. T
 the entry point for a matrix of features (many genes, two groups of samples): one decision for the
 whole matrix, and no test chosen feature by feature.
 """
+import datetime
+import decimal
 import hashlib
 import json
 import math
@@ -166,13 +168,22 @@ MANN_WHITNEY_EXACT_LARGER_UP_TO = 1_000   # and the larger group at most this ma
 # is for a caller that reaches the two functions with other sizes: 600 against 600 without ties
 # would ask for 2.6 GB of memory before the first addition, and for twice that during it.
 EXACT_COUNT_ADDITIONS_AT_MOST = 2 ** 31
+# The Mann-Whitney count holds numbers of allocations in double precision, and there are
+# C(n1 + n2, n1) of them. The sizes above stay below 1e30. A thousand equal values against a
+# thousand pass the limit on additions, because equal values share one rank, and have 2e600
+# allocations: the count would overflow.
+EXACT_COUNT_WAYS_AT_MOST = 2 ** 1000
 TOO_LARGE_TO_COUNT = "this sample is too large for the exact count"
+ALTERNATIVES = ("two-sided", "less", "greater")
 # Rules that change a result and no decision. Part of the fingerprint, like CODE_RULES.
 RESULT_RULES = (
     "differences that are equal up to rounding are ranked as ties",
-    "within the stated sizes a rank test is exact, given the ties",
+    "a rank test is exact, given the ties, within the sizes this fingerprint lists",
     "the method of a rank test is chosen here and named in the result",
     "an exact two-sided p-value is twice the smaller tail",
+    "the tails of an exact count are summed with correct rounding",
+    "a feature of a matrix is graded on its own usable values",
+    "an outcome type nobody declared is reported once for a matrix, from the values that are tested",
 )
 # Rules that can change a decision and live in the code, not in the registry or the policy. They
 # are part of the fingerprint: a decision made before one of them existed carries another ruleset.
@@ -279,17 +290,177 @@ def _not_a_list(value: Any) -> bool:
     return isinstance(value, (str, bytes, bytearray, Mapping))
 
 
-def _missing_identifier(value: Any) -> bool:
-    """None, a text without a character, or a value that is not equal to itself: NaN, NaT, and
-    pandas' NA, whose comparison has no truth value."""
+# What the input gate says of values it does not read as numbers. Left to numpy's own conversion,
+# "1_000" was 1000 and "nan" a missing value, True was 1, a complex number lost its imaginary
+# part, and a date became a count of nanoseconds.
+NOT_NUMBERS = "the data hold values that are not numbers"
+TEXT_NOT_NUMBERS = "the data hold text, not numbers; send every value as a number"
+BOOLEANS_NOT_NUMBERS = "the data hold True and False, not numbers; for a binary outcome send the table of counts"
+COMPLEX_NOT_NUMBERS = "the data hold complex numbers; a test needs real numbers"
+DATES_NOT_NUMBERS = "the data hold dates or times, not numbers; express them as numbers in one unit"
+BEYOND_DOUBLE_PRECISION = ("the values are too large or too small in magnitude for double-precision "
+                           "arithmetic; express them in another unit")
+INFINITE_VALUES = "infinite values in the data; no assumption can be assessed"
+GROUPS_NOT_A_LIST = ("groups must be a list with one list of numbers per group; a table, a text or a mapping "
+                     "does not say which values form a group")
+MATRIX_NOT_A_TABLE = "the matrix must be a table of numbers: one row per feature, one column per sample"
+MATRIX_WITHOUT_FEATURES = "the matrix holds no feature: it has no row"
+MATRIX_WITHOUT_SAMPLES = "the matrix holds no sample: its rows are empty"
+NO_FEATURE_TO_TEST = ("no feature of the matrix can be tested: each has fewer than 2 usable values in a group, "
+                      "values beyond double precision, or no variation in either group")
+_DATES = (datetime.date, datetime.time, datetime.timedelta, np.datetime64, np.timedelta64)
+
+
+def _only_numbers(values: Any, nested: bool = True) -> bool:
+    """A list or a tuple, or one of lists or tuples, in which every value has the type of a number.
+    True and False have the type bool, which Python counts among the whole numbers; here it is not
+    one. numpy would turn [1.5, True] into [1.5, 1.0] before anyone could see the True."""
+    if type(values) not in (list, tuple):
+        return False
+    kinds = set(map(type, values))
+    if all(issubclass(kind, numbers.Real) and not issubclass(kind, bool) for kind in kinds):
+        return True
+    return nested and all(_only_numbers(row, nested=False) for row in values)
+
+
+def _number_or_missing(value: Any) -> float:
+    """One value that numpy did not read as a number. None and pandas' NA are missing values, a
+    number is itself, and everything else is refused for what it is."""
     if value is None:
-        return True
-    if isinstance(value, str):
-        return not value.strip()
+        return math.nan
+    if isinstance(value, (bool, np.bool_)):
+        raise GuardianInputError(BOOLEANS_NOT_NUMBERS)
+    if isinstance(value, (numbers.Real, decimal.Decimal)):
+        try:
+            return float(value)
+        except OverflowError:             # a whole number beyond 1.8e308
+            raise GuardianInputError(BEYOND_DOUBLE_PRECISION) from None
+        except (TypeError, ValueError):   # a signalling NaN
+            raise GuardianInputError(NOT_NUMBERS) from None
+    if isinstance(value, (str, bytes, bytearray)):
+        raise GuardianInputError(TEXT_NOT_NUMBERS)
+    if isinstance(value, numbers.Complex):
+        raise GuardianInputError(COMPLEX_NOT_NUMBERS)
+    if isinstance(value, _DATES):
+        raise GuardianInputError(DATES_NOT_NUMBERS)
+    if hasattr(value, "__len__"):         # a list inside a column: rows of unequal length, for one
+        raise GuardianInputError(NOT_NUMBERS)
     try:
-        return bool(value != value)
-    except (TypeError, ValueError):
-        return True
+        missing = bool(value != value)
+    except (TypeError, ValueError):       # pandas' NA: its comparison has no truth value
+        missing = True
+    if not missing:
+        raise GuardianInputError(NOT_NUMBERS)
+    return math.nan
+
+
+def _as_numbers(values: Any) -> np.ndarray:
+    """What was supplied, in double precision, with NaN where a value is missing.
+
+    Read: the whole and the decimal numbers of Python and numpy, and None or pandas' NA for a
+    missing value. A masked value is a missing value. Refused, each with its own sentence: text (a
+    number written as text too), True and False, complex numbers, dates and time spans."""
+    if _only_numbers(values):
+        try:
+            return np.asarray(values, dtype=float)
+        except OverflowError:             # a whole number beyond 1.8e308
+            raise GuardianInputError(BEYOND_DOUBLE_PRECISION) from None
+        except (TypeError, ValueError):   # rows of unequal length
+            raise GuardianInputError(NOT_NUMBERS) from None
+    mask = np.ma.getmaskarray(values) if isinstance(values, np.ma.MaskedArray) else None
+    held = values if mask is None else np.ma.getdata(values)
+    try:
+        # An array, or a column or a table of pandas, says what it holds. Anything else is taken
+        # value by value, so that numpy turns nothing into a number on the way.
+        says_what_it_holds = hasattr(held, "dtype") or hasattr(held, "dtypes")
+        a = np.asarray(held) if says_what_it_holds else np.asarray(held, dtype=object)
+    except Exception:                     # whatever numpy cannot lay out as an array
+        raise GuardianInputError(NOT_NUMBERS) from None
+    kind = a.dtype.kind
+    if kind in "US":
+        raise GuardianInputError(TEXT_NOT_NUMBERS)
+    if kind == "b":
+        raise GuardianInputError(BOOLEANS_NOT_NUMBERS)
+    if kind == "c":
+        raise GuardianInputError(COMPLEX_NOT_NUMBERS)
+    if kind in "Mm":
+        raise GuardianInputError(DATES_NOT_NUMBERS)
+    if kind == "O":
+        a = np.array([_number_or_missing(v) for v in a.ravel().tolist()], dtype=float).reshape(a.shape)
+    elif kind in "iuf":
+        a = a.astype(float)
+    else:
+        raise GuardianInputError(NOT_NUMBERS)
+    return a if mask is None else np.where(mask, np.nan, a)
+
+
+def _identifier_fault(value: Any) -> Optional[str]:
+    """None for an identifier that can be used: a text with a character in it, or a finite number.
+    "missing" for None, a text without a character, NaN, NaT and pandas' NA. Otherwise what the
+    value is, for the sentence that refuses it."""
+    if value is None:
+        return "missing"
+    if isinstance(value, str):
+        return None if value.strip() else "missing"
+    if isinstance(value, (bool, np.bool_)):
+        return "True or False"
+    if isinstance(value, decimal.Decimal):
+        return "missing" if value.is_nan() else None if value.is_finite() else "an infinite number"
+    if isinstance(value, numbers.Real):
+        if value != value:
+            return "missing"
+        try:
+            return "an infinite number" if math.isinf(value) else None
+        except OverflowError:             # a whole number or a fraction beyond 1.8e308 is finite
+            return None
+    if isinstance(value, (bytes, bytearray)):
+        return "bytes"
+    if hasattr(value, "__len__"):
+        return "a mapping" if isinstance(value, Mapping) else "a list of values"
+    try:
+        if bool(value != value):          # NaT
+            return "missing"
+    except (TypeError, ValueError):       # pandas' NA: its comparison has no truth value
+        return "missing"
+    if isinstance(value, numbers.Complex):
+        return "a complex number"
+    if isinstance(value, _DATES):
+        return "a date or a time"
+    return f"a value of the type {type(value).__name__}"
+
+
+def _refuse_unusable_identifiers(ids: Sequence[Sequence[Any]]) -> None:
+    """One way of writing for every unit. The unit of analysis is read from the
+    identifiers by comparing them, so two ways of writing one unit are two units: the design then
+    looks independent, and the test that assumes independence is let through."""
+    faults = [[_identifier_fault(value) for value in u] for u in ids]
+    for i, found in enumerate(faults):
+        other = [fault for fault in found if fault not in (None, "missing")]
+        if other:
+            raise GuardianInputError("every identifier in unit_ids must be a text or a number; "
+                                     f"group {i + 1} holds {other[0]}")
+    # A row without an identifier has no unit. Read as it stands, None is one unit that owns
+    # every such row, and NaN is a new unit in each row: both are designs nobody declared.
+    for i, found in enumerate(faults):
+        without = found.count("missing")
+        if without:
+            raise GuardianInputError(f"group {i + 1} has {without} row(s) without an identifier; give "
+                                     "every row an identifier, or declare the design instead")
+    # 1 and "1" are two units to Python. A column of identifiers that was read as numbers in one
+    # group and as text in the other would turn a paired design into an independent one.
+    texts = {isinstance(value, str) for u in ids for value in u}
+    if len(texts) == 2:
+        raise GuardianInputError("unit_ids hold texts and numbers; 1 and '1' are two units as they stand. "
+                                 "Write every identifier as a text, or every one as a number")
+    if texts == {True}:
+        written: Dict[str, str] = {}
+        for u in ids:
+            for value in u:
+                first = written.setdefault(value.strip(), value)
+                if first != value:
+                    raise GuardianInputError(f"unit_ids hold {str(first)!r} and {str(value)!r}, which differ only "
+                                             "by spaces at their ends and are two units as they stand; write "
+                                             "each unit one way")
 
 
 @dataclass(frozen=True)
@@ -344,22 +515,32 @@ def make_context(groups: Sequence[Any] = (), *, alpha: float = 0.05, unit_ids=No
     own, or data in which no group varies. What the rows that remain allow, once incomplete rows
     are gone, is judged by the router, in one place for every way of conveying the design.
     """
-    if outcome_type not in OUTCOME_TYPES:
+    if not (outcome_type is None or isinstance(outcome_type, str)) or outcome_type not in OUTCOME_TYPES:
         raise GuardianInputError(f"outcome_type must be one of {OUTCOME_TYPES[1:]}")
     if matched and declared_independent:
         raise GuardianInputError("declare the design as matched or the rows as independent, not both")
     # numbers.Real: a Python or a numpy number. True is a number to Python and not to a reader
     # (numpy's own bool is not a Real, so it needs no clause).
-    if isinstance(alpha, bool) or not isinstance(alpha, numbers.Real) or not 0.0 < float(alpha) < 1.0:
+    # Compared as it is: float(10 ** 400) is an OverflowError, and 10 ** 400 < 1.0 is simply False.
+    if isinstance(alpha, bool) or not isinstance(alpha, numbers.Real) or not 0.0 < alpha < 1.0:
         raise GuardianInputError("alpha must be a number strictly between 0 and 1")
-    if isinstance(mu0, bool) or not isinstance(mu0, numbers.Real) or not math.isfinite(mu0):
-        raise GuardianInputError("the null value (mu0) must be a finite number")
-    if matched_source not in MATCHED_SOURCES:
-        raise GuardianInputError(f"matched_source must be one of {tuple(MATCHED_SOURCES)}")
     try:
-        arrays = [np.asarray(g, dtype=float) for g in groups]
-    except (TypeError, ValueError):
-        raise GuardianInputError("the data hold values that are not numbers") from None
+        usable_null = not isinstance(mu0, bool) and isinstance(mu0, numbers.Real) and math.isfinite(mu0)
+    except OverflowError:                 # a whole number beyond 1.8e308
+        usable_null = False
+    if not usable_null:
+        raise GuardianInputError("the null value (mu0) must be a finite number")
+    if not isinstance(matched_source, str) or matched_source not in MATCHED_SOURCES:
+        raise GuardianInputError(f"matched_source must be one of {tuple(MATCHED_SOURCES)}")
+    # A table sent as the groups has rows and columns, and nothing says which of them are the
+    # groups: a 6 x 2 array was read as six groups of two.
+    try:
+        if _not_a_list(groups) or getattr(groups, "ndim", 1) != 1:
+            raise TypeError
+        as_sent = list(groups)
+    except Exception:                     # a TypeError, or whatever an object raises while it is walked through
+        raise GuardianInputError(GROUPS_NOT_A_LIST) from None
+    arrays = [_as_numbers(g) for g in as_sent]
     for i, a in enumerate(arrays):
         if a.ndim != 1:   # a table sent as one group, or a single number
             raise GuardianInputError(f"group {i + 1} is not one column of numbers")
@@ -377,21 +558,14 @@ def make_context(groups: Sequence[Any] = (), *, alpha: float = 0.05, unit_ids=No
             if any(_not_a_list(u) for u in supplied):
                 raise TypeError
             ids = [tuple(u) for u in supplied]
-            hash(tuple(ids))
-        except TypeError:
+        except Exception:                 # a TypeError, or whatever an object raises while it is walked through
             raise GuardianInputError("unit_ids must be one list of identifiers per group; a text, bytes "
                                      "or a mapping is not a list of identifiers") from None
         if len(ids) != len(arrays) or any(len(u) != a.size for u, a in zip(ids, arrays)):
             raise GuardianInputError("unit_ids must give exactly one identifier per observation in every group")
-        # A row without an identifier has no unit. Read as it stands, None is one unit that owns
-        # every such row, and NaN is a new unit in each row: both are designs nobody declared.
-        for i, u in enumerate(ids):
-            without = sum(_missing_identifier(value) for value in u)
-            if without:
-                raise GuardianInputError(f"group {i + 1} has {without} row(s) without an identifier; give "
-                                         "every row an identifier, or declare the design instead")
+        _refuse_unusable_identifiers(ids)
     if any(np.isinf(a).any() for a in arrays):
-        raise GuardianInputError("infinite values in the data; no assumption can be assessed")
+        raise GuardianInputError(INFINITE_VALUES)
     own = [a[np.isfinite(a)] for a in arrays]   # each group without its own missing values
     if matched:
         if len(arrays) < 2 or len({a.size for a in arrays}) != 1:
@@ -411,8 +585,7 @@ def make_context(groups: Sequence[Any] = (), *, alpha: float = 0.05, unit_ids=No
             raise GuardianInputError(f"group {i + 1} has {a.size} usable observation(s); at least 2 are required")
     largest = _size_of(*own)
     if largest > MAGNITUDE_LIMITS[1] or 0.0 < largest < MAGNITUDE_LIMITS[0]:
-        raise GuardianInputError("the values are too large or too small in magnitude for double-precision "
-                                 "arithmetic; express them in another unit")
+        raise GuardianInputError(BEYOND_DOUBLE_PRECISION)
     # No variation anywhere in the data: nothing can be assessed. Refuse, as
     # GuardianCore._require_checkable_data already does for n < 2. (All 5s against all 7s used to
     # return can_proceed = True with a confidence score of 1.0.) Data that do vary are never refused here: whether a
@@ -427,8 +600,12 @@ def make_context(groups: Sequence[Any] = (), *, alpha: float = 0.05, unit_ids=No
     tab = None
     if table is not None:
         try:
-            tab = np.asarray(table, dtype=float)
-        except (TypeError, ValueError):   # words, or rows of unequal length
+            tab = _as_numbers(table)
+        except GuardianInputError as refusal:
+            # A count beyond 1.8e308 gets the sentence of a count above 2**53. Everything else
+            # (words, True and False, dates, rows of unequal length) is one thing to the caller.
+            if str(refusal) == BEYOND_DOUBLE_PRECISION:
+                raise GuardianInputError("a count above 2**53 cannot be held exactly in double precision") from None
             raise GuardianInputError("the table cannot be read as a rectangle of numbers") from None
         if tab.ndim != 2 or min(tab.shape) < 2 or not np.isfinite(tab).all() or (tab < 0).any():
             raise GuardianInputError("a contingency table must be 2-D, at least 2 x 2, finite and non-negative")
@@ -843,6 +1020,31 @@ def diag_matching_complete(ctx: CheckContext) -> CheckOutcome:
                         recommendation="Use a model with the unit as a random or blocking factor.")
 
 
+def _two_values_only(values: np.ndarray) -> bool:
+    """The values of one variable take two values only, where values that differ by rounding only
+    are one value. The tolerance belongs to one variable: never pool two variables for it."""
+    return _distinct(values, stop_at=3) == 2
+
+
+def _looks_like_counts(values: np.ndarray) -> bool:
+    """Every value is a non-negative whole number that a double can tell from its neighbours.
+    Above 2**53 every double is a whole number, so data in a very large unit would all pass for
+    counts."""
+    return bool(np.all(values >= 0) and np.all(values == np.round(values)) and np.all(values <= LARGEST_EXACT_COUNT))
+
+
+def _undeclared_outcome_note(two_values_only: bool, like_counts: bool, subject: str = "The data take") -> str:
+    """What is said of an outcome type that nobody declared: that it is treated as continuous, and
+    a hint when the values look like a binary outcome or like counts. Nothing acts on the hint,
+    and it is not a guess of the type. One wording serves a single test and a matrix of features."""
+    hint = ""
+    if two_values_only:
+        hint = f" {subject} two values only; if the outcome is binary, declare it."
+    elif like_counts:
+        hint = " All values are non-negative whole numbers; if they are counts, declare it."
+    return "The outcome type was not declared; it is treated as continuous." + hint
+
+
 def diag_outcome_type(ctx: CheckContext) -> CheckOutcome:
     """Declared outcome type. A declaration, not a test of the data. A declared type that
     contradicts a test of means stops it; for an ordinal outcome the rank test is named."""
@@ -850,13 +1052,8 @@ def diag_outcome_type(ctx: CheckContext) -> CheckOutcome:
     kind = ctx.outcome_type
     if kind is None:
         pooled = np.concatenate(ctx.groups)
-        hint = ""
-        if _distinct(pooled, stop_at=3) == 2:
-            hint = " The data take two values only; if the outcome is binary, declare it."
-        elif np.all(pooled >= 0) and np.all(pooled == np.round(pooled)):
-            hint = " All values are non-negative whole numbers; if they are counts, declare it."
         return _not_evaluable(assumption, diagnostic, Reason.DESIGN_NOT_DECLARED,
-                              "The outcome type was not declared; it is treated as continuous." + hint)
+                              _undeclared_outcome_note(_two_values_only(pooled), _looks_like_counts(pooled)))
     if kind == "continuous":
         return CheckOutcome(assumption, diagnostic, Status.SATISFIED, details={"basis": "declared"})
     if kind == "ordinal":
@@ -1652,25 +1849,48 @@ def _in_common_steps(doubled: np.ndarray) -> np.ndarray:
     return doubled // int(np.gcd.reduce(doubled))
 
 
-def exact_p_signed_rank(d: np.ndarray) -> float:
-    """Exact two-sided p-value of the signed-rank test for non-zero differences `d`, ties included.
+def _named_alternative(alternative: Any) -> str:
+    if not isinstance(alternative, str) or alternative not in ALTERNATIVES:
+        raise GuardianInputError(f"alternative must be one of {ALTERNATIVES}")
+    return alternative
+
+
+def _one_column(values: Any, what: str) -> np.ndarray:
+    """What the two counts and the two tests take: read by the rules of the gate, so that a caller
+    who reaches them from outside gets the gate's sentences and no number made from a text."""
+    a = _as_numbers(values)
+    if a.ndim != 1 or not np.isfinite(a).all():
+        raise GuardianInputError(f"{what} must be one column of numbers, none missing and none infinite")
+    return a
+
+
+def exact_p_signed_rank(d: Any, alternative: str = "two-sided") -> float:
+    """Exact p-value of the signed-rank test for non-zero differences `d`, ties included.
 
     Under the null every pattern of signs is equally likely. The patterns are not listed, they are
     counted: after each difference, share[s] is the share of the patterns so far whose positive
     ranks sum to s (in doubled midranks, which are whole numbers). Flipping every sign maps a sum s
     to total - s, so the two tails at the observed sum are one count, the one at the smaller of
-    the two, and sums above it are never needed. Twice that tail, at most 1.
+    the two, and sums above it are never needed. Two-sided: twice that tail, at most 1.
+    "greater" is the chance of a sum of positive ranks at least as large as the observed
+    one, "less" of one at most as large; the tail on the far side of the observed sum is 1 minus
+    the counted tail plus the share of the observed sum itself.
     Every share is a whole number of patterns divided by a power of two, so the count is exact
     while that number is below 2 ** 53 (up to 52 differences), and correct to about 13 digits
     above: only additions of positive numbers follow. The ranks are taken in sorted order, so the
-    last bit does not depend on the order of the rows either. A share below 5e-324 is zero: that
-    takes more than a thousand differences, twice the largest sample the router sends here."""
-    d = np.asarray(d, dtype=float)
+    last bit does not depend on the order of the rows, and the shares are added up with correct
+    rounding (math.fsum), so it does not depend on the machine either: numpy's own sum adds in an
+    order that differs between processors and between its own versions. A share below 5e-324 is
+    zero: that takes more than a thousand differences, twice the largest sample the router sends
+    here."""
+    alternative = _named_alternative(alternative)
+    d = _one_column(d, "the differences")
     if d.size == 0:
         return 1.0
     doubled = _in_common_steps(_doubled_midranks(np.abs(d)))
     observed = int(doubled[d > 0].sum())
-    smaller = min(observed, int(doubled.sum()) - observed)
+    opposite = int(doubled.sum()) - observed
+    smaller = min(observed, opposite)
     if int(doubled.size) * (smaller + 1) > EXACT_COUNT_ADDITIONS_AT_MOST:
         raise ValueError(TOO_LARGE_TO_COUNT)
     share = np.zeros(smaller + 1)
@@ -1679,44 +1899,68 @@ def exact_p_signed_rank(d: np.ndarray) -> float:
         share *= 0.5
         if rank <= smaller:
             share[rank:] += share[:smaller + 1 - rank]
-    return min(1.0, 2.0 * float(share.sum()))
+    tail = math.fsum(share.tolist())
+    if alternative == "two-sided":
+        return min(1.0, 2.0 * tail)
+    # `tail` is the tail on the side of the observed sum. In the middle the two tails are one number.
+    far = tail if observed == opposite else min(1.0, 1.0 - tail + float(share[smaller]))
+    lower, upper = (tail, far) if observed <= opposite else (far, tail)
+    return lower if alternative == "less" else upper
 
 
-def exact_p_rank_sum(x: np.ndarray, y: np.ndarray) -> float:
-    """Exact two-sided p-value of the Mann-Whitney test, ties included.
+def exact_p_rank_sum(x: Any, y: Any, alternative: str = "two-sided") -> float:
+    """Exact p-value of the Mann-Whitney test, ties included.
 
     Under the null every allocation of the pooled midranks to the two groups is equally likely.
     The allocations are not listed, they are counted: after each value, count[k, s] is the number
     of ways to give k of the values so far to the smaller group with rank sum s (in doubled
-    midranks). Twice the smaller tail at the observed sum, at most 1; with ties the
-    distribution is not symmetric, so both tails are counted. The counts are whole numbers held in
-    double precision: exact below 2 ** 53 allocations, and correct to about 13 digits above. The
-    ranks are taken in sorted order and the group is chosen by size and rank sum, so the last bit
-    does not depend on the order of the rows or of the two groups."""
-    x, y = np.asarray(x, dtype=float), np.asarray(y, dtype=float)
+    midranks). Two-sided: twice the smaller tail at the observed sum, at most 1;
+    with ties the distribution is not symmetric, so both tails are counted. "greater" is the chance
+    of a rank sum of `x` at least as large as the observed one, "less" of one at most as large; a
+    small sum in one group is a large sum in the other. The counts are whole numbers
+    held in double precision: exact below 2 ** 53 allocations, and correct to about 13 digits
+    above. The ranks are taken in sorted order and the tails are added up with correct rounding
+    (math.fsum), so the last bit does not depend on the order of the rows or on the machine. It
+    does not depend on the order of the two groups either. Of two groups of different sizes the
+    smaller is counted, whichever comes first. For two groups of one size the row of counts is its
+    own mirror image, to the last bit: an entry and its mirror are each the sum of the same two
+    numbers of the step before, taken in the other order. The lower tail of one group is then the
+    sum of the same numbers as the upper tail of the other, so it does not matter which is counted."""
+    alternative = _named_alternative(alternative)
+    x, y = _one_column(x, "each group"), _one_column(y, "each group")
     if x.size == 0 or y.size == 0:
         return 1.0
     doubled = _in_common_steps(_doubled_midranks(np.concatenate([x, y])))
-    # The smaller group's ranks; of two groups of one size, those with the smaller sum.
-    mine = min(doubled[:x.size], doubled[x.size:], key=lambda ranks: (int(ranks.size), int(ranks.sum())))
-    k, observed = int(mine.size), int(mine.sum())
+    counted_is_x = x.size <= y.size       # the smaller group's ranks are counted
+    k = int(min(x.size, y.size))
+    observed = int((doubled[:x.size] if counted_is_x else doubled[x.size:]).sum())
     doubled = np.sort(doubled)
     top = int(doubled[doubled.size - k:].sum())                            # no k ranks sum to more
-    if int(doubled.size) * (k + 1) * (top + 1) > EXACT_COUNT_ADDITIONS_AT_MOST:
+    ways = math.comb(int(doubled.size), k)
+    if int(doubled.size) * (k + 1) * (top + 1) > EXACT_COUNT_ADDITIONS_AT_MOST or ways > EXACT_COUNT_WAYS_AT_MOST:
         raise ValueError(TOO_LARGE_TO_COUNT)
     count = np.zeros((k + 1, top + 1))
     count[0, 0] = 1.0
     for rank in doubled.tolist():
         count[1:, rank:] += count[:-1, :top + 1 - rank]
-    lower, upper = float(count[k, :observed + 1].sum()), float(count[k, observed:].sum())
-    return min(1.0, 2.0 * min(lower, upper) / math.comb(int(doubled.size), k))
+    lower, upper = math.fsum(count[k, :observed + 1].tolist()), math.fsum(count[k, observed:].tolist())
+    if alternative == "two-sided":
+        return min(1.0, 2.0 * min(lower, upper) / ways)
+    less, greater = (lower, upper) if counted_is_x else (upper, lower)
+    return min(1.0, (less if alternative == "less" else greater) / ways)
 
 
-def _run_wilcoxon(c: CheckContext):
-    # On the non-zero differences, which is Wilcoxon's own method. Left in, zeros change the
-    # p-value scipy computes: with 9 zeros and 5 positive differences scipy 1.17.1 returns the
-    # normal approximation, 0.043, where the exact value is 0.0625.
-    d = signed_differences(c)
+def signed_rank_test(d: Any, alternative: str = "two-sided") -> Tuple[float, float, Dict[str, Any]]:
+    """The signed-rank test of the differences `d`: the statistic, the p-value, and how it was
+    computed. "greater": the differences tend to lie above zero; "less": below.
+
+    The test is run on the non-zero differences, which is Wilcoxon's own method. Left in, zeros
+    change the p-value scipy computes: with 9 zeros and 5 positive differences scipy 1.17.1 returns
+    the normal approximation, 0.043, where the exact value is 0.0625. The statistic
+    is the smaller of the two rank sums for the two-sided test and the sum of the positive ranks
+    for a one-sided one, as in scipy."""
+    alternative = _named_alternative(alternative)
+    d = _one_column(d, "the differences")
     d = d[d != 0]
     n = int(d.size)
     tied = _tied(np.abs(d))
@@ -1725,29 +1969,49 @@ def _run_wilcoxon(c: CheckContext):
     # the normal approximation from 14 tied differences on.
     if signed_rank_is_exact(n):
         ranks = stats.rankdata(np.abs(d))
-        statistic = float(min(ranks[d > 0].sum(), ranks[d < 0].sum()))
-        p, method = exact_p_signed_rank(d), "exact, given the ties" if tied else "exact"
+        positive, negative = float(ranks[d > 0].sum()), float(ranks[d < 0].sum())
+        statistic = min(positive, negative) if alternative == "two-sided" else positive
+        p, method = exact_p_signed_rank(d, alternative), "exact, given the ties" if tied else "exact"
     else:
-        r = stats.wilcoxon(d, method="approx")
+        with warnings.catch_warnings():       # the function can be called from outside execute()
+            warnings.simplefilter("ignore")
+            r = stats.wilcoxon(d, method="approx", alternative=alternative)
         statistic, p = float(r.statistic), float(r.pvalue)
         method = "normal approximation with the correction for ties" if tied else "normal approximation"
-    return statistic, p, None, {"non_zero_differences": n, "tied_differences": tied, "method": method}
+    return statistic, p, {"non_zero_differences": n, "tied_differences": tied, "method": method}
 
 
-def _run_mann_whitney(c: CheckContext):
-    x, y = c.groups[0], c.groups[1]
+def mann_whitney_test(x: Any, y: Any, alternative: str = "two-sided") -> Tuple[float, float, Dict[str, Any]]:
+    """The Mann-Whitney test of `x` against `y`: the statistic U of `x`, the p-value, and how it
+    was computed. "greater": the values of `x` tend to be larger than those of `y`; "less": smaller."""
+    alternative = _named_alternative(alternative)
+    x, y = _one_column(x, "each group"), _one_column(y, "each group")
+    if x.size == 0 or y.size == 0:
+        raise GuardianInputError("each group needs at least one value")
     tied = _tied(np.concatenate([x, y]))
     # The method is chosen here, by the two sizes alone, and named in the result. scipy has no
     # exact method for tied samples and returns the normal approximation at any size: 0.0416 for
     # [1, 1, 2] against [3, 3, 3, 4], where no exact test can go below 0.0571. Without ties its
     # exact method has no largest sample, and its time grows with the square of the larger group.
-    r = stats.mannwhitneyu(x, y, alternative="two-sided", method="asymptotic")
+    with warnings.catch_warnings():           # the function can be called from outside execute()
+        warnings.simplefilter("ignore")
+        r = stats.mannwhitneyu(x, y, alternative=alternative, method="asymptotic")
     statistic, p = float(r.statistic), float(r.pvalue)
     if mann_whitney_is_exact(int(x.size), int(y.size)):
-        p, method = exact_p_rank_sum(x, y), "exact, given the ties" if tied else "exact"
+        p, method = exact_p_rank_sum(x, y, alternative), "exact, given the ties" if tied else "exact"
     else:
         method = "normal approximation with the correction for ties" if tied else "normal approximation"
-    return statistic, p, None, {"tied_values": tied, "method": method}
+    return statistic, p, {"tied_values": tied, "method": method}
+
+
+def _run_wilcoxon(c: CheckContext):
+    statistic, p, how = signed_rank_test(signed_differences(c))
+    return statistic, p, None, how
+
+
+def _run_mann_whitney(c: CheckContext):
+    statistic, p, how = mann_whitney_test(c.groups[0], c.groups[1])
+    return statistic, p, None, how
 
 
 # ---------------------------------------------------------------------------
@@ -1817,7 +2081,31 @@ assert set(DIAGNOSTICS) == set(EXTERNAL_DIAGNOSTICS) | {
 # ---------------------------------------------------------------------------
 # 8. A matrix of features: one decision for the whole matrix
 # ---------------------------------------------------------------------------
-def summarise_feature_checks(matrix: np.ndarray, group1: Sequence[int], group2: Sequence[int], *,
+def _columns_of(listed: Any, name: str, n_samples: int) -> List[int]:
+    """The columns of one group of a matrix of features: whole numbers, each inside the matrix and
+    each once. A mask is not a list of columns: [True, False, True, True] is refused, and so is
+    [1, 0, 1, 1], which names column 1 three times."""
+    refusal = GuardianInputError(f"{name} must list the columns of its samples as whole numbers from 0 to "
+                                 f"{n_samples - 1}, each column once")
+    try:
+        if _not_a_list(listed):
+            raise TypeError
+        columns = list(listed)
+    except Exception:
+        raise refusal from None
+    for column in columns:
+        if isinstance(column, (bool, np.bool_)) or not isinstance(column, numbers.Integral) \
+                or not 0 <= column < n_samples:
+            raise refusal
+    columns = [int(column) for column in columns]
+    if len(set(columns)) != len(columns):
+        raise refusal
+    if len(columns) < 2:
+        raise GuardianInputError(f"{name} lists {len(columns)} column(s); a group needs at least 2 samples")
+    return columns
+
+
+def summarise_feature_checks(matrix: Any, group1: Sequence[int], group2: Sequence[int], *,
                              alpha: float = 0.05, unit_ids: Optional[Sequence[Hashable]] = None,
                              declared_independent: bool = False, outcome_type: Optional[str] = None,
                              policy: SeverityPolicy = DEFAULT_POLICY) -> Dict[str, Any]:
@@ -1826,33 +2114,102 @@ def summarise_feature_checks(matrix: np.ndarray, group1: Sequence[int], group2: 
     No test is chosen feature by feature. The design and the outcome type are
     assessed once, the same severity policy grades every feature for REPORTING,
     and one procedure (or none) is named for all features.
+
+    The matrix passes the gate of a single test. It is read as numbers by the same
+    rules; `group1` and `group2` list columns as whole numbers, each column once and in one group;
+    `unit_ids` gives one identifier per column of the matrix; alpha, the declarations and the
+    identifiers of the samples compared are checked by make_context itself.
+
+    A feature is graded on its own usable values, as a single test of that feature is: with
+    missing values its smallest group is smaller, and the large-sample rule of the policy looks at
+    that size, not at the number of columns. A feature that a single test would refuse is not
+    graded and is not to be tested: it is listed under "not_tested", by the reason.
+
+    The outcome type is one declaration for the whole matrix. When nobody made it,
+    "outcome_type_note" says what a single test says, once for the matrix: that the outcome is
+    treated as continuous, and a hint when every tested feature takes two values only or, failing
+    that, when every tested value is a non-negative whole number. A feature is
+    judged on its own usable values here too. The note is None when the type was declared. The
+    features that are not tested and the columns that are not compared take no part in it.
     """
-    x1 = np.asarray(matrix, float)[:, list(group1)]
-    x2 = np.asarray(matrix, float)[:, list(group2)]
-    n_feat, n_min = int(x1.shape[0]), min(x1.shape[1], x2.shape[1])
-    p_min = np.full(n_feat, np.nan)
-    evaluable = np.ones(n_feat, dtype=bool)
-    for i in range(n_feat):
-        ps = []
-        for x in (x1[i], x2[i]):
-            x = x[np.isfinite(x)]
-            if _normality_guard(x, policy) is not None:
-                evaluable[i] = False
-                continue
-            w, p = _shapiro(x)
-            if math.isfinite(p):
-                ps.append(p)
-            else:
-                evaluable[i] = False
-        if ps:
-            p_min[i] = min(ps)
-    codes = np.zeros(n_feat, dtype=int)
-    ok = np.isfinite(p_min)
-    codes[ok] = normality_severity_code(p_min[ok], n_min, alpha, policy)
-    critical = codes == 3
-    ids = None if unit_ids is None else (tuple(unit_ids[i] for i in group1), tuple(unit_ids[i] for i in group2))
-    ctx = CheckContext(groups=(x1[0], x2[0]), alpha=alpha, policy=policy, unit_ids=ids,
-                       declared_independent=declared_independent, outcome_type=outcome_type)
+    values = _as_numbers(matrix)
+    if values.ndim != 2:
+        raise GuardianInputError(MATRIX_NOT_A_TABLE)
+    n_features, n_samples = values.shape
+    if n_features == 0 or n_samples == 0:   # a table of numbers, and nothing in it
+        raise GuardianInputError(MATRIX_WITHOUT_FEATURES if n_features == 0 else MATRIX_WITHOUT_SAMPLES)
+    first, second = _columns_of(group1, "group1", n_samples), _columns_of(group2, "group2", n_samples)
+    in_both = sorted(set(first) & set(second))
+    if in_both:
+        raise GuardianInputError(f"column {in_both[0]} is listed in both groups; a sample belongs to one group")
+    ids = None
+    if unit_ids is not None:
+        one_per_column = GuardianInputError("unit_ids must give one identifier per column of the matrix")
+        try:
+            if _not_a_list(unit_ids):
+                raise TypeError
+            per_column = list(unit_ids)
+        except Exception:
+            raise one_per_column from None
+        if len(per_column) != n_samples:
+            raise one_per_column
+        ids = [[per_column[column] for column in first], [per_column[column] for column in second]]
+    # The design is assessed once, through the gate of a single test: alpha, the declarations and
+    # the identifiers of the samples compared. The numbers given to it stand for the samples. No
+    # check of the design reads them, and they are neither whole numbers nor two values only, so
+    # that no hint about counts or a binary outcome can come from them. That hint is taken further
+    # down, from the values that are tested.
+    ctx = make_context([np.arange(len(first)) + 0.5, np.arange(len(second)) + len(first) + 0.5], alpha=alpha,
+                       unit_ids=ids, declared_independent=declared_independent, outcome_type=outcome_type,
+                       policy=policy)
+    x1, x2 = values[:, first], values[:, second]
+    if np.isinf(x1).any() or np.isinf(x2).any():
+        raise GuardianInputError(INFINITE_VALUES)
+    # Feature by feature, what make_context does for a single test: fewer than 2 usable values in a
+    # group, values beyond double precision, or no variation in either group, and the feature is
+    # not tested. Otherwise its normality is graded by the function that grades a single test.
+    labels = ("group 1", "group 2")
+    tally = {"critical": 0, "not_evaluable": 0, "warning": 0, "minor": 0, "none": 0}
+    too_few: List[int] = []
+    beyond: List[int] = []
+    flat: List[int] = []
+    tested: List[int] = []
+    two_valued = outcome_type is None   # for as long as every tested feature takes two values only
+    by_chance = 0.0
+    per_test = min(ctx.alpha / policy.normality_critical_divisor, policy.borderline_p)
+    present1, present2 = ~np.isnan(x1), ~np.isnan(x2)
+    complete = present1.all(axis=1) & present2.all(axis=1)
+    with_missing = int((~complete).sum())
+    for i in range(n_features):
+        usable = (x1[i], x2[i]) if complete[i] else (x1[i][present1[i]], x2[i][present2[i]])
+        if min(usable[0].size, usable[1].size) < 2:
+            too_few.append(i)
+            continue
+        largest = _size_of(*usable)
+        if largest > MAGNITUDE_LIMITS[1] or 0.0 < largest < MAGNITUDE_LIMITS[0]:
+            beyond.append(i)
+            continue
+        if _flat(usable[0]) and _flat(usable[1]):
+            flat.append(i)
+            continue
+        tested.append(i)
+        two_valued = two_valued and _two_values_only(np.concatenate(usable))
+        graded = _normality_outcome("normality", usable, labels, ctx)
+        tally[graded.severity if graded.status is Status.VIOLATED else
+              "not_evaluable" if graded.status is Status.NOT_EVALUABLE else "none"] += 1
+        if graded.details["n_min"] < policy.clt_min_n:
+            assessed = sum(1 for sample in graded.details["per_sample"].values() if sample["status"] == "assessed")
+            by_chance += 1.0 - (1.0 - per_test) ** assessed
+    if not tested:
+        raise GuardianInputError(NO_FEATURE_TO_TEST)
+    # An outcome type nobody declared: the sentence of a single test, said once for the matrix. A
+    # missing value is not a value, and the features that are not tested and the columns that are
+    # not compared take no part.
+    note = None
+    if outcome_type is None:
+        pooled = np.concatenate([x1[tested].ravel(), x2[tested].ravel()])
+        note = _undeclared_outcome_note(two_valued, _looks_like_counts(pooled[~np.isnan(pooled)]),
+                                        "Every tested feature takes")
     spec = REGISTRY["welch_t"]
     by_name = {a.name: a for a in spec.assumptions}
     design, outcome = diag_unit_independence(ctx), diag_outcome_type(ctx)
@@ -1868,16 +2225,14 @@ def summarise_feature_checks(matrix: np.ndarray, group1: Sequence[int], group2: 
         reason = f"{stops[0].message}{said} {stops[0].recommendation}".strip()
     else:
         procedure, reason = "welch_t", "Welch's t-test for every feature. No feature is switched to another test."
-    chance = 0.0 if n_min >= policy.clt_min_n else 1 - (1 - alpha / policy.normality_critical_divisor) ** 2
     return {
-        "n_features": n_feat, "n_group1": int(x1.shape[1]), "n_group2": int(x2.shape[1]),
-        "normality": {"critical": int(critical.sum()), "not_evaluable": int((~critical & ~evaluable).sum()),
-                      "warning": int(((codes == 2) & evaluable).sum()),
-                      "minor": int(((codes == 1) & evaluable).sum()),
-                      "none": int(((codes == 0) & evaluable).sum())},
-        "expected_critical_by_chance": round(chance * int(evaluable.sum()), 1),
+        "n_features": n_features, "n_group1": len(first), "n_group2": len(second),
+        "normality": tally,
+        "expected_critical_by_chance": round(by_chance, 1),
+        "features_with_missing_values": with_missing,
+        "not_tested": {"too_few_values": too_few, "beyond_double_precision": beyond, "no_variation": flat},
         "independence": design.status.value, "independence_basis": design.details.get("basis"),
-        "outcome_type": outcome_type,
+        "outcome_type": outcome_type, "outcome_type_note": note,
         "design": {k: v for k, v in design.details.items() if k not in ("redirect", "basis", "conflict")},
         "procedure_for_all_features": procedure, "request_instead": request_instead,
         "reason": reason,
