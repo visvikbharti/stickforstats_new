@@ -289,13 +289,13 @@ Send the data and the name of the test. The answer says whether the test runs on
 
 | Field | Type | Required | Meaning |
 |-------|------|----------|---------|
-| `data` | list of columns, or object of named columns | yes | One column per group. For a test on a table of counts: `{"observed": [[...], ...]}`, or two columns of category labels. |
+| `data` | list of columns, or object of named columns | yes | One column per group. A column holds numbers, and `null` for a missing value. A text (also a number written as text) or `true` and `false` in the place of a number is refused with status 400. For a test on a table of counts: `{"observed": [[...], ...]}`, or two columns of category labels. |
 | `test_type` | text | no (default `"t_test"`) | The test. A name is one procedure: `"t_test"` is Welch's t-test whatever the number of columns. |
 | `alpha` | number between 0 and 1 | no (default 0.05) | The level of the assumption checks. |
 | `design` | `"one_sample"`, `"paired"`, `"independent"`, `"between"` or `"repeated"` | no | With a t-test or ANOVA name it picks the procedure. `"paired"` and `"repeated"` are also read as the statement that the rows are matched. |
 | `matched` | `true` or `false` | no | Row i is the same unit in every column. |
 | `declared_independent` | `true` or `false` | no | Every row is a different unit. |
-| `unit_ids` | one list of identifiers per column | no | Which unit each observation comes from. |
+| `unit_ids` | one list of identifiers per column | no | Which unit each observation comes from. Texts or numbers, each unit written one way: identifiers are compared as written (`KNOWN_ISSUES.md`). |
 | `outcome_type` | `"continuous"`, `"ordinal"`, `"count"` or `"binary"` | no | The type of the outcome. |
 | `mu0` | number | no (default 0) | The null value of a test on one column. |
 | `observation_order` | `"sequential"` | no | The rows are in time or sequence order. Only linear regression has a check that uses it. |
@@ -647,7 +647,7 @@ A normality check of one column. It is a diagnostic: it names no test to run, ma
 
 | Field | Type | Required | Meaning |
 |-------|------|----------|---------|
-| `data` | list of numbers | yes | One column. Values that are missing (`null`) or not finite are left out and counted in `missing_removed`. |
+| `data` | list of numbers | yes | One column. Values that are missing (`null`) or not finite are left out and counted in `missing_removed`. A text (also a number written as text) or `true` and `false` among them is refused with status 400. |
 | `alpha` | number between 0 and 1 | no (default 0.05) | The level at which normality is rejected. |
 
 | Field of the answer | Meaning |

@@ -393,10 +393,9 @@ class DifferentialExpressionService:
             ValueError: the matrix, the names or the labels cannot be read.
             GuardianInputError: a declaration cannot be read.
         """
-        try:
-            matrix = np.asarray(expression_matrix, dtype=float)
-        except (TypeError, ValueError):
-            raise ValueError("the expression matrix holds values that are not numbers") from None
+        # The gate of the router says what a number is, in its own sentences: a number written as
+        # text, True and False, a date and a complex number are none.
+        matrix = router._as_numbers(expression_matrix)
         if matrix.ndim != 2 or 0 in matrix.shape:
             raise ValueError("the expression matrix must have one row for every gene and one column for every sample")
         n_genes, n_samples = matrix.shape

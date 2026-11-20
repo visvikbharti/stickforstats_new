@@ -490,30 +490,34 @@ class ContextualSeverityAdjuster:
 
 
 def read_groups(data: Any) -> List[np.ndarray]:
-    """One array per group. Data that are not numbers are refused, not passed on as an error of the
-    conversion; router.make_context checks that each group is one column."""
-    try:
-        if isinstance(data, dict):
-            return [np.array(v, dtype=float) for v in data.values()]
-        if isinstance(data, (list, tuple)):
-            if all(isinstance(x, (list, tuple, np.ndarray, pd.Series)) for x in data):
-                return [np.array(x, dtype=float) for x in data]
-            return [np.array(data, dtype=float)]
-        if isinstance(data, pd.DataFrame):
-            # Missing values are removed by the router, which removes the whole row where columns
-            # share rows. Dropping them here, column by column, would misalign the rows.
-            return [col.to_numpy(dtype=float) for _, col in data.items()]
-        return [np.asarray(data, dtype=float)]
-    except (TypeError, ValueError):
-        raise GuardianInputError("the data must be columns of numbers") from None
+    """One array per group. What a number is, is said in one place, the gate of the router
+    (router._as_numbers): a number written as text, a word, True and False, a date and a complex
+    number are refused, each with the gate's sentence, and None is a missing value. Nothing is
+    turned into a number here before the gate has seen it. router.make_context checks that each
+    group is one column."""
+    from . import router      # the router binds this module's validators
+
+    if isinstance(data, dict):
+        groups = list(data.values())
+    elif isinstance(data, pd.DataFrame):
+        # Missing values are removed by the router, which removes the whole row where columns
+        # share rows. Dropping them here, column by column, would misalign the rows.
+        groups = [column for _, column in data.items()]
+    elif isinstance(data, (list, tuple)) and all(isinstance(x, (list, tuple, np.ndarray, pd.Series)) for x in data):
+        groups = list(data)
+    else:
+        groups = [data]
+    return [router._as_numbers(group) for group in groups]
 
 
 def read_table(data: Any) -> Tuple[np.ndarray, Optional[int]]:
     """The table of counts of a contingency test, and how it was obtained.
 
     Returns (table, None) for a table that was sent as one: {"observed": [[...], ...]}, a
-    two-dimensional array, or a list that holds one table. Returns (table, n) for a table built
-    from two columns of n category labels. Anything else is refused.
+    two-dimensional array, or a list that holds one table. Such a table is returned as it was
+    sent: router.make_context reads it, by the rules of its gate, and says what is wrong with it.
+    Returns (table, n) for a table built from two columns of n category labels. Anything else is
+    refused.
     """
     sent = data
     if isinstance(data, (list, tuple)) and len(data) == 1 and np.ndim(data[0]) == 2:
@@ -522,7 +526,7 @@ def read_table(data: Any) -> Tuple[np.ndarray, Optional[int]]:
         sent = {"observed": data}
     declared = GuardianCore._extract_contingency(sent)
     if declared is not None:
-        return np.asarray(declared, dtype=float), None
+        return declared, None
     columns = list(data.values()) if isinstance(data, dict) else list(data) if isinstance(data, (list, tuple)) else []
     if len(columns) == 2 and all(np.ndim(c) == 1 for c in columns) and len(columns[0]) == len(columns[1]):
         table = pd.crosstab(pd.Series(list(columns[0])), pd.Series(list(columns[1]))).values.astype(float)
@@ -1123,9 +1127,9 @@ class GuardianCore:
     )
 
     @staticmethod
-    def _extract_contingency(data) -> Optional[np.ndarray]:
+    def _extract_contingency(data) -> Optional[Any]:
         """
-        Pull a 2-D numeric contingency table out of a categorical payload.
+        Pull a two-dimensional contingency table out of a categorical payload, as it was sent.
 
         The frontend sends {observed: [[a, b], [c, d]], categories1: [...],
         categories2: [...]} where the category arrays are strings.
@@ -1137,6 +1141,10 @@ class GuardianCore:
         2-D array -- so sniffing shape alone would silently misread 2x100 raw
         observations as a 2x100 contingency table. Returns None when there is no
         declared table, so the caller falls back to the numeric path.
+
+        Only the shape is looked at here. Whether the cells are counts (numbers, finite, not
+        negative, whole) is the router's to say, with its sentences: a table of texts or of True
+        and False would be read as numbers by numpy.
         """
         table = None
         if isinstance(data, dict):
@@ -1148,14 +1156,10 @@ class GuardianCore:
         if table is None:
             return None
         try:
-            arr = np.asarray(table, dtype=float)
-        except (TypeError, ValueError):
+            rectangle = np.ndim(table) == 2 and np.size(table) > 0
+        except (TypeError, ValueError):     # rows of unequal length
             return None
-        if arr.ndim != 2 or arr.size == 0:
-            return None
-        if not np.all(np.isfinite(arr)) or np.any(arr < 0):
-            return None
-        return arr
+        return table if rectangle else None
 
     @staticmethod
     def _summarize_table(observed: np.ndarray) -> Dict[str, Any]:

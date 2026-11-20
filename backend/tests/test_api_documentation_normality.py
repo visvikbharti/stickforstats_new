@@ -110,7 +110,9 @@ class TheNormalityEndpointIsDocumentedAsItAnswersTest(SimpleTestCase):
 
     def test_what_the_text_says_is_refused_is_refused(self):
         self.assertIn("no data, more than one column, values that are not numbers, an `alpha` outside 0 to 1", self.section)
+        self.assertIn("A text (also a number written as text) or `true` and `false` among them is refused with status 400. |", self.section)
         for body in ({}, {"data": []}, {"data": [[1.0, 2.0, 3.0], [2.0, 3.0, 4.0]]}, {"data": ["a", "b", "c"]},
+                     {"data": ["1.5", "2.5", "3.5"]}, {"data": [True, False, True]}, {"data": [1.5, True, 3.5]},
                      {"data": [1.0, 2.0, 3.5], "alpha": 0}, {"data": [1.0, 2.0, 3.5], "alpha": 1.5}):
             with self.subTest(body=body):
                 self.assertEqual(self._post(body).status_code, 400)

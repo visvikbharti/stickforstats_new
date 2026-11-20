@@ -14,12 +14,12 @@ Both read the same request (see `differential_expression`).
 
 import logging
 
-import numpy as np
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
+from core.guardian import router
 from core.guardian.guardian_core import GuardianInputError
 from core.services.genomics.differential_expression import (
     DifferentialExpressionService,
@@ -36,7 +36,7 @@ def _number(data, name, default):
         raise ValueError(f'"{name}" must be a number')
     try:
         return float(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):   # OverflowError: a whole number beyond 1.8e308
         raise ValueError(f'"{name}" must be a number') from None
 
 
@@ -77,9 +77,14 @@ def _analysis_for_request(data, default_log2fc_threshold=None):
             raise ValueError("csv_data must be the text of a CSV file")
         matrix, gene_names, _sample_names = service.parse_expression_matrix(data["csv_data"])
     elif "expression_matrix" in data:
+        # The gate of the router says what a number is: a number written as text, a word and
+        # true or false are refused with its sentences. What it cannot lay out as a table (rows
+        # of unequal length, for one) gets the sentence of this route.
         try:
-            matrix = np.array(data["expression_matrix"], dtype=float)
-        except (TypeError, ValueError):
+            matrix = router._as_numbers(data["expression_matrix"])
+        except GuardianInputError as refusal:
+            if str(refusal) != router.NOT_NUMBERS:
+                raise
             raise ValueError("expression_matrix must be rows of numbers of equal length") from None
         gene_names = data.get("gene_names") or [f"Gene_{i + 1}" for i in range(len(matrix))]
     else:

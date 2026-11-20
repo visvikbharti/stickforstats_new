@@ -10,10 +10,11 @@ import re
 from pathlib import Path
 
 from django.conf import settings
-from django.test import Client, SimpleTestCase, override_settings
+from django.test import Client, SimpleTestCase, TestCase, override_settings
 from scipy import stats
 
 from core.guardian import router
+from tests import test_a_request_is_read_by_the_gate as gate
 
 ROOT = Path(settings.BASE_DIR).parent
 NOTES = ROOT / "docs" / "RELEASE_NOTES_v1.3.0.md"
@@ -28,7 +29,9 @@ class TheRankTestsSectionTest(SimpleTestCase):
     def setUp(self):
         self.text = NOTES.read_text(encoding="utf-8")
         self.flat = " ".join(self.text.split())
-        self.rows = {line.split("|")[1].strip(): line.split("|")[3].strip() for line in self.text.splitlines()
+        start = self.text.index("## The Wilcoxon signed-rank test and the Mann-Whitney test")
+        section = self.text[start:self.text.index("\n## ", start + 1)]        # the examples of this section, and of no other
+        self.rows = {line.split("|")[1].strip(): line.split("|")[3].strip() for line in section.splitlines()
                      if line.startswith("| ") and not line.startswith("| Sample") and not line.startswith("|---")}
 
     def _route(self, url, **body):
@@ -111,6 +114,98 @@ class TheRankTestsSectionTest(SimpleTestCase):
         self.assertIn("where the exact p-value is 0.30.", self.flat)
         self.assertIn("where the exact value is 0.30.", known)
 
+
+
+@override_settings(SECURE_SSL_REDIRECT=False, RATE_LIMIT_ENABLED=False,
+                   CACHES={"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache", "LOCATION": "release-notes-gate"}})
+class WhatARequestMayHoldTest(TestCase):
+    """The section on what a request may hold in the place of a number. Every sentence of the column
+    "Version 1.3.0" is what the server answers. The column "Version 1.2.0" was computed with the
+    code of that version, which cannot be run from this branch."""
+
+    client_class = gate.AnErrorIsAnAnswer
+
+    def setUp(self):
+        text = NOTES.read_text(encoding="utf-8")
+        start = text.index("## What a request may hold in the place of a number")
+        self.section = text[start:text.index("\n## ", start + 1)]
+        self.flat = " ".join(self.section.split())
+        self.rows = {line.split("|")[1].strip(): line.split("|")[3].strip() for line in self.section.splitlines()
+                     if line.startswith("| ") and not line.startswith("| In the place")}
+        self.text, self.true_or_false = (re.findall(r'"([^"]+)"', self.rows[row])[0] for row in ("Numbers written as text", "`true` and `false`"))
+
+    def _post(self, url, body):
+        return self.client.post(url, data=body if isinstance(body, str) else json.dumps(body), content_type="application/json")
+
+    def _says(self, answer, sentence, about):
+        # the status first: an answer that is no refusal holds no sentence to compare
+        self.assertEqual(answer.status_code, 400, (about, answer.content[:200]))
+        self.assertEqual(answer.json()["error"], sentence, about)
+
+    def _every_route_refuses(self, column, sentence):
+        for way, (url, body) in gate.requests_with(column).items():
+            self._says(self._post(url, body), sentence, way)
+
+    def test_the_table_has_eight_lines_and_the_section_names_the_routes(self):
+        self.assertEqual(len(self.rows), 8)
+        named = set(re.findall(r"`POST /(api/[^`]+)`", self.flat))
+        self.assertIn("and the two exports of its report", self.flat)
+        self.assertIn("the two routes under `/api/v1/genomics/` for a matrix sent as `expression_matrix`", self.flat)
+        sent = {url.strip("/") for url, _body in gate.requests_with(gate.A).values()}
+        self.assertEqual(named | {"api/guardian/export/json/", "api/guardian/export/pdf/", "api/v1/genomics/differential-expression/",
+                                  "api/v1/genomics/volcano-plot/"}, {address + "/" for address in sent})
+
+    def test_text_and_true_or_false(self):
+        self.assertEqual(self.rows["One `true` among numbers"].split("|")[0].strip(), "400, the sentence about True and False")
+        self.assertEqual(self.rows["A word among numbers"], "400, the sentence about text")
+        self.assertTrue(self.rows["Numbers written as text"].startswith("400: ") and self.rows["`true` and `false`"].startswith("400: "))
+        self._every_route_refuses([str(value) for value in gate.A], self.text)
+        self._every_route_refuses([9.1, "high"] + gate.A[2:], self.text)
+        self._every_route_refuses([True, False, True, True, False, True], self.true_or_false)
+        self._every_route_refuses([9.1, True] + gate.A[2:], self.true_or_false)
+
+    def test_a_missing_value(self):
+        row = self.rows["`null` among numbers"]
+        self.assertTrue(row.startswith("a missing value: it is left out, and the answer says so."), row)
+        sent = gate.requests_with([9.1, None] + gate.A[2:])
+        note = ["1 missing value(s) were removed from group 1"]
+        self.assertEqual(self._post(*sent["the check, groups in a list"]).json()["notes"], note)
+        self.assertEqual(self._post(*sent["the export as JSON"]).status_code, 200)
+        self.assertEqual(self._post(*sent["the engine"]).json()["guardian_report"]["notes"], note)
+        self.assertEqual(self._post(*sent["the normality check"]).json()["missing_removed"], 1)
+        for way in ("differential expression", "the volcano plot"):
+            self.assertEqual(self._post(*sent[way]).json()["guardian_summary"]["features_with_missing_values"], 1, way)
+        self._says(self._post(*sent["the far values of a column"]), re.findall(r'"([^"]+)"', row)[0], "the outlier route")
+
+    def test_a_table_that_holds_no_numbers(self):
+        sentence = re.findall(r'"([^"]+)"', self.rows["A table of counts written as text"])[0]
+        self.assertEqual(self.rows["A table of `true` and `false`"], "400, the sentence about the table")
+        for table in ([["12", "5"], ["3", "9"]], [[True, False], [True, True]]):
+            for url, body in (("/api/guardian/check/", {"test_type": "chi_square_independence", "data": {"observed": table}}),
+                              ("/api/v1/autonomous/cascade/", {"test": "chi_square_independence", "data": {"observed": table}})):
+                self._says(self._post(url, body), sentence, url)
+
+    def test_a_number_of_more_than_308_digits_as_alpha(self):
+        self.assertEqual(self.rows["A whole number of more than 308 digits as `alpha`"], "400")
+        # 308 digits are still a double; a whole number of 310 digits is beyond the largest one
+        self.assertEqual(float("1" + "0" * 308), 1e308)
+        with self.assertRaises(OverflowError):
+            float(int("1" + "0" * 309))
+        sent = gate.requests_with(gate.A)
+        for way in ("the check, groups in a list", "the export as JSON", "the export as PDF", "the engine", "differential expression", "the volcano plot"):
+            url, body = sent[way]
+            text = json.dumps(dict(body, alpha=0.5)).replace('"alpha": 0.5', '"alpha": 1' + "0" * 309)
+            self.assertEqual(self._post(url, text).status_code, 400, way)
+
+    def test_labels_are_no_values(self):
+        self.assertIn("Two columns of category labels for a chi-square or Fisher's exact test are labels and no values: texts, codes and "
+                      "`true` or `false` name categories there.", self.flat)
+        answers = [True, False, True, True, False, False, True, False, True, True, False, True]
+        arms = ["t", "c", "t", "t", "c", "c", "c", "c", "t", "t", "c", "t"]
+        for first in (answers, ["y" if answer else "n" for answer in answers], [int(answer) for answer in answers]):
+            answer = self._post("/api/v1/autonomous/cascade/", {"test": "fisher_exact", "data": {"answer": first, "arm": arms}})
+            self.assertEqual((answer.status_code, answer.json()["final_test"]), (200, "fisher_exact"))
+            self.assertAlmostEqual(answer.json()["result"]["p_value"], stats.fisher_exact([[5, 0], [1, 6]])[1], places=12)
 
 
 class TheRoutesThatAreGoneTest(SimpleTestCase):

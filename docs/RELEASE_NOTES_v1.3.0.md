@@ -67,6 +67,41 @@ both sides of every size named above, with and without ties, and with every arra
 for small samples. Another order of the rows, or of the two groups, changes no bit of a result.
 
 
+## What a request may hold in the place of a number
+
+The routes that ask Guardian read the values of a request in one place, and they read numbers:
+`POST /api/guardian/check/` and the two exports of its report, `POST
+/api/guardian/validate/normality/`, `POST /api/guardian/detect/outliers/`, `POST
+/api/v1/autonomous/cascade/`, and the two routes under `/api/v1/genomics/` for a matrix sent as
+`expression_matrix`. A `null` is a missing value. Anything else in the place of a number is
+refused with status 400 and a sentence that says what to send. Version 1.2.0 handed the values to
+numpy as they came: some were tested as numbers that nobody had sent, and others ended in a
+server error. A result of version 1.2.0 that came from a request with text, or with `true` and
+`false`, in the place of numbers should be computed again from numbers.
+
+Each line was sent to the code of version 1.2.0 and to this branch.
+
+| In the place of the values | Version 1.2.0 | Version 1.3.0 |
+|---|---|---|
+| Numbers written as text | tested as numbers by the engine, the normality check and the route of differential expression; status 500 from the check and the outlier route | 400: "the data hold text, not numbers; send every value as a number" |
+| `true` and `false` | tested as 1 and 0 by the engine, the normality check and the route of differential expression; status 500 from the check and the outlier route | 400: "the data hold True and False, not numbers; for a binary outcome send the table of counts" |
+| One `true` among numbers | tested as the number 1 by the engine, the normality check, the outlier route and the route of differential expression | 400, the sentence about True and False |
+| A word among numbers | status 500; status 400 from the route of differential expression | 400, the sentence about text |
+| `null` among numbers | status 500 from the check, the engine, the normality check, the outlier route and the route of differential expression | a missing value: it is left out, and the answer says so. The outlier route refuses the column: "the data hold a missing or an infinite value; remove it first" |
+| A table of counts written as text | read as counts | 400: "the table cannot be read as a rectangle of numbers" |
+| A table of `true` and `false` | read as counts of 1 and 0 by the check; status 500 from the engine | 400, the sentence about the table |
+| A whole number of more than 308 digits as `alpha` | status 500 | 400 |
+
+Why text and `true` or `false` are refused and not converted: the server cannot know what the
+sender meant. "1,5" is one and a half in half of Europe and no number to Python, "1_000" is a
+thousand to Python and to nobody else, and `true` among measurements is more likely a mask in the
+wrong field than the number 1. The sender knows its own format and converts before sending.
+
+Two columns of category labels for a chi-square or Fisher's exact test are labels and no values:
+texts, codes and `true` or `false` name categories there. This section is about values in the
+body of a request; an uploaded file is read by the reader of its route.
+
+
 ## Routes that are gone
 
 - **Six sets of routes of quality control.** `/api/v1/sqc-analysis/control-charts/`,

@@ -282,7 +282,7 @@ class CascadeExecuteView(APIView):
         data = request.data.get("data")
         try:
             alpha = float(request.data.get("alpha", 0.05))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):   # OverflowError: a whole number beyond 1.8e308
             return Response(
                 {"error": '"alpha" must be a number between 0 and 1', "error_type": "GuardianInputError"},
                 status=status.HTTP_400_BAD_REQUEST,

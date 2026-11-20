@@ -96,11 +96,22 @@ class OneReaderTest(SimpleTestCase):
     def test_the_readers_of_the_data(self):
         self.assertEqual([g.tolist() for g in read_groups({"a": [1, 2], "b": [3.5, 4]})], [[1.0, 2.0], [3.5, 4.0]])
         self.assertEqual([g.tolist() for g in read_groups([1, 2, 3])], [[1.0, 2.0, 3.0]])
-        for unreadable in ({"a": ["x", "y"]}, [["1", "two"], [3, 4]]):
-            with self.assertRaisesRegex(GuardianInputError, "columns of numbers"):
+        # What a number is, is said by the gate of the router, in its sentences. Nothing is parsed before it.
+        text, true_or_false = "the data hold text, not numbers", "the data hold True and False, not numbers"
+        for unreadable, sentence in (({"a": ["x", "y"]}, text), ([["1", "two"], [3, 4]], text), ({"a": ["1.5", "2.5"]}, text),
+                                     (["1.5", "2.5"], text), ([[True, False], [3, 4]], true_or_false), ([1.5, True], true_or_false)):
+            with self.assertRaisesRegex(GuardianInputError, sentence):
                 read_groups(unreadable)
+        self.assertEqual(np.isnan(read_groups([[1.5, None], [2.5, 3.5]])[0]).tolist(), [False, True])
+        # A table that was sent as one comes back as it was sent, and the router reads it.
         table, built_from = read_table({"observed": [[1, 2], [3, 4]]})
-        self.assertEqual((table.tolist(), built_from), ([[1.0, 2.0], [3.0, 4.0]], None))
+        self.assertEqual((table, built_from), ([[1, 2], [3, 4]], None))
+        self.assertEqual(R.make_context(table=table).table.tolist(), [[1.0, 2.0], [3.0, 4.0]])
+        for unreadable in ([["1", "2"], ["3", "4"]], [[True, False], [True, True]]):
+            table, built_from = read_table({"observed": unreadable})
+            self.assertEqual((table, built_from), (unreadable, None))
+            with self.assertRaisesRegex(GuardianInputError, "the table cannot be read as a rectangle of numbers"):
+                R.make_context(table=table)
         table, built_from = read_table([["a", "a", "b", "b"], ["x", "y", "x", "x"]])
         self.assertEqual((table.tolist(), built_from), ([[1.0, 1.0], [2.0, 0.0]], 4))
 

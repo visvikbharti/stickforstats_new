@@ -272,14 +272,28 @@ class GuardianDetectOutliersView(APIView):
 
         POST /api/guardian/detect/outliers/
         """
+        from . import router
+
         try:
             data = request.data.get("data", [])
 
             if not data:
                 return Response({"error": "Data is required"}, status=status.HTTP_400_BAD_REQUEST)
 
-            # Convert to numpy array
-            arr = np.array(data)
+            # The gate of the router says what a number is. A number written as text, a word and
+            # true or false are refused with its sentences; they are the caller's to correct.
+            try:
+                arr = router._as_numbers(data)
+            except GuardianInputError as e:
+                return Response({"error": str(e), "error_type": type(e).__name__}, status=status.HTTP_400_BAD_REQUEST)
+            # The detector compares every value with quartiles and with a z-score. With a missing
+            # value in the column both are undefined, and it would report that nothing is far.
+            if not np.all(np.isfinite(arr)):
+                return Response(
+                    {"error": "the data hold a missing or an infinite value; remove it first",
+                     "error_type": "GuardianInputError"},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
 
             # Detect outliers
             from .guardian_core import OutlierDetector

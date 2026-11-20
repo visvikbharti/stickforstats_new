@@ -127,6 +127,29 @@ class TheCheckIsDocumentedAsItAnswersTest(SimpleTestCase):
         without_a_name = self._post({"data": self.examples[0][0]["data"]}).json()
         self.assertEqual((without_a_name["test_type"], without_a_name["procedure"]), ("t_test", "welch_t"))
 
+    def test_what_the_table_says_a_column_and_an_identifier_may_be(self):
+        table = self.section[self.section.index("| Field | Type |"):self.section.index("| Field of the answer |")]
+        self.assertIn("A column holds numbers, and `null` for a missing value. A text (also a number written as text) or `true` and "
+                      "`false` in the place of a number is refused with status 400.", table)
+        first, second = [1.5, 2.5, 3.5, 2.0], [2.0, 3.0, 4.5, 3.5]
+        for column in (["1.5", "2.5", "3.5", "2.0"], [True, False, True, True], [1.5, "high", 3.5, 2.0], [1.5, True, 3.5, 2.0]):
+            response = self._post({"test_type": "welch_t", "data": [column, second], "declared_independent": True})
+            self.assertEqual(response.status_code, 400, column)
+        with_null = self._post({"test_type": "welch_t", "data": [[1.5, None, 3.5, 2.0], second], "declared_independent": True,
+                                "outcome_type": "continuous"})
+        self.assertEqual((with_null.status_code, with_null.json()["notes"]), (200, ["1 missing value(s) were removed from group 1"]))
+        self.assertIn("Texts or numbers, each unit written one way: identifiers are compared as written (`KNOWN_ISSUES.md`). |", table)
+        subjects = ["s1", "s2", "s3", "s4"]
+
+        def answered(others):
+            response = self._post({"test_type": "welch_t", "data": [first, second], "unit_ids": [subjects, others]})
+            return response.status_code, response.json().get("can_proceed")
+
+        self.assertEqual(answered(subjects), (200, False))                                  # one subject in both groups
+        self.assertEqual(answered([subject.upper() for subject in subjects]), (200, True))  # compared as written
+        self.assertEqual(answered(["s1 ", "t2", "t3", "t4"]), (400, None))                  # one subject written in two ways
+        self.assertEqual(answered([1, 2, 3, 4]), (400, None))                               # texts in one group, numbers in the other
+
     def test_the_routes_it_lists_are_the_routes_of_the_guardian_app(self):
         table = self.section[self.section.index("| Method | Endpoint |"):self.section.index("**The checks.**")]
         listed = re.findall(r"^\| (GET|POST) \| `/api/guardian/([^`]*)` \|", table, re.M)
