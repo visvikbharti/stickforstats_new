@@ -928,3 +928,16 @@ the key before; nothing changes for them.
 One page shows the statement where it did not: under its table of normality tests, the Normality
 tab of the analysis hub says "The tests in this table are not assessed by Guardian." The panel
 above the table is Guardian's own check of the column and is unchanged.
+
+### One name of the check changed its meaning
+
+`POST /api/guardian/check/` knows 23 names of analyses outside its registry and answers each with
+the statement and nothing else; the API documentation lists them. One of them is
+`chi_square_goodness_of_fit`, the name under which `POST /api/v1/categorical/chi-square/goodness/`
+reports its method. Version 1.2.0 read that name as the chi-square test of a table and answered
+"can proceed", also for one row of observed counts, which is what a goodness-of-fit test has. It
+is another test than the test of independence, and Guardian has no rules for it. Now the check
+answers the name "not assessed by Guardian", whatever the request holds, and the engine's route
+(`POST /api/v1/autonomous/cascade/`) refuses it with status 400, as it refuses every test it
+cannot run; version 1.2.0 answered that request with status 200 and no result. `chi_square` is
+the test of independence, as before. This changes nothing in the route that computes the test.

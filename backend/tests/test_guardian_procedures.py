@@ -493,8 +493,8 @@ class EachTestOwnsItsAssumptionsTest(SimpleTestCase):
         self.assertEqual(P.alternative("repeated_measures_anova", "normality"), "friedman")
 
     def test_names_outside_the_registry_have_no_list_and_name_no_other_test(self):
-        self.assertEqual(len(P.UNREGISTERED), 19)
-        self.assertEqual(len(set(P.UNREGISTERED)), 19)
+        self.assertEqual(len(P.UNREGISTERED), 20)
+        self.assertEqual(len(set(P.UNREGISTERED)), 20)
         for key in P.UNREGISTERED:
             self.assertNotIn(key, P.REGISTRY)
             self.assertEqual((P.informational(key), P.without_diagnostic(key)), ([], []))

@@ -1100,11 +1100,61 @@ class TheAnswersThatGainedTheStatementTest(SimpleTestCase):
             self.assertIn(words, self.section)
 
     def test_the_two_views_of_both_kinds_and_the_line_of_the_normality_tab(self):
-        named = set(re.findall(r"`POST /(api/[^`]+)`", self.section[self.section.index("Two views compute both kinds"):]))
+        named = set(re.findall(r"`POST /(api/[^`]+)`", self.section[self.section.index("Two views compute both kinds"):
+                                                                    self.section.index("### One name of the check changed its meaning")]))
         self.assertEqual(named - {"api/v1/multivariate/manova/"}, {"api/v1/stats/anova/", "api/v1/regression/", "api/v1/stats/regression/"})
         self.assertLessEqual(named - {"api/v1/multivariate/manova/"}, self.not_yet)
         self.assertEqual(self.marked["api/v1/multivariate/manova/"], "manova")
         tab = (Path(settings.BASE_DIR).parent / "frontend/src/components/Guardian/NotAssessedByGuardian.jsx").read_text(encoding="utf-8")
         self.assertIn("The tests in this table are {NOT_ASSESSED_BY_GUARDIAN}.", tab)
         self.assertIn('says "The tests in this table are not assessed by Guardian."', self.section)
+
+    @override_settings(SECURE_SSL_REDIRECT=False, RATE_LIMIT_ENABLED=False)
+    def test_the_name_of_the_goodness_of_fit_test(self):
+        from core.guardian import scope
+        from core.guardian.guardian_core import GuardianCore
+
+        flat = " ".join(self.section[self.section.index("### One name of the check changed its meaning"):].split())
+        name, route, counts = "chi_square_goodness_of_fit", "/api/v1/categorical/chi-square/goodness/", {"observed": [[18, 22], [20, 40]]}
+
+        def post(url, body):
+            return Client().post(url, json.dumps(body), content_type="application/json")
+
+        names = GuardianCore().names_not_assessed()
+        self.assertIn(f"`POST /api/guardian/check/` knows {len(names)} names of analyses outside its registry and answers each with the "
+                      "statement and nothing else; the API documentation lists them.", flat)
+        self.assertIn(name, names)
+        self.assertIn("The names: " + ", ".join(f"`{known}`" for known in names) + ".",
+                      (ROOT / "docs" / "API_DOCUMENTATION.md").read_text(encoding="utf-8"))
+        for known in names:
+            answer = post("/api/guardian/check/", {"test_type": known, "data": counts})
+            self.assertEqual((answer.status_code, set(answer.json())), (200, {"test_type", "guardian"}), known)
+        # the route of the test reports its method by that name
+        self.assertIn(f"One of them is `{name}`, the name under which `POST {route}` reports its method.", flat)
+        computed = post(route, {"observed": [18, 22, 20, 40], "expected": [25, 25, 25, 25]})
+        self.assertEqual((computed.status_code, computed.json().get("method")), (200, name))
+        # the check: the statement, whatever the request holds
+        self.assertIn('Now the check answers the name "not assessed by Guardian", whatever the request holds,', flat)
+        for body in ({"data": counts}, {"data": [[18, 22, 20, 40]]}, {"data": {"observed": [18, 22, 20, 40], "expected": [25, 25, 25, 25]}}, {}):
+            answer = post("/api/guardian/check/", {"test_type": name, **body})
+            self.assertEqual((answer.status_code, answer.json()), (200, {"test_type": name, **scope.not_assessed(name)}))
+        # the engine: refused, as every test that it cannot run
+        self.assertIn("and the engine's route (`POST /api/v1/autonomous/cascade/`) refuses it with status 400, as it refuses every test it "
+                      "cannot run;", flat)
+        for test in (name, "bayesian_t_test", "manova"):
+            answer = post(ENGINE, {"test": test, "data": counts, "declared_independent": True})
+            self.assertEqual((answer.status_code, answer.json().get("error_type")), (400, "UnknownTestTypeError"), test)
+            self.assertNotIn("result", answer.json())
+        # "chi_square" is the test of independence
+        self.assertIn("`chi_square` is the test of independence, as before.", flat)
+        answer = post("/api/guardian/check/", {"test_type": "chi_square", "data": counts, "declared_independent": True}).json()
+        self.assertEqual((answer.get("requested"), answer.get("selected")), ("chi_square_independence", "chi_square_independence"))
+        # what version 1.2.0 did was recorded with its code, which cannot be run from this branch
+        for sentence in ('Version 1.2.0 read that name as the chi-square test of a table and answered "can proceed", also for one row of '
+                         "observed counts, which is what a goodness-of-fit test has.",
+                         "It is another test than the test of independence, and Guardian has no rules for it.",
+                         "version 1.2.0 answered that request with status 200 and no result.",
+                         "This changes nothing in the route that computes the test."):
+            self.assertIn(sentence, flat)
+        self.assertNotIn(name, procedures_of_the_registry.REGISTRY)
 

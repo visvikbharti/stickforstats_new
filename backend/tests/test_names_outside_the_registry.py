@@ -37,6 +37,11 @@ KEYS_OF_V120 = (
 )
 # The two-way ANOVA under its four names. v1.2.0 answered them with the list of the one-way ANOVA.
 TWO_WAY = ("factorial_anova", "two_way", "two_way_anova", "twoway_anova")
+# The chi-square goodness-of-fit test, of one row of observed counts. v1.2.0 answered its name with the list of the
+# chi-square test, and the name was an alias of the test of independence after that.
+GOODNESS_OF_FIT = ("chi_square_goodness_of_fit",)
+COUNTS = {"observed": [[18, 22], [20, 40]]}              # a table of counts, as the check asks for one
+ONE_ROW = [18, 22, 20, 40]                               # what a goodness-of-fit test has
 
 A = [4.1, 5.0, 5.6, 6.2, 6.9, 7.4, 5.2, 6.6, 4.8, 7.1, 5.9, 6.3]
 B = [5.9, 6.4, 7.1, 7.7, 8.2, 9.0, 6.1, 8.4, 7.0, 8.8, 7.5, 6.8]
@@ -57,8 +62,8 @@ class EveryNameOutsideTheRegistryTest(SimpleTestCase):
 
     def test_the_names(self):
         found = names()
-        self.assertEqual(found, sorted(KEYS_OF_V120 + TWO_WAY))
-        self.assertEqual((len(KEYS_OF_V120), len(TWO_WAY), len(found)), (18, 4, 22))
+        self.assertEqual(found, sorted(KEYS_OF_V120 + TWO_WAY + GOODNESS_OF_FIT))
+        self.assertEqual((len(KEYS_OF_V120), len(TWO_WAY), len(GOODNESS_OF_FIT), len(found)), (18, 4, 1, 23))
         guardian = GuardianCore()
         self.assertEqual({guardian._canonical_test_type(name) for name in found}, set(procedures.UNREGISTERED))
         self.assertEqual({guardian._canonical_test_type(name) for name in TWO_WAY}, {"two_way_anova"})
@@ -186,7 +191,7 @@ class EveryNameOutsideTheRegistryTest(SimpleTestCase):
     def test_the_engine_that_runs_the_tests_refuses_such_a_name(self):
         # It runs the procedures of the registry. It has never run one of these analyses, and its answer says so
         # without a result and without a Guardian field.
-        for name in ("lmm", "manova", "two_way_anova", "bayesian_t_test"):
+        for name in ("lmm", "manova", "two_way_anova", "bayesian_t_test", "chi_square_goodness_of_fit"):
             with self.subTest(name=name):
                 response = self._post(ENGINE, {"test": name, "data": {"a": A, "b": B}})
                 self.assertEqual(response.status_code, 400, response.content[:300])
@@ -195,6 +200,109 @@ class EveryNameOutsideTheRegistryTest(SimpleTestCase):
                 self.assertNotIn("result", body)
                 for field in scope.GUARDIAN_FIELDS:
                     self.assertNotIn(field, body)
+
+
+@override_settings(SECURE_SSL_REDIRECT=False, RATE_LIMIT_ENABLED=False)
+class TheGoodnessOfFitTestIsNotTheTestOfIndependenceTest(SimpleTestCase):
+    """The chi-square goodness-of-fit test compares one row of observed counts with expected counts. The registry has
+    the test of independence, of a table of two or more rows, and no goodness-of-fit procedure. The name of the one was
+    an alias of the other: the check answered it with the checks of the test of independence, and the engine ran that
+    test under its name. The route that computes the goodness-of-fit test names its method by that name."""
+
+    NAME = "chi_square_goodness_of_fit"
+    ROUTE = "/api/v1/categorical/chi-square/goodness/"
+
+    def _post(self, url, body):
+        return Client().post(url, json.dumps(body), content_type="application/json")
+
+    def test_the_name_is_no_alias_of_a_procedure(self):
+        guardian = GuardianCore()
+        self.assertNotIn(self.NAME, guardian._TEST_TYPE_ALIASES)
+        for spelled in (self.NAME, "Chi-Square Goodness of Fit", " chi_square_goodness_of_fit "):
+            try:
+                read_as = guardian._canonical_test_type(spelled)
+            except UnknownTestTypeError:
+                self.fail(f"the check does not know the name {spelled!r}")
+            self.assertEqual(read_as, self.NAME, spelled)
+        self.assertIn(self.NAME, procedures.UNREGISTERED)
+        self.assertFalse(scope.is_procedure(self.NAME))
+        self.assertIn(self.NAME, guardian.names_not_assessed())
+        self.assertNotIn(self.NAME, guardian.known_test_types())
+        # the names that the table of aliases leads to the test of independence are spellings of "chi-square"
+        self.assertEqual({alias for alias, target in guardian._TEST_TYPE_ALIASES.items() if target == "chi_square_independence"},
+                         {"chi_squared", "chisquare", "chi2", "chi2_contingency"})
+        # and "chi_square" is that test, as before
+        self.assertEqual(procedures.REGISTRY["chi_square_independence"].aliases, ("chi_square",))
+        self.assertEqual(guardian._canonical_test_type("chi_square"), "chi_square_independence")
+
+    def test_the_check_answers_with_the_statement_whatever_the_request_holds(self):
+        expected = {"test_type": self.NAME, **scope.not_assessed(self.NAME)}
+        for label, extra in (("a table of counts of two rows", {"data": COUNTS}),
+                             ("two lists of two numbers", {"data": COUNTS["observed"]}),
+                             ("one row of observed counts", {"data": [ONE_ROW]}),
+                             ("observed and expected counts", {"data": {"observed": ONE_ROW, "expected": [25, 25, 25, 25]}}),
+                             ("no data", {})):
+            with self.subTest(request=label):
+                response = self._post(CHECK, {"test_type": self.NAME, **extra})
+                self.assertEqual(response.status_code, 200, response.content[:300])
+                self.assertEqual(response.json(), expected)
+        # the same table under a name of the test of independence is assessed as that test
+        for name in ("chi_square_independence", "chi_square", "chisquare"):
+            with self.subTest(name=name):
+                answer = self._post(CHECK, {"test_type": name, "data": COUNTS, "declared_independent": True}).json()
+                self.assertEqual((answer.get("requested"), answer.get("selected")),
+                                 ("chi_square_independence", "chi_square_independence"))
+                self.assertNotIn("guardian", answer)
+                self.assertIn("expected_frequencies", answer.get("assumptions_checked", []))
+
+    def test_the_engine_does_not_run_the_test_of_independence_under_that_name(self):
+        from scipy import stats
+
+        for label, data in (("a table of counts of two rows", COUNTS), ("one row of observed counts", [ONE_ROW])):
+            with self.subTest(request=label):
+                response = self._post(ENGINE, {"test": self.NAME, "data": data, "declared_independent": True})
+                self.assertEqual(response.status_code, 400, response.content[:300])
+                body = response.json()
+                self.assertEqual(body.get("error_type"), "UnknownTestTypeError")
+                said = f"'{self.NAME}' is not a test this engine can run. It runs: "
+                self.assertEqual(str(body.get("error"))[:len(said)], said)
+                for field in ("result", "final_test", "guardian_report"):
+                    self.assertNotIn(field, body)
+        # the table under the name of the test of independence is tested
+        response = self._post(ENGINE, {"test": "chi_square_independence", "data": COUNTS, "declared_independent": True})
+        self.assertEqual(response.status_code, 200, response.content[:300])
+        body = response.json()
+        self.assertEqual(body.get("final_test"), "chi_square_independence")
+        p_value = (body.get("result") or {}).get("p_value")
+        self.assertIsInstance(p_value, float)
+        self.assertAlmostEqual(p_value, stats.chi2_contingency(COUNTS["observed"], correction=False).pvalue, places=10)
+
+    def test_the_sentence_for_a_name_nobody_knows_has_it_among_the_names_not_assessed(self):
+        error = str(self._post(CHECK, {"test_type": "variance_test", "data": COUNTS}).json().get("error"))
+        valid, _, outside = error.partition(". Recognised and not assessed by Guardian: ")
+        valid = valid.split("Valid values: ")[-1].split(", ")
+        self.assertIn(self.NAME, outside.split(", "))
+        self.assertNotIn(self.NAME, valid)
+        for name in ("chi_square", "chi_square_independence", "chisquare"):
+            self.assertIn(name, valid)
+
+    def test_the_route_of_the_test_computes_it_and_says_that_guardian_did_not_assess_it(self):
+        from scipy import stats
+
+        from tests.test_the_other_routes_carry_the_marker import every_route
+
+        expected = [20, 30, 20, 30]                                       # not the equal counts that the test takes when none are sent
+        response = self._post(self.ROUTE, {"observed": ONE_ROW, "expected": expected})
+        self.assertEqual(response.status_code, 200, response.content[:300])
+        body = response.json()
+        self.assertEqual(body.get("method"), self.NAME)                     # the name a caller reads in the answer
+        self.assertEqual((body.get("guardian") or {}).get("status"), "not assessed by Guardian")
+        p_value = (body.get("results") or {}).get("p_value")
+        self.assertIsNotNone(p_value)
+        self.assertAlmostEqual(float(p_value), stats.chisquare(ONE_ROW, expected).pvalue, places=10)
+        self.assertNotAlmostEqual(stats.chisquare(ONE_ROW, expected).pvalue, stats.chisquare(ONE_ROW).pvalue, places=3)
+        views = [callback for path, callback in every_route() if path == self.ROUTE.lstrip("/")]
+        self.assertEqual([scope.marked_analysis(view) for view in views], ["goodness_of_fit_test"])
 
 
 class TheCoreHasNoReportForSuchANameTest(SimpleTestCase):

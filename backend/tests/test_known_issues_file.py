@@ -179,43 +179,45 @@ class TheFileAndTheRegistryTest(SimpleTestCase):
                       "stepwise regression with it.", self.text)
 
     @override_settings(SECURE_SSL_REDIRECT=False, RATE_LIMIT_ENABLED=False)
-    def test_the_check_knows_the_name_of_the_goodness_of_fit_test(self):
-        from django.test import Client
-
-        self.assertIn("### Guardian's check knows the name of the goodness-of-fit test and reads it as a test of independence "
-                      "(not assessed by Guardian)", self.text)
-
-        def check(data):
-            answer = Client().post("/api/guardian/check/", json.dumps({"test_type": "chi_square_goodness_of_fit", "data": data}),
-                                   content_type="application/json")
-            return answer.status_code, answer.json()
-
-        self.assertTrue(scope.is_procedure("chi_square_goodness_of_fit"))
-        status, answer = check([[18, 22], [20, 40]])
-        self.assertEqual((status, answer["requested"]), (200, "chi_square_independence"))
-        self.assertIn("assumptions_checked", answer)
-        status, answer = check([[18, 22, 20, 40]])
-        self.assertEqual(status, 400)
-        self.assertEqual(answer["error"], "A chi-square or Fisher's exact test needs a table of counts, or two columns of category "
-                                          "labels of equal length.")
-        self.assertIn(f'"{answer["error"]}"', " ".join(self.text.split()))
-        from tests.test_the_other_routes_carry_the_marker import every_route
-
-        goodness = [callback for path, callback in every_route() if path == "api/v1/categorical/chi-square/goodness/"]
-        self.assertEqual([scope.marked_analysis(callback) for callback in goodness], ["goodness_of_fit_test"])
-
-    @override_settings(SECURE_SSL_REDIRECT=False, RATE_LIMIT_ENABLED=False)
     def test_the_check_answers_such_an_analysis_with_that_statement_and_nothing_else(self):
         from django.test import Client
 
-        self.assertIn("`POST /api/guardian/check/` answers a request that names one of these analyses with the same\n"
-                      "statement and nothing else: no list of checks, no finding and no score.", self.text)
-        for name in ("lmm", "bayesian_t_test", "propensity_score", "survival", "manova"):
-            answer = Client().post("/api/guardian/check/", json.dumps({"test_type": name, "data": [[1.0, 2.0, 4.0], [2.0, 5.0, 9.0]]}),
-                                   content_type="application/json")
+        from core.guardian.guardian_core import GuardianCore
+        from tests.test_every_route_is_sorted import MARKED
+
+        guardian = GuardianCore()
+        names = guardian.names_not_assessed()
+        self.assertIn(f"`POST /api/guardian/check/` knows {len(names)} names of such analyses; the API documentation lists them. It answers "
+                      "a request that carries one of them with the same statement and nothing else: no list of checks, no finding and "
+                      f"no score. Until version 1.3.0 it answered {len(names) - 1} of them with checks borrowed from the tests on means "
+                      "and, where they found nothing, a full score. The other one is `chi_square_goodness_of_fit`, the name under which "
+                      "the route of that test reports its method: version 1.2.0 answered it with the checks of the chi-square test of "
+                      "a table. A name that the check does not know is refused with status 400.", " ".join(self.text.split()))
+        self.assertIn("chi_square_goodness_of_fit", names)
+        api = (FILE.parent / "docs" / "API_DOCUMENTATION.md").read_text(encoding="utf-8")
+        self.assertIn("The names: " + ", ".join(f"`{name}`" for name in names) + ".", api)
+
+        def check(name):
+            return Client().post("/api/guardian/check/", json.dumps({"test_type": name, "data": [[1.0, 2.0, 4.0], [2.0, 5.0, 9.0]]}),
+                                 content_type="application/json")
+
+        for name in names:
+            answer = check(name)
             self.assertEqual(answer.status_code, 200, name)
             self.assertEqual(set(answer.json()), {"test_type", "guardian"}, name)
-            self.assertEqual(answer.json()["guardian"], scope.not_assessed(name)["guardian"])
+            self.assertEqual(answer.json()["guardian"], scope.not_assessed(guardian._canonical_test_type(name))["guardian"])
+        # the route of the goodness-of-fit test reports its method by the name that the check knows
+        computed = Client().post("/api/v1/categorical/chi-square/goodness/", json.dumps({"observed": [18, 22, 20, 40]}),
+                                 content_type="application/json")
+        self.assertEqual((computed.status_code, computed.json().get("method")), (200, "chi_square_goodness_of_fit"))
+        # a name the check does not know: among them the names under which the routes of the other analyses are marked
+        unknown = sorted(set(MARKED.values()) - set(names))
+        self.assertGreaterEqual(len(unknown), 30)
+        self.assertIn("goodness_of_fit_test", unknown)
+        for name in unknown + ["variance_test"]:
+            answer = check(name)
+            self.assertEqual((answer.status_code, answer.json().get("error_type")), (400, "UnknownTestTypeError"), name)
+            self.assertNotIn("guardian", answer.json())
 
     def test_every_route_it_names_exists(self):
         routes = sorted(set(re.findall(r"`POST (/api/[a-z0-9/\-]+/)`", self.text)))

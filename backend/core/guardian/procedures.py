@@ -547,6 +547,10 @@ UNREGISTERED: Tuple[str, ...] = (
     "survival", "cox_regression",
     "factor_analysis", "pca",
     "manova",
+    # The chi-square test of one row of observed counts against expected counts. The registry has the
+    # test of independence, which is computed on a table of two or more rows; until v1.3.0 the check
+    # read this name as that test.
+    "chi_square_goodness_of_fit",
 )
 
 # ---------------------------------------------------------------------------

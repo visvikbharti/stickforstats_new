@@ -708,10 +708,10 @@ class GuardianCore:
         "kruskal": "kruskal_wallis",
         "kruskalwallis": "kruskal_wallis",
         "kruskal_wallis_h": "kruskal_wallis",
-        # --- contingency tables ---
+        # --- contingency tables. The goodness-of-fit test is another test, of one row of counts: its
+        # name is not an alias of the test of independence (procedures.UNREGISTERED has it) ---
         "chi_squared": "chi_square_independence",
         "chisquare": "chi_square_independence",
-        "chi_square_goodness_of_fit": "chi_square_independence",
         "chi2": "chi_square_independence",
         "chi2_contingency": "chi_square_independence",
         "fishers_exact": "fisher_exact",

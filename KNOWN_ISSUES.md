@@ -551,24 +551,13 @@ stepwise regression with it.
 Guardian assesses, those whose answers carry the statement, and those that are not an analysis. A
 route that is in none of the three lists fails that test.
 
-`POST /api/guardian/check/` answers a request that names one of these analyses with the same
-statement and nothing else: no list of checks, no finding and no score. Until version 1.3.0 it
-answered with checks borrowed from the tests on means and, where they found nothing, a full score.
-
-## Tests on categories
-
-### Guardian's check knows the name of the goodness-of-fit test and reads it as a test of independence (not assessed by Guardian)
-
-- **Where:** `POST /api/guardian/check/` with `"test_type": "chi_square_goodness_of_fit"`.
-- **What happens:** the check has rules for the chi-square test of independence and none for a
-  goodness-of-fit test, but it accepts this name and reads it as the test of independence. Sent
-  with a table of two rows, it answers with the checks of that test. Sent with one row of observed
-  counts, which is what a goodness-of-fit test has, it refuses: "A chi-square or Fisher's exact
-  test needs a table of counts, or two columns of category labels of equal length." The route that
-  computes the goodness-of-fit test, `POST /api/v1/categorical/chi-square/goodness/`, says "not
-  assessed by Guardian" in its answers.
-- **What to do:** do not send that name to the check. No assumption of a goodness-of-fit test is
-  assessed by Guardian.
+`POST /api/guardian/check/` knows 23 names of such analyses; the API documentation lists them. It
+answers a request that carries one of them with the same statement and nothing else: no list of
+checks, no finding and no score. Until version 1.3.0 it answered 22 of them with checks borrowed
+from the tests on means and, where they found nothing, a full score. The other one is
+`chi_square_goodness_of_fit`, the name under which the route of that test reports its method:
+version 1.2.0 answered it with the checks of the chi-square test of a table. A name that the
+check does not know is refused with status 400.
 
 ## Mixed models
 
