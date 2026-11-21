@@ -3,11 +3,15 @@
  *
  * The page sends two groups and says nothing of the variances, so the route answers with Welch's
  * t-test and names it. The page showed a p-value under the heading "T-Test" and no name.
+ *
+ * The answer rendered here is the server's own (modules/__tests__/fixtures/tTestAnswers.json,
+ * captured from the route for the request this page makes with its own example).
  */
 import React from 'react';
 import '@testing-library/jest-dom';
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import EnhancedStatisticalAnalysis from '../EnhancedStatisticalAnalysis';
+import captured from '../../modules/__tests__/fixtures/tTestAnswers.json';
 
 jest.setTimeout(10 * 60 * 1000);
 
@@ -20,12 +24,7 @@ jest.mock('recharts', () => {
   return new Proxy({}, { get: () => Stub });
 });
 
-const ANSWER = {
-  test_type: 'two_sample',
-  procedure: 'welch_t',
-  test_name: "Welch's t-test",
-  high_precision_result: { t_statistic: '-5.4018193329490827', p_value: '0.00056145426716624306', df: '8.3335168615219820' },
-};
+const { request: REQUEST, answer: ANSWER } = captured.enhanced_analysis;
 
 const choose = (optionName) => {
   fireEvent.mouseDown(screen.getAllByRole('combobox')[0]);
@@ -46,16 +45,24 @@ const run = async (answer) => {
   return sent;
 };
 
-test('the request names two groups and says nothing of the variances', async () => {
+test('the request names two groups and says nothing of the variances, and is the one the answer was captured for', async () => {
   const sent = await run(ANSWER);
   expect(sent).toHaveLength(1);
   expect(sent[0].url).toMatch(/\/stats\/ttest\/$/);
   expect(Object.keys(sent[0].body).sort()).toEqual(['data1', 'data2', 'test_type']);
+  expect(sent[0].body).toEqual(REQUEST);
 });
 
 test('the interpretation names the test the answer names', async () => {
+  expect([ANSWER.procedure, ANSWER.test_name]).toEqual(['welch_t', "Welch's t-test"]);
   await run(ANSWER);
   expect(screen.getByTestId('test-that-ran')).toHaveTextContent("Welch's t-test");
+});
+
+test("an answer of Student's test is named as Student's", async () => {
+  const { answer } = captured.groups_of_unlike_spread_with_equal_variances;
+  await run(answer);
+  expect(screen.getByTestId('test-that-ran')).toHaveTextContent("Student's t-test (equal variances)");
 });
 
 test('an answer that names no test adds no line', async () => {

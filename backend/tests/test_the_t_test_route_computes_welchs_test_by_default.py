@@ -198,3 +198,79 @@ class TheTTestRouteTest(TestCase):
 
     def test_the_cached_answers_of_the_older_default_are_not_served(self):
         self.assertGreaterEqual(CACHE_SCHEMA_VERSION, 8)
+
+
+@override_settings(**SETTINGS)
+class ThePagesAndTheServerTest(TestCase):
+    """The tests of /modules/t-test-real and of /enhanced-analysis render answers that were captured
+    from the route (frontend/src/modules/__tests__/fixtures/tTestAnswers.json). They are the server's
+    answers still, and two of the requests are those the pages make with their own examples."""
+
+    client_class = AnErrorIsAnAnswer
+
+    def same(self, given, captured, where):
+        if isinstance(captured, dict):
+            self.assertEqual(sorted(given), sorted(captured), where)
+            for key, value in captured.items():
+                self.same(given[key], value, f"{where}.{key}")
+        elif isinstance(captured, list):
+            self.assertEqual(len(given), len(captured), where)
+            for index, value in enumerate(captured):
+                self.same(given[index], value, f"{where}[{index}]")
+        elif isinstance(captured, bool) or captured is None:
+            self.assertIs(given, captured, where)
+        elif isinstance(captured, (int, float)):
+            self.assertAlmostEqual(given, captured, delta=1e-9 * max(abs(captured), 1e-300), msg=where)
+        else:
+            try:
+                number = float(captured)
+            except ValueError:
+                self.assertEqual(given, captured, where)
+            else:
+                self.assertAlmostEqual(float(given), number, delta=1e-9 * max(abs(number), 1e-300), msg=where)
+
+    def setUp(self):
+        from pathlib import Path
+
+        from django.conf import settings
+
+        self.src = Path(settings.BASE_DIR).parent / "frontend" / "src"
+        self.captured = json.loads((self.src / "modules/__tests__/fixtures/tTestAnswers.json").read_text(encoding="utf-8"))
+
+    def test_each_captured_request_gets_the_captured_answer(self):
+        self.assertEqual(sorted(self.captured), ["enhanced_analysis", "groups_of_unlike_spread", "groups_of_unlike_spread_with_equal_variances",
+                                                 "t_test_real", "t_test_real_a_group_of_two_values", "t_test_real_with_equal_variances"])
+        for name, pair in self.captured.items():
+            response = self.client.post(URL, data=json.dumps(pair["request"]), content_type="application/json")
+            self.assertEqual(response.status_code, 200, name)
+            answer = response.json()
+            answer.pop("_cache_hit", None)
+            self.same(answer, pair["answer"], name)
+
+    def test_the_captured_answers_are_the_tests_the_requests_ask_for(self):
+        """Each by SciPy: Welch's test where the request says nothing, Student's where it asks for equal variances."""
+        for name, pair in self.captured.items():
+            request, result = pair["request"], pair["answer"]["high_precision_result"]
+            pooled = request.get("equal_var") is True
+            expected = stats.ttest_ind(request["data1"], request["data2"], equal_var=pooled)
+            self.assertEqual(pair["answer"]["procedure"], STUDENT if pooled else WELCH, name)
+            self.assertAlmostEqual(float(result["p_value"]), float(expected.pvalue), delta=1e-9 * float(expected.pvalue), msg=name)
+            self.assertAlmostEqual(float(result["df"]), float(expected.df), places=8, msg=name)
+
+    def test_two_of_the_requests_are_those_of_the_pages_with_their_own_examples(self):
+        def numbers(text):
+            return [float(value) if "." in value else int(value) for value in text.split(", ")]
+
+        page = (self.src / "modules/TTestRealBackend.jsx").read_text(encoding="utf-8")
+        first = page[page.index("setSample1('") + len("setSample1('"):].split("'")[0]
+        second = page[page.index("setSample2('") + len("setSample2('"):].split("'")[0]
+        request = self.captured["t_test_real"]["request"]
+        self.assertEqual((request["data1"], request["data2"]), (numbers(first), numbers(second)))
+        self.assertEqual(sorted(request), ["data1", "data2", "options", "test_type"])
+        page = (self.src / "pages/EnhancedStatisticalAnalysis.jsx").read_text(encoding="utf-8")
+        example = page[page.index("case 'ttest':\n        setInputData('"):]
+        first = example[example.index("setInputData('") + len("setInputData('"):].split("'")[0]
+        second = example[example.index("setInputData2('") + len("setInputData2('"):].split("'")[0]
+        request = self.captured["enhanced_analysis"]["request"]
+        self.assertEqual(request, {"test_type": "two_sample", "data1": numbers(first), "data2": numbers(second)})
+
