@@ -8,7 +8,7 @@ gives it (POST /api/guardian/check/), and it computes on the data the engine wou
 """
 
 from dataclasses import dataclass
-from typing import Any, Dict, List, Mapping, Optional
+from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from core.guardian import procedures
 from core.guardian.guardian_core import GuardianCore, read_yes_or_no_fields
@@ -17,6 +17,9 @@ from core.guardian.views import report_as_json
 #: What a request declares of the unit of analysis with a yes or a no. Each is read strictly: true or
 #: false, and anything else is refused.
 YES_OR_NO = ("matched", "declared_independent")
+#: The status of the answer to a request that Guardian's decision stops: the request was read, and
+#: the test it asks for does not run on this design or on these data.
+STATUS_OF_A_STOPPED_REQUEST = 422
 
 
 @dataclass
@@ -59,3 +62,16 @@ def ask(procedure: str, columns: Any, body: Mapping[str, Any], *, design: Option
     reason = None if runs else (report.notes[0] if report.notes else f"{label} does not run.")
     return Asked(procedure=key, test_name=label, runs=runs, reason=reason, report=report_as_json(report),
                  groups=list(context.groups))
+
+
+def stopped(asked: Asked, **named: Any) -> Tuple[Dict[str, Any], int]:
+    """The answer of a route to a request that Guardian's decision stops, and its status.
+
+    Every route answers such a request in this one way: "error" holds the sentence of the decision,
+    which says why the test does not run and, where one fits, which test to request; "results" is
+    null; "guardian" holds the decision. `named` is what the route adds of its own (its "method").
+    """
+    body = {"success": False, "error": asked.reason, "results": None, **named,
+            "procedure": asked.procedure, "test_name": asked.test_name, "guardian": asked.report}
+    return body, STATUS_OF_A_STOPPED_REQUEST
+

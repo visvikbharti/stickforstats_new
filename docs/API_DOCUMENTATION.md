@@ -422,6 +422,10 @@ computed on the subjects that the decision read. When the decision is that the t
 (two conditions, for example), the status is 422: `error` holds the sentence of the decision,
 `results` is null and `guardian` holds the decision.
 
+`POST /api/v1/nonparametric/mann-whitney/` asks Guardian in the same way, for the two groups it is
+sent as `group1` and `group2`. Its answer holds `procedure`, `test_name` and `guardian` beside what
+it held, and a request that the decision stops is answered 422.
+
 ### Power Analysis
 
 | Method | Endpoint | Description |

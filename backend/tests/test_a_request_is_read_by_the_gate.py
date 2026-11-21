@@ -68,6 +68,8 @@ def requests_with(column):
         # a route of a test that puts its request to Guardian before it computes
         "the Friedman test, one list per condition": ("/api/v1/nonparametric/friedman/", {"groups": [column, B, C]}),
         "the Friedman test, one row per subject": ("/api/v1/nonparametric/friedman/", {"measurements": [list(row) for row in zip(column, B, C)]}),
+        "the Mann-Whitney test, the first group": ("/api/v1/nonparametric/mann-whitney/", {"group1": column, "group2": B}),
+        "the Mann-Whitney test, the second group": ("/api/v1/nonparametric/mann-whitney/", {"group1": B, "group2": column}),
     }
 
 
@@ -130,6 +132,11 @@ class TheValuesOfARequestTest(Posts, TestCase):
         # when a value is missing, so the column is refused and not reported as without far values.
         self.refused(self.post(*sent["the far values of a column"]), "the data hold a missing or an infinite value; remove it first",
                      "the far values of a column")
+        for way, sizes in (("the Mann-Whitney test, the first group", [5, 6]), ("the Mann-Whitney test, the second group", [6, 5])):
+            answer = self.post(*sent[way])
+            self.assertEqual(answer.status_code, 200, way)
+            self.assertEqual(answer.json()["results"]["sample_sizes"], sizes, way)
+            self.assertAlmostEqual(float(answer.json()["results"]["p_value"]), stats.mannwhitneyu(left, B, method="exact").pvalue, places=12)
         # The Friedman test compares one subject under every condition: the subject with the missing value is left out.
         for way in ("the Friedman test, one list per condition", "the Friedman test, one row per subject"):
             answer = self.post(*sent[way])

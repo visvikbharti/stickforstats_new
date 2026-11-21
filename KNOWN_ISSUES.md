@@ -58,6 +58,22 @@ differ from version 1.2.0 and what is not finished.
 - **Until it is fixed:** for two distinct values, cross-tabulate the groups and the values and use
   Fisher's exact test. For three or four, do not read a p-value near the level as a decision.
 
+### The Mann-Whitney route asks Guardian first: some requests are refused, and a missing value is left out
+
+- **Where:** `POST /api/v1/nonparametric/mann-whitney/`.
+- **What changed:** version 1.2.0 tested `true` among the values as the number 1 (two groups of
+  six values: U = 25, p = 0.3095, where the numbers give U = 31, p = 0.0411). It ended a request
+  with a text or a missing value among the values, or without any variation, with status 500. It
+  did not read what a request declares of its design. Now the route puts the request to Guardian
+  before it computes, and returns the decision (`guardian`). A text and `true` are answered 400. A
+  missing value is left out, and the decision says so. Two groups declared as matched, or with the
+  same subjects in both, are answered 422, with the reason and the test to request.
+- **What remains:** the routes of the Wilcoxon signed-rank test, the sign test and the
+  Kruskal-Wallis test do not ask Guardian yet (the section on the routes of the tests lists them).
+  They test `true` among the values as the number 1, as version 1.2.0 did.
+- **What to do:** compute again a result of version 1.2.0 that came from a request with `true`
+  among its values, and send numbers.
+
 ### The method of the p-value is shown on one page only
 
 - **Where:** the pages that show a result of these two tests.
@@ -403,12 +419,11 @@ The tests of this section are Guardian procedures.
 
 ### Routes that compute a procedure of the registry and do not ask Guardian themselves
 
-- **Where:** 18 routes:
+- **Where:** 17 routes:
   `POST /api/v1/anova/repeated-measures/`,
   `POST /api/v1/categorical/chi-square/independence/`,
   `POST /api/v1/categorical/fishers/`,
   `POST /api/v1/nonparametric/kruskal-wallis/`,
-  `POST /api/v1/nonparametric/mann-whitney/`,
   `POST /api/v1/nonparametric/sign/`,
   `POST /api/v1/nonparametric/wilcoxon/`,
   `POST /api/v1/regression/`,

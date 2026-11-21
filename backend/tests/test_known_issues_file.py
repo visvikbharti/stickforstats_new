@@ -76,6 +76,7 @@ class TheFileAndTheRegistryTest(SimpleTestCase):
         self.assertEqual(about_the_two_tests, [
             "Results on tied or decimal data, with pairs that do not differ, and one-sided results differ from version 1.2.0",
             "Outside these sizes, data with very few distinct values get an approximation that rejects too often",
+            "The Mann-Whitney route asks Guardian first: some requests are refused, and a missing value is left out",
             "The method of the p-value is shown on one page only",
             "A page that computes the Mann-Whitney test in the browser"])
         about_expression = re.findall(r"^### (.+)$", expression, re.M)
@@ -1543,4 +1544,63 @@ class TheFriedmanRouteTest(TestCase):
         as_the_client = {"data": dict(zip("abc", route.CONDITIONS)), "alpha": 0.05}
         self.assertEqual(self._post(as_the_client)[0], 400)
         self.assertIn("For two conditions request the Wilcoxon signed-rank test.", self.flat)
+
+
+@override_settings(SECURE_SSL_REDIRECT=False, RATE_LIMIT_ENABLED=False,
+                   CACHES={"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache", "LOCATION": "known-issues-mann-whitney"}})
+class TheMannWhitneyRouteTest(TestCase):
+    """The entry on the Mann-Whitney route that asks Guardian first. Its requests are sent to the route here.
+    What version 1.2.0 returned for true among the values is the test with the number 1 in its place."""
+
+    URL = "/api/v1/nonparametric/mann-whitney/"
+
+    def setUp(self):
+        text = FILE.read_text(encoding="utf-8")
+        start = text.index("### The Mann-Whitney route asks Guardian first: some requests are refused, and a missing value is left out")
+        self.flat = " ".join(text[start:text.index("\n### ", start + 5)].split())
+
+    def _post(self, body, url=None):
+        response = self.client.post(url or self.URL, json.dumps(body), content_type="application/json")
+        return response.status_code, response.json()
+
+    def test_true_among_the_values_and_the_requests_that_ended_with_status_500(self):
+        from tests import test_the_mann_whitney_route_asks_guardian_first as route
+
+        said = lambda result: f"U = {result.statistic:.0f}, p = {result.pvalue:.4f}"                    # noqa: E731
+        as_one = stats.mannwhitneyu([route.A[0], 1.0] + route.A[2:], route.B, alternative="two-sided", method="exact")
+        self.assertIn(f"version 1.2.0 tested `true` among the values as the number 1 (two groups of six values: {said(as_one)}, where the "
+                      f"numbers give {said(route.EXACT)}).", self.flat)
+        self.assertEqual((len(route.A), len(route.B)), (6, 6))
+        for needed in ("It ended a request with a text or a missing value among the values, or without any variation, with status 500.",
+                       "Now the route puts the request to Guardian before it computes, and returns the decision (`guardian`). A text and "
+                       "`true` are answered 400. A missing value is left out, and the decision says so. Two groups declared as matched, or with "
+                       "the same subjects in both, are answered 422, with the reason and the test to request."):
+            self.assertIn(needed, self.flat)
+        self.assertEqual(self._post({"group1": [route.A[0], True] + route.A[2:], "group2": route.B})[0], 400)
+        self.assertEqual(self._post({"group1": [route.A[0], "9.9"] + route.A[2:], "group2": route.B})[0], 400)
+        status, answer = self._post({"group1": [route.A[0], None] + route.A[2:], "group2": route.B})
+        self.assertEqual((status, answer["results"]["sample_sizes"], answer["guardian"]["notes"][0]), (200, [5, 6], "1 missing value(s) were removed from group 1"))
+        self.assertEqual(self._post({"group1": [5.0] * 6, "group2": [5.0] * 6})[0], 400)
+        status, answer = self._post({"group1": route.A, "group2": route.B, "matched": True})
+        self.assertEqual(status, 422)
+        self.assertIn("Request the Wilcoxon signed-rank test", answer["error"])
+        self.assertEqual(self._post({"group1": route.A, "group2": route.B, "unit_ids": [route.NAMES, route.NAMES]})[0], 422)
+        self.assertIn(f"`POST {self.URL}`", self.flat)
+
+    def test_what_remains(self):
+        from tests import test_the_mann_whitney_route_asks_guardian_first as route
+
+        self.assertIn("the routes of the Wilcoxon signed-rank test, the sign test and the Kruskal-Wallis test do not ask Guardian yet (the section "
+                      "on the routes of the tests lists them). They test `true` among the values as the number 1, as version 1.2.0 did.", self.flat)
+        from tests.test_every_route_is_sorted import NOT_YET
+
+        with_true = [route.A[0], True] + route.A[2:]
+        third = [4.9, 7.6, 5.5, 2.8, 8.4, 3.9]
+        for path, body in (("api/v1/nonparametric/wilcoxon/", {"x": with_true, "y": route.B}), ("api/v1/nonparametric/sign/", {"x": with_true, "y": route.B}),
+                           ("api/v1/nonparametric/kruskal-wallis/", {"groups": [with_true, route.B, third]})):
+            self.assertIn(path, NOT_YET)
+            status, answer = self._post(body, "/" + path)
+            self.assertEqual(status, 200, path)
+            self.assertIsNotNone((answer.get("results") or answer.get("high_precision_result") or {}).get("p_value"), path)
+        self.assertIn("compute again a result of version 1.2.0 that came from a request with `true` among its values, and send numbers.", self.flat)
 

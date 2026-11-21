@@ -695,6 +695,87 @@ class TheFriedmanRouteSectionTest(TestCase):
                       KNOWN.read_text(encoding="utf-8"))
 
 
+@override_settings(SECURE_SSL_REDIRECT=False, RATE_LIMIT_ENABLED=False,
+                   CACHES={"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache", "LOCATION": "notes-mann-whitney"}})
+class TheMannWhitneyRouteSectionTest(TestCase):
+    """The section on the Mann-Whitney route. Every row of its table is sent to the route here. The column of
+    version 1.2.0 is computed here where that version gave a result: the test of the two groups, with the
+    number 1 in the place of true. That the four other requests ended with status 500 was run with its code."""
+
+    URL = "/api/v1/nonparametric/mann-whitney/"
+
+    def setUp(self):
+        text = NOTES.read_text(encoding="utf-8")
+        start = text.index("## The Mann-Whitney route asks Guardian before it computes")
+        self.section = text[start:text.index("\n## ", start + 1)]
+        self.flat = " ".join(self.section.split())
+
+    def _post(self, body):
+        response = self.client.post(self.URL, data=json.dumps(body), content_type="application/json")
+        return response.status_code, response.json()
+
+    def test_every_row_of_the_table(self):
+        from tests import test_the_mann_whitney_route_asks_guardian_first as route
+
+        said = lambda result: f"U = {result.statistic:.0f}, p = {result.pvalue:.4f}"                    # noqa: E731
+        a, b = route.A, route.B
+        exact = said(route.EXACT)
+        as_one = said(stats.mannwhitneyu([a[0], 1.0] + a[2:], b, alternative="two-sided", method="exact"))
+        five = said(stats.mannwhitneyu(a[:1] + a[2:], b, alternative="two-sided", method="exact"))
+        self.assertIn("Two groups of six values, and what the route answers:", self.flat)
+        self.assertEqual((len(a), len(b)), (6, 6))
+        rows = [
+            ("the two groups", {"group1": a, "group2": b}, exact, f"{exact}, and the decision", 200, None),
+            ("`true` in the place of a value", {"group1": [a[0], True] + a[2:], "group2": b}, f"{as_one}: `true` was tested as the number 1",
+             '400: "the data hold True and False, not numbers; for a binary outcome send the table of counts"', 400,
+             "the data hold True and False, not numbers; for a binary outcome send the table of counts"),
+            ('a value written as the text "9.9"', {"group1": [a[0], "9.9"] + a[2:], "group2": b}, "500",
+             '400: "the data hold text, not numbers; send every value as a number"', 400, "the data hold text, not numbers; send every value as a number"),
+            ("a missing value (null) in the first group", {"group1": [a[0], None] + a[2:], "group2": b}, "500",
+             f"{five}: the test of the five other values against the six, and the decision says that one was left out", 200, None),
+            ("every value the same", {"group1": [5.0] * 6, "group2": [5.0] * 6}, "500",
+             '400: "every group is constant; there is no within-group variation to test"', 400, "every group is constant; there is no within-group variation to test"),
+            ('the two groups, with `"matched": true`', {"group1": a, "group2": b, "matched": True}, f"{exact}: the declaration was not read",
+             '422: "Request the Wilcoxon signed-rank test, or remove the matched declaration."', 422,
+             "Request the Wilcoxon signed-rank test, or remove the matched declaration."),
+            ("the two groups, with identifiers that name the same six subjects in both", {"group1": a, "group2": b, "unit_ids": [route.NAMES, route.NAMES]},
+             exact, "422", 422, "Mann-Whitney U test does not run"),
+        ]
+        printed = [[cell.strip() for cell in line.strip().strip("|").split("|")] for line in self.section.splitlines()
+                   if line.startswith("| ") and not line.startswith("| The request")]
+        self.assertEqual(printed, [[request, before, now] for request, _body, before, now, _status, _part in rows])
+        for request, body, _before, now, status, part in rows:
+            answered, answer = self._post(body)
+            self.assertEqual(answered, status, (request, answer))
+            if status == 200:
+                self.assertIn("guardian", answer, request)
+                given = f"U = {float(answer['results']['test_statistic']):.0f}, p = {float(answer['results']['p_value']):.4f}"
+                self.assertTrue(now.startswith(given), (request, given, now))
+            else:
+                self.assertIn(part, answer["error"], request)
+        _status, left_out = self._post({"group1": [a[0], None] + a[2:], "group2": b})
+        self.assertEqual((left_out["results"]["sample_sizes"], left_out["guardian"]["notes"][0]), ([5, 6], "1 missing value(s) were removed from group 1"))
+
+    def test_what_the_answer_holds_and_what_is_read(self):
+        from tests import test_the_mann_whitney_route_asks_guardian_first as route
+
+        for needed in ("The answer holds what it held, and with it `procedure`, `test_name` and the decision under `guardian`.",
+                       "`unit_ids` (one list for each group), `matched`, `declared_independent`, `outcome_type` and `alpha` are read as the "
+                       "check reads them.",
+                       "A request that the decision stops is answered with status 422, as on the Friedman route.",
+                       "A request that declares nothing of its subjects is answered as before, and the decision says that the independence of "
+                       "the observations was not assessed. `KNOWN_ISSUES.md` has the entry."):
+            self.assertIn(needed, self.flat)
+        status, answer = self._post({"group1": route.A, "group2": route.B})
+        self.assertEqual((status, answer["procedure"], answer["test_name"]), (200, "mann_whitney_u", "Mann-Whitney U test"))
+        check = self.client.post("/api/guardian/check/", data=json.dumps({"data": [route.A, route.B], "test_type": "mann_whitney_u"}),
+                                 content_type="application/json").json()
+        self.assertEqual(answer["guardian"], check)
+        self.assertIn("Independence was not assessed", check["notes"][0])
+        self.assertEqual(sorted(set(answer) - {"procedure", "test_name", "guardian"}), ["high_precision_result", "metadata", "method", "precision", "results", "success"])
+        self.assertIn("### The Mann-Whitney route asks Guardian first: some requests are refused, and a missing value is left out", KNOWN.read_text(encoding="utf-8"))
+
+
 class TheUnitOfAnalysisSectionTest(TestCase):
     """The section on the unit of analysis. Every cell of its table is asked of Guardian's check here."""
 

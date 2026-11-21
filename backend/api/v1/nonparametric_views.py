@@ -27,6 +27,7 @@ from core.hp_nonparametric_comprehensive import (
 from core.guardian.guardian_core import GuardianInputError
 from core.utils.rank_tests import NotOffered
 from .guardian_first import ask as ask_guardian
+from .guardian_first import stopped as stopped_by_guardian
 from .parameter_adapter import parameter_adapter
 
 # Set up logging
@@ -103,13 +104,8 @@ def adapt_nonparametric_params(data: Dict[str, Any], original_data: Dict[str, An
         elif isinstance(adapted.get("samples"), list):
             adapted["groups"] = adapted.get("samples")
 
-    # For Friedman Test
-    # Map data, groups to measurements (list payloads only, same reasoning as above)
-    if "measurements" not in adapted:
-        if isinstance(adapted.get("data"), list):
-            adapted["measurements"] = adapted.get("data")
-        elif isinstance(adapted.get("groups"), list):
-            adapted["measurements"] = adapted.get("groups")
+    # The Friedman route reads its two fields itself ("measurements", "groups"): a matrix cannot say
+    # which way it runs, so no other name is turned into one of them here.
 
     return adapted
 
@@ -118,16 +114,28 @@ def adapt_nonparametric_params(data: Dict[str, Any], original_data: Dict[str, An
 @permission_classes([AllowAny])
 def mann_whitney_u_test(request):
     """
-    Perform Mann-Whitney U test with 50 decimal precision.
+    The Mann-Whitney U test, with 50 decimal precision.
 
     Expected JSON payload:
     {
         "group1": [12.5, 14.2, 11.8, 15.3, 13.7],
         "group2": [10.2, 9.8, 11.1, 8.9, 10.5],
-        "alternative": "two-sided",
-        "use_continuity": true,
-        "calculate_effect_size": true
+        "alternative": "two-sided"
     }
+
+    The route puts the request to Guardian before it computes, as POST /api/guardian/check/ would be
+    asked for the Mann-Whitney test of the two groups. "unit_ids" (one list for each group),
+    "matched", "declared_independent", "outcome_type" and "alpha" are read as the check reads them.
+    The values are read by Guardian: numbers and missing values. A missing value is left out, and
+    the decision says so; a text or a true or false in the place of a number is answered 400.
+
+    Returns, when the test ran, what it returned before ("results", "high_precision_result",
+    "precision", "method", "metadata") and with it "procedure", "test_name" and "guardian": the
+    decision, as the check answers it.
+
+    When Guardian's decision is that the test does not run (the design was declared as matched, for
+    example), the status is 422: "error" holds the sentence of the decision, "results" is null and
+    "guardian" holds the decision.
     """
     try:
         # Apply parameter adapter for flexibility
@@ -139,15 +147,18 @@ def mann_whitney_u_test(request):
                 {"error": "Missing required parameters: group1 and group2"}, status=status.HTTP_400_BAD_REQUEST
             )
 
-        group1 = np.array(data.get("group1"))
-        group2 = np.array(data.get("group2"))
         alternative = pop_alternative(data)
         use_continuity = data.get("use_continuity", True)
-        data.get("calculate_effect_size", True)
 
-        # Perform calculation with 50 decimal precision
+        # Guardian reads the two groups as they were sent, and is asked before anything is computed.
+        asked = ask_guardian("mann_whitney_u", [data.get("group1"), data.get("group2")], request.data)
+        if not asked.runs:
+            body, code = stopped_by_guardian(asked, method="mann_whitney_u")
+            return Response(body, status=code)
+
+        # Perform calculation with 50 decimal precision, on the groups as Guardian read them
         result = nonparametric_calculator.mann_whitney_u(
-            group1, group2, alternative=alternative, use_continuity=use_continuity
+            asked.groups[0], asked.groups[1], alternative=alternative, use_continuity=use_continuity
         )
 
         logger.info(f"Mann-Whitney U test completed for user {request.user.id}")
@@ -159,13 +170,19 @@ def mann_whitney_u_test(request):
                 "results": result.to_dict(),
                 "precision": "50 decimal places",
                 "method": "mann_whitney_u",
+                "procedure": asked.procedure,
+                "test_name": asked.test_name,
                 "metadata": {"precision": 50, "algorithm": "high_precision_decimal", "version": "1.0.0"},
+                "guardian": asked.report,
             },
             status=status.HTTP_200_OK,
         )
 
     except (InvalidAlternative, NotOffered) as e:
         return Response({"error": str(e)}, status=status.HTTP_400_BAD_REQUEST)
+
+    except GuardianInputError as e:
+        return Response({"error": str(e), "error_type": type(e).__name__}, status=status.HTTP_400_BAD_REQUEST)
 
     except Exception as e:
         logger.error(f"Error in Mann-Whitney U test: {str(e)}")
@@ -381,10 +398,8 @@ def friedman_test(request):
 
     named = {"method": "friedman", "procedure": asked.procedure, "test_name": asked.test_name}
     if not asked.runs:
-        return Response(
-            {"success": False, "error": asked.reason, "results": None, **named, "guardian": asked.report},
-            status=status.HTTP_422_UNPROCESSABLE_ENTITY,
-        )
+        body, code = stopped_by_guardian(asked, method="friedman")
+        return Response(body, status=code)
     try:
         # One row per subject, as Guardian read them: the units that are complete.
         measurements = np.column_stack([np.asarray(condition, dtype=float) for condition in asked.groups])

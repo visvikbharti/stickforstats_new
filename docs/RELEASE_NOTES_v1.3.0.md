@@ -391,9 +391,9 @@ The routes that ask Guardian read the values of a request in one place, and they
 `POST /api/guardian/check/` and the two exports of its report, `POST
 /api/guardian/validate/normality/`, `POST /api/guardian/detect/outliers/`, `POST
 /api/v1/autonomous/cascade/`, and the two routes under `/api/v1/genomics/` for a matrix sent as
-`expression_matrix`. `POST /api/v1/nonparametric/friedman/` asks Guardian before it computes and
-reads its values there as well; its own section says what it answered before. A `null` is a
-missing value. Anything else in the place of a number is
+`expression_matrix`. `POST /api/v1/nonparametric/friedman/` and `POST
+/api/v1/nonparametric/mann-whitney/` ask Guardian before they compute and read their values there
+as well; their own sections say what they answered before. A `null` is a missing value. Anything else in the place of a number is
 refused with status 400 and a sentence that says what to send. Version 1.2.0 handed the values to
 numpy as they came: some were tested as numbers that nobody had sent, and others ended in a
 server error. A result of version 1.2.0 that came from a request with text, or with `true` and
@@ -611,6 +611,31 @@ to test".
 
 The analysis hub and `/modules/nonparametric-real` send `measurements`, and their results are the
 same. `KNOWN_ISSUES.md` has the entry.
+
+## The Mann-Whitney route asks Guardian before it computes
+
+`POST /api/v1/nonparametric/mann-whitney/` handed its two groups to numpy as they came, and read
+nothing of what a request says of its design. The route puts the request to Guardian first now, as
+`POST /api/guardian/check/` would be asked for the Mann-Whitney test of the two groups. The answer
+holds what it held, and with it `procedure`, `test_name` and the decision under `guardian`.
+`unit_ids` (one list for each group), `matched`, `declared_independent`, `outcome_type` and `alpha`
+are read as the check reads them. The test is computed on the groups as Guardian read them. A
+request that the decision stops is answered with status 422, as on the Friedman route.
+
+Two groups of six values, and what the route answers:
+
+| The request | Version 1.2.0 | Version 1.3.0 |
+|---|---|---|
+| the two groups | U = 31, p = 0.0411 | U = 31, p = 0.0411, and the decision |
+| `true` in the place of a value | U = 25, p = 0.3095: `true` was tested as the number 1 | 400: "the data hold True and False, not numbers; for a binary outcome send the table of counts" |
+| a value written as the text "9.9" | 500 | 400: "the data hold text, not numbers; send every value as a number" |
+| a missing value (null) in the first group | 500 | U = 25, p = 0.0823: the test of the five other values against the six, and the decision says that one was left out |
+| every value the same | 500 | 400: "every group is constant; there is no within-group variation to test" |
+| the two groups, with `"matched": true` | U = 31, p = 0.0411: the declaration was not read | 422: "Request the Wilcoxon signed-rank test, or remove the matched declaration." |
+| the two groups, with identifiers that name the same six subjects in both | U = 31, p = 0.0411 | 422 |
+
+A request that declares nothing of its subjects is answered as before, and the decision says that
+the independence of the observations was not assessed. `KNOWN_ISSUES.md` has the entry.
 
 ## The Friedman test of the non-parametric page keeps a subject who has a value of 0
 
