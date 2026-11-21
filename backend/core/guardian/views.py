@@ -548,12 +548,17 @@ class GuardianExportJSONView(APIView):
 # ============================================================================
 
 
-class TransformationSuggestView(APIView):
+class TransformationSuggestView(guardian_scope.NotAssessedByGuardianMixin, APIView):
     """
     Suggest best transformation for data with assumption violations
 
     POST /api/guardian/transformation/suggest/
+
+    The answer holds the p-value of a normality test of the column. That makes it an analysis, and
+    it says that Guardian did not assess it, as the answer of the validation below does.
     """
+
+    guardian_analysis = "normality_test"
 
     permission_classes = [AllowAny]
 

@@ -891,8 +891,9 @@ No other field of their answers changes, and an answer that is an error is as it
 - Power and sample size: `POST /api/power/calculate/`, `POST /api/preregistration/sample-size/`,
   and the seventeen `POST` routes under `/api/v1/power/`.
 - Corrections for multiple testing: `POST /api/multiplicity/correct/`.
-- Tests of normality before and after a transformation:
-  `POST /api/guardian/transformation/validate/`.
+- Tests of normality before and after a transformation, and the test of normality in the
+  suggestion of one: `POST /api/guardian/transformation/validate/`,
+  `POST /api/guardian/transformation/suggest/`.
 - Tests on ranks: `POST /api/v1/nonparametric/jonckheere/`, `POST /api/v1/nonparametric/mood/`,
   `POST /api/v1/nonparametric/page/`, `POST /api/v1/nonparametric/post-hoc/`,
   `POST /api/v1/nonparametric/effect-sizes/`.

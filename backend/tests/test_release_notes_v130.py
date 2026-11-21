@@ -1082,7 +1082,8 @@ class TheAnswersThatGainedTheStatementTest(SimpleTestCase):
 
     def test_every_route_it_names_as_changed_is_marked(self):
         named = set(re.findall(r"`POST /(api/[^`]+)`", self.changes))
-        self.assertEqual(len(named), 33)
+        self.assertEqual(len(named), 34)
+        self.assertIn("api/guardian/transformation/suggest/", named)
         self.assertEqual(sorted(named - set(self.marked)), [])
         self.assertIn("the seventeen `POST` routes under `/api/v1/power/`", self.changes)
         self.assertEqual(sum(1 for path in self.marked if path.startswith("api/v1/power/")), 17)

@@ -559,6 +559,25 @@ from the tests on means and, where they found nothing, a full score. The other o
 version 1.2.0 answered it with the checks of the chi-square test of a table. A name that the
 check does not know is refused with status 400.
 
+## The suggestion of a transformation
+
+### The "estimated p-value" of a suggested transformation is not computed from a transformation (not assessed by Guardian)
+
+- **Where:** `POST /api/guardian/transformation/suggest/`, fields `estimated_p_value` and
+  `expected_improvement`; and the dialog that the "Fix Data" button of a Guardian warning opens,
+  which shows them as "Estimated p-value" and "Expected Improvement".
+- **What happens:** the route tests the column for normality and reports that p-value
+  (`current_p_value`). The estimate for the transformation it recommends is that p-value times a
+  fixed number (12, 15, 18 or 20, by the kind of skewness, with an upper limit of 0.12 to 0.20),
+  or 0.15 when it recommends a rank transformation, and `expected_improvement` is computed from
+  the estimate. No transformation is run for either number. For a right-skewed column of 24
+  values (p = 0.00000023) the estimate was 0.0000047, and the column after the recommended
+  Box-Cox transformation has p = 0.21. For a left-skewed column (p = 0.00000023) the estimate was
+  0.0000028, and the column after the recommended inverse transformation has p = 3.9e-10: a
+  smaller p-value than before the transformation.
+- **What to do:** disregard both numbers. `POST /api/guardian/transformation/validate/` reports
+  the p-value of a column that was transformed.
+
 ## Mixed models
 
 ### Which of two models is "preferred" (not assessed by Guardian)

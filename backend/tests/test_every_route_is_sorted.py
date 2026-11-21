@@ -107,6 +107,7 @@ MARKED = {
     'api/causal/mediation/sensitivity/': 'mediation',
     'api/causal/propensity/': '(writes it itself)',
     'api/causal/sensitivity/': 'treatment_effect',
+    'api/guardian/transformation/suggest/': 'normality_test',
     'api/guardian/transformation/validate/': 'normality_test',
     'api/mixed/icc/': '(writes it itself)',
     'api/mixed/lmm/compare/': '(writes it itself)',
@@ -307,7 +308,6 @@ NOT_AN_ANALYSIS = {
     'advice in words: a recommendation, a plan, a translation of a result; none is a result': [
         'api/guardian/requirements/',
         'api/guardian/requirements/<str:test_type>/',
-        'api/guardian/transformation/suggest/',
         'api/v1/ai-advisor/analysis-plan/',
         'api/v1/ai-advisor/apa-report/',
         'api/v1/ai-advisor/assumption-guidance/',
@@ -481,7 +481,7 @@ class EveryRouteIsSortedTest(SimpleTestCase):
         files = [path for path in routes if path.startswith("media/")]
         self.assertLessEqual(len(files), 1)
         self.assertEqual((len(every_route()) - len(files), len(routes) - len(files), len(ASKS_GUARDIAN), len(NOT_YET), len(MARKED),
-                          len(NOT_ANALYSES), len(admin)), (507, 452, 15, 16, 139, 175, 107))
+                          len(NOT_ANALYSES), len(admin)), (507, 452, 15, 16, 140, 174, 107))
         self.assertEqual(len(ASSESSED) + len(MARKED) + len(NOT_ANALYSES) + len(admin), 452)
 
     def test_the_marked_routes_carry_the_marker_and_no_other_route_does(self):

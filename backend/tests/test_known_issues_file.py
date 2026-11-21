@@ -249,6 +249,59 @@ class WhatTheFileSaysIsStillTrueTest(SimpleTestCase):
         self.assertIn("`POST /api/mixed/lmm/fit/` fails on every request for the same reason (two other names)", self.text)
         self.assertEqual([hasattr(package, name) for name in ("calculate_variance_partition", "generate_model_equation")], [False, False])
 
+    def test_the_estimate_of_a_suggested_transformation_is_not_computed_from_one(self):
+        from core.guardian import transformation_engine
+        from core.guardian.transformation_engine import TransformationEngine
+
+        flat = " ".join(self.text.split())
+        self.assertIn('### The "estimated p-value" of a suggested transformation is not computed from a transformation '
+                      "(not assessed by Guardian)", self.text)
+        # the estimate, as the code makes it: the p-value of the column times a fixed number, or a fixed number
+        source = Path(transformation_engine.__file__).read_text(encoding="utf-8")
+        self.assertEqual(sorted(re.findall(r"estimated_p = min\((0\.\d+), current_p \* (\d+)\)", source)),
+                         [("0.12", "12"), ("0.15", "15"), ("0.18", "18"), ("0.20", "20")])
+        fixed = re.findall(r'recommended = "(\w+)"\n(?:.*\n){2,4}?\s+estimated_p = (0\.\d+)\b(?! *\*)', source)
+        self.assertEqual(sorted(set(fixed)), [("rank", "0.15")])
+        self.assertIn("is that p-value times a fixed number (12, 15, 18 or 20, by the kind of skewness, with an upper limit of 0.12 to "
+                      "0.20), or 0.15 when it recommends a rank transformation, and `expected_improvement` is computed from the "
+                      "estimate. No transformation is run for either number.", flat)
+        self.assertIn("improvement = min(100, ((estimated_p - p_for_score) / (0.20 - p_for_score)) * 100)", source)
+        # the two columns of the entry
+        right = [1.1, 1.3, 1.2, 1.9, 2.4, 1.6, 1.4, 3.8, 1.2, 7.9, 1.5, 2.2, 1.3, 12.6, 1.8, 2.9, 1.1, 4.4, 1.7, 21.3, 1.4, 2.0, 1.6, 5.5]
+        left = [round(22.4 - value, 1) for value in right]
+        self.assertEqual(len(right), 24)
+        engine = TransformationEngine()
+        said = {}
+        for name, column, recommended, times in (("right", right, "boxcox", 20), ("left", left, "inverse", 12)):
+            column = np.array(column)
+            suggestion = engine.suggest_transformation(column, "normality")
+            self.assertEqual(suggestion["recommended"], recommended)
+            self.assertAlmostEqual(suggestion["current_p_value"], stats.shapiro(column).pvalue, places=14)
+            self.assertAlmostEqual(suggestion["estimated_p_value"] / suggestion["current_p_value"], times, places=9)
+            applied = engine.apply_transformation(column, recommended)
+            self.assertTrue(applied.get("success"), applied)
+            after = engine.validate_transformation(column, np.asarray(applied["transformed_data"], dtype=float))["transformed_p_value"]
+            said[name] = (suggestion["current_p_value"], suggestion["estimated_p_value"], after)
+        current, estimate, after = said["right"]
+        self.assertIn(f"For a right-skewed column of 24 values (p = {current:.8f}) the estimate was {estimate:.7f}, and the column after "
+                      f"the recommended Box-Cox transformation has p = {after:.2f}.", flat)
+        self.assertGreater(after, 1000 * estimate)
+        current, estimate, after = said["left"]
+        self.assertIn(f"For a left-skewed column (p = {current:.8f}) the estimate was {estimate:.7f}, and the column after the recommended "
+                      f"inverse transformation has p = {after:.1e}: a smaller p-value than before the transformation.", flat)
+        self.assertLess(after, current)
+        self.assertLess(after, estimate)
+        # where a visitor sees the two numbers
+        client = FILE.parent / "frontend" / "src" / "components" / "Guardian"
+        wizard = (client / "TransformationWizard.jsx").read_text(encoding="utf-8")
+        self.assertIn("label={`Estimated p-value: ${formatPValue(suggestion.estimated_p_value)}`}", wizard)
+        self.assertIn("label={`Expected Improvement: ${suggestion.expected_improvement}%`}", wizard)
+        warning = (client / "GuardianWarning.jsx").read_text(encoding="utf-8")
+        self.assertIn("<TransformationWizard", warning)
+        self.assertRegex(warning, r">\s*Fix Data\s*</Button>")
+        self.assertIn('the dialog that the "Fix Data" button of a Guardian warning opens, which shows them as "Estimated p-value" and '
+                      '"Expected Improvement".', flat)
+
     def test_the_default_fit_has_no_aic_and_no_bic(self):
         from core.services.mixed_models import fit_linear_mixed_model
 
