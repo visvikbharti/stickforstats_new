@@ -92,6 +92,13 @@ class ClaimDataSpec:
 
     #: group comparisons (t / ANOVA / Mann-Whitney / Kruskal): list of samples.
     groups: Optional[List[List[float]]] = None
+    #: The two levels as complete pairs, row by row, when they have the same number of rows: what a
+    #: paired test of these two levels would be computed on. Set only for a t statistic whose
+    #: sentence does not say which t-test it is.
+    paired_groups: Optional[List[List[float]]] = None
+    #: What a claim says when the paired test is the one that is named and a pair was left out of
+    #: `paired_groups` for a missing value.
+    paired_missing_note: Optional[str] = None
     #: correlation / regression: the two paired variables.
     x: Optional[List[float]] = None
     y: Optional[List[float]] = None
@@ -159,6 +166,11 @@ class ClaimVerdict:
     recomputed_p_value: Optional[float] = None
     recomputed_effect_size: Optional[float] = None
     recomputed_effect_name: Optional[str] = None
+    #: How the test of a t statistic was told: "words" (its sentence names the test), "reproduction"
+    #: (no such word; one of the t-tests that the printed degrees of freedom allow reproduces the
+    #: statistic), "not determined" (no such word; more than one reproduces it, or none). None for
+    #: every other claim.
+    test_determined_by: Optional[str] = None
 
     # --- claimed (from extraction) ---
     claimed_statistic: Optional[float] = None
@@ -229,6 +241,7 @@ class ClaimVerdict:
                 "p_value": self.recomputed_p_value,
                 "effect_size": self.recomputed_effect_size,
                 "effect_name": self.recomputed_effect_name,
+                "determined_by": self.test_determined_by,
             },
             "claimed": {
                 "statistic": self.claimed_statistic,

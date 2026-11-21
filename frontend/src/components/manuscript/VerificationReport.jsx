@@ -170,6 +170,23 @@ export function isConflictClaim(claim) {
   return (claim.notes || []).some((n) => String(n).toLowerCase().includes('conflict'));
 }
 
+/**
+ * For a t statistic whose sentence does not say which t-test it is, the answer says how the test
+ * was told: one of the t-tests that the printed degrees of freedom allow reproduces the statistic
+ * ("reproduction"), or more than one does, or none ("not determined": no test is named, and the
+ * claim has no verdict on assumptions). The sentence is the answer's own. Null for every other
+ * claim, and for a claim without a table: nothing was recomputed for it, as its verdict says.
+ */
+export function howTheTestWasTold(claim) {
+  const by = claim && claim.recomputed && claim.recomputed.determined_by;
+  if (by !== 'reproduction' && by !== 'not determined') return null;
+  const said = (claim.notes || []).find((note) =>
+    /^the (sentence does not say which t-test|test is not determined)/.test(String(note))
+  );
+  if (said) return String(said);
+  return by === 'not determined' && claim.data_available ? 'which t-test: not determined' : null;
+}
+
 /** Resolve a verdict color name to a concrete theme palette value (for the bar). */
 function verdictColorValue(colorName, theme) {
   if (!colorName || colorName === 'default') {
@@ -678,6 +695,18 @@ function ClaimsTable({ claims, theme }) {
                       {claim.recomputed.statistic != null
                         ? `, stat ${formatStat(claim.recomputed.statistic)}`
                         : ''}
+                    </Typography>
+                  )}
+                  {/* A t statistic whose sentence does not say which t-test it is: how the test was
+                      told, or that it was not determined, in the sentence of the answer. */}
+                  {howTheTestWasTold(claim) && (
+                    <Typography
+                      variant="caption"
+                      color="text.secondary"
+                      sx={{ display: 'block' }}
+                      data-testid={`how-the-test-was-told-${claim.claim_id}`}
+                    >
+                      {howTheTestWasTold(claim)}
                     </Typography>
                   )}
                   {claim.test_failed && claim.test_failure_reason && (

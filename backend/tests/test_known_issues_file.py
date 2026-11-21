@@ -52,12 +52,17 @@ class TheFileAndTheRegistryTest(SimpleTestCase):
         t_test_and_anova, rest = rest.split("\n## The chi-square test of independence\n")
         chi_square, rest = rest.split("\n## The rank correlations\n")
         rank_correlations, rest = rest.split("\n## The question page (`/smart-analysis`)\n")
-        question_page, rest = rest.split("\n## The routes of the tests\n")
+        question_page, rest = rest.split("\n## The manuscript check (`/manuscript-verifier`)\n")
+        manuscript_check, rest = rest.split("\n## The routes of the tests\n")
         routes, unit_of_analysis = rest.split("\n## The unit of analysis\n")
         self.assertEqual(re.findall(r"^### (.+)$", unit_of_analysis, re.M), ["Identifiers are compared as written"])
         self.assertEqual(re.findall(r"^### (.+)$", question_page, re.M),
                          ["The question page runs the first test the data suggest, whatever the question says"])
         self.assertIn("\nThe tests this page runs are Guardian procedures.", question_page)
+        about_the_manuscript_check = re.findall(r"^### (.+)$", manuscript_check, re.M)
+        self.assertEqual(about_the_manuscript_check, ["Which t-test is recomputed for a sentence: verdicts differ from version 1.2.0"])
+        self.assertIn("\nStudent's t-test, Welch's t-test and the paired t-test are Guardian procedures.", manuscript_check)
+        self.assertEqual({"independent_t", "welch_t", "paired_t"} - set(procedures.REGISTRY), set())
         self.assertEqual(re.findall(r"^### (.+)$", routes, re.M),
                          ["Routes that compute a procedure of the registry and do not ask Guardian themselves"])
         self.assertIn("\nThe tests of this section are Guardian procedures.", routes)
@@ -92,7 +97,7 @@ class TheFileAndTheRegistryTest(SimpleTestCase):
         self.assertIn("\nSpearman's rank correlation and Kendall's tau are Guardian procedures.", rank_correlations)
         self.assertEqual({"chi_square_independence", "spearman", "kendall"} - set(procedures.REGISTRY), set())
         for entry in (about_the_two_tests + about_expression + about_repeated_measures + about_the_t_test_and_the_anova
-                      + about_the_chi_square_test + about_the_rank_correlations):
+                      + about_the_chi_square_test + about_the_rank_correlations + about_the_manuscript_check):
             self.assertNotIn(scope.NOT_ASSESSED, entry)
         self.assertIn("\nThis test is a Guardian procedure.", repeated)
         self.assertIn("repeated_measures_anova", procedures.REGISTRY)
@@ -1320,4 +1325,114 @@ class TheTTestOfTwoSamplesAndTheOneWayAnovaTest(TestCase):
         with mock.patch("core.services.cascade_engine.welch_anova", return_value=(1.5, 0.25, 7.0)):
             result = self._post(self.ANOVA, {"groups": [self.BETWEEN, self.FIRST, self.LAST]})["high_precision_result"]
             self.assertEqual((float(result["f_statistic"]), float(result["p_value"]), result["df_within"]), (1.5, 0.25, 7.0))
+
+
+class TheTTestOfASentenceTest(SimpleTestCase):
+    """The entry on the t-test that the manuscript check recomputes for a sentence. Its examples are run
+    here on the tables of tests/test_the_words_of_the_sentence_decide_the_t_test.py. What version 1.2.0
+    recomputed is computed by the rule that version had, which that module writes down."""
+
+    def setUp(self):
+        text = FILE.read_text(encoding="utf-8")
+        start = text.index("### Which t-test is recomputed for a sentence: verdicts differ from version 1.2.0")
+        self.flat = " ".join(text[start:text.index("\n## ", start)].split())
+
+    @staticmethod
+    def _one(sentence, table):
+        from core.manuscript.verify_pipeline import verify_manuscript
+
+        (verdict,) = verify_manuscript(sentence, dataframe=table).claim_verdicts
+        return verdict
+
+    def test_the_routes_and_the_words(self):
+        from core.manuscript.claim_extractor import t_test_named_by
+
+        for url in ("/api/v1/verify/analyze/", "/api/v1/verify/bundle/"):
+            self.assertIn(f"`POST {url}`", self.flat)
+            resolve(url)
+        self.assertIn("Now the words of the sentence decide the test (Welch, unequal variances, paired, dependent t-test, Student's t-test, "
+                      "equal variances).", self.flat)
+        named = {"Welch": "welch", "unequal variances": "welch", "paired": "paired", "dependent t-test": "paired",
+                 "Student's t-test": "student", "equal variances": "student"}
+        for words, test in named.items():
+            self.assertEqual(t_test_named_by(f"The groups were compared ({words})."), test, words)
+
+    def test_the_two_groups_of_the_entry(self):
+        from tests import test_the_words_of_the_sentence_decide_the_t_test as rule
+
+        degrees, statistic = f"{rule.WELCH.df:.0f}", f"{rule.WELCH.statistic:.2f}"
+        then, recomputed, reproduced = rule.as_version_120_recomputed(degrees, statistic, rule.CONTROL, rule.TREATED)
+        self.assertEqual((then, reproduced, len(rule.CONTROL), len(rule.TREATED)), ("Student's t-test", False, 8, 14))
+        self.assertIn(f'Two groups of 8 and 14 values, "Welch\'s t-test" and "t({degrees}) = {statistic}": version 1.2.0 recomputed Student\'s '
+                      f"t-test, t = {recomputed:.2f}, and gave DISCREPANT; now Welch's t-test is recomputed and the verdict is VERIFIED. The same "
+                      "statistic without a word is VERIFIED too, as Welch's t-test.", self.flat)
+        named = self._one(f"Welch's t-test showed that the score differed by group, t({degrees}) = {statistic}, p < .001.", rule.UNEQUAL)
+        self.assertEqual((named.verdict.name, named.recomputed_test, named.test_determined_by), ("VERIFIED", "welch_t", "words"))
+        unnamed = self._one(f"The score differed by group, t({degrees}) = {statistic}, p < .001.", rule.UNEQUAL)
+        self.assertEqual((unnamed.verdict.name, unnamed.recomputed_test, unnamed.test_determined_by), ("VERIFIED", "welch_t", "reproduction"))
+
+    def test_the_two_levels_of_the_entry(self):
+        from tests import test_the_words_of_the_sentence_decide_the_t_test as rule
+
+        degrees, statistic = f"{rule.PAIR.df:.0f}", f"{rule.PAIR.statistic:.2f}"
+        then, recomputed, reproduced = rule.as_version_120_recomputed(degrees, statistic, rule.BEFORE, rule.AFTER)
+        self.assertEqual((then, reproduced, len(rule.BEFORE), len(rule.AFTER)), ("Student's t-test", False, 10, 10))
+        self.assertIn(f'Two levels of 10 rows, "A paired t-test" and "t({degrees}) = {statistic}": version 1.2.0 recomputed Student\'s t-test of '
+                      f"two groups, t = {recomputed:.2f}, and gave DISCREPANT; now the paired t-test is recomputed and the verdict is VERIFIED.",
+                      self.flat)
+        paired = self._one(f"A paired t-test showed that the score differed by time, t({degrees}) = {statistic}, p < .001.", rule.PAIRED)
+        self.assertEqual((paired.verdict.name, paired.recomputed_test, paired.test_determined_by), ("VERIFIED", "paired_t", "words"))
+
+    def test_degrees_of_freedom_that_fit_no_t_test_and_the_variances(self):
+        from tests import test_the_words_of_the_sentence_decide_the_t_test as rule
+
+        self.assertIn("Degrees of freedom that fit no t-test on the table give INSUFFICIENT_DATA; version 1.2.0 did not look at them.", self.flat)
+        statistic = f"{rule.STUDENT.statistic:.2f}"
+        self.assertEqual(self._one(f"The score differed by group, t(33) = {statistic}, p < .001.", rule.UNEQUAL).verdict.name, "INSUFFICIENT_DATA")
+        self.assertIs(rule.as_version_120_recomputed("33", statistic, rule.CONTROL, rule.TREATED)[2], True)
+        self.assertIn("It counted unequal variances against Welch's t-test.", self.flat)
+        self.assertIn("Unequal variances are not counted against Welch's t-test.", self.flat)
+        welchs = self._one(f"Welch's t-test showed that the score differed by group, {rule.printed(rule.WELCH_S, 2)}.", rule.VERY_UNEQUAL)
+        students = self._one(f"Student's t-test showed that the score differed by group, {rule.printed(rule.STUDENT_S)}.", rule.VERY_UNEQUAL)
+        self.assertEqual((welchs.verdict.name, welchs.assumption_violations), ("VERIFIED", []))
+        self.assertEqual((students.verdict.name, len(students.assumption_violations)), ("ASSUMPTION_VIOLATED", 1))
+
+    def test_what_remains(self):
+        from tests import test_the_words_of_the_sentence_decide_the_t_test as rule
+
+        for needed in ("Only the sentence that holds the statistic is read. A test that is named once in the Methods section is not read there.",
+                       'When more than one t-test reproduces the statistic, or none, the test is "not determined". That is not a verdict of its '
+                       "own: the claim is VERIFIED or DISCREPANT by its number, names no test and has no verdict on assumptions; "
+                       "`recomputed.determined_by` and a note of the claim say so.",
+                       "Two groups of the same size with like variances are the common case: Student's and Welch's t-test then have the same "
+                       "statistic and nearly the same degrees of freedom.",
+                       "A table with one column for each occasion is not linked: a paired t-test of such a table gets INSUFFICIENT_DATA.",
+                       "the pairs of a paired t-test are the rows of the two levels in the order of the table; no column of subjects is read."):
+            self.assertIn(needed, self.flat)
+        # a test that is named in the Methods section
+        text = ("Methods. All comparisons used Welch's t-test. Results. The score differed by group, "
+                f"t({rule.WELCH.df:.0f}) = {rule.WELCH.statistic:.2f}, p < .001.")
+        self.assertEqual(self._one(text, rule.UNEQUAL).test_determined_by, "reproduction")
+        # two groups of the same size with like variances
+        both = self._one(f"The score did not differ by time, {rule.printed(rule.STUDENT_B)}.", rule.PAIRED)
+        self.assertEqual((both.verdict.name, both.recomputed_test, both.test_determined_by, both.assumptions_satisfied, both.assumptions_checked),
+                         ("VERIFIED", None, "not determined", None, False))
+        self.assertEqual(both.to_dict()["recomputed"]["determined_by"], "not determined")
+        self.assertTrue(both.notes[0].startswith("the test is not determined: "), both.notes)
+        self.assertAlmostEqual(float(rule.STUDENT_B.statistic), float(rule.WELCH_B.statistic), places=9)
+        self.assertLess(abs(float(rule.STUDENT_B.df) - float(rule.WELCH_B.df)), 0.01)
+        # one column for each occasion
+        wide = pd.DataFrame({"before": rule.BEFORE, "after": rule.AFTER})
+        sentence = f"A paired t-test showed that the score differed between before and after, {rule.printed(rule.PAIR)}."
+        not_linked = self._one(sentence, wide)
+        self.assertEqual((not_linked.verdict.name, not_linked.recomputed_statistic), ("INSUFFICIENT_DATA", None))
+        # the order of the rows: the same values with the rows of one occasion in another order are other pairs
+        turned = pd.DataFrame({"time": ["before"] * 10 + ["after"] * 10, "score": rule.BEFORE + rule.AFTER[::-1]})
+        other_pairs = self._one(f"A paired t-test showed that the score differed by time, {rule.printed(rule.PAIR)}.", turned)
+        self.assertEqual((other_pairs.verdict.name, other_pairs.recomputed_test), ("DISCREPANT", "paired_t"))
+
+    def test_what_to_do(self):
+        self.assertIn("run again a check of version 1.2.0 whose manuscript reports a Welch's or a paired t-test. For a paired t-test, give the "
+                      "table with one column of values and one column of the occasion, with the subjects in the same order in both occasions. "
+                      "Beside a VERIFIED or a DISCREPANT verdict of a t statistic, read `recomputed.determined_by`.", self.flat)
 

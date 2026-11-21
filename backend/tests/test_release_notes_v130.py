@@ -389,6 +389,200 @@ class TheColumnOfTrueAndFalseSectionTest(SimpleTestCase):
 
 
 @override_settings(SECURE_SSL_REDIRECT=False, RATE_LIMIT_ENABLED=False)
+class TheTTestOfASentenceSectionTest(SimpleTestCase):
+    """The section on the t-test that the manuscript check recomputes for a sentence. Every row of its
+    table is run here for version 1.3.0, on the tables of
+    tests/test_the_words_of_the_sentence_decide_the_t_test.py. For version 1.2.0 the test and the
+    statistic of a row are computed by the rule that version had, which that module writes down; the two
+    verdicts on the variances in the last two rows were run with the code of that version."""
+
+    def setUp(self):
+        text = NOTES.read_text(encoding="utf-8")
+        start = text.index("## The manuscript check takes the t-test from the words of the sentence")
+        self.section = text[start:text.index("\n## ", start + 1)]
+        self.flat = " ".join(self.section.split())
+
+    @staticmethod
+    def _one(sentence, table=None):
+        from core.manuscript.verify_pipeline import verify_manuscript
+
+        (verdict,) = verify_manuscript(sentence, dataframe=table).claim_verdicts
+        return verdict
+
+    def test_every_row_of_the_table(self):
+        from tests import test_the_words_of_the_sentence_decide_the_t_test as rule
+
+        t = lambda result: f"{result.statistic:.2f}"                                    # noqa: E731
+        welch, student, pair, student_b = rule.WELCH, rule.STUDENT, rule.PAIR, rule.STUDENT_B
+        welch_s, student_s = rule.WELCH_S, rule.STUDENT_S
+        whole, whole_b = f"{welch.df:.0f}", f"{student_b.df:.0f}"
+        self.assertEqual((whole, f"{student.df:.0f}", f"{pair.df:.0f}", whole_b, f"{student_s.df:.0f}"), ("16", "20", "9", "18", "20"))
+        tables = {"1": (rule.UNEQUAL, rule.CONTROL, rule.TREATED), "2": (rule.PAIRED, rule.BEFORE, rule.AFTER),
+                  "3": (rule.VERY_UNEQUAL, rule.CONTROL, rule.SPREAD)}
+        variances = "ASSUMPTION_VIOLATED, for the variances"
+        # table; the words of the sentence; its degrees of freedom and statistic; the sentence; the cell of version 1.3.0; what the check answers
+        rows = [
+            ("1", "Welch's t-test", whole, t(welch), "Welch's t-test showed that the score differed by group, {}, p < .001.",
+             "Welch's t-test, by the words: VERIFIED", ("VERIFIED", "welch_t", "words")),
+            ("1", "equal variances not assumed", whole, t(welch), "The score differed by group (equal variances not assumed), {}, p < .001.",
+             "Welch's t-test, by the words: VERIFIED", ("VERIFIED", "welch_t", "words")),
+            ("1", None, whole, t(welch), "The score differed by group, {}, p < .001.",
+             f"Welch's t-test, the only one that {whole} allows: VERIFIED", ("VERIFIED", "welch_t", "reproduction")),
+            ("1", None, "20", "-9.99", "The score differed by group, {}, p < .001.",
+             f"not determined (Student's t-test, the only one that 20 allows, gives t = {t(student)}): DISCREPANT", ("DISCREPANT", None, "not determined")),
+            ("1", None, "33", t(student), "The score differed by group, {}, p < .001.",
+             "no t-test has 33 degrees of freedom on the table: INSUFFICIENT_DATA", ("INSUFFICIENT_DATA", None, "not determined")),
+            ("2", "A paired t-test", "9", t(pair), "A paired t-test showed that the score differed by time, {}, p < .001.",
+             "paired t-test, by the words: VERIFIED", ("VERIFIED", "paired_t", "words")),
+            ("2", None, "9", t(pair), "The score differed by time, {}, p < .001.",
+             "paired t-test, the only one that 9 allows: VERIFIED", ("VERIFIED", "paired_t", "reproduction")),
+            ("2", None, whole_b, t(student_b), "The score did not differ by time, {}, p = 0.285.",
+             f"not determined (Student's and Welch's t-test both give t = {t(student_b)} with {whole_b}): VERIFIED, no test named",
+             ("VERIFIED", None, "not determined")),
+            ("3", "Welch's t-test", f"{welch_s.df:.2f}", t(welch_s), "Welch's t-test showed that the score differed by group, {}, p = 0.002.",
+             "Welch's t-test: VERIFIED", ("VERIFIED", "welch_t", "words")),
+            ("3", "Student's t-test", "20", t(student_s), "Student's t-test showed that the score differed by group, {}, p = 0.008.",
+             f"Student's t-test: {variances}", ("ASSUMPTION_VIOLATED", "independent_t", "words")),
+        ]
+        printed = []
+        for table, words, degrees, statistic, sentence, now, answered in rows:
+            frame, first, second = tables[table]
+            reported = f"t({degrees}) = {statistic}"
+            holds = f'"{words}" and "{reported}"' if words else f'no such word, "{reported}"'
+            then, recomputed, reproduced = rule.as_version_120_recomputed(degrees, statistic, first, second)
+            if table == "3":
+                # the statistic was reproduced; the verdict of version 1.2.0 was about the variances
+                self.assertIs(reproduced, True, reported)
+                before = f"{then}: {variances}"
+            else:
+                before = f"{then}: VERIFIED" if reproduced else f"{then}, t = {recomputed:.2f}: DISCREPANT"
+            printed.append([table, holds, before, now])
+            verdict = self._one(sentence.format(reported), frame)
+            self.assertEqual((verdict.verdict.name, verdict.recomputed_test, verdict.test_determined_by), answered, sentence.format(reported))
+        in_the_notes = [[cell.strip() for cell in line.strip().strip("|").split("|")] for line in self.section.splitlines()
+                        if line.startswith("| ") and not line.startswith("| Table")]
+        self.assertEqual(in_the_notes, printed)
+
+    def test_what_the_notes_of_three_rows_say(self):
+        from tests import test_the_words_of_the_sentence_decide_the_t_test as rule
+
+        alone = self._one(f"The score differed by group, {rule.printed(rule.WELCH)}.", rule.UNEQUAL)
+        self.assertIn("allow Welch's t-test alone, which reproduces the statistic", alone.notes[0])
+        none = self._one("The score differed by group, t(20) = -9.99, p < .001.", rule.UNEQUAL)
+        self.assertIn("allow Student's t-test alone, which does not reproduce the statistic", none.notes[0])
+        # "A note gives the statistic, the degrees of freedom and the p-value of every t-test that was recomputed."
+        self.assertEqual(none.notes[1], f"recomputed: Student's t-test: t = {rule.STUDENT.statistic:.4f}, df = 20.00, p = {rule.STUDENT.pvalue:.4g}")
+        both = self._one(f"The score did not differ by time, {rule.printed(rule.STUDENT_B)}.", rule.PAIRED)
+        self.assertIn("allow Student's t-test and Welch's t-test, and both reproduce the statistic", both.notes[0])
+        self.assertEqual((both.recomputed_statistic, both.recomputed_p_value, both.assumptions_satisfied, both.assumptions_checked),
+                         (None, None, None, False))
+        self.assertIs(both.statistic_match, True)
+        for needed in ("No test is named, and the claim has no recomputed statistic or p-value of its own and no verdict on assumptions.",
+                       "A note gives the statistic, the degrees of freedom and the p-value of every t-test that was recomputed."):
+            self.assertIn(needed, self.flat)
+
+    def test_the_three_tables(self):
+        from tests import test_the_words_of_the_sentence_decide_the_t_test as rule
+
+        t = lambda result: f"{result.statistic:.2f}"                                    # noqa: E731
+        ratio = stats.tvar(rule.SPREAD) / stats.tvar(rule.CONTROL)
+        self.assertIn(f"Table 1 has two groups of {len(rule.CONTROL)} and {len(rule.TREATED)} values (Student's t-test: t = {t(rule.STUDENT)} with "
+                      f"{rule.STUDENT.df:.0f} degrees of freedom; Welch's: t = {t(rule.WELCH)} with {rule.WELCH.df:.2f}). Table 2 has two levels of "
+                      f"{len(rule.BEFORE)} rows (paired: t = {t(rule.PAIR)} with {rule.PAIR.df:.0f}; Student's and Welch's: t = {t(rule.STUDENT_B)} "
+                      f"with {rule.STUDENT_B.df:.0f}). Table 3 has two groups of {len(rule.CONTROL)} and {len(rule.SPREAD)} values whose variances "
+                      f"differ {ratio:.1f}-fold (Student's: t = {t(rule.STUDENT_S)} with {rule.STUDENT_S.df:.0f}; Welch's: t = {t(rule.WELCH_S)} "
+                      f"with {rule.WELCH_S.df:.2f}).", self.flat)
+        self.assertEqual((len(rule.CONTROL), len(rule.TREATED), len(rule.BEFORE), len(rule.AFTER), len(rule.SPREAD)), (8, 14, 10, 10, 14))
+        self.assertEqual(f"{rule.WELCH_B.df:.2f}", "18.00")
+        self.assertEqual(t(rule.WELCH_B), t(rule.STUDENT_B))
+
+    def test_the_words(self):
+        from core.manuscript.claim_extractor import t_test_named_by
+
+        self.assertIn('"Welch", "unequal variances" and "equal variances not assumed" name Welch\'s t-test; "paired", "dependent t-test" and '
+                      '"dependent-samples t-test" name the paired t-test; "Student\'s t-test" and "equal variances" name Student\'s t-test. Words '
+                      'that name two of the tests decide nothing. "Independent-samples" and "unpaired" name no test', self.flat)
+        named = {"Welch": "welch", "unequal variances": "welch", "equal variances not assumed": "welch", "paired": "paired",
+                 "dependent t-test": "paired", "dependent-samples t-test": "paired", "Student's t-test": "student", "equal variances": "student",
+                 "Independent-samples": None, "unpaired": None, "Welch's t-test, unlike a paired t-test": None}
+        for words, test in named.items():
+            self.assertEqual(t_test_named_by(f"The groups were compared ({words})."), test, words)
+
+    def test_the_degrees_of_freedom_as_printed_and_a_statistic_without_them(self):
+        from tests import test_the_words_of_the_sentence_decide_the_t_test as rule
+
+        self.assertIn('"t(16)" allows a Welch\'s t-test with 16.42 degrees of freedom, and "t(16.0)" does not.', self.flat)
+        self.assertEqual(f"{rule.WELCH.df:.2f}", "16.42")
+        statistic = f"{rule.WELCH.statistic:.2f}"
+        self.assertEqual(self._one(f"The score differed by group, t(16) = {statistic}, p < .001.", rule.UNEQUAL).recomputed_test, "welch_t")
+        exact = self._one(f"The score differed by group, t(16.0) = {statistic}, p < .001.", rule.UNEQUAL)
+        self.assertEqual((exact.verdict.name, exact.recomputed_test), ("INSUFFICIENT_DATA", None))
+        self.assertIn("the claim says which degrees of freedom each t-test has on the table", self.flat)
+        self.assertEqual(exact.test_failure_reason, "the printed degrees of freedom (16.0) fit no t-test on the linked data: Student's t-test has "
+                                                    "20.00; Welch's t-test has 16.42; the paired t-test is not defined on them")
+        self.assertIn("A statistic that is printed without degrees of freedom is compared with every t-test that is defined on the table.", self.flat)
+        without = self._one(f"The score differed by time, t = {rule.PAIR.statistic:.2f}, p < .001.", rule.PAIRED)
+        self.assertEqual((without.recomputed_test, without.test_determined_by), ("paired_t", "reproduction"))
+        self.assertIn("the data allow Student's t-test, Welch's t-test and the paired t-test", without.notes[0])
+
+    def test_a_paired_test_or_none_and_the_variances(self):
+        from tests import test_the_words_of_the_sentence_decide_the_t_test as rule
+
+        self.assertIn("A paired t-test is recomputed as a paired t-test or not at all. Its pairs are the rows of the two levels in the order of the "
+                      "table.", self.flat)
+        unlike = self._one(f"A paired t-test showed that the score differed by group, {rule.printed(rule.STUDENT)}.", rule.UNEQUAL)
+        self.assertEqual((unlike.verdict.name, unlike.recomputed_statistic), ("INSUFFICIENT_DATA", None))
+        self.assertIn("Unequal variances are not counted against Welch's t-test, which does not assume equal variances.", self.flat)
+        welchs = self._one(f"Welch's t-test showed that the score differed by group, {rule.printed(rule.WELCH_S, 2)}.", rule.VERY_UNEQUAL)
+        self.assertEqual((welchs.verdict.name, welchs.assumptions_satisfied, welchs.assumption_violations), ("VERIFIED", True, []))
+
+    def test_how_a_claim_says_it(self):
+        from tests import test_the_words_of_the_sentence_decide_the_t_test as rule
+
+        self.assertIn('`recomputed.determined_by` is "words", "reproduction" or "not determined" for a t statistic, and null for every other '
+                      "claim. A claim without a table names no test that its sentence does not name; version 1.2.0 put `independent_t` in "
+                      "`recomputed.test` although nothing was recomputed.", self.flat)
+        said = {self._one(sentence, rule.UNEQUAL).to_dict()["recomputed"]["determined_by"]
+                for sentence in (f"Welch's t-test showed that the score differed by group, {rule.printed(rule.WELCH)}.",
+                                 f"The score differed by group, {rule.printed(rule.WELCH)}.",
+                                 "The score differed by group, t(20) = -9.99, p < .001.")}
+        self.assertEqual(said, {"words", "reproduction", "not determined"})
+        r = self._one("Dose and response were correlated, r(10) = 0.98, p < .001.").to_dict()["recomputed"]
+        self.assertEqual((r["test"], r["determined_by"]), ("pearson", None))
+        without_a_table = self._one(f"The score differed by group, {rule.printed(rule.STUDENT)}.").to_dict()
+        self.assertEqual((without_a_table["verdict"], without_a_table["recomputed"]["test"], without_a_table["recomputed"]["determined_by"]),
+                         ("INSUFFICIENT_DATA", None, "not determined"))
+        # the page
+        self.assertIn("The report of `/manuscript-verifier` shows, under the sentence of a claim, the note of a test that was told by "
+                      "reproduction or was not determined.", self.flat)
+        src = ROOT / "frontend" / "src"
+        self.assertIn("{ path: '/manuscript-verifier', component: ManuscriptVerifierPage,", (src / "routes/routeConfig.js").read_text(encoding="utf-8"))
+        report = (src / "components/manuscript/VerificationReport.jsx").read_text(encoding="utf-8")
+        self.assertIn("data-testid={`how-the-test-was-told-${claim.claim_id}`}", report)
+        self.assertIn("/^the (sentence does not say which t-test|test is not determined)/", report)
+
+    def test_the_known_limits(self):
+        import pandas as pd
+
+        from core.manuscript.verdicts import Verdict
+        from tests import test_the_words_of_the_sentence_decide_the_t_test as rule
+
+        for needed in ("Only the sentence that holds the statistic is read. A test that is named once in the Methods section is not read "
+                       "there, and its statistics are told by reproduction.",
+                       "A table with one column for each occasion is not linked, and a paired t-test of such a table gets INSUFFICIENT_DATA, as "
+                       "in version 1.2.0. In a table of the first form the pairs are taken in the order of the rows; no column of subjects is read.",
+                       '"Not determined" is not a verdict of its own.', "`KNOWN_ISSUES.md` has the entry."):
+            self.assertIn(needed, self.flat)
+        text = ("Methods. All comparisons used Welch's t-test. Results. The score differed by group, "
+                f"{rule.printed(rule.WELCH)}.")
+        self.assertEqual(self._one(text, rule.UNEQUAL).test_determined_by, "reproduction")
+        wide = pd.DataFrame({"before": rule.BEFORE, "after": rule.AFTER})
+        sentence = f"A paired t-test showed that the score differed between before and after, {rule.printed(rule.PAIR)}."
+        self.assertEqual(self._one(sentence, wide).verdict.name, "INSUFFICIENT_DATA")
+        self.assertEqual(sorted(name for name in Verdict.__members__ if "DETERMINED" in name), [])
+        self.assertIn("### Which t-test is recomputed for a sentence: verdicts differ from version 1.2.0", KNOWN.read_text(encoding="utf-8"))
+
+
 class TheUnitOfAnalysisSectionTest(TestCase):
     """The section on the unit of analysis. Every cell of its table is asked of Guardian's check here."""
 

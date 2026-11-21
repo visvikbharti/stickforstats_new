@@ -92,6 +92,20 @@ def _pick(mentioned: List[str], fallback_pool: List[str]) -> Optional[str]:
     return None
 
 
+def _complete_pairs(first: List[float], second: List[float]) -> List[List[float]]:
+    """The two columns of the pairs (first[i], second[i]) in which neither value is missing."""
+    pairs = [(a, b) for a, b in zip(first, second) if a == a and b == b]      # NaN != NaN
+    return [[a for a, _ in pairs], [b for _, b in pairs]]
+
+
+def _pairs_left_out(val: str, rows: int, complete: int) -> Optional[str]:
+    """The note of a paired test in which a pair has a missing value. None when every pair is complete."""
+    if complete == rows:
+        return None
+    return (f"data: {rows - complete} of {rows} pairs of '{val}' have a missing value "
+            f"and were left out as pairs; {complete} complete pairs were tested")
+
+
 def link_claim_to_table(claim, df: pd.DataFrame, context_text: Optional[str] = None) -> LinkResult:
     """Link `claim` to `df`. `context_text` is the sentence/paragraph around the claim
     (the orchestrator supplies it from the manuscript; defaults to the claim's raw_text)."""
@@ -132,18 +146,23 @@ def link_claim_to_table(claim, df: pd.DataFrame, context_text: Optional[str] = N
                                       reason=(f"a paired test needs the same number of rows in both levels of '{grp}' "
                                               f"({len(first)} and {len(second)} found); the pairs cannot be told from this table"),
                                       candidates={"numeric": numeric, "two_level_groups": groups2})
-                pairs = [(a, b) for a, b in zip(first, second) if a == a and b == b]      # NaN != NaN
-                arrays = [[a for a, _ in pairs], [b for _, b in pairs]]
-                n = len(pairs)
-                if n < len(first):
-                    missing_note = (f"data: {len(first) - n} of {len(first)} pairs of '{val}' have a missing value "
-                                    f"and were left out as pairs; {n} complete pairs were tested")
+                arrays = _complete_pairs(first, second)
+                n = len(arrays[0])
+                missing_note = _pairs_left_out(val, len(first), n)
             else:
                 arrays = [df.loc[df[grp] == lv, val].dropna().astype(float).tolist() for lv in levels]
                 n = int(df[val].notna().sum())
             spec = ClaimDataSpec(intended_test=tr.intended_test, design_type="two_group",
                                  groups=arrays, variable_names=[val, grp, *map(str, levels)],
                                  n=n, missing_note=missing_note, auto_linked=True)
+            if "paired_t" in tr.candidates:
+                # The sentence does not say which t-test it is, and the paired test is one it may be.
+                # Its pairs are the rows of the two levels in the order of the table, as above, and
+                # they exist only when both levels have the same number of rows.
+                first, second = (df.loc[df[grp] == lv, val].astype(float).tolist() for lv in levels)
+                if len(first) == len(second):
+                    spec.paired_groups = _complete_pairs(first, second)
+                    spec.paired_missing_note = _pairs_left_out(val, len(first), len(spec.paired_groups[0]))
             conf = 0.9 if (_mentions(text, val) and _mentions(text, grp)) else 0.55
             return LinkResult("linked", spec, conf,
                               f"value '{val}' x group '{grp}' levels {list(map(str, levels))}")

@@ -326,6 +326,46 @@ The tests this page runs are Guardian procedures.
 - **What to do:** open "Why this test?" and read the name of the test before the result. For
   another question, use the page of that test.
 
+## The manuscript check (`/manuscript-verifier`)
+
+Student's t-test, Welch's t-test and the paired t-test are Guardian procedures.
+
+### Which t-test is recomputed for a sentence: verdicts differ from version 1.2.0
+
+- **Where:** the report of `/manuscript-verifier` and the answers of `POST /api/v1/verify/analyze/`
+  and `POST /api/v1/verify/bundle/`, for a sentence with a t statistic and a table of data.
+- **What changed:** version 1.2.0 took the kind of t-test from the degrees of freedom in the
+  brackets: with a decimal point, Welch's t-test; whole, Student's t-test of two independent
+  groups, also where the sentence said "Welch's t-test" or "a paired t-test". It counted unequal
+  variances against Welch's t-test. Now the words of the sentence decide the test (Welch, unequal
+  variances, paired, dependent t-test, Student's t-test, equal variances). Without such a word,
+  every t-test that the printed degrees of freedom allow is recomputed, and the one that
+  reproduces the statistic is named. Unequal variances are not counted against Welch's t-test.
+  - Two groups of 8 and 14 values, "Welch's t-test" and "t(16) = -6.71": version 1.2.0 recomputed
+    Student's t-test, t = -5.26, and gave DISCREPANT; now Welch's t-test is recomputed and the
+    verdict is VERIFIED. The same statistic without a word is VERIFIED too, as Welch's t-test.
+  - Two levels of 10 rows, "A paired t-test" and "t(9) = -13.48": version 1.2.0 recomputed
+    Student's t-test of two groups, t = -1.10, and gave DISCREPANT; now the paired t-test is
+    recomputed and the verdict is VERIFIED.
+  - Degrees of freedom that fit no t-test on the table give INSUFFICIENT_DATA; version 1.2.0 did
+    not look at them.
+- **What remains:**
+  - Only the sentence that holds the statistic is read. A test that is named once in the Methods
+    section is not read there.
+  - When more than one t-test reproduces the statistic, or none, the test is "not determined".
+    That is not a verdict of its own: the claim is VERIFIED or DISCREPANT by its number, names no
+    test and has no verdict on assumptions; `recomputed.determined_by` and a note of the claim say
+    so. Two groups of the same size with like variances are the common case: Student's and Welch's
+    t-test then have the same statistic and nearly the same degrees of freedom.
+  - The check links a table with one column of values and one column of two groups. A table with
+    one column for each occasion is not linked: a paired t-test of such a table gets
+    INSUFFICIENT_DATA. In a table of the first form, the pairs of a paired t-test are the rows of
+    the two levels in the order of the table; no column of subjects is read.
+- **What to do:** run again a check of version 1.2.0 whose manuscript reports a Welch's or a paired
+  t-test. For a paired t-test, give the table with one column of values and one column of the
+  occasion, with the subjects in the same order in both occasions. Beside a VERIFIED or a
+  DISCREPANT verdict of a t statistic, read `recomputed.determined_by`.
+
 ## The routes of the tests
 
 The tests of this section are Guardian procedures.

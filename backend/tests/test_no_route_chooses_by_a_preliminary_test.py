@@ -32,9 +32,13 @@ differential-expression route has its 500 requests in
 reads the two lists of ``tests/test_every_route_is_sorted.py`` and fails for a route that is in
 neither table of this module.
 
-THE MANUSCRIPT CHECK takes the test from the sentence of the manuscript, and the data do not
-change it. What it reads of a t statistic is the degrees of freedom as printed: whole, it
-recomputes Student's t-test; fractional, Welch's. The words beside the statistic are not read.
+THE MANUSCRIPT CHECK takes the test from the sentence of the manuscript. For a t statistic the
+words of the sentence decide (Welch, paired, Student's and their like). A sentence without such a
+word, as every sentence of this module is, leaves the test open: every t-test that the printed
+degrees of freedom allow on the table is recomputed, and the one that reproduces the printed
+statistic is named. When more than one reproduces it, the test is "not determined": the claim is
+verified by its number and no test is named. No test of normality or of the variances has a part
+in it.
 """
 
 import inspect
@@ -982,9 +986,30 @@ class TheVolcanoRouteTest(Posts, TestCase):
 @override_settings(**SETTINGS)
 class TheVerifierRoutesTest(Posts, TestCase):
     """The manuscript check recomputes a reported test on the table that came with the manuscript.
-    Which test it recomputes follows from the sentence, never from the table: a t statistic with
-    whole degrees of freedom is recomputed as Student's t-test and one with fractional degrees of
-    freedom as Welch's, r as Pearson's correlation and rho as Spearman's."""
+    Which test it recomputes follows from the sentence: r is Pearson's correlation and rho
+    Spearman's. The sentences of this class name no t-test, so a t statistic is recomputed as each
+    t-test that its printed degrees of freedom allow, and the one that reproduces it is named."""
+
+    NOT_DETERMINED = "not determined"
+
+    @staticmethod
+    def _the_t_test_of(a, b, degrees, statistic):
+        """The rule, written here: which t-tests of the two groups the printed degrees of freedom
+        allow, which of them reproduce the printed statistic, and so which test is named, with its
+        p-value. A statistic is reproduced within half a unit of its last printed digit, or within
+        two per cent."""
+        tests = {"independent_t": student_t(a, b), "welch_t": welch_t(a, b)}
+        if a.size == b.size:            # the pairs are the rows of the two levels, in the order of the table
+            tests["paired_t"] = one_sample_t(a - b, 0.0)
+        half_a_digit = 0.5 * 10.0 ** -(len(degrees.split(".")[1]) if "." in degrees else 0)
+        allowed = {name: test for name, test in tests.items() if abs(test[1] - float(degrees)) <= half_a_digit + 1e-9}
+        printed = abs(float(statistic))
+        within = 0.5 * 10.0 ** -len(statistic.split(".")[1])
+        reproduce = [name for name, test in allowed.items()
+                     if abs(abs(test[0]) - printed) <= within + 1e-12 or abs(abs(test[0]) - printed) <= 0.02 * max(printed, 1e-9)]
+        if len(reproduce) == 1:
+            return reproduce[0], tests[reproduce[0]][2]
+        return TheVerifierRoutesTest.NOT_DETERMINED, None
 
     ANALYZE, BUNDLE, REPORT = "/api/v1/verify/analyze/", "/api/v1/verify/bundle/", "/api/v1/verify/report/"
 
@@ -1012,14 +1037,12 @@ class TheVerifierRoutesTest(Posts, TestCase):
             student, welch = student_t(a, b), welch_t(a, b)
             rejected = normality_rejected(a, b) or variances_rejected([a, b])
             if form == 0:       # a result of Student's t-test
-                sentence = f"t({round(student[1])}) = {student[0]:.2f}, {self._printed(student[2])}"
-                name, p, rivals = "independent_t", student[2], (welch[2],)
+                degrees, statistic, its_p = f"{round(student[1])}", f"{student[0]:.2f}", student[2]
             else:               # a result of Welch's t-test, its degrees of freedom printed to two decimals
-                degrees = f"{welch[1]:.2f}"
-                sentence = f"t({degrees}) = {welch[0]:.2f}, {self._printed(welch[2])}"
-                # Degrees of freedom that are whole as printed are read as Student's.
-                name, p, rivals = (("welch_t", welch[2], (student[2],)) if float(degrees) != round(float(degrees))
-                                   else ("independent_t", student[2], (welch[2],)))
+                degrees, statistic, its_p = f"{welch[1]:.2f}", f"{welch[0]:.2f}", welch[2]
+            sentence = f"t({degrees}) = {statistic}, {self._printed(its_p)}"
+            name, p = self._the_t_test_of(a, b, degrees, statistic)
+            rivals = tuple(test[2] for other, test in (("independent_t", student), ("welch_t", welch)) if other != name)
             text = f"Methods. Two groups were compared. Results. The treated group differed from the control group ({sentence})."
             return kind, text, table, name, p, rejected, rivals + (stats.mannwhitneyu(a, b).pvalue,)
         x, y = two_variables(rng, kind)
@@ -1038,8 +1061,17 @@ class TheVerifierRoutesTest(Posts, TestCase):
         self.assertEqual(len(answer["claims"]), 1, answer["claims"])
         claim = answer["claims"][0]
         self.assertIs(claim["test_failed"], False, claim["test_failure_reason"])
+        if name == self.NOT_DETERMINED:
+            # More than one t-test reproduces the printed statistic: no test is named, the claim is
+            # verified by its number, and nothing is said of assumptions.
+            self.assertEqual((claim["verdict"], claim["recomputed"]["test"], claim["recomputed"]["p_value"], claim["recomputed"]["determined_by"],
+                              claim["assumptions"]["checked"], claim["assumptions"]["satisfied"]),
+                             ("VERIFIED", None, None, name, False, None), (kind, claim["claim_text"]))
+            return answer, claim["recomputed"]
         self.assertEqual(claim["recomputed"]["test"], name, (kind, claim["claim_text"]))
         self.assertTrue(close(claim["recomputed"]["p_value"], p), (name, kind, claim["recomputed"]["p_value"], p))
+        if name in ("independent_t", "welch_t", "paired_t"):
+            self.assertEqual(claim["recomputed"]["determined_by"], "reproduction", claim["claim_text"])
         return answer, claim["recomputed"]
 
     def test_five_hundred_random_requests_to_the_route_of_one_manuscript_and_to_the_stored_report(self):
@@ -1053,10 +1085,9 @@ class TheVerifierRoutesTest(Posts, TestCase):
             stored = self.client.get(f"{self.REPORT}{answer['run_id']}/", {"token": answer["report_token"]})
             self.assertEqual(stored.status_code, 200, stored.content[:300])
             self.assertEqual(stored.json()["claims"][0]["recomputed"], recomputed)
-            halves.add(kind, rejected, not any(close(recomputed["p_value"], rival) for rival in rivals))
+            halves.add(kind, rejected, name != self.NOT_DETERMINED and not any(close(recomputed["p_value"], rival) for rival in rivals))
             ran[name] = ran.get(name, 0) + 1
-        halves.check(self)
-        self.assertEqual(sorted(ran), ["independent_t", "pearson", "spearman", "welch_t"])
+        self._every_outcome_occurred(halves, ran)
 
     def test_five_hundred_random_requests_to_the_route_of_a_bundle(self):
         rng = np.random.default_rng(3963)
@@ -1066,10 +1097,19 @@ class TheVerifierRoutesTest(Posts, TestCase):
             response = self.client.post(self.BUNDLE, {"files": [SimpleUploadedFile("paper.txt", text.encode(), content_type="text/plain"),
                                                                  SimpleUploadedFile("data.csv", table.encode(), content_type="text/csv")]})
             _answer, recomputed = self._recomputed(response, name, p, kind)
-            halves.add(kind, rejected, not any(close(recomputed["p_value"], rival) for rival in rivals))
+            halves.add(kind, rejected, name != self.NOT_DETERMINED and not any(close(recomputed["p_value"], rival) for rival in rivals))
             ran[name] = ran.get(name, 0) + 1
-        halves.check(self)
-        self.assertEqual(sorted(ran), ["independent_t", "pearson", "spearman", "welch_t"])
+        self._every_outcome_occurred(halves, ran)
+
+    def _every_outcome_occurred(self, halves, ran):
+        """Each test was named for some request, and for some the test was not determined. A claim
+        whose test is not determined has no p-value to tell from another test's, so the share of
+        requests that could be told apart is asked of the others."""
+        self.assertEqual(sorted(ran), ["independent_t", "not determined", "pearson", "spearman", "welch_t"])
+        not_determined = ran[self.NOT_DETERMINED]
+        self.assertGreater(not_determined, 0)
+        self.assertLess(not_determined, REQUESTS // 4)
+        halves.check(self, told_apart=0.9 * (REQUESTS - not_determined) / REQUESTS)
 
 
 # ---- every route of the two lists ---------------------------------------------------------------

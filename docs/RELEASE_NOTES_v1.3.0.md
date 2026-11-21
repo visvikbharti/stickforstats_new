@@ -464,6 +464,75 @@ ASSUMPTION_VIOLATED. Version 1.3.0 gives INSUFFICIENT_DATA with the note. With a
 `weight`, a sentence that begins "Weight differed by responder" is linked: the weights of the rows
 with TRUE are compared with those of the rows with FALSE.
 
+## The manuscript check takes the t-test from the words of the sentence
+
+The manuscript check re-runs a reported test on the authors' table. For a t statistic it took the
+kind of t-test from the look of the degrees of freedom in the brackets: with a decimal point they
+were recomputed as Welch's t-test; whole, as Student's t-test of two independent groups. The words
+beside the statistic were not read. A Welch's t-test whose degrees of freedom are printed whole,
+and every paired t-test, was recomputed as Student's t-test, and a correct result was reported as
+one that does not reproduce.
+
+- The words of the sentence that holds the statistic decide the test. "Welch", "unequal variances"
+  and "equal variances not assumed" name Welch's t-test; "paired", "dependent t-test" and
+  "dependent-samples t-test" name the paired t-test; "Student's t-test" and "equal variances" name
+  Student's t-test. Words that name two of the tests decide nothing. "Independent-samples" and
+  "unpaired" name no test: Student's and Welch's t-test are both tests of independent samples.
+- Without such a word, every t-test that the printed degrees of freedom allow on the table is
+  recomputed: Student's, Welch's, and the paired t-test where the two levels have the same number
+  of rows. Degrees of freedom allow a test when they are the test's own, rounded as they are
+  printed: "t(16)" allows a Welch's t-test with 16.42 degrees of freedom, and "t(16.0)" does not.
+  The test that reproduces the printed statistic is named, and a note of the claim says so. A
+  statistic that is printed without degrees of freedom is compared with every t-test that is
+  defined on the table.
+- When more than one of these tests reproduces the statistic, or none, the test is not determined.
+  No test is named, and the claim has no recomputed statistic or p-value of its own and no verdict
+  on assumptions. Its verdict is about the number alone: VERIFIED when a test reproduces it,
+  DISCREPANT when none does. A note gives the statistic, the degrees of freedom and the p-value of
+  every t-test that was recomputed.
+- When the printed degrees of freedom fit no t-test on the table, the table does not fit the claim.
+  The verdict is INSUFFICIENT_DATA, and the claim says which degrees of freedom each t-test has on
+  the table. Version 1.2.0 did not look at the degrees of freedom.
+- A paired t-test is recomputed as a paired t-test or not at all. Its pairs are the rows of the two
+  levels in the order of the table.
+- Unequal variances are not counted against Welch's t-test, which does not assume equal variances.
+- A claim says how its test was told: `recomputed.determined_by` is "words", "reproduction" or
+  "not determined" for a t statistic, and null for every other claim. A claim without a table names
+  no test that its sentence does not name; version 1.2.0 put `independent_t` in `recomputed.test`
+  although nothing was recomputed. The report of `/manuscript-verifier` shows, under the sentence
+  of a claim, the note of a test that was told by reproduction or was not determined.
+
+Examples. Table 1 has two groups of 8 and 14 values (Student's t-test: t = -5.26 with 20 degrees of
+freedom; Welch's: t = -6.71 with 16.42). Table 2 has two levels of 10 rows (paired: t = -13.48
+with 9; Student's and Welch's: t = -1.10 with 18). Table 3 has two groups of 8 and 14 values whose
+variances differ 52.5-fold (Student's: t = -2.92 with 20; Welch's: t = -3.86 with 13.85).
+
+| Table | The sentence holds | Version 1.2.0 | Version 1.3.0 |
+|---|---|---|---|
+| 1 | "Welch's t-test" and "t(16) = -6.71" | Student's t-test, t = -5.26: DISCREPANT | Welch's t-test, by the words: VERIFIED |
+| 1 | "equal variances not assumed" and "t(16) = -6.71" | Student's t-test, t = -5.26: DISCREPANT | Welch's t-test, by the words: VERIFIED |
+| 1 | no such word, "t(16) = -6.71" | Student's t-test, t = -5.26: DISCREPANT | Welch's t-test, the only one that 16 allows: VERIFIED |
+| 1 | no such word, "t(20) = -9.99" | Student's t-test, t = -5.26: DISCREPANT | not determined (Student's t-test, the only one that 20 allows, gives t = -5.26): DISCREPANT |
+| 1 | no such word, "t(33) = -5.26" | Student's t-test: VERIFIED | no t-test has 33 degrees of freedom on the table: INSUFFICIENT_DATA |
+| 2 | "A paired t-test" and "t(9) = -13.48" | Student's t-test, t = -1.10: DISCREPANT | paired t-test, by the words: VERIFIED |
+| 2 | no such word, "t(9) = -13.48" | Student's t-test, t = -1.10: DISCREPANT | paired t-test, the only one that 9 allows: VERIFIED |
+| 2 | no such word, "t(18) = -1.10" | Student's t-test: VERIFIED | not determined (Student's and Welch's t-test both give t = -1.10 with 18): VERIFIED, no test named |
+| 3 | "Welch's t-test" and "t(13.85) = -3.86" | Welch's t-test: ASSUMPTION_VIOLATED, for the variances | Welch's t-test: VERIFIED |
+| 3 | "Student's t-test" and "t(20) = -2.92" | Student's t-test: ASSUMPTION_VIOLATED, for the variances | Student's t-test: ASSUMPTION_VIOLATED, for the variances |
+
+### Known limits
+
+- Only the sentence that holds the statistic is read. A test that is named once in the Methods
+  section is not read there, and its statistics are told by reproduction.
+- The check links a table with one column of values and one column of two groups. A table with one
+  column for each occasion is not linked, and a paired t-test of such a table gets
+  INSUFFICIENT_DATA, as in version 1.2.0. In a table of the first form the pairs are taken in the
+  order of the rows; no column of subjects is read.
+- "Not determined" is not a verdict of its own. Read `recomputed.determined_by`, or the note of the
+  claim, beside a VERIFIED or a DISCREPANT verdict of a t statistic.
+
+`KNOWN_ISSUES.md` has the entry.
+
 ## No answer advises a test after a normality check
 
 Three answers told the caller to run another test when a normality check of the same data
