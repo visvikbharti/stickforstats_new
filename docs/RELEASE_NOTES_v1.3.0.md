@@ -379,6 +379,30 @@ texts, codes and `true` or `false` name categories there. This section is about 
 body of a request; an uploaded file is read by the reader of its route.
 
 
+## The manuscript check does not test a column of TRUE and FALSE as numbers
+
+The manuscript check re-runs a reported test on the authors' table. Its linker took every column
+that pandas calls numeric as a column of values, and pandas calls a column of TRUE and FALSE
+numeric. A t-test, a correlation or an ANOVA was then recomputed on 1 and 0, and the claim got a
+verdict from that.
+
+- A column of TRUE and FALSE is a column of categories. It can be the grouping of a test. It is
+  never its values.
+- In a table that has such a column, a claim is linked to the table only when its sentence names
+  the values of the test. A column of numbers that the sentence does not name is not put in their
+  place because it is the only one left: the authors may have tested the other column.
+- A claim that is not linked for this reason gets the verdict INSUFFICIENT_DATA, and a note says
+  why: "data link: could not confidently pick one value + one 2-level group; 'responder' holds
+  TRUE and FALSE: it is a column of categories and is not tested as numbers".
+- A column of 0 and 1 is a column of numbers, as its author typed it.
+
+Example: a table of 20 rows with the columns `arm` (A or B) and `responder` (TRUE or FALSE), and
+the sentence "Response differed between arms, t(18) = -1.78, p = .092." The code of version 1.2.0
+links `responder` as the values, recomputes t = -1.90 on 1 and 0, and gives the verdict
+ASSUMPTION_VIOLATED. Version 1.3.0 gives INSUFFICIENT_DATA with the note. With a third column
+`weight`, a sentence that begins "Weight differed by responder" is linked: the weights of the rows
+with TRUE are compared with those of the rows with FALSE.
+
 ## No answer advises a test after a normality check
 
 Three answers told the caller to run another test when a normality check of the same data

@@ -327,6 +327,66 @@ class ChangesOfADefaultSectionTest(TestCase):
             self._post(self.ANOVA, {"groups": [self.FIRST, self.BETWEEN, self.LAST], "post_hoc": name}, status=400)
 
 
+class TheColumnOfTrueAndFalseSectionTest(SimpleTestCase):
+    """The section on a column of TRUE and FALSE in a table of the manuscript check. Its example is
+    run here; the t that version 1.2.0 recomputed is Student's t-test of the column as 1 and 0."""
+
+    ARM = ["A"] * 10 + ["B"] * 10
+    RESPONDER = [True, True, False, True, False, False, True, False, False, False, True, True, True, False, True, True, True, False, True, True]
+    WEIGHT = [61.2, 58.4, 64.9, 60.1, 66.3, 59.8, 62.7, 65.0, 63.4, 60.9, 68.1, 70.4, 66.9, 71.8, 69.2, 73.0, 67.5, 72.2, 70.9, 68.8]
+    NOTE = ("data link: could not confidently pick one value + one 2-level group; 'responder' holds TRUE and FALSE: it is a column of "
+            "categories and is not tested as numbers")
+
+    def setUp(self):
+        text = NOTES.read_text(encoding="utf-8")
+        start = text.index("## The manuscript check does not test a column of TRUE and FALSE as numbers")
+        self.flat = " ".join(text[start:text.index("\n## ", start + 1)].split())
+
+    def _table(self, **columns):
+        from core.manuscript.data_loader import load_dataframe
+
+        names = list(columns)
+        cell = lambda value: {True: "TRUE", False: "FALSE"}[value] if isinstance(value, bool) else str(value)      # noqa: E731
+        lines = [",".join(names)] + [",".join(cell(columns[name][i]) for name in names) for i in range(20)]
+        return load_dataframe("table.csv", "\n".join(lines).encode())
+
+    def test_the_example_of_the_section(self):
+        from core.manuscript.verify_pipeline import verify_manuscript
+
+        sentence = "Response differed between arms, t(18) = -1.78, p = .092."
+        for needed in (f'the sentence "{sentence}"', f'"{self.NOTE}"',
+                       "The code of version 1.2.0 links `responder` as the values, recomputes t = -1.90 on 1 and 0, and gives the verdict "
+                       "ASSUMPTION_VIOLATED. Version 1.3.0 gives INSUFFICIENT_DATA with the note.",
+                       "a table of 20 rows with the columns `arm` (A or B) and `responder` (TRUE or FALSE)"):
+            self.assertIn(needed, self.flat)
+        (verdict,) = verify_manuscript(sentence, dataframe=self._table(arm=self.ARM, responder=self.RESPONDER)).claim_verdicts
+        self.assertEqual((verdict.verdict.name, verdict.recomputed_statistic), ("INSUFFICIENT_DATA", None))
+        self.assertIn(self.NOTE, verdict.notes)
+        as_numbers = [float(value) for value in self.RESPONDER]
+        self.assertEqual(f"{stats.ttest_ind(as_numbers[:10], as_numbers[10:], equal_var=True).statistic:.2f}", "-1.90")
+        self.assertEqual(len(self.ARM), 20)
+
+    def test_the_third_column_of_the_example(self):
+        from core.manuscript.claim_data_linker import link_claim_to_table
+        from types import SimpleNamespace
+
+        self.assertIn('With a third column `weight`, a sentence that begins "Weight differed by responder" is linked: the weights of the '
+                      "rows with TRUE are compared with those of the rows with FALSE.", self.flat)
+        table = self._table(arm=self.ARM, responder=self.RESPONDER, weight=self.WEIGHT)
+        link = link_claim_to_table(SimpleNamespace(claim_type="t_statistic", test_name="independent t-test",
+                                                   raw_text="Weight differed by responder"), table)
+        self.assertEqual(link.status, "linked")
+        self.assertEqual(link.data_spec.groups, [[w for w, r in zip(self.WEIGHT, self.RESPONDER) if r],
+                                                 [w for w, r in zip(self.WEIGHT, self.RESPONDER) if not r]])
+
+    def test_a_column_of_0_and_1_is_a_column_of_numbers(self):
+        from core.manuscript.claim_data_linker import _numeric_cols
+
+        self.assertIn("A column of 0 and 1 is a column of numbers, as its author typed it.", self.flat)
+        table = self._table(arm=self.ARM, improved=[int(value) for value in self.RESPONDER])
+        self.assertEqual(_numeric_cols(table), ["improved"])
+
+
 class NoAdviceAfterANormalityCheckSectionTest(SimpleTestCase):
     """The section that says three answers no longer advise a test after a normality check. What the
     answers hold is tested in tests/test_no_answer_advises_a_test_after_a_normality_check.py; here,

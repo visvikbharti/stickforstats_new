@@ -20,6 +20,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
+import numpy as np
 import pandas as pd
 
 from .test_resolver import resolve_test
@@ -44,8 +45,32 @@ def _mentions(text_norm: str, colname: str) -> bool:
     return bool(n) and n in text_norm
 
 
+def _true_false_cols(df: pd.DataFrame) -> List[str]:
+    """Columns that hold TRUE and FALSE and nothing else but missing values. Such a column is a
+    column of categories. pandas calls it numeric, and `astype(float)` turns it into 1 and 0."""
+    out = []
+    for c in df.columns:
+        if pd.api.types.is_bool_dtype(df[c]):
+            out.append(c)
+        elif df[c].dtype == object:
+            values = df[c].dropna()
+            if len(values) and all(isinstance(v, (bool, np.bool_)) for v in values):
+                out.append(c)
+    return out
+
+
 def _numeric_cols(df: pd.DataFrame) -> List[str]:
-    return [c for c in df.columns if pd.api.types.is_numeric_dtype(df[c])]
+    """Columns of numbers. A column of TRUE and FALSE is not one of them: it is not tested as numbers."""
+    true_false = set(_true_false_cols(df))
+    return [c for c in df.columns if pd.api.types.is_numeric_dtype(df[c]) and c not in true_false]
+
+
+def _not_tested_as_numbers(columns: List[str]) -> str:
+    """The sentence that says why a column of TRUE and FALSE is not a value column."""
+    names = ", ".join(f"'{c}'" for c in columns)
+    if len(columns) == 1:
+        return f"{names} holds TRUE and FALSE: it is a column of categories and is not tested as numbers"
+    return f"{names} hold TRUE and FALSE: they are columns of categories and are not tested as numbers"
 
 
 def _level_cols(df: pd.DataFrame, lo: int, hi: int) -> List[str]:
@@ -76,12 +101,24 @@ def link_claim_to_table(claim, df: pd.DataFrame, context_text: Optional[str] = N
 
     text = _norm(context_text or getattr(claim, "raw_text", "") or "")
     numeric = _numeric_cols(df)
+    # A column of TRUE and FALSE is a column of categories. It can be the grouping of a test and never
+    # its values. In a table that has such a column, a claim is linked only when its sentence names
+    # the values of the test. A column of numbers that the sentence does not name is not put in
+    # their place because it is the only one left: the authors may have tested the other column.
+    true_false = _true_false_cols(df)
+
+    def without_values(reason: str, candidates: Dict[str, Any]) -> LinkResult:
+        return LinkResult("ambiguous", confidence=0.3, reason=f"{reason}; {_not_tested_as_numbers(true_false)}",
+                          candidates={**candidates, "true_false": true_false})
 
     # ---- two-group / nonparametric two-group ----
     if tr.intended_test in ("independent_t", "welch_t", "paired_t", "mann_whitney_u"):
         groups2 = _level_cols(df, 2, 2)
         val = _pick([c for c in numeric if _mentions(text, c)], numeric)
         grp = _pick([c for c in groups2 if _mentions(text, c)], groups2)
+        if true_false and not (val and _mentions(text, val)):
+            return without_values("could not confidently pick one value + one 2-level group",
+                                  {"numeric": numeric, "two_level_groups": groups2})
         if val and grp:
             levels = list(pd.Series(df[grp].dropna().unique()))[:2]
             missing_note = None
@@ -118,6 +155,8 @@ def link_claim_to_table(claim, df: pd.DataFrame, context_text: Optional[str] = N
     if tr.intended_test in ("pearson", "spearman", "kendall"):
         ment = [c for c in numeric if _mentions(text, c)]
         pair = ment[:2] if len(ment) >= 2 else (numeric[:2] if len(numeric) == 2 else None)
+        if true_false and len(ment) < 2:
+            return without_values("need two mentioned numeric columns for a correlation", {"numeric": numeric})
         if pair:
             x, y = pair
             # The two variables belong to the same rows: a row with a missing value in either is left
@@ -144,6 +183,9 @@ def link_claim_to_table(claim, df: pd.DataFrame, context_text: Optional[str] = N
         kcols = _level_cols(df, 3, 12)
         val = _pick([c for c in numeric if _mentions(text, c)], numeric)
         grp = _pick([c for c in kcols if _mentions(text, c)], kcols)
+        if true_false and not (val and _mentions(text, val)):
+            return without_values("could not confidently pick one value + one k-level group",
+                                  {"numeric": numeric, "k_level_groups": kcols})
         if val and grp:
             levels = list(pd.Series(df[grp].dropna().unique()))
             arrays = [df.loc[df[grp] == lv, val].dropna().astype(float).tolist() for lv in levels]

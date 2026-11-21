@@ -199,6 +199,7 @@ def verify_segments(segments, dataframe=None, full_text: Optional[str] = None,
 
         spec = None
         link_reason = ""
+        not_tested_as_numbers = ""
         if dataframe is not None:
             lr = linker(claim, dataframe, context_text=sentence)
             if lr is not None and lr.status == "linked":
@@ -206,10 +207,16 @@ def verify_segments(segments, dataframe=None, full_text: Optional[str] = None,
                 if spec is not None:
                     spec.link_confidence = getattr(lr, "confidence", None)
                     link_reason = getattr(lr, "reason", "") or ""
+            elif lr is not None and "true_false" in (getattr(lr, "candidates", None) or {}):
+                # Not linked because the values would be a column of TRUE and FALSE, which is a
+                # column of categories. The verdict says so; the test is not re-run on 1 and 0.
+                not_tested_as_numbers = getattr(lr, "reason", "") or ""
 
         cv = verify_claim(ClaimVerificationRequest(claim=claim, data_spec=spec, alpha=alpha))
         cv.claim_text = getattr(claim, "raw_text", "") or cv.claim_text
         cv.notes.extend(ref_notes)
+        if not_tested_as_numbers:
+            cv.notes.append(f"data link: {not_tested_as_numbers}")
         if spec is not None and getattr(spec, "missing_note", None):
             cv.notes.append(spec.missing_note)      # how many rows were left out for a missing value
 
