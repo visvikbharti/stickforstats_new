@@ -29,7 +29,7 @@ from ..guardian.guardian_core import (
 )
 from ..guardian import procedures, router
 from ..guardian.outcomes import Status
-from ..guardian.router import GuardianExecutionError
+from ..guardian.router import GuardianExecutionError, GuardianInputError
 
 logger = logging.getLogger(__name__)
 
@@ -97,6 +97,13 @@ class CascadeResult:
     guardian_report: Optional[Dict[str, Any]]
     result: Optional[TestResult]
     confidence_score: Optional[float]
+    # The value that one column of values was tested against: the request's "mu0", or 0 when the
+    # request sent none. None when the test compares columns with each other, or did not run.
+    null_value: Optional[float] = None
+
+
+# A request that sends no null value. (None is not it: a null value of None is refused by the router.)
+NO_NULL_VALUE = object()
 
 
 def welch_degrees_of_freedom(first: np.ndarray, second: np.ndarray) -> float:
@@ -209,7 +216,7 @@ class AutonomousCascadeEngine:
         outcome_type: Optional[str] = None,
         sequential: bool = False,
         check_assumptions: bool = True,
-        mu0: float = 0.0,
+        mu0: Any = NO_NULL_VALUE,
         matched_source: Optional[str] = None,
     ) -> CascadeResult:
         """
@@ -228,7 +235,8 @@ class AutonomousCascadeEngine:
             outcome_type: declared: "continuous", "ordinal", "count" or "binary"
             sequential: declared: the rows are in time or sequence order
             check_assumptions: False skips the distributional checks only
-            mu0: the null value of a test on one column (0 unless given)
+            mu0: the null value of a test on one column (0 unless given). A request that gives one
+                and has more than one column, or a table, is refused: the test would not use it
             matched_source: where a matched declaration came from, when the caller did not make it
                 itself: "reported_test" for a test that a manuscript reports
 
@@ -241,11 +249,22 @@ class AutonomousCascadeEngine:
             GuardianExecutionError: the test did not return a finite p-value
         """
         key = self.procedure_for(intended_test)
+        null_given = mu0 is not NO_NULL_VALUE
         decision, ctx, note = self.guardian.decide(
             data, intended_test, alpha, unit_ids=unit_ids, matched=matched,
             declared_independent=declared_independent, outcome_type=outcome_type, sequential=sequential,
-            mu0=mu0, check_assumptions=check_assumptions, matched_source=matched_source, policy=self.policy,
+            mu0=mu0 if null_given else 0.0, check_assumptions=check_assumptions, matched_source=matched_source,
+            policy=self.policy,
         )
+        # The null value is what ONE column of values is tested against. With two columns or more the
+        # test compares them with each other, and with a table it tests the counts: a null value in
+        # the request would change nothing. Such a request is refused. It is never answered as if it
+        # had sent none.
+        one_column = len(ctx.groups) == 1          # a table of counts has no columns of values at all
+        if null_given and not one_column:
+            sent = "a table of counts" if ctx.table is not None else f"{len(ctx.groups)} columns of values"
+            raise GuardianInputError('"mu0" is the value that one column of values is tested against. The data of this request '
+                                     f'are {sent}, so "mu0" would not be used. Leave it out.')
         result = self._execute(decision, ctx) if decision.selected is not None else None
         report = self._report(decision, intended_test)
         if note is not None:
@@ -259,6 +278,7 @@ class AutonomousCascadeEngine:
             guardian_report=report,
             result=result,
             confidence_score=decision.confidence_score,
+            null_value=float(ctx.mu0) if result is not None and one_column else None,
         )
 
     def _execute(self, decision: router.Decision, ctx: router.CheckContext) -> TestResult:

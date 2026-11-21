@@ -905,7 +905,7 @@ POST /api/guardian/validate/normality/
 |--------|----------|-------------|------|
 | POST | `/api/v1/autonomous/profile/` | Smart data profiling with research question inference | None |
 | POST | `/api/v1/autonomous/query/` | Full autonomous query pipeline (NL question + data) | None |
-| POST | `/api/v1/autonomous/cascade/` | Execute test with Guardian cascade protection | None |
+| POST | `/api/v1/autonomous/cascade/` | Run the test the request names, after Guardian's assessment | None |
 | POST | `/api/v1/autonomous/translate/` | Translate statistical results to plain English | None |
 | POST | `/api/v1/autonomous/next-step/` | Get recommended next steps for analysis | None |
 
@@ -1010,46 +1010,56 @@ Send a natural language question with data. Returns the complete analysis pipeli
 
 ### POST `/api/v1/autonomous/cascade/`
 
-Execute a specific statistical test with automatic Guardian cascade protection. If the requested test's assumptions fail, the system automatically cascades to the most appropriate alternative.
+Runs the test that the request names, after Guardian has assessed the request. No other test is
+put in its place. A request that does not fit the declared design is not run: `result` is null, and
+`guardian_report` says why and, where one fits, which test to request.
 
 **Request**:
 ```json
 {
-  "test": "independent_t",
-  "data": {"group1": [1, 2, 3, 4, 5], "group2": [4, 5, 6, 7, 8]},
-  "alpha": 0.05,
-  "max_cascades": 3
+  "test": "one_sample_t",
+  "data": [[5.1, 4.8, 6.0, 5.5, 4.9, 5.7, 6.2, 5.0, 5.3, 5.6]],
+  "mu0": 5,
+  "declared_independent": true,
+  "outcome_type": "continuous"
 }
 ```
 
-**Response** (200):
+`test` is a name of the Guardian registry. `data` holds one list for each column or group, or a
+table of counts under `observed`. `alpha` is the level of the assumption checks, 0.05 when it is
+left out. The design is declared as in a request to `POST /api/guardian/check/`: `unit_ids`,
+`matched`, `declared_independent`, `outcome_type`, `observation_order` and `check_assumptions`.
+`max_cascades` is accepted and ignored.
+
+`mu0` is the value that one column of values is tested against, 0 when it is left out. It is a
+number. A request that sends it with two columns or more, or with a table, is answered 400: the
+test compares the columns with each other and would not use it.
+
+**Response** (200), shortened:
 ```json
 {
-  "original_test": "independent_t",
-  "final_test": "independent_t",
+  "original_test": "one_sample_t",
+  "final_test": "one_sample_t",
   "n_cascades": 0,
   "assumptions_satisfied": true,
-  "confidence_score": 0.94,
-  "cascade_path": [
-    {
-      "test": "independent_t",
-      "passed": true,
-      "violations": [],
-      "alternatives": []
-    }
-  ],
+  "confidence_score": 1.0,
   "result": {
-    "test_name": "Independent Samples t-test",
-    "statistic": -3.162,
-    "p_value": 0.013,
-    "effect_size": -2.0,
+    "test_name": "One-Sample t-test",
+    "statistic": 2.744196101756936,
+    "statistic_note": "",
+    "p_value": 0.022691249438190623,
+    "effect_size": 0.8677910027707111,
     "effect_size_name": "Cohen's d",
-    "degrees_of_freedom": 8,
+    "degrees_of_freedom": 9.0,
     "additional": {}
   },
-  "guardian_report": {...}
+  "null_value": 5.0
 }
 ```
+
+`null_value` is what the column was tested against: the `mu0` of the request, or 0. It is null
+when the test compares columns with each other, and when the test did not run. `cascade_path` and
+`guardian_report` are left out above; `guardian_report` holds Guardian's assessment of the request.
 
 ### POST `/api/v1/autonomous/translate/`
 

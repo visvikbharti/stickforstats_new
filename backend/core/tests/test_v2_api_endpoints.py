@@ -335,12 +335,14 @@ class TestCascadeExecuteEndpoint(SecureAPITestCase, UserMixin):
                 test_name="Independent Samples t-test", statistic=-5.0, p_value=0.001, effect_size=2.5,
                 effect_size_name="Cohen's d", degrees_of_freedom=8, additional={})
             mock_result.guardian_report = {"confidence": 0.92}
+            mock_result.null_value = None      # two groups: no column was tested against a null value
             mock_instance.execute_with_cascade.return_value = mock_result
 
             response = self.client.post(self.url, payload, format="json")
 
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         data = response.json()
+        self.assertIsNone(data["null_value"])
         self.assertEqual(data["original_test"], "independent_t")
         self.assertEqual(data["final_test"], "independent_t")
         self.assertIn("result", data)

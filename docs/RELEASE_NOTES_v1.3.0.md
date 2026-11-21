@@ -379,6 +379,26 @@ texts, codes and `true` or `false` name categories there. This section is about 
 body of a request; an uploaded file is read by the reader of its route.
 
 
+## The engine's route tests one column against the value the request names
+
+`POST /api/v1/autonomous/cascade/` did not read `mu0`, the value that a test on one column of
+values is tested against. Version 1.2.0 tested the column against 0 whatever `mu0` the request
+held, and nothing in the answer said so.
+
+- The route passes `mu0` on. A one-sample t-test, and a paired t-test, a signed-rank test or a
+  sign test on one column of values, are tests against that value.
+- The answer says what the column was tested against: `null_value` holds the `mu0` of the request,
+  or 0 when the request sent none. It is null when the test compares columns with each other, and
+  when the test did not run.
+- `mu0` is a number. Null, a text such as "5", true or false, a list, and a whole number that
+  double precision cannot hold are answered 400, "the null value (mu0) must be a finite number".
+- A request that sends `mu0` with two columns or more, or with a table of counts, is answered 400:
+  the test would not use it, and such a request is not answered as if it had sent none.
+
+Example: the ten values 5.1, 4.8, 6.0, 5.5, 4.9, 5.7, 6.2, 5.0, 5.3, 5.6 with `"test":
+"one_sample_t"` and `"mu0": 5`. The code of version 1.2.0 returns t = 36.21, which is the test
+against 0. Version 1.3.0 returns t = 2.744, p = 0.0227 and `"null_value": 5.0`.
+
 ## The manuscript check does not test a column of TRUE and FALSE as numbers
 
 The manuscript check re-runs a reported test on the authors' table. Its linker took every column

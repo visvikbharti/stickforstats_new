@@ -267,12 +267,17 @@ class CascadeExecuteView(APIView):
         "declared_independent": true,
         "outcome_type": "continuous",
         "observation_order": "sequential",
-        "check_assumptions": true
+        "check_assumptions": true,
+        "mu0": 0
     }
 
     The test that runs is the test that was requested. A request that does not fit the declared
     design is not run: "result" is null and "guardian_report" says why and which test to request.
     "max_cascades" is accepted and ignored.
+
+    "mu0" is the value that one column of values is tested against (0 when it is left out), and the
+    answer says it ("null_value"). It is a number. A request that sends it with two columns or more,
+    or with a table, is answered 400: the test would not use it.
     """
 
     permission_classes = [AllowAny]
@@ -304,6 +309,9 @@ class CascadeExecuteView(APIView):
             # or false. The text "true" was read as a yes here; it is refused now, like every other
             # value that is neither, and a field that is absent has the engine's default.
             declared = read_yes_or_no_fields(request.data, ("matched", "declared_independent", "check_assumptions"))
+            if "mu0" in request.data:
+                # Passed on as it was sent: the router refuses what is no finite number, null included.
+                declared["mu0"] = request.data["mu0"]
             order = str(request.data.get("observation_order") or "").strip().lower()
             engine = AutonomousCascadeEngine()
             result = engine.execute_with_cascade(
@@ -348,6 +356,8 @@ class CascadeExecuteView(APIView):
                 for step in result.cascade_path
             ],
             "result": result.result.to_dict() if result.result else None,
+            # what one column of values was tested against; null when the test compares columns or did not run
+            "null_value": result.null_value,
             "guardian_report": result.guardian_report,
         }
 
