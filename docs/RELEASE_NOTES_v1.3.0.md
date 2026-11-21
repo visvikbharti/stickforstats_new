@@ -789,6 +789,25 @@ asks for an effect size above 0 and calculates nothing; the lessons print a dash
 The table of the Multiple Testing tab shows the tests that were corrected. It used to show the
 fields as they stood, beside adjusted values that had been computed before a field changed.
 
+## A value of 0 is shown as a value of 0
+
+Eight displays tested a number by its truth, which a 0 fails: a 0 was shown as if nothing were
+there, or something else was put in its place. None of them changed a result that was computed. In
+each of them a 0 is a value like any other now.
+
+| Where | Version 1.2.0 | Version 1.3.0 |
+|---|---|---|
+| `/publication-plots`, the forest plot: the field "Null Effect Value" | a 0 that was typed became 1, and so did a field that was emptied: the null line of a plot of mean differences could not stand at 0 | the field holds what was typed, and a 0 is the null value 0; a field without a number asks for one and changes nothing; a logarithmic axis has no place for a value of 0 or below, so the line is then not drawn, and the field says so |
+| `/publication-plots`, the scatter plot and the line chart with a group column | a group coded 0 was drawn with every row of the file, and so were the rows without a group: six rows (three of a group coded 0, two of a group coded 1, one without a group) were drawn as 14 points | each group is drawn with its own rows; the rows without a group are a class of their own, named "(empty cell)" in the legend |
+| the drawing of a confidence interval in the interval calculators | an estimate of 0 was drawn at the middle of its interval and labelled with the middle: no success in 30 trials, with the Wilson interval from 0 to 0.1135, was labelled 0.06; a mean of 0 had no curve of its sampling distribution; the estimate of a variance interval was not read, and the middle of the interval was drawn in its place | the estimate is the one that the result names, 0 included; a result that names none gets no marker |
+| `/modules/multiplicity`, the report: the line of a significant finding | for an effect size of 0 the line ended with a stray "0" behind the adjusted p-value ("Adjusted p = 0.00200" for 0.0020) and named no effect size | the line ends with ", Effect size = 0.000" |
+| `/sqc-analysis`, the custom limits of a control chart | a limit of 0 looked like an empty field; an emptied field put "not a number" into the configuration | a field shows the limit it holds, 0 included; a field without a number holds none and says that one is needed |
+| the design-of-experiments builder, step "Enter Data" | a response of 0 from an Excel file looked like an empty cell, as a run without a response does | the cell shows 0; only a run without a response has an empty cell |
+| `/modules/anova`, the tab "Simulations": a slider, a list or a number field set to 0 | the control held 0 and showed its default again: the slider "Effect Size (Cohen's f)" jumped from 0 back to 0.25 | the control shows the value it holds |
+
+The two charts and the forest plot are tested as they are drawn: the tests run the charting
+library itself and read the shapes of the drawing.
+
 ## Routes that are gone
 
 - **Six sets of routes of quality control.** `/api/v1/sqc-analysis/control-charts/`,
