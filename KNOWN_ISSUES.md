@@ -68,9 +68,9 @@ differ from version 1.2.0 and what is not finished.
   before it computes, and returns the decision (`guardian`). A text and `true` are answered 400. A
   missing value is left out, and the decision says so. Two groups declared as matched, or with the
   same subjects in both, are answered 422, with the reason and the test to request.
-- **What remains:** the routes of the Wilcoxon signed-rank test, the sign test and the
-  Kruskal-Wallis test do not ask Guardian yet (the section on the routes of the tests lists them).
-  They test `true` among the values as the number 1, as version 1.2.0 did.
+- **What remains:** the routes of the Wilcoxon signed-rank test and the sign test do not ask
+  Guardian yet (the section on the routes of the tests lists them). They test `true` among the
+  values as the number 1, as version 1.2.0 did.
 - **What to do:** compute again a result of version 1.2.0 that came from a request with `true`
   among its values, and send numbers.
 
@@ -348,6 +348,27 @@ This test is a Guardian procedure, and its route puts each request to Guardian b
   the Wilcoxon signed-rank test. The Python client 0.4.0 sends `data` and is refused, as it was
   in version 1.2.0; call the route directly.
 
+## The Kruskal-Wallis test
+
+This test is a Guardian procedure, and its route puts each request to Guardian before it computes.
+
+### Some requests are refused or get no result any more, and a missing value is left out: results differ from version 1.2.0
+
+- **Where:** `POST /api/v1/nonparametric/kruskal-wallis/`.
+- **What changed:** version 1.2.0 tested `true` among the values as the number 1 (three groups of
+  six values: H = 1.31, p = 0.5195, where the numbers give H = 5.10, p = 0.0781), and answered
+  groups without any variation with H = 0, p = 1. A text or a missing value among the values, one
+  group, and groups sent by name ended the request with status 500. It did not read what a request
+  declares of its design, and it took any value of `nan_policy`. Now the route puts the request to
+  Guardian before it computes, and returns the decision (`guardian`). A text, `true` and groups
+  without variation are answered 400. A missing value is left out, and the decision says so; with
+  `"nan_policy": "raise"` such a request is answered 400. One group, groups declared as matched,
+  and the same subjects in every group are answered 422, with the reason and, where one fits, the
+  test to request.
+- **What to do:** compute again a result of version 1.2.0 that came from a request with `true`
+  among its values, and send numbers. Do not read a result of version 1.2.0 with H = 0 and p = 1
+  as "no difference": such groups cannot be tested.
+
 ## The question page (`/smart-analysis`)
 
 The tests this page runs are Guardian procedures.
@@ -419,11 +440,10 @@ The tests of this section are Guardian procedures.
 
 ### Routes that compute a procedure of the registry and do not ask Guardian themselves
 
-- **Where:** 17 routes:
+- **Where:** 16 routes:
   `POST /api/v1/anova/repeated-measures/`,
   `POST /api/v1/categorical/chi-square/independence/`,
   `POST /api/v1/categorical/fishers/`,
-  `POST /api/v1/nonparametric/kruskal-wallis/`,
   `POST /api/v1/nonparametric/sign/`,
   `POST /api/v1/nonparametric/wilcoxon/`,
   `POST /api/v1/regression/`,

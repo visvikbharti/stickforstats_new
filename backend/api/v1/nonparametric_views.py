@@ -36,6 +36,9 @@ logger = logging.getLogger(__name__)
 # Initialize calculator
 nonparametric_calculator = HighPrecisionNonParametric()
 
+#: What a request can say of a missing value among the groups of the Kruskal-Wallis route.
+NAN_POLICIES = ("omit", "raise", "propagate")
+
 
 class InvalidAlternative(ValueError):
     """Raised when `alternative` cannot be canonicalized -- surfaced as a 400, not a 500."""
@@ -271,14 +274,33 @@ def wilcoxon_signed_rank_test(request):
 @permission_classes([AllowAny])
 def kruskal_wallis_test(request):
     """
-    Perform Kruskal-Wallis test with 50 decimal precision.
+    The Kruskal-Wallis test, with 50 decimal precision.
 
     Expected JSON payload:
     {
         "groups": [[12, 14, 11], [15, 17, 16], [9, 10, 8]],
-        "nan_policy": "omit",
-        "calculate_effect_size": true
+        "nan_policy": "omit"
     }
+    "groups" holds one list for each group, or the groups by name.
+
+    The route puts the request to Guardian before it computes, as POST /api/guardian/check/ would be
+    asked for the Kruskal-Wallis test of these groups. "unit_ids" (one list for each group),
+    "matched", "declared_independent", "outcome_type" and "alpha" are read as the check reads them.
+    The values are read by Guardian: numbers and missing values; a text or a true or false in the
+    place of a number is answered 400.
+
+    A missing value is left out, and the decision says so: that is "nan_policy" "omit", which is also
+    what a request gets that names no policy. With "raise", a request whose groups hold a missing
+    value is answered 400. "propagate" is not offered for such a request: a result that is no number
+    is not returned.
+
+    Returns, when the test ran, what it returned before ("results", "high_precision_result",
+    "precision", "method", "metadata") and with it "procedure", "test_name" and "guardian": the
+    decision, as the check answers it.
+
+    When Guardian's decision is that the test does not run (one group; the design was declared as
+    matched), the status is 422: "error" holds the sentence of the decision, "results" is null and
+    "guardian" holds the decision.
     """
     try:
         # Apply parameter adapter for flexibility
@@ -288,12 +310,33 @@ def kruskal_wallis_test(request):
         if "groups" not in data:
             return Response({"error": "Missing required parameter: groups"}, status=status.HTTP_400_BAD_REQUEST)
 
-        groups = [np.array(g) for g in data.get("groups")]
         nan_policy = data.get("nan_policy", "omit")
-        data.get("calculate_effect_size", True)
+        if nan_policy not in NAN_POLICIES:
+            return Response({"error": '"nan_policy" must be "omit", "raise" or "propagate".'}, status=status.HTTP_400_BAD_REQUEST)
 
-        # Perform calculation
-        result = nonparametric_calculator.kruskal_wallis(*groups, nan_policy=nan_policy)
+        # Guardian reads the groups as they were sent, and is asked before anything is computed.
+        sent = data.get("groups")
+        asked = ask_guardian("kruskal_wallis", sent, request.data)
+
+        # Guardian leaves a missing value out. A request that asked for another policy is told so.
+        missing = sum(len(group) for group in (sent.values() if isinstance(sent, dict) else sent)) - sum(len(group) for group in asked.groups)
+        if missing and nan_policy == "raise":
+            return Response(
+                {"error": f'The groups hold {missing} missing value(s), and "nan_policy" is "raise".'}, status=status.HTTP_400_BAD_REQUEST
+            )
+        if missing and nan_policy == "propagate":
+            return Response(
+                {"error": f'The groups hold {missing} missing value(s). "nan_policy" "propagate" is not offered for them: a result that is '
+                          'no number is not returned. Send "omit" to have them left out, or "raise" to have such a request refused.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if not asked.runs:
+            body, code = stopped_by_guardian(asked, method="kruskal_wallis")
+            return Response(body, status=code)
+
+        # Perform calculation, on the groups as Guardian read them: they hold no missing value
+        result = nonparametric_calculator.kruskal_wallis(*asked.groups, nan_policy="omit")
 
         logger.info(f"Kruskal-Wallis test completed for user {request.user.id}")
 
@@ -304,10 +347,16 @@ def kruskal_wallis_test(request):
                 "results": result.to_dict(),
                 "precision": "50 decimal places",
                 "method": "kruskal_wallis",
+                "procedure": asked.procedure,
+                "test_name": asked.test_name,
                 "metadata": {"precision": 50, "algorithm": "high_precision_decimal", "version": "1.0.0"},
+                "guardian": asked.report,
             },
             status=status.HTTP_200_OK,
         )
+
+    except GuardianInputError as e:
+        return Response({"error": str(e), "error_type": type(e).__name__}, status=status.HTTP_400_BAD_REQUEST)
 
     except Exception as e:
         logger.error(f"Error in Kruskal-Wallis test: {str(e)}")

@@ -52,7 +52,8 @@ class TheFileAndTheRegistryTest(SimpleTestCase):
         t_test_and_anova, rest = rest.split("\n## The chi-square test of independence\n")
         chi_square, rest = rest.split("\n## The rank correlations\n")
         rank_correlations, rest = rest.split("\n## The Friedman test\n")
-        friedman, rest = rest.split("\n## The question page (`/smart-analysis`)\n")
+        friedman, rest = rest.split("\n## The Kruskal-Wallis test\n")
+        kruskal_wallis, rest = rest.split("\n## The question page (`/smart-analysis`)\n")
         question_page, rest = rest.split("\n## The manuscript check (`/manuscript-verifier`)\n")
         manuscript_check, rest = rest.split("\n## The routes of the tests\n")
         routes, unit_of_analysis = rest.split("\n## The unit of analysis\n")
@@ -65,6 +66,11 @@ class TheFileAndTheRegistryTest(SimpleTestCase):
                          ["`groups` holds the conditions, and some requests get no result any more: results differ from version 1.2.0"])
         self.assertIn("\nThis test is a Guardian procedure, and its route puts each request to Guardian before it computes.", friedman)
         self.assertIn("friedman", procedures.REGISTRY)
+        about_the_kruskal_wallis_test = re.findall(r"^### (.+)$", kruskal_wallis, re.M)
+        self.assertEqual(about_the_kruskal_wallis_test, ["Some requests are refused or get no result any more, and a missing value is left out: "
+                                                         "results differ from version 1.2.0"])
+        self.assertIn("\nThis test is a Guardian procedure, and its route puts each request to Guardian before it computes.", kruskal_wallis)
+        self.assertIn("kruskal_wallis", procedures.REGISTRY)
         about_the_manuscript_check = re.findall(r"^### (.+)$", manuscript_check, re.M)
         self.assertEqual(about_the_manuscript_check, ["Which t-test is recomputed for a sentence: verdicts differ from version 1.2.0"])
         self.assertIn("\nStudent's t-test, Welch's t-test and the paired t-test are Guardian procedures.", manuscript_check)
@@ -104,7 +110,7 @@ class TheFileAndTheRegistryTest(SimpleTestCase):
         self.assertIn("\nSpearman's rank correlation and Kendall's tau are Guardian procedures.", rank_correlations)
         self.assertEqual({"chi_square_independence", "spearman", "kendall"} - set(procedures.REGISTRY), set())
         for entry in (about_the_two_tests + about_expression + about_repeated_measures + about_the_t_test_and_the_anova
-                      + about_the_chi_square_test + about_the_rank_correlations + about_the_manuscript_check + about_the_friedman_test):
+                      + about_the_chi_square_test + about_the_rank_correlations + about_the_manuscript_check + about_the_friedman_test + about_the_kruskal_wallis_test):
             self.assertNotIn(scope.NOT_ASSESSED, entry)
         self.assertIn("\nThis test is a Guardian procedure.", repeated)
         self.assertIn("repeated_measures_anova", procedures.REGISTRY)
@@ -1590,17 +1596,64 @@ class TheMannWhitneyRouteTest(TestCase):
     def test_what_remains(self):
         from tests import test_the_mann_whitney_route_asks_guardian_first as route
 
-        self.assertIn("the routes of the Wilcoxon signed-rank test, the sign test and the Kruskal-Wallis test do not ask Guardian yet (the section "
-                      "on the routes of the tests lists them). They test `true` among the values as the number 1, as version 1.2.0 did.", self.flat)
+        self.assertIn("the routes of the Wilcoxon signed-rank test and the sign test do not ask Guardian yet (the section on the routes of the "
+                      "tests lists them). They test `true` among the values as the number 1, as version 1.2.0 did.", self.flat)
         from tests.test_every_route_is_sorted import NOT_YET
 
         with_true = [route.A[0], True] + route.A[2:]
-        third = [4.9, 7.6, 5.5, 2.8, 8.4, 3.9]
-        for path, body in (("api/v1/nonparametric/wilcoxon/", {"x": with_true, "y": route.B}), ("api/v1/nonparametric/sign/", {"x": with_true, "y": route.B}),
-                           ("api/v1/nonparametric/kruskal-wallis/", {"groups": [with_true, route.B, third]})):
+        for path, body in (("api/v1/nonparametric/wilcoxon/", {"x": with_true, "y": route.B}), ("api/v1/nonparametric/sign/", {"x": with_true, "y": route.B})):
             self.assertIn(path, NOT_YET)
             status, answer = self._post(body, "/" + path)
             self.assertEqual(status, 200, path)
             self.assertIsNotNone((answer.get("results") or answer.get("high_precision_result") or {}).get("p_value"), path)
         self.assertIn("compute again a result of version 1.2.0 that came from a request with `true` among its values, and send numbers.", self.flat)
+
+
+@override_settings(SECURE_SSL_REDIRECT=False, RATE_LIMIT_ENABLED=False,
+                   CACHES={"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache", "LOCATION": "known-issues-kruskal-wallis"}})
+class TheKruskalWallisRouteTest(TestCase):
+    """The entry on the Kruskal-Wallis route that asks Guardian first. Its requests are sent to the route here.
+    What version 1.2.0 returned for true among the values is the test with the number 1 in its place."""
+
+    URL = "/api/v1/nonparametric/kruskal-wallis/"
+
+    def setUp(self):
+        text = FILE.read_text(encoding="utf-8")
+        start = text.index("## The Kruskal-Wallis test\n")
+        self.flat = " ".join(text[start:text.index("\n## ", start + 5)].split())
+
+    def _post(self, body):
+        response = self.client.post(self.URL, json.dumps(body), content_type="application/json")
+        return response.status_code, response.json()
+
+    def test_what_changed(self):
+        from tests import test_the_kruskal_wallis_route_asks_guardian_first as route
+
+        said = lambda result: f"H = {result.statistic:.2f}, p = {result.pvalue:.4f}"                    # noqa: E731
+        a, b, c = route.A, route.B, route.C
+        as_one = stats.kruskal([a[0], 1.0] + a[2:], b, c)
+        self.assertIn(f"version 1.2.0 tested `true` among the values as the number 1 (three groups of six values: {said(as_one)}, where the "
+                      f"numbers give {said(route.THREE)}), and answered groups without any variation with H = 0, p = 1.", self.flat)
+        self.assertEqual((len(a), len(b), len(c)), (6, 6, 6))
+        for needed in ("A text or a missing value among the values, one group, and groups sent by name ended the request with status 500.",
+                       "A text, `true` and groups without variation are answered 400. A missing value is left out, and the decision says so; "
+                       'with `"nan_policy": "raise"` such a request is answered 400. One group, groups declared as matched, and the same '
+                       "subjects in every group are answered 422, with the reason and, where one fits, the test to request."):
+            self.assertIn(needed, self.flat)
+        self.assertEqual(self._post({"groups": [[a[0], True] + a[2:], b, c]})[0], 400)
+        self.assertEqual(self._post({"groups": [[a[0], "9.9"] + a[2:], b, c]})[0], 400)
+        self.assertEqual(self._post({"groups": [[5.0] * 6] * 3})[0], 400)
+        status, answer = self._post({"groups": [route.WITH_A_GAP, b, c]})
+        self.assertEqual((status, answer["results"]["sample_sizes"], answer["guardian"]["notes"][0]), (200, [5, 6, 6], "1 missing value(s) were removed from group 1"))
+        self.assertEqual(self._post({"groups": [route.WITH_A_GAP, b, c], "nan_policy": "raise"})[0], 400)
+        self.assertEqual(self._post({"groups": [a]})[0], 422)
+        status, answer = self._post({"groups": [a, b, c], "matched": True})
+        self.assertEqual(status, 422)
+        self.assertIn("Request the Friedman test", answer["error"])
+        self.assertEqual(self._post({"groups": [a, b, c], "unit_ids": [route.NAMES] * 3})[0], 422)
+        self.assertEqual(self._post({"groups": {"x": a, "y": b, "z": c}})[0], 200)
+        self.assertEqual(self._post({"groups": [a, b, c], "nan_policy": "sometimes"})[0], 400)
+        self.assertIn(f"`POST {self.URL}`", self.flat)
+        self.assertIn("compute again a result of version 1.2.0 that came from a request with `true` among its values, and send numbers. Do not "
+                      'read a result of version 1.2.0 with H = 0 and p = 1 as "no difference": such groups cannot be tested.', self.flat)
 

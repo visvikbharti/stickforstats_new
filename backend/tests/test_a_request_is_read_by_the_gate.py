@@ -70,6 +70,8 @@ def requests_with(column):
         "the Friedman test, one row per subject": ("/api/v1/nonparametric/friedman/", {"measurements": [list(row) for row in zip(column, B, C)]}),
         "the Mann-Whitney test, the first group": ("/api/v1/nonparametric/mann-whitney/", {"group1": column, "group2": B}),
         "the Mann-Whitney test, the second group": ("/api/v1/nonparametric/mann-whitney/", {"group1": B, "group2": column}),
+        "the Kruskal-Wallis test, groups in a list": ("/api/v1/nonparametric/kruskal-wallis/", {"groups": [column, B, C]}),
+        "the Kruskal-Wallis test, groups by name": ("/api/v1/nonparametric/kruskal-wallis/", {"groups": {"a": B, "b": column, "c": C}}),
     }
 
 
@@ -137,6 +139,11 @@ class TheValuesOfARequestTest(Posts, TestCase):
             self.assertEqual(answer.status_code, 200, way)
             self.assertEqual(answer.json()["results"]["sample_sizes"], sizes, way)
             self.assertAlmostEqual(float(answer.json()["results"]["p_value"]), stats.mannwhitneyu(left, B, method="exact").pvalue, places=12)
+        for way, sizes in (("the Kruskal-Wallis test, groups in a list", [5, 6, 6]), ("the Kruskal-Wallis test, groups by name", [6, 5, 6])):
+            answer = self.post(*sent[way])
+            self.assertEqual(answer.status_code, 200, way)
+            self.assertEqual(answer.json()["results"]["sample_sizes"], sizes, way)
+            self.assertAlmostEqual(float(answer.json()["results"]["p_value"]), stats.kruskal(left, B, C).pvalue, places=12)
         # The Friedman test compares one subject under every condition: the subject with the missing value is left out.
         for way in ("the Friedman test, one list per condition", "the Friedman test, one row per subject"):
             answer = self.post(*sent[way])

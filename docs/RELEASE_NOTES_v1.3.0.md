@@ -391,9 +391,10 @@ The routes that ask Guardian read the values of a request in one place, and they
 `POST /api/guardian/check/` and the two exports of its report, `POST
 /api/guardian/validate/normality/`, `POST /api/guardian/detect/outliers/`, `POST
 /api/v1/autonomous/cascade/`, and the two routes under `/api/v1/genomics/` for a matrix sent as
-`expression_matrix`. `POST /api/v1/nonparametric/friedman/` and `POST
-/api/v1/nonparametric/mann-whitney/` ask Guardian before they compute and read their values there
-as well; their own sections say what they answered before. A `null` is a missing value. Anything else in the place of a number is
+`expression_matrix`. `POST /api/v1/nonparametric/friedman/`, `POST
+/api/v1/nonparametric/mann-whitney/` and `POST /api/v1/nonparametric/kruskal-wallis/` ask Guardian
+before they compute and read their values there as well; their own sections say what they answered
+before. A `null` is a missing value. Anything else in the place of a number is
 refused with status 400 and a sentence that says what to send. Version 1.2.0 handed the values to
 numpy as they came: some were tested as numbers that nobody had sent, and others ended in a
 server error. A result of version 1.2.0 that came from a request with text, or with `true` and
@@ -636,6 +637,39 @@ Two groups of six values, and what the route answers:
 
 A request that declares nothing of its subjects is answered as before, and the decision says that
 the independence of the observations was not assessed. `KNOWN_ISSUES.md` has the entry.
+
+## The Kruskal-Wallis route asks Guardian before it computes
+
+`POST /api/v1/nonparametric/kruskal-wallis/` handed its groups to numpy as they came, and read
+nothing of what a request says of its design. The route puts the request to Guardian first now, as
+`POST /api/guardian/check/` would be asked for the Kruskal-Wallis test of the groups. The answer
+holds what it held, and with it `procedure`, `test_name` and the decision under `guardian`.
+`unit_ids` (one list for each group), `matched`, `declared_independent`, `outcome_type` and `alpha`
+are read as the check reads them. `groups` holds one list for each group, or the groups by name.
+The test is computed on the groups as Guardian read them, and a request that the decision stops is
+answered with status 422.
+
+A missing value among the groups is left out, and the decision says so. That is `"nan_policy":
+"omit"`, and what a request gets that names no policy. With `"raise"`, a request whose groups hold
+a missing value is answered 400. `"propagate"` is not offered for such a request: a result that is
+no number is not returned. Any other value of `nan_policy` is answered 400; version 1.2.0 took it
+without a word.
+
+Three groups of six values, and what the route answers:
+
+| The request | Version 1.2.0 | Version 1.3.0 |
+|---|---|---|
+| the three groups | H = 5.10, p = 0.0781 | H = 5.10, p = 0.0781, and the decision |
+| `true` in the place of a value | H = 1.31, p = 0.5195: `true` was tested as the number 1 | 400: "the data hold True and False, not numbers; for a binary outcome send the table of counts" |
+| a value written as the text "9.9" | 500 | 400: "the data hold text, not numbers; send every value as a number" |
+| a missing value (null) in the first group | 500, whatever `nan_policy` said | H = 3.65, p = 0.1610: the test without that value, and the decision says that one was left out |
+| every value the same | H = 0.00, p = 1.0000 | 400: "every group is constant; there is no within-group variation to test" |
+| one group | 500 | 422: "This test needs two or more groups of observations." |
+| the three groups by name | 500 | H = 5.10, p = 0.0781, and the decision |
+| the three groups, with `"matched": true` | H = 5.10, p = 0.0781: the declaration was not read | 422: "Request the Friedman test, or remove the matched declaration." |
+| the three groups, with identifiers that name the same six subjects in each | H = 5.10, p = 0.0781 | 422 |
+
+Two groups are tested as before. `KNOWN_ISSUES.md` has the entry.
 
 ## The Friedman test of the non-parametric page keeps a subject who has a value of 0
 

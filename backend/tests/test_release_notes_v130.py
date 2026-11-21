@@ -776,6 +776,102 @@ class TheMannWhitneyRouteSectionTest(TestCase):
         self.assertIn("### The Mann-Whitney route asks Guardian first: some requests are refused, and a missing value is left out", KNOWN.read_text(encoding="utf-8"))
 
 
+@override_settings(SECURE_SSL_REDIRECT=False, RATE_LIMIT_ENABLED=False,
+                   CACHES={"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache", "LOCATION": "notes-kruskal-wallis"}})
+class TheKruskalWallisRouteSectionTest(TestCase):
+    """The section on the Kruskal-Wallis route. Every row of its table is sent to the route here. The column of
+    version 1.2.0 is computed here where that version gave the test of numbers: the three groups, with the
+    number 1 in the place of true. Its answers of status 500, and H = 0 with p = 1 for groups without
+    variation, were run with its code."""
+
+    URL = "/api/v1/nonparametric/kruskal-wallis/"
+
+    def setUp(self):
+        text = NOTES.read_text(encoding="utf-8")
+        start = text.index("## The Kruskal-Wallis route asks Guardian before it computes")
+        self.section = text[start:text.index("\n## ", start + 1)]
+        self.flat = " ".join(self.section.split())
+
+    def _post(self, body):
+        response = self.client.post(self.URL, data=json.dumps(body), content_type="application/json")
+        return response.status_code, response.json()
+
+    def test_every_row_of_the_table(self):
+        from tests import test_the_kruskal_wallis_route_asks_guardian_first as route
+
+        said = lambda result: f"H = {result.statistic:.2f}, p = {result.pvalue:.4f}"                    # noqa: E731
+        a, b, c = route.A, route.B, route.C
+        three, without_one = said(route.THREE), said(route.WITHOUT_ONE)
+        as_one = said(stats.kruskal([a[0], 1.0] + a[2:], b, c))
+        self.assertIn("Three groups of six values, and what the route answers:", self.flat)
+        self.assertEqual((len(a), len(b), len(c)), (6, 6, 6))
+        rows = [
+            ("the three groups", {"groups": [a, b, c]}, three, f"{three}, and the decision", 200, None),
+            ("`true` in the place of a value", {"groups": [[a[0], True] + a[2:], b, c]}, f"{as_one}: `true` was tested as the number 1",
+             '400: "the data hold True and False, not numbers; for a binary outcome send the table of counts"', 400,
+             "the data hold True and False, not numbers; for a binary outcome send the table of counts"),
+            ('a value written as the text "9.9"', {"groups": [[a[0], "9.9"] + a[2:], b, c]}, "500",
+             '400: "the data hold text, not numbers; send every value as a number"', 400, "the data hold text, not numbers; send every value as a number"),
+            ("a missing value (null) in the first group", {"groups": [route.WITH_A_GAP, b, c]}, "500, whatever `nan_policy` said",
+             f"{without_one}: the test without that value, and the decision says that one was left out", 200, None),
+            ("every value the same", {"groups": [[5.0] * 6] * 3}, "H = 0.00, p = 1.0000",
+             '400: "every group is constant; there is no within-group variation to test"', 400, "every group is constant; there is no within-group variation to test"),
+            ("one group", {"groups": [a]}, "500", '422: "This test needs two or more groups of observations."', 422, "This test needs two or more groups of observations."),
+            ("the three groups by name", {"groups": {"x": a, "y": b, "z": c}}, "500", f"{three}, and the decision", 200, None),
+            ('the three groups, with `"matched": true`', {"groups": [a, b, c], "matched": True}, f"{three}: the declaration was not read",
+             '422: "Request the Friedman test, or remove the matched declaration."', 422, "Request the Friedman test, or remove the matched declaration."),
+            ("the three groups, with identifiers that name the same six subjects in each", {"groups": [a, b, c], "unit_ids": [route.NAMES] * 3},
+             three, "422", 422, "Kruskal-Wallis test does not run"),
+        ]
+        printed = [[cell.strip() for cell in line.strip().strip("|").split("|")] for line in self.section.splitlines()
+                   if line.startswith("| ") and not line.startswith("| The request")]
+        self.assertEqual(printed, [[request, before, now] for request, _body, before, now, _status, _part in rows])
+        for request, body, _before, now, status, part in rows:
+            answered, answer = self._post(body)
+            self.assertEqual(answered, status, (request, answer))
+            if status == 200:
+                self.assertIn("guardian", answer, request)
+                given = f"H = {float(answer['results']['test_statistic']):.2f}, p = {float(answer['results']['p_value']):.4f}"
+                self.assertTrue(now.startswith(given), (request, given, now))
+            else:
+                self.assertIn(part, answer["error"], request)
+
+    def test_what_a_request_says_of_missing_values(self):
+        from tests import test_the_kruskal_wallis_route_asks_guardian_first as route
+
+        self.assertIn('A missing value among the groups is left out, and the decision says so. That is `"nan_policy": "omit"`, and what a request '
+                      'gets that names no policy. With `"raise"`, a request whose groups hold a missing value is answered 400. `"propagate"` is '
+                      "not offered for such a request: a result that is no number is not returned. Any other value of `nan_policy` is answered "
+                      "400; version 1.2.0 took it without a word.", self.flat)
+        groups = [route.WITH_A_GAP, route.B, route.C]
+        self.assertEqual(self._post({"groups": groups})[1]["guardian"]["notes"][0], "1 missing value(s) were removed from group 1")
+        self.assertEqual(self._post({"groups": groups, "nan_policy": "omit"})[0], 200)
+        self.assertEqual(self._post({"groups": groups, "nan_policy": "raise"})[0], 400)
+        status, answer = self._post({"groups": groups, "nan_policy": "propagate"})
+        self.assertEqual(status, 400)
+        self.assertIn("a result that is no number is not returned", answer["error"])
+        self.assertEqual(self._post({"groups": [route.A, route.B, route.C], "nan_policy": "sometimes"})[0], 400)
+
+    def test_what_the_answer_holds_and_two_groups(self):
+        from tests import test_the_kruskal_wallis_route_asks_guardian_first as route
+
+        for needed in ("The answer holds what it held, and with it `procedure`, `test_name` and the decision under `guardian`.",
+                       "`groups` holds one list for each group, or the groups by name.",
+                       "a request that the decision stops is answered with status 422.",
+                       "Two groups are tested as before. `KNOWN_ISSUES.md` has the entry."):
+            self.assertIn(needed, self.flat)
+        status, answer = self._post({"groups": [route.A, route.B]})
+        self.assertEqual(status, 200)
+        self.assertAlmostEqual(float(answer["results"]["p_value"]), float(route.TWO.pvalue), places=12)
+        status, answer = self._post({"groups": [route.A, route.B, route.C]})
+        self.assertEqual((answer["procedure"], answer["test_name"]), ("kruskal_wallis", "Kruskal-Wallis test"))
+        check = self.client.post("/api/guardian/check/", data=json.dumps({"data": [route.A, route.B, route.C], "test_type": "kruskal_wallis"}),
+                                 content_type="application/json").json()
+        self.assertEqual(answer["guardian"], check)
+        self.assertEqual(sorted(set(answer) - {"procedure", "test_name", "guardian"}), ["high_precision_result", "metadata", "method", "precision", "results", "success"])
+        self.assertIn("## The Kruskal-Wallis test\n", KNOWN.read_text(encoding="utf-8"))
+
+
 class TheUnitOfAnalysisSectionTest(TestCase):
     """The section on the unit of analysis. Every cell of its table is asked of Guardian's check here."""
 

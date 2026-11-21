@@ -424,7 +424,10 @@ computed on the subjects that the decision read. When the decision is that the t
 
 `POST /api/v1/nonparametric/mann-whitney/` asks Guardian in the same way, for the two groups it is
 sent as `group1` and `group2`. Its answer holds `procedure`, `test_name` and `guardian` beside what
-it held, and a request that the decision stops is answered 422.
+it held, and a request that the decision stops is answered 422. So does `POST
+/api/v1/nonparametric/kruskal-wallis/`, for the groups it is sent as `groups`, as a list or by
+name. A missing value among them is left out; with `"nan_policy": "raise"` such a request is
+answered 400.
 
 ### Power Analysis
 
