@@ -437,6 +437,17 @@ are reported as before: `assumptions` in the first two answers, and the statisti
 and a message in the third.
 
 
+## The question route advises no power analysis after a result that is not significant
+
+After every result with p of 0.05 or more, the first of the `suggestions` of
+`POST /api/v1/autonomous/query/`, with the priority "high", was "Run a power analysis -- you may
+lack statistical power to detect the effect". Power that is computed after the result, from the
+effect that was observed, is a transform of the p-value: a result that is not significant always
+comes out as lacking power, so the calculation says what the p-value has said. The sentence is
+gone. The two other suggestions of such a result are as they were: "Consider equivalence testing
+(TOST) to test for practical equivalence" and "Check if a Bayesian analysis provides evidence for
+the null hypothesis".
+
 ## The Friedman test of the non-parametric page keeps a subject who has a value of 0
 
 On `/modules/nonparametric-real` the Friedman test builds one row for each subject from the values
