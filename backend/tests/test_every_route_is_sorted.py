@@ -327,7 +327,6 @@ NOT_AN_ANALYSIS = {
     'data in and out: uploads, imports, a transformed column, exported code, stored projects and their records': [
         'api/guardian/transformation/apply/',
         'api/guardian/transformation/export-code/',
-        'api/test-recommender/upload-data/',
         'api/v1/confidence-intervals/data/',
         'api/v1/confidence-intervals/data/(?P<pk>[/.]+)/',
         'api/v1/confidence-intervals/projects/',
@@ -482,8 +481,8 @@ class EveryRouteIsSortedTest(SimpleTestCase):
         files = [path for path in routes if path.startswith("media/")]
         self.assertLessEqual(len(files), 1)
         self.assertEqual((len(every_route()) - len(files), len(routes) - len(files), len(ASKS_GUARDIAN), len(NOT_YET), len(MARKED),
-                          len(NOT_ANALYSES), len(admin)), (508, 453, 15, 16, 139, 176, 107))
-        self.assertEqual(len(ASSESSED) + len(MARKED) + len(NOT_ANALYSES) + len(admin), 453)
+                          len(NOT_ANALYSES), len(admin)), (507, 452, 15, 16, 139, 175, 107))
+        self.assertEqual(len(ASSESSED) + len(MARKED) + len(NOT_ANALYSES) + len(admin), 452)
 
     def test_the_marked_routes_carry_the_marker_and_no_other_route_does(self):
         for path, callback in every_route():

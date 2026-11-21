@@ -6,52 +6,6 @@ Handles data validation and serialization for frontend-backend communication
 from rest_framework import serializers
 
 
-class DataUploadSerializer(serializers.Serializer):
-    """Serializer for data file uploads"""
-
-    file = serializers.FileField(required=True)
-    file_type = serializers.ChoiceField(choices=["csv", "excel", "spss", "json"], default="csv")
-    delimiter = serializers.CharField(default=",", required=False)
-    has_header = serializers.BooleanField(default=True)
-
-    def validate_file(self, value):
-        """Validate uploaded file"""
-        # Check file size (max 50MB)
-        if value.size > 50 * 1024 * 1024:
-            raise serializers.ValidationError("File size cannot exceed 50MB")
-
-        # Check file extension
-        allowed_extensions = [".csv", ".xlsx", ".xls", ".sav", ".json"]
-        file_name = value.name.lower()
-        if not any(file_name.endswith(ext) for ext in allowed_extensions):
-            raise serializers.ValidationError(f"File type not supported. Allowed: {', '.join(allowed_extensions)}")
-
-        return value
-
-
-class VariableInfoSerializer(serializers.Serializer):
-    """Serializer for variable information"""
-
-    name = serializers.CharField(max_length=100)
-    type = serializers.ChoiceField(choices=["continuous", "ordinal", "nominal", "binary"])
-    dtype = serializers.CharField()  # numpy dtype
-    missing_count = serializers.IntegerField()
-    unique_count = serializers.IntegerField()
-    sample_values = serializers.ListField(child=serializers.CharField(), max_length=5)
-
-
-class DataSummarySerializer(serializers.Serializer):
-    """Serializer for data summary response"""
-
-    data_id = serializers.CharField()
-    n_rows = serializers.IntegerField()
-    n_cols = serializers.IntegerField()
-    variables = VariableInfoSerializer(many=True)
-    missing_summary = serializers.DictField()
-    data_types = serializers.DictField()
-    preview = serializers.ListField()  # First 5 rows
-
-
 class MultiplicityCorrectionRequestSerializer(serializers.Serializer):
     """Serializer for multiplicity correction requests"""
 

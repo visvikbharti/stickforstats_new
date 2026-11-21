@@ -4,7 +4,6 @@ API URL Configuration for StickForStats Core
 
 from django.urls import path, include
 from .api_views import (
-    DataUploadView,
     MultiplicityCorrectionView,
     PowerAnalysisView,
     # Bayesian Statistics Views
@@ -54,9 +53,6 @@ app_name = "core-api"
 urlpatterns = [
     # Guardian System - The Statistical Guardian (Revolutionary Feature!)
     path("guardian/", include("core.guardian.urls")),
-    # The upload of a table (kept in the cache for an hour). The three routes that read it back, which
-    # checked assumptions, recommended a test and ran one, are gone.
-    path("test-recommender/upload-data/", DataUploadView.as_view(), name="upload-data"),
     # Multiplicity Correction endpoints
     path("multiplicity/correct/", MultiplicityCorrectionView.as_view(), name="multiplicity-correct"),
     # Power Analysis endpoints

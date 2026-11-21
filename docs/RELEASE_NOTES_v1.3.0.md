@@ -824,7 +824,10 @@ fields as they stood, beside adjusted values that had been computed before a fie
   `POST /api/test-recommender/run-test/` ran the test that was chosen. The three routes are removed,
   with the module behind them. No page of the site called them: the components written for them
   were mounted by no page, and they are removed too, with their part of the client's store. The
-  route that uploads a table for them, `POST /api/test-recommender/upload-data/`, is unchanged.
+  route that uploaded a table for them, `POST /api/test-recommender/upload-data/`, is removed as
+  well. It kept the whole table in the cache for up to one hour, for a caller who was signed in;
+  nothing read the table back any more, and no page called the route. The privacy page no longer
+  has the sentence on it.
 
 ## The tests that the profile of an upload suggests
 

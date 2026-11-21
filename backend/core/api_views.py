@@ -7,13 +7,10 @@ from rest_framework import status
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.permissions import AllowAny
-from rest_framework.parsers import MultiPartParser, FormParser, JSONParser
-from django.core.cache import cache
+from rest_framework.parsers import JSONParser
 import logging
 import pandas as pd
 import numpy as np
-import uuid
-import io
 from typing import Dict, Any
 
 logger = logging.getLogger(__name__)
@@ -27,103 +24,9 @@ from core.utils.request_flags import read_optional_boolean
 
 # Import serializers
 from .serializers import (
-    DataUploadSerializer,
-    DataSummarySerializer,
     MultiplicityCorrectionRequestSerializer,
     PowerCalculationRequestSerializer,
 )
-
-
-class DataUploadView(APIView):
-    """Handle data file uploads and return summary"""
-
-    parser_classes = (MultiPartParser, FormParser)
-
-    def post(self, request):
-        serializer = DataUploadSerializer(data=request.data)
-
-        if not serializer.is_valid():
-            return Response({"error": "Invalid data", "details": serializer.errors}, status=status.HTTP_400_BAD_REQUEST)
-
-        try:
-            # Get the uploaded file
-            uploaded_file = serializer.validated_data["file"]
-            file_type = serializer.validated_data.get("file_type", "csv")
-
-            # Read the file into a pandas DataFrame
-            if file_type == "csv":
-                delimiter = serializer.validated_data.get("delimiter", ",")
-                has_header = serializer.validated_data.get("has_header", True)
-                df = pd.read_csv(
-                    io.BytesIO(uploaded_file.read()), delimiter=delimiter, header=0 if has_header else None
-                )
-            elif file_type in ["excel", "xlsx", "xls"]:
-                df = pd.read_excel(io.BytesIO(uploaded_file.read()))
-            else:
-                return Response({"error": f"Unsupported file type: {file_type}"}, status=status.HTTP_400_BAD_REQUEST)
-
-            # Generate unique data ID
-            data_id = str(uuid.uuid4())
-
-            # Store DataFrame in cache (for demo purposes)
-            # In production, use proper storage (database, Redis, etc.)
-            cache.set(f"data_{data_id}", df.to_json(), timeout=3600)  # 1 hour timeout
-
-            # Prepare variable information
-            variables = []
-            for col in df.columns:
-                var_info = {
-                    "name": str(col),
-                    "dtype": str(df[col].dtype),
-                    "missing_count": int(df[col].isna().sum()),
-                    "unique_count": int(df[col].nunique()),
-                    "sample_values": df[col].dropna().head(5).tolist(),
-                }
-
-                # Determine variable type
-                if pd.api.types.is_numeric_dtype(df[col]):
-                    if df[col].nunique() == 2:
-                        var_info["type"] = "binary"
-                    elif df[col].nunique() < 10:
-                        var_info["type"] = "ordinal"
-                    else:
-                        var_info["type"] = "continuous"
-                else:
-                    var_info["type"] = "nominal"
-
-                variables.append(var_info)
-
-            # Prepare summary
-            summary_data = {
-                "data_id": data_id,
-                "n_rows": len(df),
-                "n_cols": len(df.columns),
-                "variables": variables,
-                "missing_summary": {
-                    "total_missing": int(df.isna().sum().sum()),
-                    "complete_rows": int(df.dropna().shape[0]),
-                    "complete_cols": int(df.dropna(axis=1).shape[1]),
-                },
-                "data_types": {
-                    "numeric": sum(pd.api.types.is_numeric_dtype(df[col]) for col in df.columns),
-                    "categorical": sum(pd.api.types.is_object_dtype(df[col]) for col in df.columns),
-                },
-                "preview": df.head(5).to_dict("records"),
-            }
-
-            response_serializer = DataSummarySerializer(data=summary_data)
-            if response_serializer.is_valid():
-                return Response(response_serializer.data, status=status.HTTP_200_OK)
-            else:
-                return Response(
-                    {"error": "Failed to serialize response", "details": response_serializer.errors},
-                    status=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                )
-
-        except Exception as e:
-            return Response(
-                {"error": f"Failed to process file: {str(e)}"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR
-            )
 
 
 class MultiplicityCorrectionView(guardian_scope.NotAssessedByGuardianMixin, APIView):

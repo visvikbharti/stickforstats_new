@@ -56,15 +56,37 @@ class TheFirstRecommenderIsGoneTest(SimpleTestCase):
 
 class TheSecondRecommenderIsGoneTest(SimpleTestCase):
     """core/test_recommender.py ranked tests for an uploaded table by normality and variance tests of its columns.
-    It was served by three routes under /api/test-recommender/, which no page called."""
+    It was served by three routes under /api/test-recommender/, which no page called. A fourth route uploaded the
+    table for them and kept it in the cache for an hour; with nothing left to read the table back, it is gone too."""
 
-    GONE = ("check-assumptions", "recommend", "run-test")
+    GONE = ("check-assumptions", "recommend", "run-test", "upload-data")
 
-    def test_its_three_routes_do_not_exist_and_the_upload_is_as_it_was(self):
+    def test_its_four_routes_do_not_exist(self):
+        from django.urls import get_resolver
+
         for name in self.GONE:
             with self.assertRaises(Resolver404, msg=name):
                 resolve(f"/api/test-recommender/{name}/")
-        self.assertEqual(resolve("/api/test-recommender/upload-data/").func.view_class.__name__, "DataUploadView")
+        # no address of the family is left, under any name
+
+        def addresses(patterns, prefix=""):
+            for pattern in patterns:
+                here = prefix + str(pattern.pattern)
+                if hasattr(pattern, "url_patterns"):
+                    yield from addresses(pattern.url_patterns, here)
+                else:
+                    yield here
+
+        every = list(addresses(get_resolver().url_patterns))
+        self.assertGreater(len(every), 400)
+        self.assertEqual([address for address in every if "recommender" in address], [])
+
+    def test_no_code_keeps_an_uploaded_table_in_the_cache(self):
+        # the upload kept the whole table under "data_<id>" for an hour, and the three routes read it back
+        keeping = [str(path.relative_to(BACKEND)) for path in sources(BACKEND, "*.py")
+                   if "tests" not in path.relative_to(BACKEND).parts
+                   and re.search(r"""cache\.(set|get)\(f?["']data_""", path.read_text(encoding="utf-8", errors="replace"))]
+        self.assertEqual(keeping, [])
 
     def test_its_modules_do_not_exist_and_nothing_imports_them(self):
         for module in ("core.test_recommender", "core.test_recommender_scenarios", "core.services.profiling_service",
@@ -85,7 +107,15 @@ class TheSecondRecommenderIsGoneTest(SimpleTestCase):
         for name in ("AssumptionCheckRequestSerializer", "TestRecommendationRequestSerializer", "TestExecutionRequestSerializer",
                      "AssumptionResultSerializer", "RecommendedTestSerializer", "TestResultSerializer"):
             self.assertFalse(hasattr(serializers, name), name)
-        self.assertTrue(hasattr(api_views, "DataUploadView"))
+        self.assertFalse(hasattr(api_views, "DataUploadView"))
+        for name in ("DataUploadSerializer", "VariableInfoSerializer", "DataSummarySerializer"):
+            self.assertFalse(hasattr(serializers, name), name)
+
+    def test_no_file_of_the_client_names_an_address_of_the_family(self):
+        client = ROOT / "frontend/src"
+        naming = [str(path.relative_to(client)) for pattern in ("*.js", "*.jsx") for path in sources(client, pattern)
+                  if "test-recommender" in path.read_text(encoding="utf-8", errors="replace")]
+        self.assertEqual(naming, [])
 
     def test_no_file_of_the_client_names_it(self):
         client = ROOT / "frontend/src"
@@ -112,7 +142,10 @@ class TheSecondRecommenderIsGoneTest(SimpleTestCase):
         for name in self.GONE:
             self.assertIn(f"`POST /api/test-recommender/{name}/`", notes)
         self.assertIn("The three routes are removed, with the module behind them.", notes)
-        self.assertIn("`POST /api/test-recommender/upload-data/`, is unchanged.", notes)
+        self.assertIn("The route that uploaded a table for them, `POST /api/test-recommender/upload-data/`, is removed as well. It kept "
+                      "the whole table in the cache for up to one hour, for a caller who was signed in; nothing read the table back any "
+                      "more, and no page called the route. The privacy page no longer has the sentence on it.", notes)
+        self.assertNotIn("is unchanged", notes[notes.index("**The second recommender of a test.**"):notes.index("## The tests that the profile")])
         self.assertNotIn("Tests of assumptions on request", notes)
 
 

@@ -119,9 +119,11 @@ test('says an AI conversation is tied to the browser, and how long its session c
   expect(t).toMatch(/The cookie lasts 14 days/);
 });
 
-test('says the Test Recommender keeps an uploaded table in the cache for up to an hour', () => {
+test('names no Test Recommender: its upload, which kept a table in the cache for an hour, is removed', () => {
   renderPage();
-  expect(text()).toMatch(/The Test Recommender, which needs an account, keeps the whole table you\s+upload in the same cache for up to one hour/);
+  expect(text()).not.toMatch(/Test Recommender/);
+  expect(text()).not.toMatch(/keeps the whole table/);
+  expect(text()).toMatch(/For ANOVA the cached result can include the group\s+values you sent\. The\s+cache is also written to disk/);
 });
 
 test('says the consent switches are not acted on yet', () => {

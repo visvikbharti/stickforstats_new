@@ -63,12 +63,18 @@ class RetentionPeriodsMatchTheCodeTest(SimpleTestCase):
         source = (REPO / "scripts" / "backup.sh").read_text(encoding="utf-8")
         self.assertRegex(source, r"RETENTION_DAYS=\$\{BACKUP_RETENTION_DAYS:-30\}")
 
-    def test_the_test_recommender_keeps_the_uploaded_table_one_hour(self):
-        # Signed-in users only (IsAuthenticated); its later steps read the table back.
+    def test_no_route_keeps_an_uploaded_table_in_the_cache_and_the_page_says_nothing_of_one(self):
+        # The upload of the Test Recommender kept the whole table for an hour. The route is removed, and the sentence with it.
+        from django.urls import Resolver404, resolve
+
+        with self.assertRaises(Resolver404):
+            resolve("/api/test-recommender/upload-data/")
         source = (BACKEND / "core" / "api_views.py").read_text(encoding="utf-8")
-        self.assertEqual(re.findall(r'cache\.set\(f"data_\{data_id\}", df\.to_json\(\), timeout=(\d+)\)', source), ["3600"])
+        self.assertNotIn('cache.set(f"data_', source)
+        self.assertNotIn("df.to_json()", source)
         page = PRIVACY_PAGE.read_text(encoding="utf-8")
-        self.assertRegex(page, r"keeps the whole table you\s+upload in the same cache for up to one hour")
+        self.assertNotIn("Test Recommender", page)
+        self.assertNotIn("keeps the whole table", page)
 
     def test_the_session_cookie_lasts_fourteen_days(self):
         # The AI assistant's session cookie and record (api/v1/ai_advisor_views.py).
