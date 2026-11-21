@@ -13,6 +13,7 @@ from django.conf import settings
 from django.test import Client, SimpleTestCase, TestCase, override_settings
 from scipy import stats
 
+from core.guardian import procedures as procedures_of_the_registry
 from core.guardian import router
 from tests import test_a_request_is_read_by_the_gate as gate
 
@@ -385,6 +386,130 @@ class TheColumnOfTrueAndFalseSectionTest(SimpleTestCase):
         self.assertIn("A column of 0 and 1 is a column of numbers, as its author typed it.", self.flat)
         table = self._table(arm=self.ARM, improved=[int(value) for value in self.RESPONDER])
         self.assertEqual(_numeric_cols(table), ["improved"])
+
+
+@override_settings(SECURE_SSL_REDIRECT=False, RATE_LIMIT_ENABLED=False)
+class TheUnitOfAnalysisSectionTest(TestCase):
+    """The section on the unit of analysis. Every cell of its table is asked of Guardian's check here."""
+
+    CHECK, ENGINE_ROUTE = "/api/guardian/check/", "/api/v1/autonomous/cascade/"
+    A = [5.1, 4.8, 6.0, 5.5, 4.9, 5.7]
+    B = [5.9, 5.6, 6.9, 6.1, 5.8, 6.6]
+    SIX = ["m1", "m2", "m3", "m4", "m5", "m6"]
+    OTHER = ["m7", "m8", "m9", "m10", "m11", "m12"]
+
+    def setUp(self):
+        text = NOTES.read_text(encoding="utf-8")
+        start = text.index("\n## The unit of analysis\n") + 1
+        section = text[start:text.index("\n## ", start + 1)]
+        self.flat = " ".join(section.split())
+        self.rows = {line.split("|")[1].strip(): (line.split("|")[2].strip(), line.split("|")[3].strip()) for line in section.splitlines()
+                     if line.startswith("| ") and not line.startswith("| The request says") and not line.startswith("|---")}
+
+    def _post(self, url, body, status=200):
+        response = Client().post(url, json.dumps(body), content_type="application/json")
+        self.assertEqual(response.status_code, status, response.content[:300])
+        return response.json()
+
+    def _check(self, test, **declared):
+        return self._post(self.CHECK, dict({"test_type": test, "data": [self.A, self.B]}, **declared))
+
+    def _cell(self, test, declared):
+        """What the table says of one request, from the answer of the check."""
+        answer = self._check(test, **declared)
+        note = " ".join(answer["notes"])
+        if answer["status"] != "blocked":
+            self.assertEqual(answer["selected"], test)
+            if "Independence was not assessed" in note:
+                return "runs; independence was not assessed, and the answer says so"
+            return "runs"
+        self.assertIsNone(answer["selected"])
+        named = {"paired_t": "the paired t-test", "welch_t": "Welch's t-test"}
+        alternatives = [procedures_of_the_registry.resolve(name) for name in answer["alternative_tests"]]
+        if alternatives:
+            self.assertEqual(len(alternatives), 1)
+            return f"does not run; the answer names {named[alternatives[0]]}"
+        for said, cell in (("Matching was not assessed", "does not run: matching was not assessed"),
+                           ("Observations are not independent", "does not run: the observations are not independent"),
+                           ("the identifiers do not form complete blocks", "does not run: the identifiers do not form complete blocks")):
+            if said in note:
+                return cell
+        self.fail(f"a stopped request with a reason the table has no words for: {note[:200]}")
+
+    def test_every_cell_of_the_table(self):
+        requests = {
+            "nothing": {},
+            "`declared_independent`": {"declared_independent": True},
+            "`matched`": {"matched": True},
+            "identifiers of twelve units": {"unit_ids": [self.SIX, self.OTHER]},
+            "the same six identifiers in both columns": {"unit_ids": [self.SIX, self.SIX]},
+            "one unit in both columns": {"unit_ids": [self.SIX, ["m1"] + self.OTHER[1:]]},
+            "one unit twice within a column": {"unit_ids": [["m1", "m1"] + self.SIX[2:], self.OTHER]},
+        }
+        self.assertEqual(list(self.rows), list(requests))
+        for said, declared in requests.items():
+            with self.subTest(request=said):
+                self.assertEqual(self.rows[said], (self._cell("welch_t", declared), self._cell("paired_t", declared)))
+
+    def test_the_fields_and_the_routes(self):
+        from core.guardian.views import YES_NO_FIELDS
+
+        self.assertIn("`POST /api/guardian/check/`, its two exports and `POST /api/v1/autonomous/cascade/` read four fields:", self.flat)
+        for field in ("unit_ids", "matched", "declared_independent", "outcome_type"):
+            self.assertIn(f"- `{field}`:", self.flat)
+        self.assertTrue({"matched", "declared_independent"} <= set(YES_NO_FIELDS))
+        # the engine's route reads them too: a matched design stops Welch's t-test there, and the answer holds no result
+        stopped = self._post(self.ENGINE_ROUTE, {"test": "welch_t", "data": [self.A, self.B], "matched": True})
+        self.assertIsNone(stopped["result"])
+        self.assertIn('the engine\'s route with `"result": null`', self.flat)
+        self.assertEqual(self._check("welch_t", matched=True)["status"], "blocked")
+        self.assertIn('The check answers with `"status": "blocked"`', self.flat)
+
+    def test_a_declaration_is_taken_at_its_word_and_the_answer_says_so(self):
+        declared = self._check("welch_t", declared_independent=True)["design"][0]
+        self.assertEqual((declared["basis"], declared["message"]), ("declared", "Independence was declared by the user; it was not verified."))
+        counted = self._check("welch_t", unit_ids=[self.SIX, self.OTHER])["design"][0]
+        self.assertEqual((counted["basis"], counted["message"]), ("identifiers", "12 observations from 12 distinct units."))
+        for sentence in (declared["message"], counted["message"]):
+            self.assertIn(f'"{sentence}"', self.flat)
+
+    def test_identifiers_decide_the_pairs(self):
+        self.assertIn("With identifiers, the pairs of a paired test are the observations of the same unit, whatever the order of the rows.",
+                      self.flat)
+        body = {"test": "paired_t", "outcome_type": "continuous"}
+        in_order = self._post(self.ENGINE_ROUTE, dict(body, data=[self.A, self.B], unit_ids=[self.SIX, self.SIX]))["result"]
+        turned = self._post(self.ENGINE_ROUTE, dict(body, data=[self.A, self.B[::-1]], unit_ids=[self.SIX, self.SIX[::-1]]))["result"]
+        by_rows = self._post(self.ENGINE_ROUTE, dict(body, data=[self.A, self.B[::-1]], unit_ids=[self.SIX, self.SIX]))["result"]
+        expected = stats.ttest_rel(self.A, self.B)
+        self.assertAlmostEqual(in_order["statistic"], float(expected.statistic), places=9)
+        self.assertAlmostEqual(turned["statistic"], float(expected.statistic), places=9)
+        self.assertAlmostEqual(by_rows["statistic"], float(stats.ttest_rel(self.A, self.B[::-1]).statistic), places=9)
+        self.assertNotAlmostEqual(by_rows["statistic"], turned["statistic"], places=2)
+
+    def test_a_contradiction_and_the_type_of_the_outcome(self):
+        contradicted = self._check("welch_t", declared_independent=True, unit_ids=[self.SIX, self.SIX])
+        self.assertEqual(contradicted["status"], "blocked")
+        self.assertIn("The rows were declared independent, but 6 of the 6 units in the identifiers appear more than once.", contradicted["notes"][0])
+        both = self._post(self.CHECK, {"test_type": "welch_t", "data": [self.A, self.B], "matched": True, "declared_independent": True}, status=400)
+        self.assertEqual(both["error"], "declare the design as matched or the rows as independent, not both")
+        self.assertIn("`matched` together with `declared_independent` is answered 400.", self.flat)
+        for outcome in ("ordinal", "count", "binary"):
+            stopped = self._check("welch_t", declared_independent=True, outcome_type=outcome)
+            self.assertEqual((stopped["status"], stopped["selected"]), ("blocked", None), outcome)
+        ordinal = self._check("welch_t", declared_independent=True, outcome_type="ordinal")
+        self.assertEqual([procedures_of_the_registry.resolve(name) for name in ordinal["alternative_tests"]], ["mann_whitney_u"])
+        self.assertIn("for an ordinal outcome the answer names the Mann-Whitney U test", self.flat)
+        undeclared = self._check("welch_t", declared_independent=True)
+        self.assertEqual(undeclared["selected"], "welch_t")
+        self.assertIn("Not assessed: The outcome type was not declared; it is treated as continuous.", undeclared["notes"])
+        self.assertEqual(self._check("welch_t", declared_independent=True, outcome_type="continuous")["status"], "clear")
+
+    def test_the_two_things_it_sends_to_the_known_issues(self):
+        known = " ".join(KNOWN.read_text(encoding="utf-8").split())
+        self.assertIn("Identifiers are compared as written, and the routes of the single tests do not read these fields: both are in "
+                      "`KNOWN_ISSUES.md`.", self.flat)
+        self.assertIn("### Identifiers are compared as written", known)
+        self.assertIn("### Routes that compute a procedure of the registry and do not ask Guardian themselves", known)
 
 
 class NoAdviceAfterANormalityCheckSectionTest(SimpleTestCase):

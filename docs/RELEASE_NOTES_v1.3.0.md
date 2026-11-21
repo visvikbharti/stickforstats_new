@@ -320,6 +320,47 @@ SciPy's distribution function, with five intervals that R computed, and with the
 samples in which the interval holds the true effect.
 
 
+## The unit of analysis
+
+In version 1.2.0 a request held data and the name of a test. Nothing in it could say which
+observations come from the same subject, animal or sample: Guardian's check gave the same answer
+whatever a request said of that. Version 1.3.0 reads what the request says, and a test whose design
+the request contradicts does not run. `POST /api/guardian/check/`, its two exports and
+`POST /api/v1/autonomous/cascade/` read four fields:
+
+- `unit_ids`: which unit each observation comes from, one list of identifiers for each column;
+- `matched`: row i is the same unit in every column;
+- `declared_independent`: every row is a different unit;
+- `outcome_type`: "continuous", "ordinal", "count" or "binary".
+
+Two columns of six values, and what Guardian decides for two tests:
+
+| The request says | Welch's t-test | Paired t-test |
+|---|---|---|
+| nothing | runs; independence was not assessed, and the answer says so | does not run: matching was not assessed |
+| `declared_independent` | runs | does not run; the answer names Welch's t-test |
+| `matched` | does not run; the answer names the paired t-test | runs |
+| identifiers of twelve units | runs | does not run; the answer names Welch's t-test |
+| the same six identifiers in both columns | does not run; the answer names the paired t-test | runs |
+| one unit in both columns | does not run: the observations are not independent | does not run: the identifiers do not form complete blocks |
+| one unit twice within a column | does not run: the observations are not independent | does not run: the identifiers do not form complete blocks |
+
+- **A request that is stopped is answered, not refused.** The check answers with `"status":
+  "blocked"`, and the engine's route with `"result": null`. `notes` gives the reason and, where one
+  fits, the test to request.
+- **A declaration is taken at its word, and the answer says so.** `design` holds each statement
+  with where it came from: "Independence was declared by the user; it was not verified.", or, from
+  identifiers, "12 observations from 12 distinct units."
+- **Identifiers decide the pairs.** With identifiers, the pairs of a paired test are the
+  observations of the same unit, whatever the order of the rows.
+- **A declaration that the identifiers contradict stops the test**: `declared_independent` with
+  identifiers that repeat. `matched` together with `declared_independent` is answered 400.
+- **The type of the outcome.** A test of means does not run on an outcome that is declared ordinal,
+  count or binary; for an ordinal outcome the answer names the Mann-Whitney U test. An outcome
+  that is not declared is treated as continuous, and the answer says so.
+- Identifiers are compared as written, and the routes of the single tests do not read these
+  fields: both are in `KNOWN_ISSUES.md`.
+
 ## A yes or a no in a request is true or false
 
 Version 1.3.0 adds fields with which a request says a yes or a no about its data: `matched`,
