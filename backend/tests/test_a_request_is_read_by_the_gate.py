@@ -6,7 +6,7 @@ missing value), and True and False were read as 1 and 0, so that a mask sent in 
 measurements was tested as measurements. The gate reads numbers and missing values and refuses
 everything else in a sentence that says what to send. The routes that ask Guardian hand it the
 values as they were sent: the groups of a test, a table of counts, the matrix of the genomics
-routes. A number of the request that is too large for double precision is refused as well, where
+routes, the conditions of a test whose route asks Guardian before it computes. A number of the request that is too large for double precision is refused as well, where
 it ended in a server error.
 """
 import json
@@ -21,6 +21,7 @@ SETTINGS = dict(SECURE_SSL_REDIRECT=False, RATE_LIMIT_ENABLED=False,
                 CACHES={"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache", "LOCATION": "read-by-the-gate"}})
 A = [9.1, 10.4, 8.7, 11.2, 9.9, 10.8]
 B = [10.9, 12.3, 9.5, 13.1, 11.0, 12.6]
+C = [9.6, 11.8, 9.9, 12.7, 10.2, 11.5]          # a third condition, for a test of three
 SAMPLES = ["x"] * 6 + ["y"] * 6
 TEXT = "the data hold text, not numbers; send every value as a number"
 TRUE_OR_FALSE = "the data hold True and False, not numbers; for a binary outcome send the table of counts"
@@ -64,6 +65,9 @@ def requests_with(column):
         "the far values of a column": ("/api/guardian/detect/outliers/", {"data": column}),
         "differential expression": ("/api/v1/genomics/differential-expression/", matrix),
         "the volcano plot": ("/api/v1/genomics/volcano-plot/", matrix),
+        # a route of a test that puts its request to Guardian before it computes
+        "the Friedman test, one list per condition": ("/api/v1/nonparametric/friedman/", {"groups": [column, B, C]}),
+        "the Friedman test, one row per subject": ("/api/v1/nonparametric/friedman/", {"measurements": [list(row) for row in zip(column, B, C)]}),
     }
 
 
@@ -126,6 +130,13 @@ class TheValuesOfARequestTest(Posts, TestCase):
         # when a value is missing, so the column is refused and not reported as without far values.
         self.refused(self.post(*sent["the far values of a column"]), "the data hold a missing or an infinite value; remove it first",
                      "the far values of a column")
+        # The Friedman test compares one subject under every condition: the subject with the missing value is left out.
+        for way in ("the Friedman test, one list per condition", "the Friedman test, one row per subject"):
+            answer = self.post(*sent[way])
+            self.assertEqual(answer.status_code, 200, way)
+            self.assertEqual((answer.json()["read"]["subjects"], answer.json()["guardian"]["notes"]),
+                             (5, ["1 unit(s) with a missing value were removed"]), way)
+            self.assertAlmostEqual(float(answer.json()["results"]["p_value"]), stats.friedmanchisquare(left, B[:1] + B[2:], C[:1] + C[2:]).pvalue, places=12)
 
     def test_the_service_of_the_matrix_reads_by_the_gate_when_it_is_called_without_the_route(self):
         from core.guardian.guardian_core import GuardianInputError

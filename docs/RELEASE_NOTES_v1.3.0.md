@@ -391,7 +391,9 @@ The routes that ask Guardian read the values of a request in one place, and they
 `POST /api/guardian/check/` and the two exports of its report, `POST
 /api/guardian/validate/normality/`, `POST /api/guardian/detect/outliers/`, `POST
 /api/v1/autonomous/cascade/`, and the two routes under `/api/v1/genomics/` for a matrix sent as
-`expression_matrix`. A `null` is a missing value. Anything else in the place of a number is
+`expression_matrix`. `POST /api/v1/nonparametric/friedman/` asks Guardian before it computes and
+reads its values there as well; its own section says what it answered before. A `null` is a
+missing value. Anything else in the place of a number is
 refused with status 400 and a sentence that says what to send. Version 1.2.0 handed the values to
 numpy as they came: some were tested as numbers that nobody had sent, and others ended in a
 server error. A result of version 1.2.0 that came from a request with text, or with `true` and
