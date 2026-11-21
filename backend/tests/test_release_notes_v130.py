@@ -583,6 +583,118 @@ class TheTTestOfASentenceSectionTest(SimpleTestCase):
         self.assertIn("### Which t-test is recomputed for a sentence: verdicts differ from version 1.2.0", KNOWN.read_text(encoding="utf-8"))
 
 
+@override_settings(SECURE_SSL_REDIRECT=False, RATE_LIMIT_ENABLED=False,
+                   CACHES={"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache", "LOCATION": "notes-friedman"}})
+class TheFriedmanRouteSectionTest(TestCase):
+    """The section on the Friedman route. Every row of its table is sent to the route here. The column of
+    version 1.2.0 is what that version computed, the test of the matrix as one row per subject, computed
+    here from the formula; the result for a text among the values was run with the code of that version."""
+
+    URL = "/api/v1/nonparametric/friedman/"
+
+    def setUp(self):
+        text = NOTES.read_text(encoding="utf-8")
+        start = text.index("## The Friedman route reads `groups` as conditions, and asks Guardian before it computes")
+        self.section = text[start:text.index("\n## ", start + 1)]
+        self.flat = " ".join(self.section.split())
+
+    def _post(self, body):
+        response = self.client.post(self.URL, data=json.dumps(body), content_type="application/json")
+        return response.status_code, response.json()
+
+    def test_every_row_of_the_table(self):
+        from tests import test_the_friedman_route_asks_guardian_first as route
+
+        said = lambda statistic, p: f"chi-square = {statistic:.2f}, p = {p:.4f}"                    # noqa: E731
+        conditions, subjects = route.CONDITIONS, route.SUBJECTS
+        as_conditions = said(*route.friedman_of_rows(subjects))
+        the_other_way = said(*route.friedman_of_rows(conditions))
+        two = said(*route.friedman_of_rows([row[:2] for row in subjects]))
+        five = said(*route.friedman_of_rows(subjects[:1] + subjects[2:]))
+        with_a_text, with_a_gap = [list(row) for row in subjects], [list(row) for row in subjects]
+        with_a_text[1][1], with_a_gap[1][1] = "5.7", None
+        self.assertEqual((len(conditions), len(subjects)), (3, 6))
+        self.assertIn("Three conditions measured on six subjects, and what the route answers:", self.flat)
+        # what the row says of the request; the request; the cell of version 1.2.0; the cell of version 1.3.0; status, and a part of the answer
+        rows = [
+            ("the conditions, sent as `groups`", {"groups": conditions}, f"{the_other_way}: the test of six conditions on three subjects", as_conditions, 200, None),
+            ("the subjects, sent as `measurements`", {"measurements": subjects}, as_conditions, as_conditions, 200, None),
+            ("`measurements` and `groups` together", {"measurements": subjects, "groups": conditions}, "the test of `measurements`", "400", 400, "not both"),
+            ("the subjects, sent as `data`", {"data": subjects}, as_conditions, "400", 400, '"data" does not say'),
+            ("two of the conditions", {"measurements": [row[:2] for row in subjects]}, two,
+             '422: "For two conditions request the Wilcoxon signed-rank test."', 422, "For two conditions request the Wilcoxon signed-rank test."),
+            ('a text among the values ("5.7")', {"measurements": with_a_text}, "chi-square = 4.00, p = 0.1353: the text was ranked as a value",
+             '400: "the data hold text, not numbers; send every value as a number"', 400, "the data hold text, not numbers; send every value as a number"),
+            ("a missing value (null) for one subject", {"measurements": with_a_gap}, "500",
+             f"{five}: the test of the five other subjects, and the decision says that one was left out", 200, None),
+            ("rows of unlike length", {"measurements": [subjects[0], subjects[1][:2]] + subjects[2:]}, "500", "400", 400, "The rows of this request have 2 and 3 values."),
+        ]
+        printed = [[cell.strip() for cell in line.strip().strip("|").split("|")] for line in self.section.splitlines()
+                   if line.startswith("| ") and not line.startswith("| The request")]
+        self.assertEqual(printed, [[request, before, now] for request, _body, before, now, _status, _part in rows])
+        for request, body, _before, now, status, part in rows:
+            answered, answer = self._post(body)
+            self.assertEqual(answered, status, (request, answer))
+            if status == 200:
+                given = said(float(answer["results"]["test_statistic"]), float(answer["results"]["p_value"]))
+                self.assertTrue(now.startswith(given), (request, given, now))
+            else:
+                self.assertIn(part, answer["error"], request)
+        _status, left_out = self._post({"measurements": with_a_gap})
+        self.assertEqual((left_out["read"]["subjects"], left_out["guardian"]["notes"]), (5, ["1 unit(s) with a missing value were removed"]))
+
+    def test_the_two_requests_without_a_difference_to_rank(self):
+        self.assertIn('Every subject with the same value under every condition: chi-square = 0, p = 1 in version 1.2.0; now 422, "every unit has '
+                      'the same value under all conditions; there is nothing to rank." Every value the same: chi-square = 0, p = 1; now 400, '
+                      '"every group is constant; there is no within-group variation to test".', self.flat)
+        status, answer = self._post({"measurements": [[float(subject)] * 3 for subject in range(1, 6)]})
+        self.assertEqual((status, answer["error"]), (422, "Friedman test does not run: every unit has the same value under all conditions; "
+                                                          "there is nothing to rank."))
+        status, answer = self._post({"measurements": [[5.0, 5.0, 5.0]] * 6})
+        self.assertEqual((status, answer["error"]), (400, "every group is constant; there is no within-group variation to test"))
+
+    def test_the_fields_and_what_the_answer_holds(self):
+        from tests import test_the_friedman_route_asks_guardian_first as route
+
+        for needed in ("- `measurements` holds one row per subject, as before.",
+                       "- `groups` holds one list per condition, and the i-th value of each list belongs to the i-th subject.",
+                       "A request that sends both is answered 400. So is a request that sends `data`",
+                       "`read` holds the field, the number of conditions and the number of subjects.",
+                       "the answer holds the decision under `guardian`",
+                       "the decision says that this was read from the requested test",
+                       "`unit_ids` (one list for each condition), `matched`, `declared_independent`, `outcome_type` and `alpha` are read as the "
+                       "check reads them.",
+                       "A request that Guardian's decision stops is answered with status 422: `error` holds the sentence of the decision, "
+                       "`results` is null and `guardian` holds the decision. A request that Guardian cannot read is answered 400 with "
+                       "Guardian's sentence."):
+            self.assertIn(needed, self.flat)
+        status, answer = self._post({"groups": route.CONDITIONS})
+        self.assertEqual((status, answer["read"]), (200, {"field": "groups", "conditions": 3, "subjects": 6}))
+        self.assertEqual(answer["guardian"]["design"][0]["basis"], "declared, read from the requested test, not verified")
+        check = self.client.post("/api/guardian/check/", data=json.dumps({"data": route.CONDITIONS, "test_type": "friedman", "design": "repeated"}),
+                                 content_type="application/json").json()
+        self.assertEqual(answer["guardian"], check)
+        # lined up by subject where identifiers are sent
+        names = ["a", "b", "c", "d", "e", "f"]
+        turned = {"groups": [route.CONDITIONS[0], route.CONDITIONS[1], route.CONDITIONS[2][::-1]], "unit_ids": [names, names, names[::-1]]}
+        self.assertEqual(self._post(turned)[1]["results"]["test_statistic"], answer["results"]["test_statistic"])
+        self.assertIn("where identifiers are sent the values are lined up by subject", self.flat)
+
+    def test_the_two_pages_send_measurements_and_the_known_issues_have_the_entry(self):
+        self.assertIn("The analysis hub and `/modules/nonparametric-real` send `measurements`, and their results are the same. "
+                      "`KNOWN_ISSUES.md` has the entry.", self.flat)
+        src = ROOT / "frontend" / "src"
+        hub = (src / "components/statistical-analysis/statistical-tests/NonParametricTests.jsx").read_text(encoding="utf-8")
+        self.assertIn("runBackendTest(endpoints.nonparametric.friedman, {\n        measurements: subjectMajor,", hub)
+        service = (src / "services/NonParametricTestsService.js").read_text(encoding="utf-8")
+        call = service[service.index("async friedmanTest("):service.index("api.post('/nonparametric/friedman/'")]
+        self.assertIn("measurements: data,", call)
+        self.assertNotIn("groups", call)
+        self.assertIn("service.friedmanTest(\n            rowsOfSubjects,", (src / "modules/NonParametricTestsRealProfessional.jsx").read_text(encoding="utf-8"))
+        self.assertIn("### `groups` holds the conditions, and some requests get no result any more: results differ from version 1.2.0",
+                      KNOWN.read_text(encoding="utf-8"))
+
+
 class TheUnitOfAnalysisSectionTest(TestCase):
     """The section on the unit of analysis. Every cell of its table is asked of Guardian's check here."""
 

@@ -558,6 +558,58 @@ gone. The two other suggestions of such a result are as they were: "Consider equ
 (TOST) to test for practical equivalence" and "Check if a Bayesian analysis provides evidence for
 the null hypothesis".
 
+## The Friedman route reads `groups` as conditions, and asks Guardian before it computes
+
+`POST /api/v1/nonparametric/friedman/` read every matrix as one row per subject, in whichever of
+three fields it came: `measurements`, `groups` or `data`. `groups` is the field in which the
+Kruskal-Wallis route and the ANOVA route take one list per condition. A request that sent the
+conditions of a Friedman test in it was answered, with status 200, with the test of the matrix read
+the other way.
+
+- `measurements` holds one row per subject, as before.
+- `groups` holds one list per condition, and the i-th value of each list belongs to the i-th
+  subject.
+- A request sends one of the two. A request that sends both is answered 400. So is a request that
+  sends `data`: its name does not say which way its lists run, this route read it as rows, and
+  Guardian's own routes read a field of that name as columns.
+- The answer says how the request was read: `read` holds the field, the number of conditions and
+  the number of subjects.
+
+The route puts the request to Guardian before it computes, as `POST /api/guardian/check/` would be
+asked for the Friedman test of these conditions, and the answer holds the decision under
+`guardian`. A request to this route is read as the statement that the values of one row belong to
+one subject, and the decision says that this was read from the requested test. `unit_ids` (one list
+for each condition), `matched`, `declared_independent`, `outcome_type` and `alpha` are read as the
+check reads them. The test is computed on the data that Guardian's engine would run it on: a
+subject with a missing value is left out, and where identifiers are sent the values are lined up
+by subject.
+
+A request that Guardian's decision stops is answered with status 422: `error` holds the sentence of
+the decision, `results` is null and `guardian` holds the decision. A request that Guardian cannot
+read is answered 400 with Guardian's sentence.
+
+Three conditions measured on six subjects, and what the route answers:
+
+| The request | Version 1.2.0 | Version 1.3.0 |
+|---|---|---|
+| the conditions, sent as `groups` | chi-square = 14.62, p = 0.0121: the test of six conditions on three subjects | chi-square = 9.00, p = 0.0111 |
+| the subjects, sent as `measurements` | chi-square = 9.00, p = 0.0111 | chi-square = 9.00, p = 0.0111 |
+| `measurements` and `groups` together | the test of `measurements` | 400 |
+| the subjects, sent as `data` | chi-square = 9.00, p = 0.0111 | 400 |
+| two of the conditions | chi-square = 6.00, p = 0.0143 | 422: "For two conditions request the Wilcoxon signed-rank test." |
+| a text among the values ("5.7") | chi-square = 4.00, p = 0.1353: the text was ranked as a value | 400: "the data hold text, not numbers; send every value as a number" |
+| a missing value (null) for one subject | 500 | chi-square = 7.60, p = 0.0224: the test of the five other subjects, and the decision says that one was left out |
+| rows of unlike length | 500 | 400 |
+
+Two more requests got a result that said "no difference" for a test that cannot be computed. Every
+subject with the same value under every condition: chi-square = 0, p = 1 in version 1.2.0; now 422,
+"every unit has the same value under all conditions; there is nothing to rank." Every value the
+same: chi-square = 0, p = 1; now 400, "every group is constant; there is no within-group variation
+to test".
+
+The analysis hub and `/modules/nonparametric-real` send `measurements`, and their results are the
+same. `KNOWN_ISSUES.md` has the entry.
+
 ## The Friedman test of the non-parametric page keeps a subject who has a value of 0
 
 On `/modules/nonparametric-real` the Friedman test builds one row for each subject from the values

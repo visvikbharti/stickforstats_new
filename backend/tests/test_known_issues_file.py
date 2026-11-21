@@ -51,7 +51,8 @@ class TheFileAndTheRegistryTest(SimpleTestCase):
         repeated, rest = rest.split("\n## The t-test of two samples and the one-way ANOVA\n")
         t_test_and_anova, rest = rest.split("\n## The chi-square test of independence\n")
         chi_square, rest = rest.split("\n## The rank correlations\n")
-        rank_correlations, rest = rest.split("\n## The question page (`/smart-analysis`)\n")
+        rank_correlations, rest = rest.split("\n## The Friedman test\n")
+        friedman, rest = rest.split("\n## The question page (`/smart-analysis`)\n")
         question_page, rest = rest.split("\n## The manuscript check (`/manuscript-verifier`)\n")
         manuscript_check, rest = rest.split("\n## The routes of the tests\n")
         routes, unit_of_analysis = rest.split("\n## The unit of analysis\n")
@@ -59,6 +60,11 @@ class TheFileAndTheRegistryTest(SimpleTestCase):
         self.assertEqual(re.findall(r"^### (.+)$", question_page, re.M),
                          ["The question page runs the first test the data suggest, whatever the question says"])
         self.assertIn("\nThe tests this page runs are Guardian procedures.", question_page)
+        about_the_friedman_test = re.findall(r"^### (.+)$", friedman, re.M)
+        self.assertEqual(about_the_friedman_test,
+                         ["`groups` holds the conditions, and some requests get no result any more: results differ from version 1.2.0"])
+        self.assertIn("\nThis test is a Guardian procedure, and its route puts each request to Guardian before it computes.", friedman)
+        self.assertIn("friedman", procedures.REGISTRY)
         about_the_manuscript_check = re.findall(r"^### (.+)$", manuscript_check, re.M)
         self.assertEqual(about_the_manuscript_check, ["Which t-test is recomputed for a sentence: verdicts differ from version 1.2.0"])
         self.assertIn("\nStudent's t-test, Welch's t-test and the paired t-test are Guardian procedures.", manuscript_check)
@@ -97,7 +103,7 @@ class TheFileAndTheRegistryTest(SimpleTestCase):
         self.assertIn("\nSpearman's rank correlation and Kendall's tau are Guardian procedures.", rank_correlations)
         self.assertEqual({"chi_square_independence", "spearman", "kendall"} - set(procedures.REGISTRY), set())
         for entry in (about_the_two_tests + about_expression + about_repeated_measures + about_the_t_test_and_the_anova
-                      + about_the_chi_square_test + about_the_rank_correlations + about_the_manuscript_check):
+                      + about_the_chi_square_test + about_the_rank_correlations + about_the_manuscript_check + about_the_friedman_test):
             self.assertNotIn(scope.NOT_ASSESSED, entry)
         self.assertIn("\nThis test is a Guardian procedure.", repeated)
         self.assertIn("repeated_measures_anova", procedures.REGISTRY)
@@ -811,8 +817,21 @@ class TheUnitOfAnalysisTest(TestCase):
                        "differently (spaces at the ends, a character without a width, a letter with its accent written in two ways), "
                        "and an identifier that is missing."):
             self.assertIn(needed, self.flat)
-        for route in ("`POST /api/guardian/check/`", "`POST /api/v1/autonomous/cascade/`", "the two genomics routes"):
+        for route in ("`POST /api/guardian/check/`", "`POST /api/v1/autonomous/cascade/`", "`POST /api/v1/nonparametric/friedman/`",
+                      "the two genomics routes"):
             self.assertIn(route, self.flat[self.flat.index("### Identifiers are compared as written"):])
+        # the Friedman route: three conditions on the six subjects; one subject written in two ways is two units, and no block is complete
+        conditions = [self.A, self.B, [b + a / 10 for a, b in zip(self.A, self.B)]]
+        friedman = lambda ids: self.client.post("/api/v1/nonparametric/friedman/", json.dumps({"groups": conditions, "unit_ids": ids}),   # noqa: E731
+                                                content_type="application/json")
+        written_one_way = friedman([[f"s{i}" for i in range(1, 7)]] * 3)
+        self.assertEqual((written_one_way.status_code, written_one_way.json()["guardian"]["design"][0]["basis"]), (200, "identifiers"))
+        written_two_ways = friedman([[f"s{i}" for i in range(1, 7)], [f"S{i}" for i in range(1, 7)], [f"s{i}" for i in range(1, 7)]])
+        self.assertEqual(written_two_ways.status_code, 422, written_two_ways.json())
+        self.assertIsNone(written_two_ways.json()["results"])
+        look_alike_ids = friedman([["s1 "] + [f"s{i}" for i in range(2, 7)], [f"s{i}" for i in range(1, 7)], [f"s{i}" for i in range(1, 7)]])
+        self.assertEqual(look_alike_ids.status_code, 400)
+        self.assertIn("which look the same and are two units as they stand; write each unit one way", look_alike_ids.json()["error"])
         subjects = [f"s{i}" for i in range(1, 7)]
         # one subject written in two ways is two subjects, and the test of independent groups runs
         for first, second in ((subjects, [s.upper() for s in subjects]), ([f"0{i}" for i in range(1, 7)], [str(i) for i in range(1, 7)])):
@@ -1435,4 +1454,93 @@ class TheTTestOfASentenceTest(SimpleTestCase):
         self.assertIn("run again a check of version 1.2.0 whose manuscript reports a Welch's or a paired t-test. For a paired t-test, give the "
                       "table with one column of values and one column of the occasion, with the subjects in the same order in both occasions. "
                       "Beside a VERIFIED or a DISCREPANT verdict of a t statistic, read `recomputed.determined_by`.", self.flat)
+
+
+@override_settings(SECURE_SSL_REDIRECT=False, RATE_LIMIT_ENABLED=False,
+                   CACHES={"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache", "LOCATION": "known-issues-friedman"}})
+class TheFriedmanRouteTest(TestCase):
+    """The entry on the Friedman route. Its requests are sent to the route here. What version 1.2.0 returned
+    is the test of the matrix as one row per subject, computed here from the formula."""
+
+    URL = "/api/v1/nonparametric/friedman/"
+
+    def setUp(self):
+        text = FILE.read_text(encoding="utf-8")
+        start = text.index("### `groups` holds the conditions, and some requests get no result any more: results differ from version 1.2.0")
+        self.flat = " ".join(text[start:text.index("\n## ", start)].split())
+
+    def _post(self, body):
+        response = self.client.post(self.URL, json.dumps(body), content_type="application/json")
+        return response.status_code, response.json()
+
+    def test_the_conditions_sent_as_groups(self):
+        from tests import test_the_friedman_route_asks_guardian_first as route
+
+        said = lambda statistic, p: f"chi-square = {statistic:.2f}, p = {p:.4f}"                    # noqa: E731
+        then, now = said(*route.friedman_of_rows(route.CONDITIONS)), said(*route.friedman_of_rows(route.SUBJECTS))
+        self.assertIn(f"Three conditions on six subjects, sent as `groups`: version 1.2.0 returned {then}, the test of six conditions on three "
+                      f"subjects; now the route returns {now}.", self.flat)
+        status, answer = self._post({"groups": route.CONDITIONS})
+        self.assertEqual((status, said(float(answer["results"]["test_statistic"]), float(answer["results"]["p_value"]))), (200, now))
+        self.assertEqual(answer["read"], {"field": "groups", "conditions": 3, "subjects": 6})
+        self.assertIn("the answer says how the request was read (`read`). The route asks Guardian first, returns the decision (`guardian`), and "
+                      "computes only what the decision lets run.", self.flat)
+        self.assertIs(answer["guardian"]["can_proceed"], True)
+        self.assertIn(f"`POST {self.URL}`", self.flat)
+        resolve(self.URL)
+
+    def test_two_conditions_and_data_without_a_difference(self):
+        from tests import test_the_friedman_route_asks_guardian_first as route
+
+        two = [row[:2] for row in route.SUBJECTS]
+        statistic, p = route.friedman_of_rows(two)
+        self.assertIn(f"Two conditions: version 1.2.0 returned a result (chi-square = {statistic:.2f}, p = {p:.4f} for two of the three); now the "
+                      "answer has status 422 and names the Wilcoxon signed-rank test.", self.flat)
+        status, answer = self._post({"measurements": two})
+        self.assertEqual(status, 422)
+        self.assertIn("request the Wilcoxon signed-rank test", answer["error"])
+        self.assertIn("Data without a difference to rank (every subject with the same value under every condition, or every value the same): "
+                      "version 1.2.0 returned chi-square = 0, p = 1; now 422 or 400, with the reason.", self.flat)
+        self.assertEqual(self._post({"measurements": [[float(subject)] * 3 for subject in range(1, 6)]})[0], 422)
+        self.assertEqual(self._post({"measurements": [[5.0, 5.0, 5.0]] * 6})[0], 400)
+
+    def test_a_text_a_missing_value_and_the_fields_that_are_refused(self):
+        from tests import test_the_friedman_route_asks_guardian_first as route
+
+        for needed in ("A text among the values was ranked as a value; now 400. A missing value ended the request with status 500; now the "
+                       "subject is left out and the decision says so.",
+                       "A request with `measurements` and `groups` together, and a request with `data`, are answered 400. `data` does not say "
+                       "which way its lists run."):
+            self.assertIn(needed, self.flat)
+        with_a_text, with_a_gap = [list(row) for row in route.SUBJECTS], [list(row) for row in route.SUBJECTS]
+        with_a_text[0][0], with_a_gap[0][0] = "7.0", None
+        self.assertEqual(self._post({"measurements": with_a_text})[0], 400)
+        status, answer = self._post({"measurements": with_a_gap})
+        self.assertEqual((status, answer["read"]["subjects"], answer["guardian"]["notes"]), (200, 5, ["1 unit(s) with a missing value were removed"]))
+        self.assertEqual(self._post({"measurements": route.SUBJECTS, "groups": route.CONDITIONS})[0], 400)
+        self.assertEqual(self._post({"data": route.SUBJECTS})[0], 400)
+
+    def test_the_two_pages_and_the_python_client(self):
+        from tests import test_the_friedman_route_asks_guardian_first as route
+
+        self.assertIn("The analysis hub and `/modules/nonparametric-real` send `measurements`; their results are the same as in version 1.2.0.",
+                      self.flat)
+        root = Path(settings.BASE_DIR).parent
+        hub = (root / "frontend/src/components/statistical-analysis/statistical-tests/NonParametricTests.jsx").read_text(encoding="utf-8")
+        self.assertIn("runBackendTest(endpoints.nonparametric.friedman, {\n        measurements: subjectMajor,", hub)
+        page = (root / "frontend/src/modules/NonParametricTestsRealProfessional.jsx").read_text(encoding="utf-8")
+        self.assertIn("service.friedmanTest(\n            rowsOfSubjects,", page)
+        # sent as the pages send it, the request gets the test of the conditions
+        status, answer = self._post({"measurements": route.SUBJECTS, "condition_names": ["a", "b", "c"]})
+        statistic, _p = route.friedman_of_rows(route.SUBJECTS)
+        self.assertEqual(status, 200)
+        self.assertAlmostEqual(float(answer["results"]["test_statistic"]), statistic, places=9)
+        self.assertIn("The Python client 0.4.0 sends `data` and is refused, as it was in version 1.2.0; call the route directly.", self.flat)
+        client = (root / "sdk/python/src/stickforstats/nonparametric.py").read_text(encoding="utf-8")
+        sends = client[client.index("    def friedman("):]
+        self.assertIn('payload: dict[str, Any] = {"data": data, "alpha": alpha, **kwargs}\n        resp = self._client.post("nonparametric/friedman/", '
+                      "json=payload)", sends)
+        as_the_client = {"data": dict(zip("abc", route.CONDITIONS)), "alpha": 0.05}
+        self.assertEqual(self._post(as_the_client)[0], 400)
+        self.assertIn("For two conditions request the Wilcoxon signed-rank test.", self.flat)
 

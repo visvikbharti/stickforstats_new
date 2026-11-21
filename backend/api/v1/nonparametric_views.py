@@ -24,7 +24,9 @@ from core.hp_nonparametric_comprehensive import (
     canonical_alternative,
     canonical_ordered_alternative,
 )
+from core.guardian.guardian_core import GuardianInputError
 from core.utils.rank_tests import NotOffered
+from .guardian_first import ask as ask_guardian
 from .parameter_adapter import parameter_adapter
 
 # Set up logging
@@ -295,42 +297,111 @@ def kruskal_wallis_test(request):
         return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
+class NotAFriedmanRequest(ValueError):
+    """A request to the Friedman route whose data cannot be read. Answered 400 with its sentence."""
+
+
+def conditions_of_a_friedman_request(body):
+    """The data of a request to the Friedman route: one list per condition, and the field they came in.
+
+    "measurements" holds one row per subject. "groups" holds one list per condition, and the i-th
+    value of each list belongs to the i-th subject. A matrix cannot say which way it runs, so the
+    name of the field says it, and a request sends one of the two. "data" names neither: the route
+    read it as rows, and Guardian's own routes read a field of that name as columns.
+    """
+    one_of = '"measurements" (one row per subject) or "groups" (one list per condition)'
+    if "data" in body:
+        raise NotAFriedmanRequest(f'"data" does not say whether its lists are subjects or conditions. Send {one_of}.')
+    sent = [name for name in ("measurements", "groups") if name in body]
+    if len(sent) == 2:
+        raise NotAFriedmanRequest(f"Send {one_of}, not both.")
+    if not sent:
+        raise NotAFriedmanRequest(f"Missing required parameter: {one_of}.")
+    name = sent[0]
+    lists = body[name]
+    if not isinstance(lists, list) or not lists or not all(isinstance(one, list) for one in lists):
+        raise NotAFriedmanRequest(f'"{name}" must be a list of lists of numbers.')
+    if name == "groups":
+        return lists, name
+    lengths = sorted({len(row) for row in lists})
+    if len(lengths) != 1:
+        raise NotAFriedmanRequest(
+            'Every row of "measurements" holds one value for each condition. The rows of this request have '
+            f"{' and '.join(str(length) for length in lengths)} values."
+        )
+    return [list(condition) for condition in zip(*lists)], name
+
+
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def friedman_test(request):
     """
-    Perform Friedman test with 50 decimal precision.
+    The Friedman test, with 50 decimal precision.
 
-    Expected JSON payload:
+    The data are sent in one of two fields:
     {
-        "measurements": [[1, 2, 3], [4, 5, 6], [7, 8, 9]],
-        "calculate_effect_size": true
+        "measurements": [[7.0, 5.3, 4.9], [9.9, 5.7, 7.6], ...]   // one row per subject
     }
+    or
+    {
+        "groups": [[7.0, 9.9, ...], [5.3, 5.7, ...], [4.9, 7.6, ...]]   // one list per condition;
+                                                                      // the i-th value of each list
+                                                                      // belongs to the i-th subject
+    }
+    A request that sends both is answered 400, and so is "data".
+
+    The route puts the request to Guardian before it computes, as POST /api/guardian/check/ would be
+    asked for the Friedman test. The request to this route is read as the statement that the values
+    of one subject stand in one row; "unit_ids" (one list per condition), "matched",
+    "declared_independent", "outcome_type" and "alpha" are read as the check reads them.
+
+    Returns, when the test ran:
+    {
+        "success": true, "results": {...}, "precision": "50 decimal places", "method": "friedman",
+        "procedure": "friedman", "test_name": "Friedman test",
+        "read": {"field": "groups", "conditions": 3, "subjects": 6},
+        "guardian": {...}        // the decision, as the check answers it
+    }
+    The test is computed on the subjects that Guardian read: one with a missing value is left out,
+    and the decision says so.
+
+    When Guardian's decision is that the test does not run (two conditions, no subject whose values
+    differ), the status is 422: "error" holds the sentence of the decision, "results" is null and
+    "guardian" holds the decision. A request that cannot be read (a text among the values,
+    conditions of unlike length, no variation at all) is answered 400.
     """
     try:
-        # Apply parameter adapter for flexibility
-        data = adapt_nonparametric_params(request.data, request.data)
-
-        # Validate required parameters
-        if "measurements" not in data:
-            return Response({"error": "Missing required parameter: measurements"}, status=status.HTTP_400_BAD_REQUEST)
-
-        measurements = np.array(data.get("measurements"))
-        data.get("calculate_effect_size", True)
-
-        # Perform calculation
-        result = nonparametric_calculator.friedman(measurements)
-
-        logger.info(f"Friedman test completed for user {request.user.id}")
-
-        return Response(
-            {"success": True, "results": result.to_dict(), "precision": "50 decimal places", "method": "friedman"},
-            status=status.HTTP_200_OK,
-        )
-
+        conditions, field = conditions_of_a_friedman_request(request.data)
+        asked = ask_guardian("friedman", conditions, request.data, design="repeated")
+    except (NotAFriedmanRequest, GuardianInputError) as e:
+        return Response({"error": str(e), "error_type": type(e).__name__}, status=status.HTTP_400_BAD_REQUEST)
     except Exception as e:
         logger.error(f"Error in Friedman test: {str(e)}")
         return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    named = {"method": "friedman", "procedure": asked.procedure, "test_name": asked.test_name}
+    if not asked.runs:
+        return Response(
+            {"success": False, "error": asked.reason, "results": None, **named, "guardian": asked.report},
+            status=status.HTTP_422_UNPROCESSABLE_ENTITY,
+        )
+    try:
+        # One row per subject, as Guardian read them: the units that are complete.
+        measurements = np.column_stack([np.asarray(condition, dtype=float) for condition in asked.groups])
+        result = nonparametric_calculator.friedman(measurements)
+    except Exception as e:
+        logger.error(f"Error in Friedman test: {str(e)}")
+        return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    logger.info(f"Friedman test completed for user {request.user.id}")
+    return Response(
+        {
+            "success": True, "results": result.to_dict(), "precision": "50 decimal places", **named,
+            "read": {"field": field, "conditions": int(measurements.shape[1]), "subjects": int(measurements.shape[0])},
+            "guardian": asked.report,
+        },
+        status=status.HTTP_200_OK,
+    )
 
 
 @api_view(["POST"])

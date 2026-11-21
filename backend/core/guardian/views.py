@@ -146,44 +146,7 @@ class GuardianCheckView(APIView):
 
     def _serialize_report(self, report: GuardianReport) -> Dict[str, Any]:
         """Convert GuardianReport to JSON-serializable dictionary"""
-        return {
-            "test_type": report.test_type,
-            "data_summary": report.data_summary,
-            "assumptions_checked": report.assumptions_checked,
-            "violations": [
-                {
-                    "assumption": v.assumption,
-                    "test_name": v.test_name,
-                    "severity": v.severity,
-                    "p_value": v.p_value,
-                    "statistic": v.statistic,
-                    "message": v.message,
-                    "recommendation": v.recommendation,
-                    "visual_evidence": v.visual_evidence,
-                }
-                for v in report.violations
-            ],
-            "can_proceed": report.can_proceed,
-            "alternative_tests": report.alternative_tests,
-            "confidence_score": report.confidence_score,
-            "visual_evidence": report.visual_evidence,
-            "information": report.information,
-            "not_evaluable": report.not_evaluable,
-            "procedure": report.procedure,
-            # What the router decided.
-            "status": report.status,
-            "requested": report.requested,
-            "selected": report.selected,
-            "rerouted": report.rerouted,
-            "assumptions_satisfied": report.assumptions_satisfied,
-            "critical_findings": report.critical_findings,
-            "recommendations": report.recommendations,
-            "notes": report.notes,
-            "design": report.design,
-            "check_assumptions": report.check_assumptions,
-            "ruleset": report.ruleset,
-            "guardian_status": self._get_status_message(report),
-        }
+        return report_as_json(report)
 
     _EMOJI = {"success": "🛡️", "info": "🔍", "warning": "🔍", "danger": "⛔"}
 
@@ -191,6 +154,50 @@ class GuardianCheckView(APIView):
         """One sentence on the decision, with a level for the display: GuardianReport.verdict()."""
         said = report.verdict()
         return {**said, "emoji": self._EMOJI[said["level"]]}
+
+
+def report_as_json(report: GuardianReport) -> Dict[str, Any]:
+    """A Guardian report as the check answers it. A route that puts its request to Guardian itself
+    returns the decision in this form, so that it is the answer the check gives for that request."""
+    said = report.verdict()
+    return {
+        "test_type": report.test_type,
+        "data_summary": report.data_summary,
+        "assumptions_checked": report.assumptions_checked,
+        "violations": [
+            {
+                "assumption": v.assumption,
+                "test_name": v.test_name,
+                "severity": v.severity,
+                "p_value": v.p_value,
+                "statistic": v.statistic,
+                "message": v.message,
+                "recommendation": v.recommendation,
+                "visual_evidence": v.visual_evidence,
+            }
+            for v in report.violations
+        ],
+        "can_proceed": report.can_proceed,
+        "alternative_tests": report.alternative_tests,
+        "confidence_score": report.confidence_score,
+        "visual_evidence": report.visual_evidence,
+        "information": report.information,
+        "not_evaluable": report.not_evaluable,
+        "procedure": report.procedure,
+        # What the router decided.
+        "status": report.status,
+        "requested": report.requested,
+        "selected": report.selected,
+        "rerouted": report.rerouted,
+        "assumptions_satisfied": report.assumptions_satisfied,
+        "critical_findings": report.critical_findings,
+        "recommendations": report.recommendations,
+        "notes": report.notes,
+        "design": report.design,
+        "check_assumptions": report.check_assumptions,
+        "ruleset": report.ruleset,
+        "guardian_status": {**said, "emoji": GuardianCheckView._EMOJI[said["level"]]},
+    }
 
 
 class GuardianValidateNormalityView(APIView):

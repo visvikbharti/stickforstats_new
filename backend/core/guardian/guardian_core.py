@@ -942,12 +942,35 @@ class GuardianCore:
             observation_order is not None
             and str(observation_order).strip().lower() in self._SEQUENTIAL_ORDER_VALUES
         )
-        decision, ctx, note = self.decide(
+        return self.report_and_context(
             data, test_type, alpha, design=design, welch=welch, unit_ids=unit_ids, matched=matched,
             declared_independent=declared_independent, outcome_type=outcome_type, sequential=sequential,
             mu0=mu0, check_assumptions=check_assumptions, matched_source=matched_source,
-        )
-        return self._report_from_decision(decision, ctx, test_type, note)
+        )[0]
+
+    def report_and_context(self, data: Any, test_type: str, alpha: float = 0.05, **declared):
+        """The report of `check`, and the data as the selected procedure analyses them.
+
+        For a caller that goes on to compute the test itself: it computes on what the engine would
+        run the test on. That is the router's view of the data for the procedure: the groups as
+        they were read (`groups`), for a matched design without the units that have a missing
+        value and with the rows lined up by identifier where identifiers were sent; or the table of
+        counts (`table`). When the decision selects no procedure, it is the request as it was read.
+        `declared` is what `decide` takes after the level: design, welch, unit_ids, matched,
+        declared_independent, outcome_type, sequential, mu0, check_assumptions, matched_source.
+
+        Raises what `check` raises.
+        """
+        from . import router
+
+        target = self._canonical_test_type(test_type)
+        if target in procedures.UNREGISTERED:
+            raise NotAssessedByGuardian(target)
+        decision, ctx, note = self.decide(data, test_type, alpha, **declared)
+        report = self._report_from_decision(decision, ctx, test_type, note)
+        if decision.selected is None:
+            return report, ctx
+        return report, router._prepare(procedures.REGISTRY[decision.selected], ctx)
 
     def _report_from_decision(self, decision: Any, ctx: Any, test_type: str, note: Optional[str]) -> GuardianReport:
         """The router's decision as the report this class has always returned."""

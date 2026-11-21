@@ -1,0 +1,61 @@
+"""A route that computes a procedure of the Guardian registry puts its request to Guardian first.
+
+The web interface asks Guardian in a request of its own before it asks a route for a test. A caller
+of the API who went to the route directly met no Guardian. A route that calls `ask` puts the
+request to Guardian itself: the procedure it computes, its data as one column per group, and what
+the request declares of the unit of analysis. It answers with the decision in the form the check
+gives it (POST /api/guardian/check/), and it computes on the data the engine would run the test on.
+"""
+
+from dataclasses import dataclass
+from typing import Any, Dict, List, Mapping, Optional
+
+from core.guardian import procedures
+from core.guardian.guardian_core import GuardianCore, read_yes_or_no_fields
+from core.guardian.views import report_as_json
+
+#: What a request declares of the unit of analysis with a yes or a no. Each is read strictly: true or
+#: false, and anything else is refused.
+YES_OR_NO = ("matched", "declared_independent")
+
+
+@dataclass
+class Asked:
+    """Guardian's decision for one request of a route that computes a test."""
+
+    procedure: str            #: the name of the test in the registry
+    test_name: str            #: its label
+    runs: bool                #: the decision lets the test run
+    reason: Optional[str]     #: the sentence of a decision that stops it
+    report: Dict[str, Any]    #: the decision, as the check answers it
+    #: the columns as the selected test analyses them: for a matched design the complete units, lined up
+    #: by identifier where identifiers were sent
+    groups: List[Any]
+
+
+def ask(procedure: str, columns: Any, body: Mapping[str, Any], *, design: Optional[str] = None) -> Asked:
+    """Put one request of a route to Guardian.
+
+    `procedure` is the test the route computes and `columns` its data, one column per group or
+    condition. From `body`, the request as it was sent, are read the level ("alpha", 0.05 when it is
+    left out) and what is declared of the unit of analysis, as the check reads them: "unit_ids",
+    "matched", "declared_independent", "outcome_type".
+
+    `design` is "paired" or "repeated" for a route whose test compares the same units under every
+    condition. The request to such a route is then read as the statement that row i is the same unit
+    in every column, and the decision says that this was read from the requested test and was
+    neither declared nor verified. Identifiers, where the request sends them, settle it themselves.
+
+    Raises GuardianInputError for a request that cannot be read: the caller's to correct.
+    """
+    declared = read_yes_or_no_fields(body, YES_OR_NO)
+    report, context = GuardianCore().report_and_context(
+        columns, procedure, body.get("alpha", 0.05), design=design,
+        unit_ids=body.get("unit_ids"), outcome_type=body.get("outcome_type") or None, **declared,
+    )
+    key = procedures.resolve(procedure)
+    label = procedures.REGISTRY[key].label
+    runs = report.can_proceed is True
+    reason = None if runs else (report.notes[0] if report.notes else f"{label} does not run.")
+    return Asked(procedure=key, test_name=label, runs=runs, reason=reason, report=report_as_json(report),
+                 groups=list(context.groups))

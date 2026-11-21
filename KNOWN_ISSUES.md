@@ -301,6 +301,37 @@ Spearman's rank correlation and Kendall's tau are Guardian procedures.
   values from 34 to 49 pairs. For two variables of two values each, send the table of counts to
   Fisher's exact test.
 
+## The Friedman test
+
+This test is a Guardian procedure, and its route puts each request to Guardian before it computes.
+
+### `groups` holds the conditions, and some requests get no result any more: results differ from version 1.2.0
+
+- **Where:** `POST /api/v1/nonparametric/friedman/`. The analysis hub and
+  `/modules/nonparametric-real` send `measurements`; their results are the same as in version
+  1.2.0.
+- **What changed:** version 1.2.0 read every matrix as one row per subject, whether it came as
+  `measurements`, as `groups` or as `data`. Now `measurements` holds one row per subject, `groups`
+  holds one list per condition (the i-th value of each list belongs to the i-th subject), and the
+  answer says how the request was read (`read`). The route asks Guardian first, returns the
+  decision (`guardian`), and computes only what the decision lets run.
+  - Three conditions on six subjects, sent as `groups`: version 1.2.0 returned chi-square = 14.62,
+    p = 0.0121, the test of six conditions on three subjects; now the route returns chi-square =
+    9.00, p = 0.0111.
+  - Two conditions: version 1.2.0 returned a result (chi-square = 6.00, p = 0.0143 for two of the
+    three); now the answer has status 422 and names the Wilcoxon signed-rank test.
+  - Data without a difference to rank (every subject with the same value under every condition,
+    or every value the same): version 1.2.0 returned chi-square = 0, p = 1; now 422 or 400, with
+    the reason.
+  - A text among the values was ranked as a value; now 400. A missing value ended the request with
+    status 500; now the subject is left out and the decision says so.
+  - A request with `measurements` and `groups` together, and a request with `data`, are answered
+    400. `data` does not say which way its lists run.
+- **What to do:** compute again a Friedman test of version 1.2.0 that was sent as `groups` with one
+  list per condition. Send `measurements` or `groups`, and not `data`. For two conditions request
+  the Wilcoxon signed-rank test. The Python client 0.4.0 sends `data` and is refused, as it was
+  in version 1.2.0; call the route directly.
+
 ## The question page (`/smart-analysis`)
 
 The tests this page runs are Guardian procedures.
@@ -372,11 +403,10 @@ The tests of this section are Guardian procedures.
 
 ### Routes that compute a procedure of the registry and do not ask Guardian themselves
 
-- **Where:** 19 routes:
+- **Where:** 18 routes:
   `POST /api/v1/anova/repeated-measures/`,
   `POST /api/v1/categorical/chi-square/independence/`,
   `POST /api/v1/categorical/fishers/`,
-  `POST /api/v1/nonparametric/friedman/`,
   `POST /api/v1/nonparametric/kruskal-wallis/`,
   `POST /api/v1/nonparametric/mann-whitney/`,
   `POST /api/v1/nonparametric/sign/`,
@@ -412,7 +442,8 @@ The tests of this section are Guardian procedures.
 ### Identifiers are compared as written
 
 - **Where:** `unit_ids`, in a request to `POST /api/guardian/check/`, to `POST
-  /api/v1/autonomous/cascade/` and to the two genomics routes.
+  /api/v1/autonomous/cascade/`, to `POST /api/v1/nonparametric/friedman/` and to the two genomics
+  routes.
 - **What happens:** two observations belong to one subject when their identifiers are equal as
   they were written. "s1" and "S1" are two subjects, and so are "01" and "1". A request in which
   one subject is written in two such ways is read as an independent design, and a test that

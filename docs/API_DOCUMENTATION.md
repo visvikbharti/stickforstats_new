@@ -352,6 +352,76 @@ computes the same test and reports the same p-value for the same table. With
 | POST | `/api/v1/nonparametric/post-hoc/` | Nonparametric post-hoc comparisons |
 | POST | `/api/v1/nonparametric/effect-sizes/` | Rank-biserial r, eta-squared |
 
+#### Example: Friedman test
+
+Three conditions measured on six subjects.
+
+**Request** to `POST /api/v1/nonparametric/friedman/`:
+```json
+{
+  "groups": [
+    [7.0, 9.9, 8.5, 5.1, 10.3, 6.2],
+    [5.3, 5.7, 4.7, 3.5, 7.7, 4.4],
+    [4.9, 7.6, 5.5, 2.8, 8.4, 3.9]
+  ]
+}
+```
+
+The data are sent in one of two fields. `groups` holds one list for each condition, and the i-th
+value of each list belongs to the i-th subject. `measurements` holds one row for each subject. A
+request that sends both is answered 400, and so is one that sends `data`. `unit_ids` (one list for
+each condition), `matched`, `declared_independent`, `outcome_type` and `alpha` are read as in a
+request to `POST /api/guardian/check/`.
+
+**Response** (200), shortened:
+```json
+{
+  "success": true,
+  "results": {
+    "test_statistic": "9.000000000000000000000000000000000000000000000002",
+    "p_value": "0.011108996538242308",
+    "sample_sizes": [
+      6,
+      3
+    ],
+    "effect_size": "0.75000000000000000000000000000000000000000000000017",
+    "mean_ranks": {
+      "group_1": "3.0",
+      "group_2": "1.5",
+      "group_3": "1.5"
+    }
+  },
+  "procedure": "friedman",
+  "test_name": "Friedman test",
+  "read": {
+    "field": "groups",
+    "conditions": 3,
+    "subjects": 6
+  },
+  "guardian": {
+    "can_proceed": true,
+    "status": "clear",
+    "selected": "friedman",
+    "design": [
+      {
+        "assumption": "matching_complete",
+        "status": "satisfied",
+        "basis": "declared, read from the requested test, not verified",
+        "message": "Matching was read from the requested test, which is a paired or blocked test. It was not declared separately and it was not verified."
+      }
+    ],
+    "violations": [],
+    "notes": []
+  }
+}
+```
+
+`read` says how the request was read. `guardian` holds Guardian's decision for the request, as
+`POST /api/guardian/check/` answers it; the route asks Guardian before it computes, and the test is
+computed on the subjects that the decision read. When the decision is that the test does not run
+(two conditions, for example), the status is 422: `error` holds the sentence of the decision,
+`results` is null and `guardian` holds the decision.
+
 ### Power Analysis
 
 | Method | Endpoint | Description |
