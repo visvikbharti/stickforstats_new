@@ -51,6 +51,7 @@ import {
   formatPValue,
   formatPClause
 } from './anovaResultAdapter';
+import { formatDegreesOfFreedom } from '../utils/equalVarianceCheck';
 
 // Import shared components
 import {
@@ -658,15 +659,40 @@ MS = Mean Square`}
 
       {anovaResults?.design === 'one_way' && (
         <>
+          {/* The test that ran, by the name the answer gives it. A one-way request gets Welch's ANOVA,
+              whose second degrees of freedom are fractional and whose F is not the ratio of the table's
+              mean squares; the answer's own sentences say so. An answer without an F (Welch's ANOVA is
+              not defined for a group without variation) shows its reason and nothing of a result: the
+              sentences on the table and the effect sizes belong to numbers that are then not shown. */}
+          <Grid item xs={12}>
+            <Alert severity={anovaResults.f_statistic === null ? 'warning' : 'info'} data-testid="test-that-ran">
+              <strong>{anovaResults.test_name || 'One-Way ANOVA'}</strong>
+              {anovaResults.f_statistic !== null && (
+                <>
+                  : F({formatDegreesOfFreedom(anovaResults.degrees_of_freedom_between)},{' '}
+                  {formatDegreesOfFreedom(anovaResults.degrees_of_freedom_within)}) = {formatStat(anovaResults.f_statistic, 2)},{' '}
+                  {formatPClause(anovaResults.p_value)}
+                  {anovaResults.table_note && <div data-testid="table-note">{anovaResults.table_note}</div>}
+                  {anovaResults.effect_sizes_note && <div data-testid="effect-sizes-note">{anovaResults.effect_sizes_note}</div>}
+                </>
+              )}
+              {anovaResults.f_statistic === null && (
+                <div data-testid="not-defined">{anovaResults.not_defined || 'The answer holds no F statistic.'}</div>
+              )}
+            </Alert>
+          </Grid>
+
+          {anovaResults.f_statistic !== null && (
+          <>
           <Grid item xs={12}>
             <ResultDisplay
               results={{
                 test_statistic: anovaResults.f_statistic,
                 p_value: anovaResults.p_value,
-                degrees_of_freedom: `Between: ${anovaResults.degrees_of_freedom_between}, Within: ${anovaResults.degrees_of_freedom_within}`,
+                degrees_of_freedom: `Between: ${formatDegreesOfFreedom(anovaResults.degrees_of_freedom_between)}, Within: ${formatDegreesOfFreedom(anovaResults.degrees_of_freedom_within)}`,
                 effect_size: anovaResults.eta_squared
               }}
-              testName="One-Way ANOVA"
+              testName={anovaResults.test_name || 'One-Way ANOVA'}
               customMetrics={[
                 {
                   label: 'Sum of Squares (Between)',
@@ -691,7 +717,7 @@ MS = Mean Square`}
           <Grid item xs={12}>
             <InterpretationPanel
               results={anovaResults}
-              testType="One-Way ANOVA"
+              testType={anovaResults.test_name || 'One-Way ANOVA'}
               context="research"
               customInterpretations={[
                 {
@@ -716,10 +742,16 @@ MS = Mean Square`}
 
           {anovaResults.post_hoc && anovaResults.p_value < 0.05 && (
             <Grid item xs={12}>
-              <Paper sx={{ p: 3 }}>
+              <Paper sx={{ p: 3 }} data-testid="post-hoc-comparisons">
                 <Typography variant="h6" gutterBottom>
                   Post-Hoc Comparisons (Bonferroni-corrected pairwise t-tests)
                 </Typography>
+                {/* The answer's sentence when the post-hoc test assumes equal variances and Welch's ANOVA ran. */}
+                {anovaResults.post_hoc_test?.note && (
+                  <Alert severity="info" sx={{ mb: 2 }} data-testid="post-hoc-note">
+                    {anovaResults.post_hoc_test.note}
+                  </Alert>
+                )}
                 <Box sx={{ overflowX: 'auto' }}>
                   <table style={{ width: '100%', borderCollapse: 'collapse' }}>
                     <thead>
@@ -756,6 +788,8 @@ MS = Mean Square`}
                 </Box>
               </Paper>
             </Grid>
+          )}
+          </>
           )}
 
           {anovaData && (

@@ -650,16 +650,67 @@ class ValidationDashboardView(APIView):
         return Response(info, status=status.HTTP_200_OK)
 
 
+# The procedure of the Guardian registry that a one-way request computes. "one_way" names the design
+# and gets the engine's default, Welch's ANOVA; each of the registry's two names asks for one test.
+ONE_WAY_PROCEDURES = {"one_way": "welch_anova", "welch_anova": "welch_anova", "one_way_anova": "one_way_anova"}
+
+# Whether a post-hoc test, as this code computes it, assumes equal variances. The error term of
+# Tukey's, Bonferroni's and Scheffe's comparisons is the pooled mean square of the classical table.
+POST_HOC_ASSUMES_EQUAL_VARIANCES = {"tukey": True, "bonferroni": True, "scheffe": True, "games_howell": False}
+
+# Said when Welch's ANOVA ran and the request names a post-hoc test that assumes equal variances.
+# It follows from the request alone, never from a check of the data, and nothing is refused.
+POOLED_POST_HOC_WITH_WELCH = (
+    "This post-hoc test assumes equal variances: its error term is the pooled mean square of the classical "
+    "one-way table. Welch's ANOVA does not assume them. Two requests are consistent: Welch's ANOVA with the "
+    'Games-Howell test ("post_hoc": "games_howell"), or the classical one-way ANOVA '
+    '("anova_type": "one_way_anova") with this post-hoc test.'
+)
+EFFECT_SIZES_FROM_THE_CLASSICAL_TABLE = (
+    "Eta squared, omega squared and Cohen's f are computed from the sums of squares of the classical "
+    "one-way table, whichever F test ran."
+)
+NO_OBSERVED_POWER_WITH_WELCH = "Observed power belongs to the classical F test. It is not reported with Welch's ANOVA."
+WELCH_TABLE_NOTE = (
+    "The sums of squares and the mean squares are those of the classical one-way table. Welch's F is not "
+    "their ratio: it weights each group by its size over its variance, and its second degrees of freedom "
+    "are estimated from the data."
+)
+
+
+def welch_anova_as_the_engine_computes_it(groups, alpha=0.05):
+    """Welch's ANOVA of the groups: (F, p, second degrees of freedom, None), by the function the
+    engine runs, or (None, None, None, sentence) when the engine says the test is not defined on
+    these data (a group without variation, for one)."""
+    from core.services.cascade_engine import welch_anova
+
+    try:
+        decision, _context, _note = GuardianCore().decide(groups, "welch_anova", alpha, check_assumptions=False)
+    except (GuardianInputError, UnknownTestTypeError) as refusal:
+        return None, None, None, str(refusal)
+    if decision.selected is None:
+        notes = [note for note in getattr(decision, "notes", ()) if note]
+        return None, None, None, "; ".join(notes) or "Welch's ANOVA does not run on these data."
+    f_statistic, p_value, df2 = welch_anova([np.asarray(group, dtype=float) for group in groups])
+    if not (math.isfinite(f_statistic) and math.isfinite(p_value)):
+        return None, None, None, "Welch's ANOVA has no finite statistic on these data."
+    return f_statistic, p_value, df2, None
+
+
 class HighPrecisionANOVAView(guardian_scope.MarksItsOtherAnalysesMixin, APIView):
     """
-    High-precision ANOVA implementation with comprehensive features.
+    ANOVA: one-way (Welch's, or the classical F test), two-way, repeated measures, and MANOVA.
 
-    Supports:
-    - One-way, Two-way, Repeated Measures ANOVA
-    - MANOVA (Multivariate ANOVA)
-    - Post-hoc tests (Tukey, Bonferroni, Scheffe, etc.)
-    - Multiple comparison corrections (FDR, Holm, etc.)
-    - Effect sizes and visualizations
+    A one-way request ("anova_type": "one_way") is Welch's ANOVA, which does not assume equal
+    variances. The classical one-way F test is computed when the request names it ("anova_type":
+    "one_way_anova"). The answer names the test that ran: "procedure" holds its name in the
+    Guardian registry, "test_name" its label.
+
+    - A post-hoc test (tukey, bonferroni, scheffe, games_howell) runs only when the request names
+      one, and as named. The answer names it and says whether it assumes equal variances.
+    - Effect sizes come from the sums of squares of the classical table, whichever F test ran.
+    - The classical table is computed with 50 decimal digits; Welch's F and its p-value in double
+      precision. "metadata" says which.
     """
 
     permission_classes = [AllowAny]  # Allow public access for statistical calculations
@@ -708,9 +759,9 @@ class HighPrecisionANOVAView(guardian_scope.MarksItsOtherAnalysesMixin, APIView)
 
         Request body:
         {
-            "anova_type": "one_way|two_way|repeated_measures|manova",
+            "anova_type": "one_way|welch_anova|one_way_anova|two_way|repeated_measures|manova",
             "groups": [[1.1, 2.2, ...], [2.1, 3.2, ...], ...],
-            "post_hoc": "tukey|bonferroni|scheffe|games_howell|...",
+            "post_hoc": "tukey|bonferroni|scheffe|games_howell",
             "correction": "bonferroni|holm|fdr_bh|fdr_by|sidak|none",
             "options": {
                 "check_assumptions": true,
@@ -755,6 +806,12 @@ class HighPrecisionANOVAView(guardian_scope.MarksItsOtherAnalysesMixin, APIView)
                 "metadata": {"precision": 50, "algorithm": "high_precision_decimal", "version": "1.0.0"},
             }
 
+            # Which test a one-way request computes, by its name in the registry
+            procedure = ONE_WAY_PROCEDURES.get(anova_type)
+            if procedure is not None:
+                response_data["procedure"] = procedure
+                response_data["test_name"] = guardian_procedures.REGISTRY[procedure].label
+
             # Step 1: Check assumptions if requested
             if options.get("check_assumptions", True):
                 logger.info(f"Checking assumptions for {anova_type} ANOVA")
@@ -772,16 +829,22 @@ class HighPrecisionANOVAView(guardian_scope.MarksItsOtherAnalysesMixin, APIView)
                         "details": normality_result.details,
                     }
 
-                # Check homogeneity of variances
-                homogeneity_result = assumption_checker.check_homoscedasticity(*[np.array(g) for g in groups])
-                assumptions["homogeneity"] = {
-                    "is_met": homogeneity_result.is_met,
-                    "p_value": homogeneity_result.p_value,
-                    "test_statistic": homogeneity_result.test_statistic,
-                    "confidence": homogeneity_result.confidence,
-                    "warning_message": homogeneity_result.warning_message,
-                    "details": homogeneity_result.details,
-                }
+                # Equal variances. For a one-way request: as the engine's decision reports them for
+                # the test that runs. For Welch's ANOVA that is information; for the classical F
+                # test it is an assumption, and the registry names Welch's ANOVA beside it. The other
+                # designs keep the check of this route.
+                if procedure is not None:
+                    assumptions["homogeneity"] = equal_variance_as_the_engine_reports_it(procedure, list(groups), 0.05)
+                else:
+                    homogeneity_result = assumption_checker.check_homoscedasticity(*[np.array(g) for g in groups])
+                    assumptions["homogeneity"] = {
+                        "is_met": homogeneity_result.is_met,
+                        "p_value": homogeneity_result.p_value,
+                        "test_statistic": homogeneity_result.test_statistic,
+                        "confidence": homogeneity_result.confidence,
+                        "warning_message": homogeneity_result.warning_message,
+                        "details": homogeneity_result.details,
+                    }
 
                 # Check sample sizes
                 assumptions["sample_sizes"] = {f"group_{i+1}": len(group) for i, group in enumerate(groups)}
@@ -827,17 +890,21 @@ class HighPrecisionANOVAView(guardian_scope.MarksItsOtherAnalysesMixin, APIView)
                 logger.info("Successfully calculated MANOVA")
                 return Response(response_data, status=status.HTTP_200_OK)
 
-            if anova_type == "one_way":
-                result = anova_calculator.one_way_anova(*groups)
-            else:
+            if procedure is None:
                 return Response({"error": f"Unknown ANOVA type: {anova_type}"}, status=status.HTTP_400_BAD_REQUEST)
+            # The classical one-way table, with 50 decimal digits. Its F test is the answer when the
+            # request names the classical test; its sums of squares give the effect sizes always.
+            result = anova_calculator.one_way_anova(*groups)
+            welch = procedure == "welch_anova"
+            if welch:
+                welch_f, welch_p, welch_df2, not_defined = welch_anova_as_the_engine_computes_it(list(groups))
 
             # Convert results to string for JSON serialization
             response_data["high_precision_result"] = {
-                "f_statistic": str(result.f_statistic),
-                "p_value": str(result.p_value),
+                "f_statistic": (None if welch_f is None else str(welch_f)) if welch else str(result.f_statistic),
+                "p_value": (None if welch_p is None else str(welch_p)) if welch else str(result.p_value),
                 "df_between": result.df_between,
-                "df_within": result.df_within,
+                "df_within": welch_df2 if welch else result.df_within,
                 "df_total": result.df_total,
                 "ss_between": str(result.ss_between),
                 "ss_within": str(result.ss_within),
@@ -848,13 +915,27 @@ class HighPrecisionANOVAView(guardian_scope.MarksItsOtherAnalysesMixin, APIView)
                 "partial_eta_squared": str(result.partial_eta_squared),
                 "omega_squared": str(result.omega_squared),
                 "cohen_f": str(result.cohen_f),
-                "observed_power": (str(result.observed_power) if result.observed_power is not None else None),
-                "observed_power_note": (
+                "effect_sizes_note": EFFECT_SIZES_FROM_THE_CLASSICAL_TABLE,
+                # Observed power is that of the classical F test: absent when Welch's ANOVA ran.
+                "observed_power": (
+                    None if welch or result.observed_power is None else str(result.observed_power)
+                ),
+                "observed_power_note": NO_OBSERVED_POWER_WITH_WELCH if welch else (
                     "Observed (post-hoc) power via the non-central F distribution; it is a "
                     "monotone transform of the p-value and is not a substitute for an a-priori "
                     "power analysis."
                 ),
             }
+            if welch:
+                response_data["high_precision_result"]["table_note"] = WELCH_TABLE_NOTE
+                if not_defined is not None:
+                    response_data["high_precision_result"]["not_defined"] = not_defined
+                # What was computed how: only the classical table has 50 digits.
+                response_data["metadata"] = {
+                    "version": "1.0.0",
+                    "f_statistic_and_p_value": {"precision": "double precision (float64)", "algorithm": "Welch's ANOVA"},
+                    "sums_of_squares_mean_squares_and_effect_sizes": {"precision": 50, "algorithm": "high_precision_decimal"},
+                }
 
             # Step 3: Effect sizes are already in the result
             if options.get("calculate_effect_sizes", True):
@@ -864,6 +945,7 @@ class HighPrecisionANOVAView(guardian_scope.MarksItsOtherAnalysesMixin, APIView)
                     "partial_eta_squared": str(result.partial_eta_squared),
                     "omega_squared": str(result.omega_squared),
                     "cohen_f": str(result.cohen_f),
+                    "note": EFFECT_SIZES_FROM_THE_CLASSICAL_TABLE,
                 }
 
             # Step 4: Perform post-hoc tests if requested
@@ -881,6 +963,13 @@ class HighPrecisionANOVAView(guardian_scope.MarksItsOtherAnalysesMixin, APIView)
                         for key, value in stats.items()
                     }
                 response_data["post_hoc_results"] = formatted_post_hoc
+                # The post-hoc test ran as the request named it. The answer names it and says
+                # whether it assumes equal variances; with Welch's ANOVA and such a test it adds one
+                # fixed sentence. Nothing is put in the place of the named test, and nothing is refused.
+                assumes = POST_HOC_ASSUMES_EQUAL_VARIANCES[post_hoc]
+                response_data["post_hoc"] = {"name": post_hoc, "assumes_equal_variances": assumes}
+                if welch and assumes:
+                    response_data["post_hoc"]["note"] = POOLED_POST_HOC_WITH_WELCH
 
             # Step 5: Generate visualization data if requested
             if options.get("generate_visualizations", True):
@@ -900,7 +989,9 @@ class HighPrecisionANOVAView(guardian_scope.MarksItsOtherAnalysesMixin, APIView)
                 logger.info("Comparing with standard precision")
                 from scipy import stats as scipy_stats
 
-                if anova_type == "one_way":
+                # The comparison is of the classical F test in 50 digits with SciPy's. Welch's F is
+                # computed in double precision itself: there is nothing to compare it with.
+                if procedure == "one_way_anova":
                     f_stat, p_val = scipy_stats.f_oneway(*groups)
                     response_data["standard_comparison"] = {
                         "f_statistic": str(f_stat),
@@ -932,10 +1023,9 @@ class HighPrecisionANOVAView(guardian_scope.MarksItsOtherAnalysesMixin, APIView)
                 return entry.get("is_met", default)
 
             # As for the t-test: a normality check that rejects is reported, and names no other test.
+            # Nor does the check of equal variances: Welch's ANOVA is the default, the check is
+            # reported with the test that ran, and no sentence here is made from it.
             if assumptions:
-                if not _met("homogeneity"):
-                    recommendations.append("Homogeneity of variances violated. Consider Welch's ANOVA.")
-
                 if any(not _met(f"outliers_group_{i + 1}") for i in range(len(groups))):
                     recommendations.append("Outliers detected. Consider robust alternatives or a transformation.")
 

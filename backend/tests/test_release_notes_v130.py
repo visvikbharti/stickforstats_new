@@ -208,6 +208,125 @@ class WhatARequestMayHoldTest(TestCase):
             self.assertAlmostEqual(answer.json()["result"]["p_value"], stats.fisher_exact([[5, 0], [1, 6]])[1], places=12)
 
 
+@override_settings(SECURE_SSL_REDIRECT=False, RATE_LIMIT_ENABLED=False,
+                   CACHES={"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache", "LOCATION": "release-notes-defaults"}})
+class ChangesOfADefaultSectionTest(TestCase):
+    """The section on the two routes that compute Welch's test unless they are asked otherwise. The
+    column "Version 1.3.0" of its two tables is computed here through the routes. Version 1.2.0
+    answered the first request of each table with the test that pools the variances; that test is
+    computed here by SciPy and compared with the column "Version 1.2.0"."""
+
+    T_TEST, ANOVA = "/api/v1/stats/ttest/", "/api/v1/stats/anova/"
+    FIRST = [5.1, 4.8, 6.0, 5.5, 4.9, 5.7, 6.2, 5.0]
+    BETWEEN = [5.6, 5.9, 6.4, 5.2, 6.1, 5.8, 6.6, 5.4]
+    LAST = [7.9, 9.4, 6.6, 10.8, 8.1, 7.2, 11.5, 9.0]
+    ANOVA_HEADING = "### The ANOVA route computes Welch's ANOVA for a one-way request unless the classical test is named"
+
+    def setUp(self):
+        text = NOTES.read_text(encoding="utf-8")
+        start = text.index("## Changes of a default")
+        section = text[start:text.index("\n## ", start + 1)]
+        self.assertEqual(re.findall(r"^### (.+)$", section, re.M),
+                         ["The t-test route computes Welch's t-test unless it is asked for equal variances", self.ANOVA_HEADING[4:]])
+        t_test, anova = section.split(self.ANOVA_HEADING)
+        self.t_test, self.anova = " ".join(t_test.split()), " ".join(anova.split())
+        self.t_rows, self.anova_rows = self._rows(t_test), self._rows(anova)
+
+    @staticmethod
+    def _rows(part):
+        return {line.split("|")[1].strip(): (line.split("|")[2].strip(), line.split("|")[3].strip()) for line in part.splitlines()
+                if line.startswith("| ") and not line.startswith("| Request") and not line.startswith("|---")}
+
+    def _post(self, url, body, status=200):
+        response = self.client.post(url, json.dumps(body), content_type="application/json")
+        self.assertEqual(response.status_code, status, response.content[:300])
+        return response.json()
+
+    def _t(self, **more):
+        answer = self._post(self.T_TEST, dict({"test_type": "two_sample", "data1": self.FIRST, "data2": self.LAST}, **more))
+        result = answer["high_precision_result"]
+        return answer.get("test_name"), float(result["df"]), float(result["p_value"]), float(result["ci_lower"]), float(result["ci_upper"])
+
+    def _f(self, **more):
+        answer = self._post(self.ANOVA, dict({"groups": [self.FIRST, self.BETWEEN, self.LAST]}, **more))
+        result = answer["high_precision_result"]
+        return answer.get("test_name"), result["df_between"], float(result["df_within"]), float(result["f_statistic"]), float(result["p_value"])
+
+    def test_the_table_of_the_t_test(self):
+        self.assertIn("Two samples of eight values, 5.1, 4.8, 6.0, 5.5, 4.9, 5.7, 6.2, 5.0 and 7.9, 9.4, 6.6, 10.8, 8.1, 7.2, 11.5, 9.0, sent to "
+                      "the code of version 1.2.0 and to this branch:", self.t_test)
+        self.assertEqual(list(self.t_rows), ["nothing about the variances", '`"equal_var": true`', '`"equal_var": false`',
+                                             '`"parameters": {"equal_var": "no"}`'])
+        name, df, p, low, high = self._t()
+        self.assertEqual(name, "Welch's t-test")
+        welch = f"Welch's: {df:.2f} degrees of freedom, p = {p:.6f}, difference {low:.3f} to {high:.3f}"
+        name, df, p, low, high = self._t(equal_var=True)
+        self.assertEqual(name, "Student's t-test (equal variances)")
+        student = f"Student's: {df:.0f} degrees of freedom, p = {p:.7f}, difference {low:.3f} to {high:.3f}"
+        self.assertEqual(self.t_rows["nothing about the variances"], (student, welch))
+        self.assertEqual(self.t_rows['`"equal_var": true`'], ("Student's, the same numbers", "Student's, the same numbers"))
+        name, _df, p, _low, _high = self._t(equal_var=False)
+        self.assertEqual((name, self.t_rows['`"equal_var": false`']), ("Welch's t-test", (f"Welch's, p = {p:.6f}", f"Welch's, p = {p:.6f}")))
+        self._post(self.T_TEST, {"test_type": "two_sample", "data1": self.FIRST, "data2": self.LAST, "parameters": {"equal_var": "no"}}, status=400)
+        self.assertEqual(self.t_rows['`"parameters": {"equal_var": "no"}`'], ("Student's", "status 400"))
+        # the two tests by SciPy: the pooled one is what version 1.2.0 answered a request that said nothing
+        pooled = stats.ttest_ind(self.FIRST, self.LAST, equal_var=True)
+        interval = pooled.confidence_interval(0.95)
+        self.assertEqual(f"Student's: {pooled.df:.0f} degrees of freedom, p = {pooled.pvalue:.7f}, difference {interval.low:.3f} to {interval.high:.3f}",
+                         student)
+        unpooled = stats.ttest_ind(self.FIRST, self.LAST, equal_var=False)
+        interval = unpooled.confidence_interval(0.95)
+        self.assertEqual(f"Welch's: {unpooled.df:.2f} degrees of freedom, p = {unpooled.pvalue:.6f}, difference {interval.low:.3f} to "
+                         f"{interval.high:.3f}", welch)
+        self.assertNotEqual(student.split(": ", 1)[1], welch.split(": ", 1)[1])
+
+    def test_the_table_of_the_anova(self):
+        self.assertIn("Three groups of eight values, 5.1, 4.8, 6.0, 5.5, 4.9, 5.7, 6.2, 5.0; 5.6, 5.9, 6.4, 5.2, 6.1, 5.8, 6.6, 5.4; and 7.9, 9.4, "
+                      "6.6, 10.8, 8.1, 7.2, 11.5, 9.0, sent to the code of version 1.2.0 and to this branch.", self.anova)
+        self.assertEqual(list(self.anova_rows), ['`"anova_type": "one_way"`, or no type', '`"anova_type": "welch_anova"`',
+                                                 '`"anova_type": "one_way_anova"`', '`"post_hoc": "dunnett"`'])
+        shown = {}
+        for sent in ({}, {"anova_type": "one_way"}, {"anova_type": "welch_anova"}, {"anova_type": "one_way_anova"}):
+            name, df1, df2, f, p = self._f(**sent)
+            shown[sent.get("anova_type")] = (name, f"F({df1}, {df2:.2f}) = {f:.2f}, p = {p:.5f}", f"F({df1}, {df2:.0f}) = {f:.2f}, p = {p:.7f}")
+        self.assertEqual({key: value[0] for key, value in shown.items()},
+                         {None: "Welch's ANOVA", "one_way": "Welch's ANOVA", "welch_anova": "Welch's ANOVA",
+                          "one_way_anova": "One-way ANOVA (equal variances)"})
+        self.assertEqual(shown[None], shown["one_way"])
+        self.assertEqual(shown["welch_anova"], shown["one_way"])
+        welch, classical = "Welch's: " + shown["one_way"][1], "classical: " + shown["one_way_anova"][2]
+        self.assertEqual(self.anova_rows['`"anova_type": "one_way"`, or no type'], (classical, welch))
+        self.assertEqual(self.anova_rows['`"anova_type": "welch_anova"`'], ("classical, the same numbers", "Welch's, the same numbers"))
+        self.assertEqual(self.anova_rows['`"anova_type": "one_way_anova"`'], ("classical, the same numbers", "classical, the same numbers"))
+        refused = self._post(self.ANOVA, {"groups": [self.FIRST, self.BETWEEN, self.LAST], "post_hoc": "dunnett"}, status=400)
+        self.assertIn("It computes: tukey, bonferroni, scheffe, games_howell.", refused["details"]["post_hoc"][0])
+        self.assertEqual(self.anova_rows['`"post_hoc": "dunnett"`'], ("status 422, and no ANOVA", "status 400, with the list"))
+        # the classical test by SciPy: what version 1.2.0 answered a one-way request
+        pooled = stats.f_oneway(self.FIRST, self.BETWEEN, self.LAST)
+        self.assertEqual(f"classical: F(2, 21) = {pooled.statistic:.2f}, p = {pooled.pvalue:.7f}", classical)
+        self.assertNotEqual(shown["one_way"][1], shown["one_way_anova"][1])
+
+    def test_the_sentences_of_the_two_subsections_name_what_the_answers_hold(self):
+        answer = self._post(self.ANOVA, {"groups": [self.FIRST, self.BETWEEN, self.LAST], "post_hoc": "tukey"})
+        for field in ("procedure", "test_name", "post_hoc"):
+            self.assertIn(field, answer)
+        for needed in ('`"anova_type": "one_way_anova"` for the classical one-way F test, `"welch_anova"` for Welch\'s.',
+                       "(`post_hoc.name`, `post_hoc.assumes_equal_variances`)",
+                       "`post_hoc.note` holds one sentence that says so and names the two consistent requests",
+                       'version 1.2.0 put "Homogeneity of variances violated. Consider Welch\'s ANOVA." into `recommendations`.',
+                       "**`dunnett`, `sidak`, `holm` and `lsd` are refused** with status 400",
+                       "Observed power belongs to the classical F test and is absent with Welch's ANOVA.",
+                       "and says why (`not_defined`)"):
+            self.assertIn(needed, self.anova)
+        self.assertEqual(sorted(answer["post_hoc"]), ["assumes_equal_variances", "name", "note"])
+        views = (ROOT / "backend/api/v1/views.py").read_text(encoding="utf-8")
+        for sentence in ("Homogeneity of variances violated. Consider Welch's ANOVA.", "Variances appear unequal. Welch's t-test is recommended."):
+            self.assertNotIn(sentence, views)
+        self.assertIn('Version 1.2.0 put "Variances appear unequal. Welch\'s t-test is recommended." into `recommendations`', self.t_test)
+        for name in ("dunnett", "sidak", "holm", "lsd"):
+            self._post(self.ANOVA, {"groups": [self.FIRST, self.BETWEEN, self.LAST], "post_hoc": name}, status=400)
+
+
 class NoAdviceAfterANormalityCheckSectionTest(SimpleTestCase):
     """The section that says three answers no longer advise a test after a normality check. What the
     answers hold is tested in tests/test_no_answer_advises_a_test_after_a_normality_check.py; here,

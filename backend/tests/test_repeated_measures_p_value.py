@@ -250,7 +250,7 @@ class TheDesignThatIsComputedIsTheDesignThatWasAskedForTest(TestCase):
                 status, answer = self.post(self.GENERAL, anova_type=name)
                 self.assertEqual(status, 400, answer)
                 self.assertIn("is not a type of ANOVA this route computes", json.dumps(answer))
-                self.assertIn("one_way, two_way, repeated_measures, manova", json.dumps(answer))
+                self.assertIn("one_way, welch_anova, one_way_anova, two_way, repeated_measures, manova", json.dumps(answer))
                 self.assertNotIn("high_precision_result", answer)
 
     def test_the_other_spellings_of_repeated_measures_are_still_read(self):

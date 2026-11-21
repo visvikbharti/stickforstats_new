@@ -91,10 +91,10 @@ again, or ask for the test you mean.
   t-test is recommended." into `recommendations`, also when Welch's t-test was the test that ran.
 - Inside `parameters`, `equal_var` holds `true` or `false`. Version 1.2.0 read its value as Python
   does, so the text "no" asked for Student's t-test; such a request is answered 400 now.
-- On the site, the analysis hub asks for each of its two t-tests by name, so its "Independent
-  Samples t-test" is still Student's. `/modules/t-test-real` and `/enhanced-analysis` send two
-  groups and nothing else: they show Welch's t-test now, and name it. The lesson at
-  `/modules/hypothesis-testing` sends two groups and nothing else as well.
+- On the site, the analysis hub offers the two t-tests under their own names and asks for each,
+  so its "Independent Samples t-test" is still Student's. `/modules/t-test-real` and
+  `/enhanced-analysis` send two groups and nothing else: they show Welch's t-test now, and name
+  it. The lesson at `/modules/hypothesis-testing` sends two groups and nothing else as well.
 
 Two samples of eight values, 5.1, 4.8, 6.0, 5.5, 4.9, 5.7, 6.2, 5.0 and 7.9, 9.4, 6.6, 10.8, 8.1,
 7.2, 11.5, 9.0, sent to the code of version 1.2.0 and to this branch:
@@ -105,6 +105,59 @@ Two samples of eight values, 5.1, 4.8, 6.0, 5.5, 4.9, 5.7, 6.2, 5.0 and 7.9, 9.4
 | `"equal_var": true` | Student's, the same numbers | Student's, the same numbers |
 | `"equal_var": false` | Welch's, p = 0.000561 | Welch's, p = 0.000561 |
 | `"parameters": {"equal_var": "no"}` | Student's | status 400 |
+
+
+### The ANOVA route computes Welch's ANOVA for a one-way request unless the classical test is named
+
+A one-way request to `POST /api/v1/stats/anova/` (`"anova_type": "one_way"`, or no type) was
+answered with the classical F test, which pools the variances of the groups. It is answered with
+Welch's ANOVA now. F, its second degrees of freedom and the p-value of such a request differ from
+version 1.2.0. Compute such results again, or name the test you mean.
+
+- **Each of the registry's two names asks for one test**: `"anova_type": "one_way_anova"` for the
+  classical one-way F test, `"welch_anova"` for Welch's. Version 1.2.0 answered both names, and
+  every other name it did not know, with the classical test. A name the route does not know is
+  refused with status 400 and the list of types.
+- **The answer names the test that ran** (`procedure`, `test_name`).
+- **Equal variances are reported with the test that ran** (`assumptions.homogeneity`), as the
+  engine reports them: for information with Welch's ANOVA; as an assumption with the classical
+  test, with the registry's reason and `welch_anova` beside it. A check that could not be made (a
+  group of two values, for one) is "not_evaluated", neither met nor unmet, and says why; version
+  1.2.0 reported it as not met. No sentence advises another test: version 1.2.0 put "Homogeneity
+  of variances violated. Consider Welch's ANOVA." into `recommendations`.
+- **A post-hoc test runs only when the request names one, and as named**: `tukey`, `bonferroni`,
+  `scheffe` or `games_howell`. The answer names it and says whether it assumes equal variances
+  (`post_hoc.name`, `post_hoc.assumes_equal_variances`). The first three do, as they are computed
+  here: their error term is the pooled mean square of the classical table. When Welch's ANOVA ran
+  with one of the three, `post_hoc.note` holds one sentence that says so and names the two
+  consistent requests: Welch's ANOVA with the Games-Howell test, or the classical one-way ANOVA
+  with that post-hoc test. The sentence follows from the request and not from the data, and
+  nothing is refused.
+- **`dunnett`, `sidak`, `holm` and `lsd` are refused** with status 400 and the list of the four
+  tests that are computed. Version 1.2.0 accepted the four names and then ended the whole request
+  with status 422.
+- **Effect sizes**: eta squared, omega squared and Cohen's f come from the sums of squares of the
+  classical table, whichever F test ran, and the answer says so. Observed power belongs to the
+  classical F test and is absent with Welch's ANOVA.
+- **What the answer says of 50 digits it says of the classical table.** Welch's F and its p-value
+  are computed in double precision, and `metadata` says which is which. The comparison with
+  standard precision is made for the classical test only.
+- **Welch's ANOVA is not defined for a group without variation.** The answer then holds no F and
+  no p-value, and says why (`not_defined`).
+- On the site, the analysis hub asks for the classical test by its name, so its tab still computes
+  what it says. `/modules/anova` sends a one-way request with Bonferroni comparisons: it shows
+  Welch's ANOVA now, names it, and shows the sentence about those comparisons.
+
+Three groups of eight values, 5.1, 4.8, 6.0, 5.5, 4.9, 5.7, 6.2, 5.0; 5.6, 5.9, 6.4, 5.2, 6.1,
+5.8, 6.6, 5.4; and 7.9, 9.4, 6.6, 10.8, 8.1, 7.2, 11.5, 9.0, sent to the code of version 1.2.0 and
+to this branch. R 4.4.1 (`oneway.test`) gives the numbers of both tests.
+
+| Request | Version 1.2.0 | Version 1.3.0 |
+|---|---|---|
+| `"anova_type": "one_way"`, or no type | classical: F(2, 21) = 23.95, p = 0.0000038 | Welch's: F(2, 12.74) = 14.11, p = 0.00059 |
+| `"anova_type": "welch_anova"` | classical, the same numbers | Welch's, the same numbers |
+| `"anova_type": "one_way_anova"` | classical, the same numbers | classical, the same numbers |
+| `"post_hoc": "dunnett"` | status 422, and no ANOVA | status 400, with the list |
 
 
 ## The chi-square test of a 2 x 2 table has one p-value

@@ -206,6 +206,54 @@ version 1.2.0, and what is not finished.
   the computation of the server.
 - **Until it is fixed:** use the Repeated Measures design of `/modules/anova`.
 
+## The t-test of two samples and the one-way ANOVA
+
+Welch's t-test, Student's t-test, Welch's ANOVA and the one-way ANOVA are Guardian procedures. The
+entries of this section say where the results of their two routes differ from version 1.2.0, and
+what is not finished.
+
+### A request that does not name the test gets Welch's test: results differ from version 1.2.0
+
+- **Where:** `POST /api/v1/stats/ttest/` with two samples, `POST /api/v1/stats/anova/` with a
+  one-way design, and the pages `/modules/t-test-real`, `/enhanced-analysis`,
+  `/modules/hypothesis-testing` and `/modules/anova`.
+- **What changed:** version 1.2.0 answered a two-sample request that said nothing about the
+  variances with Student's t-test, and a one-way request with the classical F test. Both pool the
+  variances of the groups. Such a request is answered with Welch's t-test and with Welch's ANOVA
+  now, and the answer names the test that ran (`procedure`, `test_name`). Student's t-test is
+  computed when the request asks for equal variances (`"equal_var": true`), and the classical
+  one-way ANOVA when the request names it (`"anova_type": "one_way_anova"`).
+  - Two samples of eight values (5.1, 4.8, 6.0, 5.5, 4.9, 5.7, 6.2, 5.0 and 7.9, 9.4, 6.6, 10.8,
+    8.1, 7.2, 11.5, 9.0): the code of version 1.2.0 returns p = 0.0000933 with 14 degrees of
+    freedom, and now the route returns p = 0.000561 with 8.33.
+  - With a third group between them (5.6, 5.9, 6.4, 5.2, 6.1, 5.8, 6.6, 5.4): the code of version
+    1.2.0 returns F(2, 21) = 23.95, p = 0.0000038, and now the route returns F(2, 12.74) = 14.11,
+    p = 0.00059.
+  - With Welch's ANOVA, the sums of squares, the mean squares and the effect sizes of the answer
+    are those of the classical one-way table, and the answer says so. Observed power is absent.
+    Welch's F and its p-value are computed in double precision; the classical table has 50 digits.
+  - Welch's ANOVA is not defined when a group has no variation. The answer then holds no F and no
+    p-value, and says why.
+- **What to do:** compute again any two-sample t-test or one-way ANOVA of version 1.2.0 that came
+  from these routes or pages without a word on the variances, or name the test you mean. The
+  analysis hub offers Student's t-test, Welch's t-test and the one-way ANOVA each under its own
+  name and asks for each; they are computed as before.
+
+### The comparisons of the Tukey and the Games-Howell test hold no p-value
+
+- **Where:** `POST /api/v1/stats/anova/` with `post_hoc`.
+- **What happens:** a comparison of the Tukey test holds the difference of the two means, a
+  standard error and the statistic q; one of the Games-Howell test holds the difference, t, its
+  degrees of freedom and a standard error. Neither holds a p-value or a decision. A comparison of
+  the Bonferroni test holds a p-value and `adjusted_p_value`, which is the p-value times the
+  number of comparisons and can be above 1. The Scheffe test decides against its critical value
+  at the level 0.05, whatever level the request names.
+- **What to do:** the p-value of a Tukey or a Games-Howell comparison follows from the
+  studentized range distribution for the number of groups: for the Tukey test from q and the
+  degrees of freedom within groups, for the Games-Howell test from t times the square root of 2
+  and the degrees of freedom of the comparison (in R, `ptukey(q, k, df, lower.tail = FALSE)`; in
+  SciPy, `scipy.stats.studentized_range.sf(q, k, df)`). Read an adjusted p-value above 1 as 1.
+
 ## The chi-square test of independence
 
 This test is a Guardian procedure.
@@ -305,11 +353,17 @@ The tests of this section are Guardian procedures.
   `POST /api/v1/stats/regression/`,
   `POST /api/v1/stats/ttest/`.
 - **What happens:** each computes one of Guardian's procedures (the list is in the next section)
-  and returns the result without putting the request to Guardian. Nothing in the answer says
-  whether an assumption was checked. A page of the site that shows a Guardian panel beside such a
-  result gets the panel from a request of its own to `POST /api/guardian/check/`. The route of the
-  ANOVA and the routes of the regressions also compute analyses that are not Guardian procedures;
-  the answers of those say "not assessed by Guardian" (next section).
+  and returns the result without putting the request to Guardian. Two of them take a part of
+  their answer from Guardian's engine. `POST /api/v1/stats/ttest/` for two samples and
+  `POST /api/v1/stats/anova/` for a one-way design report the check of equal variances as the
+  engine reports it for the test that ran (`assumptions.equal_variance`,
+  `assumptions.homogeneity`), and Welch's ANOVA is computed by the engine's function, with the
+  engine's sentence when it is not defined. Nothing else in an answer of these routes says what
+  Guardian finds; the other checks that some of them report are their own. A page of the site
+  that shows a Guardian panel beside such a result gets the panel from a request of its own to
+  `POST /api/guardian/check/`. The route of the ANOVA and the routes of the regressions also
+  compute analyses that are not Guardian procedures; the answers of those say "not assessed by
+  Guardian" (next section).
 - **What to do:** send the same data and the name of the test to `POST /api/guardian/check/`, and
   read its answer beside the result.
 

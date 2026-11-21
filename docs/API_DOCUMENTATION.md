@@ -165,6 +165,116 @@ where the block also holds the reason and names `welch_t` in `counterpart`. The 
 holds the checks of normality and of far values, a comparison with standard precision, and
 `effect_size_ci`, the interval of Cohen's d from the noncentral t distribution.
 
+#### Example: One-way ANOVA
+
+**Request**:
+```json
+POST /api/v1/stats/anova/
+{
+  "anova_type": "one_way",
+  "groups": [
+    [5.1, 4.8, 6.0, 5.5, 4.9, 5.7, 6.2, 5.0],
+    [5.6, 5.9, 6.4, 5.2, 6.1, 5.8, 6.6, 5.4],
+    [7.9, 9.4, 6.6, 10.8, 8.1, 7.2, 11.5, 9.0]
+  ],
+  "post_hoc": "games_howell"
+}
+```
+
+`anova_type` names a design or a test. `"one_way"`, or no type, is the one-way design, and it is
+computed with Welch's ANOVA. `"welch_anova"` names that test, and `"one_way_anova"` names the
+classical one-way F test, which pools the variances of the groups. The other types are `"two_way"`,
+`"repeated_measures"` and `"manova"`. A type the route does not know is answered with status 400
+and this list.
+
+`post_hoc` is optional: `"tukey"`, `"bonferroni"`, `"scheffe"` or `"games_howell"`. A post-hoc test
+runs only when the request names one, and it runs as named. Another name is answered with status
+400 and the four names.
+
+**Response** (200), shortened:
+```json
+{
+  "anova_type": "one_way",
+  "procedure": "welch_anova",
+  "test_name": "Welch's ANOVA",
+  "high_precision_result": {
+    "f_statistic": "14.1057234520...",
+    "p_value": "0.000588603619902...",
+    "df_between": 2,
+    "df_within": 12.739530576861515,
+    "ss_between": "54.6658333333...",
+    "ss_within": "23.9637499999...",
+    "eta_squared": "0.695232392388...",
+    "omega_squared": "0.656676725257...",
+    "cohen_f": "1.51036042083...",
+    "effect_sizes_note": "Eta squared, omega squared and Cohen's f are computed from the sums of squares of the classical one-way table, whichever F test ran.",
+    "observed_power": null,
+    "observed_power_note": "Observed power belongs to the classical F test. It is not reported with Welch's ANOVA.",
+    "table_note": "The sums of squares and the mean squares are those of the classical one-way table. Welch's F is not their ratio: it weights each group by its size over its variance, and its second degrees of freedom are estimated from the data."
+  },
+  "assumptions": {
+    "homogeneity": {
+      "procedure": "welch_anova",
+      "reported_as": "information",
+      "reason": "Not an assumption of Welch's ANOVA.",
+      "counterpart": null,
+      "status": "violated",
+      "is_met": null,
+      "severity": null,
+      "test_name": "Brown-Forsythe (median-centred Levene)",
+      "test_statistic": 7.249866143137609,
+      "p_value": 0.00403588958770411,
+      "message": "Variances differ (ratio 12.62, p = 0.0040)."
+    }
+  },
+  "post_hoc": {
+    "name": "games_howell",
+    "assumes_equal_variances": false
+  },
+  "post_hoc_results": {
+    "Group_1_vs_Group_2": {
+      "mean_difference": "0.475",
+      "t_statistic": "1.87996429068...",
+      "df": "13.8708220765...",
+      "standard_error": "0.252664373654..."
+    }
+  },
+  "metadata": {
+    "version": "1.0.0",
+    "f_statistic_and_p_value": {
+      "precision": "double precision (float64)",
+      "algorithm": "Welch's ANOVA"
+    },
+    "sums_of_squares_mean_squares_and_effect_sizes": {
+      "precision": 50,
+      "algorithm": "high_precision_decimal"
+    }
+  },
+  "recommendations": []
+}
+```
+
+`procedure` is the name of the test in the Guardian registry and `test_name` its label. With
+Welch's ANOVA, `f_statistic`, `p_value` and `df_within` are Welch's, computed in double precision;
+the sums of squares, the mean squares and the effect sizes are those of the classical one-way
+table, computed with 50 digits, and `metadata` says which is which. The block on equal variances
+(`assumptions.homogeneity`) says what that check is for the test that ran: `"information"` for
+Welch's ANOVA, and `"assumption"` for the classical test, where the block also holds the reason
+and names `welch_anova` in `counterpart`.
+
+`post_hoc` names the post-hoc test and says whether it assumes equal variances. Tukey, Bonferroni
+and Scheffe do, as they are computed here: their error term is the pooled mean square of the
+classical table. Games-Howell does not. When Welch's ANOVA ran with one of the three,
+`post_hoc.note` holds one sentence that says so and names the two consistent requests. The other
+comparisons of `post_hoc_results` are left out above. A comparison of the Bonferroni test holds a
+p-value and its adjusted value; one of the Scheffe test a statistic, a critical value and a
+decision; one of the Tukey test the statistic q; one of the Games-Howell test t, its degrees of
+freedom and a standard error. The Tukey and the Games-Howell comparisons hold no p-value
+(`KNOWN_ISSUES.md` says how one follows from the statistic).
+
+Welch's ANOVA is not defined when a group has no variation. The answer then holds `null` for
+`f_statistic`, `p_value` and `df_within`, and `not_defined` in `high_precision_result` says why.
+
 ### Regression Analysis
 
 | Method | Endpoint | Description |

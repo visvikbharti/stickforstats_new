@@ -482,26 +482,34 @@ class TheAnovaRoutesTest(Posts, TestCase):
     def test_five_hundred_random_requests_to_the_general_route(self):
         rng = np.random.default_rng(3902)
         halves = Halves()
+        ran = {"welch_anova": 0, "one_way_anova": 0}
         for request in range(REQUESTS):
-            kind, form = kind_of(request), (request // 2) % 3
-            if form == 2:
+            kind, form = kind_of(request), (request // 2) % 5
+            if form == 4:
                 conditions = conditions_of(rng, kind)
                 answer = self.post("/api/v1/stats/anova/", {"anova_type": "repeated_measures", "groups": [c.tolist() for c in conditions]})
                 self._repeated_measures(answer, conditions, kind, halves)
                 continue
             groups = groups_of(rng, kind, int(rng.integers(3, 6)))
             body = {"groups": [g.tolist() for g in groups]}
-            if form == 0:
-                body["anova_type"] = "one_way"
+            # A one-way design, named or not, is Welch's ANOVA. Each name of the registry is its own test.
+            sent = (None, "one_way", "welch_anova", "one_way_anova")[form]
+            if sent is not None:
+                body["anova_type"] = sent
+            named = "one_way_anova" if sent == "one_way_anova" else "welch_anova"
             answer = self.post("/api/v1/stats/anova/", body)
             result = answer["high_precision_result"]
-            _f, df1, df2, p = one_way_f(groups)
-            self.assertEqual(answer["anova_type"], "one_way")
-            self.assertTrue(close(result["p_value"], p), (kind, result["p_value"], p))
-            self.assertEqual((result["df_between"], result["df_within"]), (df1, df2))
-            rivals = (welch_f(groups)[3], kruskal_wallis(groups)[1])
+            classical, welch = one_way_f(groups), welch_f(groups)
+            (_f, df1, df2, p), other = (classical, welch) if named == "one_way_anova" else (welch, classical)
+            self.assertEqual((answer["anova_type"], answer["procedure"]), (sent or "one_way", named))
+            self.assertTrue(close(result["p_value"], p), (named, kind, result["p_value"], p))
+            self.assertEqual(result["df_between"], df1)
+            self.assertAlmostEqual(result["df_within"], df2, delta=1e-9 * df2)
+            rivals = (other[3], kruskal_wallis(groups)[1])
             halves.add(kind, normality_rejected(*groups) or variances_rejected(groups),
                        not any(close(result["p_value"], rival) for rival in rivals))
+            ran[named] += 1
+        self.assertEqual(ran, {"welch_anova": 300, "one_way_anova": 100})
         halves.check(self)
 
     def test_five_hundred_random_requests_to_the_route_of_repeated_measures(self):

@@ -48,7 +48,8 @@ class TheFileAndTheRegistryTest(SimpleTestCase):
             self.assertTrue(entry.endswith(f"({scope.NOT_ASSESSED})"), entry)
         rank_tests, rest = ours.split("\n## Differential expression (the genomics page)\n")
         expression, rest = rest.split("\n## Repeated-measures ANOVA\n")
-        repeated, rest = rest.split("\n## The chi-square test of independence\n")
+        repeated, rest = rest.split("\n## The t-test of two samples and the one-way ANOVA\n")
+        t_test_and_anova, rest = rest.split("\n## The chi-square test of independence\n")
         chi_square, rest = rest.split("\n## The rank correlations\n")
         rank_correlations, rest = rest.split("\n## The question page (`/smart-analysis`)\n")
         question_page, rest = rest.split("\n## The routes of the tests\n")
@@ -76,6 +77,12 @@ class TheFileAndTheRegistryTest(SimpleTestCase):
         self.assertEqual(about_repeated_measures, [
             "The p-value is the corrected one in every case: results differ from version 1.2.0",
             "The Repeated Measures tab of the analysis hub computes in the browser"])
+        about_the_t_test_and_the_anova = re.findall(r"^### (.+)$", t_test_and_anova, re.M)
+        self.assertEqual(about_the_t_test_and_the_anova, [
+            "A request that does not name the test gets Welch's test: results differ from version 1.2.0",
+            "The comparisons of the Tukey and the Games-Howell test hold no p-value"])
+        self.assertIn("\nWelch's t-test, Student's t-test, Welch's ANOVA and the one-way ANOVA are Guardian procedures.", t_test_and_anova)
+        self.assertEqual({"welch_t", "independent_t", "welch_anova", "one_way_anova"} - set(procedures.REGISTRY), set())
         about_the_chi_square_test = re.findall(r"^### (.+)$", chi_square, re.M)
         self.assertEqual(about_the_chi_square_test,
                          ["A chi-square test of a 2 x 2 table through the engine has another p-value than in version 1.2.0"])
@@ -84,8 +91,8 @@ class TheFileAndTheRegistryTest(SimpleTestCase):
         self.assertIn("\nThis test is a Guardian procedure.", chi_square)
         self.assertIn("\nSpearman's rank correlation and Kendall's tau are Guardian procedures.", rank_correlations)
         self.assertEqual({"chi_square_independence", "spearman", "kendall"} - set(procedures.REGISTRY), set())
-        for entry in (about_the_two_tests + about_expression + about_repeated_measures + about_the_chi_square_test
-                      + about_the_rank_correlations):
+        for entry in (about_the_two_tests + about_expression + about_repeated_measures + about_the_t_test_and_the_anova
+                      + about_the_chi_square_test + about_the_rank_correlations):
             self.assertNotIn(scope.NOT_ASSESSED, entry)
         self.assertIn("\nThis test is a Guardian procedure.", repeated)
         self.assertIn("repeated_measures_anova", procedures.REGISTRY)
@@ -1125,3 +1132,192 @@ class TheChiSquareTestAndTheRankCorrelationsTest(TestCase):
         reads = [str(path.relative_to(self.SRC)) for path in self._sources() if "p_value_method" in path.read_text(encoding="utf-8")]
         self.assertEqual(reads, ["components/statistical-analysis/statistical-tests/rankTestMethod.js", "modules/ANOVACompleteModule.jsx",
                                  "modules/anovaResultAdapter.js", "services/NonParametricTestsService.js"])
+
+
+@override_settings(SECURE_SSL_REDIRECT=False, RATE_LIMIT_ENABLED=False,
+                   CACHES={"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache", "LOCATION": "known-issues-welch"}})
+class TheTTestOfTwoSamplesAndTheOneWayAnovaTest(TestCase):
+    """The two entries on the t-test of two samples and the one-way ANOVA, and the sentence on what
+    their two routes take from Guardian's engine."""
+
+    T_TEST, ANOVA = "/api/v1/stats/ttest/", "/api/v1/stats/anova/"
+    FIRST = [5.1, 4.8, 6.0, 5.5, 4.9, 5.7, 6.2, 5.0]
+    BETWEEN = [5.6, 5.9, 6.4, 5.2, 6.1, 5.8, 6.6, 5.4]
+    LAST = [7.9, 9.4, 6.6, 10.8, 8.1, 7.2, 11.5, 9.0]
+    SRC = Path(settings.BASE_DIR).parent / "frontend" / "src"
+
+    def setUp(self):
+        self.flat = " ".join(FILE.read_text(encoding="utf-8").split())
+        self.groups = [self.FIRST, self.BETWEEN, self.LAST]
+
+    def _post(self, url, body, status=200):
+        response = self.client.post(url, json.dumps(body), content_type="application/json")
+        self.assertEqual(response.status_code, status, response.content[:300])
+        return response.json()
+
+    def _welch_f(self, groups):
+        """Welch's F, its second degrees of freedom and its p-value, from the formula."""
+        k = len(groups)
+        arrays = [np.asarray(group, dtype=float) for group in groups]
+        weights = np.array([a.size / a.var(ddof=1) for a in arrays])
+        means = np.array([a.mean() for a in arrays])
+        centre = (weights * means).sum() / weights.sum()
+        lam = sum((1 - w / weights.sum()) ** 2 / (a.size - 1) for w, a in zip(weights, arrays))
+        f = ((weights * (means - centre) ** 2).sum() / (k - 1)) / (1 + 2 * (k - 2) * lam / (k ** 2 - 1))
+        df2 = (k ** 2 - 1) / (3 * lam)
+        return f, df2, float(stats.f.sf(f, k - 1, df2))
+
+    def test_the_two_samples_of_the_entry(self):
+        for needed in ("### A request that does not name the test gets Welch's test: results differ from version 1.2.0",
+                       "Two samples of eight values (5.1, 4.8, 6.0, 5.5, 4.9, 5.7, 6.2, 5.0 and 7.9, 9.4, 6.6, 10.8, 8.1, 7.2, 11.5, 9.0): "
+                       "the code of version 1.2.0 returns p = 0.0000933 with 14 degrees of freedom, and now the route returns "
+                       "p = 0.000561 with 8.33."):
+            self.assertIn(needed, self.flat)
+        body = {"test_type": "two_sample", "data1": self.FIRST, "data2": self.LAST}
+        now = self._post(self.T_TEST, body)
+        self.assertEqual((now.get("procedure"), now.get("test_name")), ("welch_t", "Welch's t-test"))
+        self.assertEqual((f"{float(now['high_precision_result']['p_value']):.6f}", f"{float(now['high_precision_result']['df']):.2f}"),
+                         ("0.000561", "8.33"))
+        asked = self._post(self.T_TEST, dict(body, equal_var=True))
+        self.assertEqual((asked.get("procedure"), asked.get("test_name")), ("independent_t", "Student's t-test (equal variances)"))
+        self.assertEqual((f"{float(asked['high_precision_result']['p_value']):.7f}", float(asked["high_precision_result"]["df"])),
+                         ("0.0000933", 14.0))
+        # what version 1.2.0 computed for a request that said nothing: the test that pools the two variances
+        pooled, welch = stats.ttest_ind(self.FIRST, self.LAST, equal_var=True), stats.ttest_ind(self.FIRST, self.LAST, equal_var=False)
+        self.assertEqual((f"{pooled.pvalue:.7f}", f"{welch.pvalue:.6f}", f"{welch.df:.2f}"), ("0.0000933", "0.000561", "8.33"))
+
+    def test_the_three_groups_of_the_entry(self):
+        for needed in ("With a third group between them (5.6, 5.9, 6.4, 5.2, 6.1, 5.8, 6.6, 5.4): the code of version 1.2.0 returns "
+                       "F(2, 21) = 23.95, p = 0.0000038, and now the route returns F(2, 12.74) = 14.11, p = 0.00059.",
+                       "With Welch's ANOVA, the sums of squares, the mean squares and the effect sizes of the answer are those of the "
+                       "classical one-way table, and the answer says so. Observed power is absent. Welch's F and its p-value are "
+                       "computed in double precision; the classical table has 50 digits.",
+                       "Welch's ANOVA is not defined when a group has no variation. The answer then holds no F and no p-value, and "
+                       "says why."):
+            self.assertIn(needed, self.flat)
+        now = self._post(self.ANOVA, {"groups": self.groups})
+        named = self._post(self.ANOVA, {"groups": self.groups, "anova_type": "one_way_anova"})
+        welch, classical = now["high_precision_result"], named["high_precision_result"]
+        self.assertEqual((now.get("procedure"), named.get("procedure")), ("welch_anova", "one_way_anova"))
+        self.assertEqual((f"{float(welch['f_statistic']):.2f}", welch["df_between"], f"{welch['df_within']:.2f}", f"{float(welch['p_value']):.5f}"),
+                         ("14.11", 2, "12.74", "0.00059"))
+        self.assertEqual((f"{float(classical['f_statistic']):.2f}", classical["df_between"], classical["df_within"],
+                          f"{float(classical['p_value']):.7f}"), ("23.95", 2, 21, "0.0000038"))
+        # the two tests by a computation of this file
+        f, df2, p = self._welch_f(self.groups)
+        self.assertEqual((f"{f:.2f}", f"{df2:.2f}", f"{p:.5f}"), ("14.11", "12.74", "0.00059"))
+        pooled = stats.f_oneway(*self.groups)
+        self.assertEqual((f"{pooled.statistic:.2f}", f"{pooled.pvalue:.7f}"), ("23.95", "0.0000038"))
+        # the classical table under Welch's F, and what the answer says of it
+        for key in ("ss_between", "ss_within", "ms_between", "ms_within", "eta_squared", "omega_squared", "cohen_f"):
+            self.assertEqual(welch[key], classical[key], key)
+        self.assertIn("classical one-way table", welch.get("table_note", ""))
+        self.assertIn("classical one-way table", welch.get("effect_sizes_note") or "")
+        self.assertIsNone(welch["observed_power"])
+        self.assertIsNotNone(classical["observed_power"])
+        self.assertEqual(now["metadata"].get("f_statistic_and_p_value"), {"precision": "double precision (float64)", "algorithm": "Welch's ANOVA"})
+        self.assertEqual(now["metadata"].get("sums_of_squares_mean_squares_and_effect_sizes"), {"precision": 50, "algorithm": "high_precision_decimal"})
+        self.assertEqual(named["metadata"].get("precision"), 50)
+        # a group without variation
+        flat = self._post(self.ANOVA, {"groups": [self.FIRST, [6.0] * 8, self.LAST]})["high_precision_result"]
+        self.assertEqual((flat["f_statistic"], flat["p_value"]), (None, None))
+        self.assertIn("has no variation", flat.get("not_defined", ""))
+
+    def test_the_pages_of_the_entry_and_the_hub(self):
+        for needed in ("`POST /api/v1/stats/ttest/` with two samples, `POST /api/v1/stats/anova/` with a one-way design, and the pages "
+                       "`/modules/t-test-real`, `/enhanced-analysis`, `/modules/hypothesis-testing` and `/modules/anova`.",
+                       "The analysis hub offers Student's t-test, Welch's t-test and the one-way ANOVA each under its own name and asks "
+                       "for each; they are computed as before."):
+            self.assertIn(needed, self.flat)
+        routes = (self.SRC / "routes/routeConfig.js").read_text(encoding="utf-8")
+        for path in ("/modules/t-test-real", "/enhanced-analysis", "/modules/hypothesis-testing", "/modules/anova"):
+            self.assertIn(f"path: '{path}',", routes, path)
+        # the page of the one-way ANOVA sends the design, and the hub the names of the tests
+        page = (self.SRC / "modules/ANOVACompleteModule.jsx").read_text(encoding="utf-8")
+        self.assertIn("anovaType: 'one_way',", page)
+        hub = (self.SRC / "components/statistical-analysis/utils/hubTestService.js").read_text(encoding="utf-8")
+        self.assertIn("anova_type: 'one_way_anova',", hub)
+        self.assertIn("if (testType === 'independent') body.equal_variance = true;", hub)
+        self.assertIn("if (testType === 'welch_t_test') body.equal_variance = false;", hub)
+
+    def test_what_a_comparison_of_each_post_hoc_test_holds(self):
+        for needed in ("### The comparisons of the Tukey and the Games-Howell test hold no p-value",
+                       "a comparison of the Tukey test holds the difference of the two means, a standard error and the statistic q; one "
+                       "of the Games-Howell test holds the difference, t, its degrees of freedom and a standard error. Neither holds a "
+                       "p-value or a decision.",
+                       "A comparison of the Bonferroni test holds a p-value and `adjusted_p_value`, which is the p-value times the number "
+                       "of comparisons and can be above 1.",
+                       "The Scheffe test decides against its critical value at the level 0.05, whatever level the request names."):
+            self.assertIn(needed, self.flat)
+        asked = {name: self._post(self.ANOVA, {"groups": self.groups, "anova_type": "one_way_anova", "post_hoc": name})["post_hoc_results"]
+                 for name in ("tukey", "games_howell", "bonferroni", "scheffe")}
+        for comparison in asked["tukey"].values():
+            self.assertEqual(sorted(comparison), ["mean_difference", "q_statistic", "significant", "standard_error"])
+            self.assertIsNone(comparison["significant"])
+        for comparison in asked["games_howell"].values():
+            self.assertEqual(sorted(comparison), ["df", "mean_difference", "standard_error", "t_statistic"])
+        above_one = 0
+        for comparison in asked["bonferroni"].values():
+            self.assertAlmostEqual(float(comparison["adjusted_p_value"]), 3 * float(comparison["p_value"]), places=12)
+            above_one += float(comparison["adjusted_p_value"]) > 1
+        self.assertEqual(above_one, 1)
+        k, total = 3, 24
+        at_five_percent = math.sqrt((k - 1) * stats.f.isf(0.05, k - 1, total - k))
+        at_one_percent = math.sqrt((k - 1) * stats.f.isf(0.01, k - 1, total - k))
+        self.assertGreater(at_one_percent - at_five_percent, 0.5)
+        for level in ({}, {"alpha": 0.01}, {"options": {"alpha": 0.01}}, {"options": {"confidence_level": 0.99}}):
+            scheffe = self._post(self.ANOVA, dict({"groups": self.groups, "anova_type": "one_way_anova", "post_hoc": "scheffe"}, **level))
+            for comparison in scheffe["post_hoc_results"].values():
+                self.assertAlmostEqual(float(comparison["critical_value"]), at_five_percent, places=9)
+
+    def test_the_p_value_of_a_comparison_follows_from_the_studentized_range(self):
+        """What the entry tells a reader to do, done here with the route's own statistics, against SciPy's two tests."""
+        for needed in ("for the Tukey test from q and the degrees of freedom within groups, for the Games-Howell test from t times the "
+                       "square root of 2 and the degrees of freedom of the comparison (in R, `ptukey(q, k, df, lower.tail = FALSE)`; in "
+                       "SciPy, `scipy.stats.studentized_range.sf(q, k, df)`). Read an adjusted p-value above 1 as 1."):
+            self.assertIn(needed, self.flat)
+        k, within = 3, 21
+        pairs = {"Group_1_vs_Group_2": (0, 1), "Group_1_vs_Group_3": (0, 2), "Group_2_vs_Group_3": (1, 2)}
+        tukey = self._post(self.ANOVA, {"groups": self.groups, "anova_type": "one_way_anova", "post_hoc": "tukey"})["post_hoc_results"]
+        games_howell = self._post(self.ANOVA, {"groups": self.groups, "post_hoc": "games_howell"})["post_hoc_results"]
+        by_scipy = stats.tukey_hsd(*self.groups).pvalue
+        by_scipy_unequal = stats.tukey_hsd(*self.groups, equal_var=False).pvalue
+        self.assertEqual(sorted(tukey), sorted(pairs))
+        for name, (i, j) in pairs.items():
+            from_q = float(stats.studentized_range.sf(float(tukey[name]["q_statistic"]), k, within))
+            self.assertAlmostEqual(from_q, float(by_scipy[i][j]), delta=1e-6 * float(by_scipy[i][j]))
+            t, df = abs(float(games_howell[name]["t_statistic"])), float(games_howell[name]["df"])
+            from_t = float(stats.studentized_range.sf(t * math.sqrt(2), k, df))
+            self.assertAlmostEqual(from_t, float(by_scipy_unequal[i][j]), delta=1e-6 * float(by_scipy_unequal[i][j]))
+        # the two tests differ on these groups, so the two formulas are told apart
+        self.assertGreater(float(by_scipy_unequal[0][2]) / float(by_scipy[0][2]), 100)
+
+    def test_what_the_two_routes_take_from_the_engine(self):
+        from unittest import mock
+
+        from core.guardian.guardian_core import GuardianCore, GuardianInputError
+
+        for needed in ("Two of them take a part of their answer from Guardian's engine. `POST /api/v1/stats/ttest/` for two samples and "
+                       "`POST /api/v1/stats/anova/` for a one-way design report the check of equal variances as the engine reports it "
+                       "for the test that ran (`assumptions.equal_variance`, `assumptions.homogeneity`), and Welch's ANOVA is computed "
+                       "by the engine's function, with the engine's sentence when it is not defined."):
+            self.assertIn(needed, self.flat)
+        t_test = {"test_type": "two_sample", "data1": self.FIRST, "data2": self.LAST}
+        # with the engine as it is: the block of each answer is the engine's finding
+        self.assertEqual(self._post(self.T_TEST, t_test)["assumptions"]["equal_variance"].get("status"), "violated")
+        self.assertEqual(self._post(self.ANOVA, {"groups": self.groups})["assumptions"]["homogeneity"].get("status"), "violated")
+        # With an engine that refuses, neither route has a check of its own to put in its place. (The
+        # groups are sent in another order each time: an answer is kept for a request that was seen.)
+        with mock.patch.object(GuardianCore, "decide", side_effect=GuardianInputError("the engine was not asked")):
+            check = self._post(self.T_TEST, dict(t_test, data1=self.LAST, data2=self.FIRST))["assumptions"]["equal_variance"]
+            self.assertEqual((check["status"], check["is_met"], check["message"]),
+                             ("not_evaluated", None, "The check was not made: the engine was not asked"))
+            answer = self._post(self.ANOVA, {"groups": self.groups[::-1]})
+            self.assertEqual(answer["assumptions"]["homogeneity"].get("status"), "not_evaluated")
+            self.assertEqual(answer["high_precision_result"].get("not_defined"), "the engine was not asked")
+            self.assertIsNone(answer["high_precision_result"]["f_statistic"])
+        # Welch's F is the engine's function
+        with mock.patch("core.services.cascade_engine.welch_anova", return_value=(1.5, 0.25, 7.0)):
+            result = self._post(self.ANOVA, {"groups": [self.BETWEEN, self.FIRST, self.LAST]})["high_precision_result"]
+            self.assertEqual((float(result["f_statistic"]), float(result["p_value"]), result["df_within"]), (1.5, 0.25, 7.0))
+

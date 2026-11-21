@@ -43,7 +43,9 @@ logger = logging.getLogger(__name__)
 # answered with Welch's t-test; it used to be Student's. The answer names the test, and its block on
 # equal variances has another shape. And the interval of Cohen's d in that answer is another one:
 # the cached one was searched for d as if it were the t statistic.
-CACHE_SCHEMA_VERSION = 8
+# v9 (version 1.3.0): a one-way ANOVA request ("anova_type": "one_way") is answered with Welch's
+# ANOVA; it used to be the classical F test. The answer names the test and the post-hoc test.
+CACHE_SCHEMA_VERSION = 9
 
 
 def generate_cache_key(prefix, data_dict, version=CACHE_SCHEMA_VERSION):

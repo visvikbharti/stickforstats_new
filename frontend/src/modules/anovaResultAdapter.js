@@ -67,6 +67,18 @@ export const adaptAnovaResponse = (payload) => {
 
   return {
     design: 'one_way',
+    // The test that ran, by the label the answer gives it. A one-way request gets Welch's ANOVA
+    // unless it names the classical test.
+    test_name: payload.test_name || null,
+    // Welch's ANOVA is not defined for a group without variation: the answer then holds no F and
+    // no p-value, and says why.
+    not_defined: hp.not_defined || null,
+    // With Welch's ANOVA the table's sums of squares are the classical ones, and the answer says so.
+    table_note: hp.table_note || null,
+    effect_sizes_note: hp.effect_sizes_note || null,
+    // The post-hoc test the request named: its name, whether it assumes equal variances, and the
+    // sentence the answer adds when Welch's ANOVA ran with a test that does.
+    post_hoc_test: payload.post_hoc || null,
     f_statistic: toNumber(hp.f_statistic),
     p_value: toNumber(hp.p_value),
     degrees_of_freedom_between: hp.df_between,
