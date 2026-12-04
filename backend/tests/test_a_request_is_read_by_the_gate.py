@@ -46,6 +46,10 @@ READ_FROM_A_FILE = {
     "api/v1/verify/report/<uuid:run_id>/": "a stored report",
 }
 BEYOND_A_DOUBLE = "1" + "0" * 400
+# The route of a test on a table of counts that puts its request to Guardian before it computes, and
+# the names under which it reads its table.
+ROUTES_OF_A_TABLE = {"/api/v1/categorical/fishers/": ("table", "contingency_table")}
+NOT_A_LEVEL = "alpha must be a number strictly between 0 and 1"
 
 
 def requests_with(column):
@@ -184,8 +188,11 @@ class TheValuesOfARequestTest(Posts, TestCase):
 
     def test_every_route_that_asks_guardian_is_sent_such_values_here(self):
         sent = {resolve(url).route for url, _body in requests_with(A).values()}
-        self.assertEqual(sent | set(READ_FROM_A_FILE) | {"api/v1/autonomous/query/"}, ASKS_GUARDIAN)
-        self.assertFalse(sent & (set(READ_FROM_A_FILE) | {"api/v1/autonomous/query/"}))
+        # a route that takes a table of counts and no groups is sent its tables by TheTableOfARequestTest
+        of_a_table = {resolve(url).route for url in ROUTES_OF_A_TABLE}
+        self.assertFalse(sent & of_a_table)
+        self.assertEqual(sent | of_a_table | set(READ_FROM_A_FILE) | {"api/v1/autonomous/query/"}, ASKS_GUARDIAN)
+        self.assertFalse((sent | of_a_table) & (set(READ_FROM_A_FILE) | {"api/v1/autonomous/query/"}))
 
     def test_the_question_route_reads_such_a_column_as_categories(self):
         # The route is given rows. pandas says which columns are numbers; a column of texts or of
@@ -225,6 +232,24 @@ class TheTableOfARequestTest(Posts, TestCase):
                 for data in ({"observed": table}, {"table": table}, [table], dict(self.LABELS, observed=table)):
                     for way, (url, body) in self._sent(test, data).items():
                         self.refused(self.post(url, body), self.SENTENCE, (kind, test, way, type(data).__name__))
+
+    def test_a_route_of_a_test_on_a_table_reads_its_table_by_the_gate(self):
+        """True and False were read as the counts 1 and 0, and a count written as a text ended the request with status 500."""
+        wrong_counts = {
+            "a negative count": ([[12, -5], [3, 9]], "a contingency table must be 2-D, at least 2 x 2, finite and non-negative"),
+            "a missing count": ([[12, None], [3, 9]], "a contingency table must be 2-D, at least 2 x 2, finite and non-negative"),
+            "a count that is not whole": ([[12.5, 5], [3, 9]], "a contingency table holds counts; these values are not whole numbers "
+                                                              "(percentages and means cannot be tested this way)"),
+        }
+        for url, names in ROUTES_OF_A_TABLE.items():
+            for name in names:
+                for kind, table in NOT_A_TABLE_OF_NUMBERS.items():
+                    self.refused(self.post(url, {name: table}), self.SENTENCE, (url, name, kind))
+                for kind, (table, sentence) in wrong_counts.items():
+                    self.refused(self.post(url, {name: table}), sentence, (url, name, kind))
+                answer = self.post(url, {name: TABLE})
+                self.assertEqual(answer.status_code, 200, (url, name))
+                self.assertAlmostEqual(float(answer.json()["results"]["p_value"]), stats.fisher_exact(TABLE)[1], places=12)
 
     def test_the_same_table_of_counts_is_tested(self):
         # Fisher's exact test of the 2 x 2 table, and the chi-square test of a table with three columns. The
@@ -269,6 +294,67 @@ class TheTableOfARequestTest(Posts, TestCase):
             self.assertEqual(engine.status_code, 200, (name, engine.content[:300]))
             self.assertEqual(engine.json()["final_test"], "fisher_exact")
             self.assertAlmostEqual(engine.json()["result"]["p_value"], fisher, places=12)
+
+
+@override_settings(**SETTINGS)
+class TheLevelOfARequestTest(Posts, TestCase):
+    """A route of a test that asks Guardian reads the level as the check reads it: a number strictly
+    between 0 and 1. A null, a word or a list in its place ended the request to two of these routes
+    with status 500: the code that renames the fields of a request met it before Guardian did."""
+
+    NOT_LEVELS = {"a null": None, "a word": "abc", "a number written as a text": "0.05", "true": True, "a list": [0.05],
+                  "zero": 0, "one": 1, "five": 5, "a negative number": -0.05}
+
+    def _sent(self):
+        return {
+            "the check": ("/api/guardian/check/", {"test_type": "welch_t", "data": [A, B], "declared_independent": True, "outcome_type": "continuous"}),
+            "the Friedman test": ("/api/v1/nonparametric/friedman/", {"groups": [A, B, C]}),
+            "the Mann-Whitney test": ("/api/v1/nonparametric/mann-whitney/", {"group1": A, "group2": B}),
+            "the Kruskal-Wallis test": ("/api/v1/nonparametric/kruskal-wallis/", {"groups": [A, B, C]}),
+            "Fisher's exact test": ("/api/v1/categorical/fishers/", {"table": TABLE}),
+        }
+
+    def test_what_is_no_level_is_refused_in_the_sentence_of_the_check(self):
+        for way, (url, body) in self._sent().items():
+            for kind, alpha in self.NOT_LEVELS.items():
+                self.refused(self.post(url, dict(body, alpha=alpha)), NOT_A_LEVEL, (way, kind))
+            # a whole number of 401 digits, which float() refuses with an OverflowError
+            text = json.dumps(dict(body, alpha=0.5))
+            self.assertEqual(text.count('"alpha": 0.5'), 1)
+            self.refused(self.post(url, text.replace('"alpha": 0.5', f'"alpha": {BEYOND_A_DOUBLE}')), NOT_A_LEVEL, (way, "beyond a double"))
+
+    def test_the_same_requests_at_a_level_are_answered(self):
+        for way, (url, body) in self._sent().items():
+            for alpha in (0.05, 0.01, 0.5):
+                self.assertEqual(self.post(url, dict(body, alpha=alpha)).status_code, 200, (way, alpha))
+            self.assertEqual(self.post(url, body).status_code, 200, way)
+
+    def test_the_code_that_renames_the_fields_refuses_such_a_level_itself(self):
+        """It runs before a route reads its request. Passing such a level over would leave it to each route, and a route
+        that does not read the level would take it without a word."""
+        from api.v1.parameter_adapter import parameter_adapter
+        from core.guardian.guardian_core import GuardianInputError
+
+        for kind in ("categorical", "nonparametric", "ttest", "correlation"):
+            for alpha in (None, "abc", [0.05], int(BEYOND_A_DOUBLE)):
+                with self.assertRaises(GuardianInputError) as refused:
+                    parameter_adapter.adapt_parameters(kind, {"alpha": alpha})
+                self.assertEqual(str(refused.exception), NOT_A_LEVEL, (kind, alpha if alpha is None or isinstance(alpha, (str, list)) else "401 digits"))
+            # a level that is a number is passed on with the confidence level that belongs to it
+            adapted = parameter_adapter.adapt_parameters(kind, {"alpha": 0.01})
+            self.assertEqual((adapted["alpha"], adapted["confidence_level"]), (0.01, "99.0"), kind)
+            self.assertNotIn("confidence_level", parameter_adapter.adapt_parameters(kind, {}), kind)
+
+    def test_every_route_of_a_test_that_asks_guardian_is_sent_a_level_here(self):
+        # the routes of the list that compute a test from the values or the table of a request, and take a level with it
+        of_a_test = {resolve(url).route for url, _body in self._sent().values()}
+        others = {
+            "api/guardian/detect/outliers/", "api/guardian/validate/normality/", "api/guardian/export/json/", "api/guardian/export/pdf/",
+            "api/v1/autonomous/cascade/", "api/v1/autonomous/query/", "api/v1/genomics/differential-expression/",
+            "api/v1/genomics/volcano-plot/",
+        }
+        self.assertEqual(of_a_test | others | set(READ_FROM_A_FILE), ASKS_GUARDIAN)
+        self.assertFalse(of_a_test & others)
 
 
 @override_settings(**SETTINGS)

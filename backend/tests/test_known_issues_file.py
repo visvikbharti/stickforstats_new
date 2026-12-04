@@ -10,6 +10,8 @@ import importlib
 import json
 import math
 import re
+from decimal import Decimal
+from fractions import Fraction
 from pathlib import Path
 
 import numpy as np
@@ -50,7 +52,8 @@ class TheFileAndTheRegistryTest(SimpleTestCase):
         expression, rest = rest.split("\n## Repeated-measures ANOVA\n")
         repeated, rest = rest.split("\n## The t-test of two samples and the one-way ANOVA\n")
         t_test_and_anova, rest = rest.split("\n## The chi-square test of independence\n")
-        chi_square, rest = rest.split("\n## The rank correlations\n")
+        chi_square, rest = rest.split("\n## Fisher's exact test\n")
+        fishers_exact_test, rest = rest.split("\n## The rank correlations\n")
         rank_correlations, rest = rest.split("\n## The Friedman test\n")
         friedman, rest = rest.split("\n## The Kruskal-Wallis test\n")
         kruskal_wallis, rest = rest.split("\n## The question page (`/smart-analysis`)\n")
@@ -66,6 +69,11 @@ class TheFileAndTheRegistryTest(SimpleTestCase):
                          ["`groups` holds the conditions, and some requests get no result any more: results differ from version 1.2.0"])
         self.assertIn("\nThis test is a Guardian procedure, and its route puts each request to Guardian before it computes.", friedman)
         self.assertIn("friedman", procedures.REGISTRY)
+        about_fishers_exact_test = re.findall(r"^### (.+)$", fishers_exact_test, re.M)
+        self.assertEqual(about_fishers_exact_test, ["P-values below one in a million could be wrong in version 1.2.0, and some requests are "
+                                                    "refused or get no result any more"])
+        self.assertIn("\nThis test is a Guardian procedure, and its route puts each request to Guardian before it computes.", fishers_exact_test)
+        self.assertIn("fisher_exact", procedures.REGISTRY)
         about_the_kruskal_wallis_test = re.findall(r"^### (.+)$", kruskal_wallis, re.M)
         self.assertEqual(about_the_kruskal_wallis_test, ["Some requests are refused or get no result any more, and a missing value is left out: "
                                                          "results differ from version 1.2.0"])
@@ -110,7 +118,8 @@ class TheFileAndTheRegistryTest(SimpleTestCase):
         self.assertIn("\nSpearman's rank correlation and Kendall's tau are Guardian procedures.", rank_correlations)
         self.assertEqual({"chi_square_independence", "spearman", "kendall"} - set(procedures.REGISTRY), set())
         for entry in (about_the_two_tests + about_expression + about_repeated_measures + about_the_t_test_and_the_anova
-                      + about_the_chi_square_test + about_the_rank_correlations + about_the_manuscript_check + about_the_friedman_test + about_the_kruskal_wallis_test):
+                      + about_the_chi_square_test + about_fishers_exact_test + about_the_rank_correlations + about_the_manuscript_check
+                      + about_the_friedman_test + about_the_kruskal_wallis_test):
             self.assertNotIn(scope.NOT_ASSESSED, entry)
         self.assertIn("\nThis test is a Guardian procedure.", repeated)
         self.assertIn("repeated_measures_anova", procedures.REGISTRY)
@@ -1666,6 +1675,183 @@ class TheMannWhitneyRouteTest(TestCase):
 
 @override_settings(SECURE_SSL_REDIRECT=False, RATE_LIMIT_ENABLED=False,
                    CACHES={"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache", "LOCATION": "known-issues-kruskal-wallis"}})
+class TheFishersRouteTest(TestCase):
+    """The entry on Fisher's route. Its requests are sent to the route here. What version 1.2.0 returned is computed
+    here by the rule of that version, which the entry states; its answers of status 500 and 400 were run with its code,
+    and so were the two times."""
+
+    URL = "/api/v1/categorical/fishers/"
+
+    def setUp(self):
+        text = FILE.read_text(encoding="utf-8")
+        start = text.index("## Fisher's exact test\n")
+        self.flat = " ".join(text[start:text.index("\n## ", start + 5)].split())
+
+    def _post(self, body):
+        response = self.client.post(self.URL, json.dumps(body), content_type="application/json")
+        return response.status_code, response.json()
+
+    def test_the_two_examples_of_a_small_p_value(self):
+        from tests import test_fishers_route_asks_guardian_first as route
+
+        said = lambda p: f"{float(p):.1e}"                                                          # noqa: E731
+        first, second = [[30, 2], [3, 40]], [[50, 0], [0, 50]]
+        self.assertIn('version 1.2.0 took a table for "as unlikely as the observed one" when its probability was below that of the observed '
+                      f"table plus 1e-10. A small p-value came out too large: for the table {first} the route answered "
+                      f"p = {said(route.as_version_1_2_0_computed(first))}, where the p-value is {said(route.counted_as_a_fraction(first))}, and "
+                      f'its interpretation read "p = 0.0000"; for {second} it answered p = {said(route.as_version_1_2_0_computed(second))}, '
+                      f"where the p-value is {said(route.counted_as_a_fraction(second))}.", self.flat)
+        self.assertEqual(f"{float(route.as_version_1_2_0_computed(first)):.4f}", "0.0000")
+        for table in (first, second):
+            status, answer = self._post({"table": table})
+            self.assertEqual(status, 200)
+            self.assertEqual(said(answer["results"]["p_value"]), said(route.counted_as_a_fraction(table)))
+            self.assertGreater(float(route.as_version_1_2_0_computed(table)), 1000 * float(answer["results"]["p_value"]))
+
+    def test_the_four_thousand_random_tables(self):
+        from tests import test_fishers_route_asks_guardian_first as route
+
+        printed = re.search(r"Of ([\d,]+) random tables with cells of 0 to 79, the ([\d,]+) with a p-value of 1e-6 or above were right; of the "
+                            r"([\d,]+) with a p-value between 1e-12 and 1e-6, ([\d,]+) were wrong; of the ([\d,]+) below 1e-12, ([\d,]+)\. The "
+                            r"other ([\d,]+) ended the request with status 500: a table with a zero in its first or its last cell and none in "
+                            r"the two others\.", self.flat)
+        self.assertIsNotNone(printed)
+        tables, right, between, between_wrong, below, below_wrong, errors = (int(number.replace(",", "")) for number in printed.groups())
+        counted = {"above": [0, 0], "between": [0, 0], "below": [0, 0]}
+        ended = made = largest = 0
+        for table in route.random_tables(wanted=tables):
+            made += 1
+            largest = max(largest, max(max(row) for row in table))
+            if route.ended_with_an_error_in_version_1_2_0(table):
+                ended += 1
+                continue
+            p_value = route.counted_as_a_fraction(table)
+            where = "above" if p_value >= Fraction(1, 10 ** 6) else "between" if p_value >= Fraction(1, 10 ** 12) else "below"
+            counted[where][0] += 1
+            counted[where][1] += abs(route.as_version_1_2_0_computed(table) - p_value) > p_value / 10 ** 6
+        self.assertEqual((made, largest), (tables, 79))
+        self.assertEqual((counted["above"], counted["between"], counted["below"], ended),
+                         ([right, 0], [between, between_wrong], [below, below_wrong], errors))
+        self.assertEqual(right + between + below + errors, tables)
+        self.assertGreater(below_wrong, 0.99 * below)
+
+    def test_a_sample_of_those_tables_is_right_on_the_route_now(self):
+        from tests import test_fishers_route_asks_guardian_first as route
+
+        asked = 0
+        for number, table in enumerate(route.random_tables(wanted=600)):
+            if number % 3:
+                continue
+            status, answer = self._post({"table": table})
+            self.assertEqual(status, 200, table)
+            self.assertEqual(Decimal(answer["results"]["p_value"]), route.to_fifty_digits(route.counted_as_a_fraction(table)), table)
+            asked += 1
+        self.assertEqual(asked, 200)
+
+    def test_what_else_changed(self):
+        for needed in ('A value of `alternative` that was neither "two-sided" nor "greater" was computed as "less", a null and an unknown word '
+                       "among them. `true` in the place of a count was tested as the count 1. `alpha` was not read: the interpretation called a "
+                       'p-value of 0.027 "statistically significant" for a request at the level 0.01.',
+                       "Now the p-value is counted: every table with the margins of the observed one is weighted by the number of ways in which "
+                       "it arises, in whole numbers, and only the final division is rounded, to 50 digits. The route puts the request to "
+                       "Guardian before it computes, and returns the decision (`guardian`). A text, `true`, a missing value, a negative number "
+                       "or a number with decimals in the place of a count is answered 400, and so are an `alternative` that is none of the "
+                       "three words and an `alpha` that is no number between 0 and 1. A table that is not 2 x 2 (400 in version 1.2.0) and a "
+                       "table with a row or a column of zeros (500) are answered 422, with the reason."):
+            self.assertIn(needed, self.flat)
+        sparse, large = [[3, 1], [1, 3]], [[30, 20], [18, 32]]
+        for first in ("3", True, None, -3, 3.5):
+            self.assertEqual(self._post({"table": [[first, 1], [1, 3]]})[0], 400, first)
+        for alternative in ("larger", None):
+            self.assertEqual(self._post({"table": sparse, "alternative": alternative})[0], 400, alternative)
+        for alpha in (5, None, "0.05"):
+            self.assertEqual(self._post({"table": sparse, "alpha": alpha})[0], 400, alpha)
+        self.assertEqual(self._post({"table": [[3, 1], [1, 3], [2, 2]]})[0], 422)
+        self.assertEqual(self._post({"table": [[0, 0], [1, 3]]})[0], 422)
+        status, answer = self._post({"table": large, "alpha": 0.01})
+        self.assertEqual((status, f"{float(answer['results']['p_value']):.3f}"), (200, "0.027"))
+        self.assertIn("is not statistically significant", answer["results"]["interpretation"])
+        self.assertIn("guardian", answer)
+        self.assertEqual(len(Decimal(answer["results"]["p_value"]).as_tuple().digits), 50)
+        self.assertIn(f"`POST {self.URL}`. No page of the site calls that route.", self.flat)
+
+    def test_no_page_of_the_site_calls_the_route(self):
+        """Each file of the client that names the address, and why no page of a production build sends a request to it from there."""
+        source = Path(settings.BASE_DIR).parent / "frontend" / "src"
+        files = {str(path.relative_to(source)): path.read_text(encoding="utf-8", errors="replace")
+                 for path in source.rglob("*.js*") if "__tests__" not in path.parts and ".test." not in path.name}
+
+        def naming(word):
+            return sorted(name for name, text in files.items() if word in text)
+
+        self.assertEqual(naming("categorical/fishers/"),
+                         ["components/TestSelectionDashboard.jsx", "services/CategoricalAnalysisService.js", "services/StatisticalTestService.js",
+                          "services/backendService.js"])
+        routes = files["routes/routeConfig.js"]
+        block = routes[routes.index("if (process.env.NODE_ENV !== 'production') {\n  DEV_ONLY_ROUTES.push("):]
+        development_only = block[:block.index("\n  );\n}")]
+        # 1. the dashboard of the tests, and the two components that reach the address through it or through the service of
+        #    the tests: routes of a development build only
+        for component, named_by in (("TestSelectionDashboard", ["components/MasterTestRunner.jsx", "components/TestSelectionDashboard.jsx", "routes/routeConfig.js"]),
+                                    ("MasterTestRunner", ["components/MasterTestRunner.jsx", "routes/routeConfig.js"]),
+                                    ("UnifiedTestExecutor", ["components/UnifiedTestExecutor.jsx", "routes/routeConfig.js"])):
+            self.assertEqual(naming(component), named_by, component)
+            self.assertEqual(routes.count(f"import('../components/{component}')"), 1, component)
+            self.assertIn(f"import('../components/{component}')", development_only, component)
+        # 2. the service of the tests is loaded by the page of the audit as well, which takes its client for one request and nothing else
+        self.assertEqual(naming("StatisticalTestService"),
+                         ["components/AuditDashboard.jsx", "components/UnifiedTestExecutor.jsx", "services/StatisticalTestService.js"])
+        audit = files["components/AuditDashboard.jsx"]
+        # the name stands in the line that imports it, twice, and once more where its client is taken
+        self.assertIn("import StatisticalTestService from '../services/StatisticalTestService';", audit)
+        self.assertIn("const service = StatisticalTestService;", audit)
+        self.assertEqual((audit.count("StatisticalTestService"), audit.count("service."), audit.count("service.apiClient.get('/api/audit/summary/'")), (3, 1, 1))
+        # 3. the service of the tests on categories is loaded by two components that nothing loads
+        self.assertEqual(naming("CategoricalAnalysisService"),
+                         ["components/Testing/IntegrationTestSuite.jsx", "components/statistical/CategoricalTests.jsx", "services/CategoricalAnalysisService.js"])
+        self.assertEqual(naming("IntegrationTestSuite"), ["components/Testing/IntegrationTestSuite.jsx"])
+        other = "components/statistical/CategoricalTests.jsx"
+        importing = [name for name, text in files.items() if name != other and re.search(r"from '(\./|\.\./)+(statistical/)?CategoricalTests'", text)]
+        # the one file that imports a component of this name takes the hub's own, which stands beside it
+        self.assertEqual(importing, ["components/statistical-analysis/statistical-tests/StatisticalTests.jsx"])
+        self.assertIn("import CategoricalTests from './CategoricalTests';", files[importing[0]])
+        self.assertIn("components/statistical-analysis/statistical-tests/CategoricalTests.jsx", files)
+        # 4. the function of the fourth file is called by nothing
+        self.assertIn("  fishersExact: async (contingencyTable) => {", files["services/backendService.js"])
+        self.assertEqual(naming(".fishersExact("), [])
+
+    def test_what_remains(self):
+        from core import hp_categorical_comprehensive as calculator
+
+        counted, refused = [[8000, 16000], [12000, 14400]], [[8100, 16200], [12150, 14580]]
+        self.assertIn("the count is made while the number of tables with the margins of the observed one, times the binary digits of the number "
+                      f"of ways to fill those margins, is at most {calculator.FISHER_COUNTED_UP_TO:,}. A table of "
+                      f"{sum(map(sum, counted)):,} observations ({counted}) is counted; one of {sum(map(sum, refused)):,} ({refused}) is "
+                      "answered 422 with a sentence that says how large the count would be, and nothing is computed for it. A table with few "
+                      "observations in a row or a column is counted whatever its total is. The interval of the odds ratio is a Wald interval "
+                      "at the 95% level whatever `alpha` is (`odds_ratio_ci_level` names the level), and none is reported for a table with a "
+                      "cell of zero. The odds ratio is the sample odds ratio.", self.flat)
+        self.assertEqual(self._post({"table": counted})[0], 200)
+        status, answer = self._post({"table": refused})
+        self.assertEqual((status, answer["results"]), (422, None))
+        self.assertIn("That is more than is counted here.", answer["error"])
+        # the answer names the limit of the entry, in the entry's words
+        self.assertIn("The count is made while the number of tables, times the binary digits of the number of ways, is at most "
+                      f"{calculator.FISHER_COUNTED_UP_TO:,}; for this table it is ", answer["error"])
+        # few observations in a column, and the same table with them in a row
+        for few in ([[3, 1000000], [5, 2000000]], [[3, 5], [1000000, 2000000]]):
+            self.assertEqual(self._post({"table": few})[0], 200, few)
+        results = self._post({"table": [[30, 20], [18, 32]], "alpha": 0.01})[1]["results"]
+        self.assertEqual((results["odds_ratio_ci_level"], f"{float(results['odds_ratio']):.4f}"), (0.95, f"{30 * 32 / (20 * 18):.4f}"))
+        self.assertNotIn("odds_ratio_ci", self._post({"table": [[0, 5], [5, 5]]})[1]["results"])
+
+    def test_what_to_do(self):
+        self.assertIn("compute again a p-value of version 1.2.0 that was below 0.000001, and a result that came from a request with `true` "
+                      'among its counts or with an `alternative` other than "two-sided", "greater" and "less". Do not rely on the word '
+                      '"significant" in an interpretation of version 1.2.0 for a request whose `alpha` was not 0.05.', self.flat)
+        self.assertEqual(f"{10 ** -6:.6f}", "0.000001")
+
+
 class TheKruskalWallisRouteTest(TestCase):
     """The entry on the Kruskal-Wallis route that asks Guardian first. Its requests are sent to the route here.
     What version 1.2.0 returned for true among the values is the test with the number 1 in its place."""

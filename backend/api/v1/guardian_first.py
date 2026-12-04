@@ -2,8 +2,8 @@
 
 The web interface asks Guardian in a request of its own before it asks a route for a test. A caller
 of the API who went to the route directly met no Guardian. A route that calls `ask` puts the
-request to Guardian itself: the procedure it computes, its data as one column per group, and what
-the request declares of the unit of analysis. It answers with the decision in the form the check
+request to Guardian itself: the procedure it computes, its data as one column per group (or, with
+`ask_about_a_table`, its table of counts), and what the request declares of the unit of analysis. It answers with the decision in the form the check
 gives it (POST /api/guardian/check/), and it computes on the data the engine would run the test on.
 """
 
@@ -34,6 +34,8 @@ class Asked:
     #: the columns as the selected test analyses them: for a matched design the complete units, lined up
     #: by identifier where identifiers were sent
     groups: List[Any]
+    #: for a test on a table of counts, the table as Guardian read it: rows of whole numbers
+    table: Optional[List[List[int]]] = None
 
 
 def ask(procedure: str, columns: Any, body: Mapping[str, Any], *, design: Optional[str] = None) -> Asked:
@@ -60,8 +62,21 @@ def ask(procedure: str, columns: Any, body: Mapping[str, Any], *, design: Option
     label = procedures.REGISTRY[key].label
     runs = report.can_proceed is True
     reason = None if runs else (report.notes[0] if report.notes else f"{label} does not run.")
+    table = None if context.table is None else [[int(count) for count in row] for row in context.table.tolist()]
     return Asked(procedure=key, test_name=label, runs=runs, reason=reason, report=report_as_json(report),
-                 groups=list(context.groups))
+                 groups=list(context.groups), table=table)
+
+
+def ask_about_a_table(procedure: str, table: Any, body: Mapping[str, Any]) -> Asked:
+    """Put one request of a route that tests a table of counts to Guardian.
+
+    The check takes a table of counts as {"observed": table}; two lists sent bare are read as two
+    columns of category labels. So the route's table is handed over under that name, whatever the
+    request called it. `Asked.table` is the table as Guardian read it.
+
+    Raises GuardianInputError for a table that cannot be read as counts: the caller's to correct.
+    """
+    return ask(procedure, {"observed": table}, body)
 
 
 def stopped(asked: Asked, **named: Any) -> Tuple[Dict[str, Any], int]:

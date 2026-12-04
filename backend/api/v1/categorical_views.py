@@ -19,7 +19,12 @@ import logging
 from typing import Dict, Any
 
 # Import our high-precision categorical module
-from core.hp_categorical_comprehensive import HighPrecisionCategorical
+from core.guardian.guardian_core import GuardianInputError
+from core.hp_categorical_comprehensive import (
+    FISHER_ALTERNATIVES, FISHER_METHOD, ODDS_RATIO_INTERVAL_LEVEL, HighPrecisionCategorical, TooLargeToCount,
+)
+from .guardian_first import STATUS_OF_A_STOPPED_REQUEST, ask_about_a_table as ask_guardian_about_a_table
+from .guardian_first import stopped as stopped_by_guardian
 from .parameter_adapter import parameter_adapter
 
 # Set up logging
@@ -190,13 +195,32 @@ def chi_square_goodness_of_fit(request):
 @permission_classes([AllowAny])
 def fishers_exact_test(request):
     """
-    Perform Fisher's exact test with 50 decimal precision.
+    Fisher's exact test of a 2 x 2 table of counts, with 50 decimal precision.
 
     Expected JSON payload:
     {
         "table": [[8, 2], [1, 9]],
         "alternative": "two-sided"
     }
+    The table may be sent as "contingency_table" as well. "alternative" is "two-sided" (also when
+    it is left out), "greater" or "less"; another value is answered 400.
+
+    The route puts the request to Guardian before it computes, as POST /api/guardian/check/ would be
+    asked for Fisher's exact test of this table. "declared_independent" and "alpha" are read as the
+    check reads them. The table is read by Guardian: counts, which are whole numbers that are not
+    negative; a text, a true or false, a missing value or a number with decimals in the place of a
+    count is answered 400.
+
+    Returns, when the test ran, what it returned before ("results", "high_precision_result",
+    "precision", "method", "metadata") and with it "procedure", "test_name" and "guardian": the
+    decision, as the check answers it. "results" names how its p-value was computed ("method"), the
+    level of the test ("alpha"), which the interpretation uses, and the level of the interval of the
+    odds ratio ("odds_ratio_ci_level").
+
+    When Guardian's decision is that the test does not run (the table is not 2 x 2; a row or a
+    column holds no observations), the status is 422: "error" holds the sentence of the decision,
+    "results" is null and "guardian" holds the decision. A table too large for the exact count of
+    this route is answered 422 as well, with the sentence that says how large it is.
     """
     try:
         # Apply parameter adapter for flexibility
@@ -206,31 +230,56 @@ def fishers_exact_test(request):
         if "table" not in data:
             return Response({"error": "Missing required parameter: table"}, status=status.HTTP_400_BAD_REQUEST)
 
-        table = np.array(data.get("table"))
+        # One of three words, and nothing else: any other value used to be computed as "less".
         alternative = data.get("alternative", "two-sided")
-
-        # Validate table is 2x2
-        if table.shape != (2, 2):
+        if not isinstance(alternative, str) or alternative not in FISHER_ALTERNATIVES:
             return Response(
-                {"error": "Fisher's exact test requires a 2x2 contingency table"}, status=status.HTTP_400_BAD_REQUEST
+                {"error": '"alternative" must be "two-sided", "greater" or "less".'}, status=status.HTTP_400_BAD_REQUEST
             )
 
-        # Perform calculation
-        result = categorical_calculator.fisher_exact_test(table, alternative=alternative)
+        # Guardian reads the table as it was sent, and is asked before anything is computed.
+        asked = ask_guardian_about_a_table("fisher_exact", data.get("table"), request.data)
+        if not asked.runs:
+            body, code = stopped_by_guardian(asked, method="fishers_exact")
+            return Response(body, status=code)
+
+        # Perform calculation, on the table as Guardian read it, at the level Guardian was asked at
+        alpha = float(request.data.get("alpha", 0.05))
+        try:
+            result = HighPrecisionCategorical(alpha=alpha).fisher_exact_test(asked.table, alternative=alternative)
+        except TooLargeToCount as e:
+            return Response(
+                {"success": False, "error": str(e), "results": None, "method": "fishers_exact",
+                 "procedure": asked.procedure, "test_name": asked.test_name, "guardian": asked.report},
+                status=STATUS_OF_A_STOPPED_REQUEST,
+            )
 
         logger.info(f"Fisher's exact test completed for user {request.user.id}")
+
+        results = result.to_dict()
+        results["method"] = FISHER_METHOD
+        results["alternative"] = alternative
+        results["alpha"] = alpha
+        if "odds_ratio_ci" in results:
+            results["odds_ratio_ci_level"] = ODDS_RATIO_INTERVAL_LEVEL
 
         return Response(
             {
                 "success": True,
-                "high_precision_result": result.to_dict(),
-                "results": result.to_dict(),
+                "high_precision_result": results,
+                "results": results,
                 "precision": "50 decimal places",
                 "method": "fishers_exact",
+                "procedure": asked.procedure,
+                "test_name": asked.test_name,
                 "metadata": {"precision": 50, "algorithm": "high_precision_decimal", "version": "1.0.0"},
+                "guardian": asked.report,
             },
             status=status.HTTP_200_OK,
         )
+
+    except GuardianInputError as e:
+        return Response({"error": str(e), "error_type": type(e).__name__}, status=status.HTTP_400_BAD_REQUEST)
 
     except Exception as e:
         logger.error(f"Error in Fisher's exact test: {str(e)}")

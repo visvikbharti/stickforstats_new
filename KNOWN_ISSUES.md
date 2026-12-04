@@ -291,6 +291,46 @@ This test is a Guardian procedure.
   table to `POST /api/v1/categorical/chi-square/independence/` with `"yates_correction": true`;
   the answer names the method.
 
+## Fisher's exact test
+
+This test is a Guardian procedure, and its route puts each request to Guardian before it computes.
+
+### P-values below one in a million could be wrong in version 1.2.0, and some requests are refused or get no result any more
+
+- **Where:** `POST /api/v1/categorical/fishers/`. No page of the site calls that route.
+- **What changed:** version 1.2.0 took a table for "as unlikely as the observed one" when its
+  probability was below that of the observed table plus 1e-10. A small p-value came out too
+  large: for the table [[30, 2], [3, 40]] the route answered p = 1.1e-10, where the p-value is
+  3.0e-15, and its interpretation read "p = 0.0000"; for [[50, 0], [0, 50]] it answered
+  p = 1.3e-10, where the p-value is 2.0e-29. Of 4,000 random tables with cells of 0 to 79, the
+  1,513 with a p-value of 1e-6 or above were right; of the 747 with a p-value between 1e-12 and
+  1e-6, 154 were wrong; of the 1,685 below 1e-12, 1,684. The other 55 ended the request with status
+  500: a table with a zero in its first or its last cell and none in the two others. A value of
+  `alternative` that was neither "two-sided" nor "greater" was computed as "less", a null and an
+  unknown word among them. `true` in the place of a count was tested as the count 1. `alpha` was
+  not read: the interpretation called a p-value of 0.027 "statistically significant" for a
+  request at the level 0.01. The time grew with the square of the observations: a table of 12,600
+  took 24 seconds on the machine of this record. Now the p-value is counted: every table with the
+  margins of the observed one is weighted by the number of ways in which it arises, in whole
+  numbers, and only the final division is rounded, to 50 digits. The route puts the request to
+  Guardian before it computes, and returns the decision (`guardian`). A text, `true`, a missing
+  value, a negative number or a number with decimals in the place of a count is answered 400, and
+  so are an `alternative` that is none of the three words and an `alpha` that is no number between
+  0 and 1. A table that is not 2 x 2 (400 in version 1.2.0) and a table with a row or a column of
+  zeros (500) are answered 422, with the reason.
+- **What remains:** the count is made while the number of tables with the margins of the observed
+  one, times the binary digits of the number of ways to fill those margins, is at most
+  1,000,000,000. A table of 50,400 observations ([[8000, 16000], [12000, 14400]]) is counted; one
+  of 51,030 ([[8100, 16200], [12150, 14580]]) is answered 422 with a sentence that says how large
+  the count would be, and nothing is computed for it. A table with few observations in a row or a
+  column is counted whatever its total is. The interval of the odds ratio is a Wald interval at
+  the 95% level whatever `alpha` is (`odds_ratio_ci_level` names the level), and none is reported
+  for a table with a cell of zero. The odds ratio is the sample odds ratio.
+- **What to do:** compute again a p-value of version 1.2.0 that was below 0.000001, and a result
+  that came from a request with `true` among its counts or with an `alternative` other than
+  "two-sided", "greater" and "less". Do not rely on the word "significant" in an interpretation
+  of version 1.2.0 for a request whose `alpha` was not 0.05.
+
 ## The rank correlations
 
 Spearman's rank correlation and Kendall's tau are Guardian procedures.
@@ -440,10 +480,9 @@ The tests of this section are Guardian procedures.
 
 ### Routes that compute a procedure of the registry and do not ask Guardian themselves
 
-- **Where:** 16 routes:
+- **Where:** 15 routes:
   `POST /api/v1/anova/repeated-measures/`,
   `POST /api/v1/categorical/chi-square/independence/`,
-  `POST /api/v1/categorical/fishers/`,
   `POST /api/v1/nonparametric/sign/`,
   `POST /api/v1/nonparametric/wilcoxon/`,
   `POST /api/v1/regression/`,

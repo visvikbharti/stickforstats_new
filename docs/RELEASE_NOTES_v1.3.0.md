@@ -671,6 +671,49 @@ Three groups of six values, and what the route answers:
 
 Two groups are tested as before. `KNOWN_ISSUES.md` has the entry.
 
+## Fisher's route asks Guardian before it computes, and its p-value is counted
+
+`POST /api/v1/categorical/fishers/` handed its table to numpy as it came, and read nothing of what
+a request says of its design or of its level. The route puts the request to Guardian first now, as
+`POST /api/guardian/check/` would be asked for Fisher's exact test of the table. The answer holds
+what it held, and with it `procedure`, `test_name` and the decision under `guardian`.
+`declared_independent` and `alpha` are read as the check reads them, and the interpretation uses
+the level of the request. The test is computed on the table as Guardian read it, and a request
+that the decision stops is answered with status 422.
+
+The p-value is counted now. Every table that has the margins of the observed one is weighted by
+the number of ways in which it arises, a whole number; the weights are compared and added without
+rounding, and only the final division is rounded, to 50 digits. Version 1.2.0 compared
+probabilities with 1e-10 added to the probability of the observed table, so that a p-value below
+one in a million could come out too large, and one below 1e-12 nearly always did.
+`results.method` says how the p-value was computed. The count is made up to a limit, and a table
+beyond it is answered 422 with a sentence that says how large the count would be;
+`KNOWN_ISSUES.md` has the limit and the entry.
+
+What the route answers:
+
+| The request | Version 1.2.0 | Version 1.3.0 |
+|---|---|---|
+| the table [[3, 1], [1, 3]] | p = 0.4857 | p = 0.4857, and the decision |
+| [[30, 2], [3, 40]] | p = 1.1e-10, and "p = 0.0000" in the interpretation | p = 3.0e-15, and "p = 3.02e-15" in the interpretation |
+| [[50, 0], [0, 50]] | p = 1.3e-10 | p = 2.0e-29 |
+| [[0, 5], [5, 5]]: a zero in the first cell | 500 | p = 0.1009, odds ratio 0 |
+| [[3, 1], [1, 3]] with `"alternative": "larger"`, or with `"alternative": null` | p = 0.9857, the p-value of "less" | 400: "\"alternative\" must be \"two-sided\", \"greater\" or \"less\"." |
+| `true` in the place of the first count of that table | p = 1.0000: `true` was tested as the count 1 | 400: "the table cannot be read as a rectangle of numbers" |
+| a count of 3.5 | 500 | 400: "a contingency table holds counts; these values are not whole numbers (percentages and means cannot be tested this way)" |
+| a table of three rows | 400 | 422: "Fisher's exact test is implemented for 2 x 2 tables; this one is 3 x 2." |
+| a row of zeros | 500 | 422: "row 1 of the table holds no observations, so the expected counts are not defined." |
+| [[30, 20], [18, 32]] (p = 0.0272) with `"alpha": 0.01` | "statistically significant" | "not statistically significant" |
+| [[5, 0], [5, 5]]: a zero beside the first cell | "OR = infinite (perfect association)" | "OR = infinite: a cell of the table is zero" |
+| [[2000, 4000], [3000, 3600]], 12,600 observations | p = 8.0e-10, after 24 seconds | p = 5.4e-44, in 0.02 seconds |
+
+The two times are those of the machine on which the release was tested.
+
+A level that is no number between 0 and 1 (a null, a word, a list, 5) is answered 400 by this
+route and by the routes of the Friedman, the Mann-Whitney and the Kruskal-Wallis test, in the
+sentence of the check. Version 1.2.0 ended such a request with status 500 when the level was no
+number, and took a level of 5 without a word.
+
 ## The Friedman test of the non-parametric page keeps a subject who has a value of 0
 
 On `/modules/nonparametric-real` the Friedman test builds one row for each subject from the values

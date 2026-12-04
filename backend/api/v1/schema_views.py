@@ -842,6 +842,11 @@ def _build_paths() -> dict:  # noqa: C901  (intentionally large for completeness
             "tags": [_tag],
             "operationId": "fisherExactTest",
             "summary": "Fisher's exact test for 2x2 tables",
+            "description": (
+                "The route puts the request to Guardian before it computes and returns the decision under "
+                "`guardian`. A table that is not 2 x 2, a table with a row or a column of zeros, and a table too "
+                "large for the exact count are answered 422."
+            ),
             "requestBody": _json_body(
                 {
                     "type": "object",
@@ -852,11 +857,15 @@ def _build_paths() -> dict:  # noqa: C901  (intentionally large for completeness
                             "items": {"type": "array", "items": {"type": "integer"}},
                             "example": [[10, 20], [30, 40]],
                         },
+                        "alternative": {"type": "string", "enum": ["two-sided", "greater", "less"], "default": "two-sided"},
+                        "alpha": {"type": "number", "default": 0.05},
+                        "declared_independent": {"type": "boolean"},
                     },
                 }
             ),
             "responses": {
                 "200": _json_response({"type": "object", "additionalProperties": True}),
+                "422": _json_response({"type": "object", "additionalProperties": True}, "The test does not run on this table"),
                 **_error_responses(),
             },
         },

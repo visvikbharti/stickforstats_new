@@ -429,6 +429,12 @@ it held, and a request that the decision stops is answered 422. So does `POST
 name. A missing value among them is left out; with `"nan_policy": "raise"` such a request is
 answered 400.
 
+`POST /api/v1/categorical/fishers/` asks Guardian as well, for the table of counts it is sent as
+`table` or as `contingency_table`. Its `alternative` is `"two-sided"`, `"greater"` or `"less"`, and
+another value is answered 400. The p-value is counted in whole numbers over every table that has
+the margins of the one sent, and `results.method` says so. A table that is not 2 x 2, a table with a
+row or a column of zeros, and a table too large for that count are answered 422.
+
 ### Power Analysis
 
 | Method | Endpoint | Description |

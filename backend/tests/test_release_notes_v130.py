@@ -7,6 +7,7 @@ KNOWN_ISSUES.md, which tests/test_known_issues_file.py computes.
 """
 import json
 import re
+from decimal import Decimal
 from pathlib import Path
 
 from django.conf import settings
@@ -870,6 +871,128 @@ class TheKruskalWallisRouteSectionTest(TestCase):
         self.assertEqual(answer["guardian"], check)
         self.assertEqual(sorted(set(answer) - {"procedure", "test_name", "guardian"}), ["high_precision_result", "metadata", "method", "precision", "results", "success"])
         self.assertIn("## The Kruskal-Wallis test\n", KNOWN.read_text(encoding="utf-8"))
+
+
+class TheFishersRouteSectionTest(TestCase):
+    """The section on Fisher's route. Every row of its table is sent to the route here. The p-values of version 1.2.0
+    are computed here by the rule of that version, which the section states, and by SciPy where that version gave the
+    test of another request ("less"; the count 1 for true). Its answers of status 500 and 400, the words of its
+    interpretations and the two times were run with its code."""
+
+    URL = "/api/v1/categorical/fishers/"
+
+    def setUp(self):
+        text = NOTES.read_text(encoding="utf-8")
+        start = text.index("## Fisher's route asks Guardian before it computes, and its p-value is counted")
+        self.section = text[start:text.index("\n## ", start + 1)]
+        self.flat = " ".join(self.section.split())
+
+    def _post(self, body):
+        response = self.client.post(self.URL, data=json.dumps(body), content_type="application/json")
+        return response.status_code, response.json()
+
+    def test_every_row_of_the_table(self):
+        from tests import test_fishers_route_asks_guardian_first as route
+
+        four, small = lambda p: f"p = {float(p):.4f}", lambda p: f"p = {float(p):.1e}"                 # noqa: E731
+        sparse, large, far, apart, zero, beside, big = ([[3, 1], [1, 3]], [[30, 20], [18, 32]], [[30, 2], [3, 40]], [[50, 0], [0, 50]],
+                                                        [[0, 5], [5, 5]], [[5, 0], [5, 5]], [[2000, 4000], [3000, 3600]])
+        now, before = route.counted_as_a_fraction, route.as_version_1_2_0_computed
+        one_of_three = '"alternative" must be "two-sided", "greater" or "less".'
+        not_counts = "a contingency table holds counts; these values are not whole numbers (percentages and means cannot be tested this way)"
+        not_2_x_2 = "Fisher's exact test is implemented for 2 x 2 tables; this one is 3 x 2."
+        empty_row = "row 1 of the table holds no observations, so the expected counts are not defined."
+        rows = [
+            (f"the table {sparse}", {"table": sparse}, four(before(sparse)), f"{four(now(sparse))}, and the decision", 200, four(now(sparse))),
+            (f"{far}", {"table": far}, f'{small(before(far))}, and "p = 0.0000" in the interpretation',
+             f'{small(now(far))}, and "p = 3.02e-15" in the interpretation', 200, "p = 3.02e-15"),
+            (f"{apart}", {"table": apart}, small(before(apart)), small(now(apart)), 200, None),
+            (f"{zero}: a zero in the first cell", {"table": zero}, "500", f"{four(now(zero))}, odds ratio 0", 200, four(now(zero))),
+            (f'{sparse} with `"alternative": "larger"`, or with `"alternative": null`', {"table": sparse, "alternative": "larger"},
+             f'{four(stats.fisher_exact(sparse, alternative="less").pvalue)}, the p-value of "less"',
+             '400: "' + one_of_three.replace('"', '\\"') + '"', 400, one_of_three),
+            ("`true` in the place of the first count of that table", {"table": [[True, 1], [1, 3]]},
+             f"{four(stats.fisher_exact([[1, 1], [1, 3]]).pvalue)}: `true` was tested as the count 1",
+             '400: "the table cannot be read as a rectangle of numbers"', 400, "the table cannot be read as a rectangle of numbers"),
+            ("a count of 3.5", {"table": [[3.5, 1], [1, 3]]}, "500", f'400: "{not_counts}"', 400, not_counts),
+            ("a table of three rows", {"table": sparse + [[2, 2]]}, "400", f'422: "{not_2_x_2}"', 422, not_2_x_2),
+            ("a row of zeros", {"table": [[0, 0], [1, 3]]}, "500", f'422: "{empty_row}"', 422, empty_row),
+            (f'{large} ({four(now(large))}) with `"alpha": 0.01`', {"table": large, "alpha": 0.01}, '"statistically significant"',
+             '"not statistically significant"', 200, "is not statistically significant"),
+            (f"{beside}: a zero beside the first cell", {"table": beside}, '"OR = infinite (perfect association)"',
+             '"OR = infinite: a cell of the table is zero"', 200, "OR = infinite: a cell of the table is zero"),
+            (f"{big}, {sum(map(sum, big)):,} observations", {"table": big}, f"{small(before(big))}, after 24 seconds",
+             f"{small(now(big))}, in 0.02 seconds", 200, None),
+        ]
+        printed = [[cell.strip() for cell in line.strip().strip("|").split("|")] for line in self.section.splitlines()
+                   if line.startswith("| ") and not line.startswith("| The request")]
+        self.assertEqual(printed, [[request, was, is_now] for request, _body, was, is_now, _status, _part in rows])
+        for request, body, _was, is_now, status, part in rows:
+            answered, answer = self._post(body)
+            self.assertEqual(answered, status, (request, answer))
+            if status != 200:
+                self.assertIn(part, answer["error"], request)
+                self.assertNotIn("p_value", answer.get("results") or {}, request)
+                continue
+            self.assertIn("guardian", answer, request)
+            results = answer["results"]
+            self.assertEqual(Decimal(results["p_value"]), route.to_fifty_digits(now(body["table"])), request)
+            if part is not None and part.startswith("p = 0."):
+                self.assertEqual(four(results["p_value"]), part, request)
+            elif part is not None:
+                self.assertIn(part, results["interpretation"], request)
+            if is_now.startswith("p = ") and "e-" in is_now.split(",")[0]:
+                self.assertEqual(small(results["p_value"]), is_now.split(",")[0], request)
+        # the second request of the fifth row, the odds ratio of the fourth, and the p-value that the tenth names
+        self.assertEqual(self._post({"table": sparse, "alternative": None})[0], 400)
+        self.assertEqual(Decimal(self._post({"table": zero})[1]["results"]["odds_ratio"]), 0)
+        self.assertEqual(four(self._post({"table": large})[1]["results"]["p_value"]), four(now(large)))
+        self.assertIn("is statistically significant", self._post({"table": large})[1]["results"]["interpretation"])
+        self.assertIn("The two times are those of the machine on which the release was tested.", self.flat)
+
+    def test_what_the_section_says_of_the_count(self):
+        from core import hp_categorical_comprehensive as calculator
+
+        for needed in ("The answer holds what it held, and with it `procedure`, `test_name` and the decision under `guardian`. "
+                       "`declared_independent` and `alpha` are read as the check reads them, and the interpretation uses the level of the "
+                       "request. The test is computed on the table as Guardian read it, and a request that the decision stops is answered "
+                       "with status 422.",
+                       "The p-value is counted now. Every table that has the margins of the observed one is weighted by the number of ways in "
+                       "which it arises, a whole number; the weights are compared and added without rounding, and only the final division is "
+                       "rounded, to 50 digits. Version 1.2.0 compared probabilities with 1e-10 added to the probability of the observed table, "
+                       "so that a p-value below one in a million could come out too large, and one below 1e-12 nearly always did. "
+                       "`results.method` says how the p-value was computed. The count is made up to a limit, and a table beyond it is answered "
+                       "422 with a sentence that says how large the count would be; `KNOWN_ISSUES.md` has the limit and the entry."):
+            self.assertIn(needed, self.flat)
+        status, answer = self._post({"table": [[3, 1], [1, 3]]})
+        self.assertEqual((status, answer["procedure"], answer["test_name"], answer["results"].get("method")),
+                         (200, "fisher_exact", "Fisher's exact test", calculator.FISHER_METHOD))
+        self.assertEqual(len(Decimal(answer["results"]["p_value"]).as_tuple().digits), 50)
+        check = self.client.post("/api/guardian/check/", data=json.dumps({"data": {"observed": [[3, 1], [1, 3]]}, "test_type": "fisher_exact"}),
+                                 content_type="application/json").json()
+        self.assertEqual(answer["guardian"], check)
+        self.assertEqual(sorted(set(answer) - {"procedure", "test_name", "guardian"}), ["high_precision_result", "metadata", "method", "precision", "results", "success"])
+        independent = self._post({"table": [[3, 1], [1, 3]], "declared_independent": True})[1]
+        self.assertEqual((independent["guardian"]["status"], answer["guardian"]["status"]), ("clear", "unverified"))
+        known = " ".join(KNOWN.read_text(encoding="utf-8").split())
+        self.assertIn("## Fisher's exact test", known)
+        self.assertIn(f"is at most {calculator.FISHER_COUNTED_UP_TO:,}.", known)
+        self.assertIn("of the 1,685 below 1e-12, 1,684.", known)           # "nearly always"; tests/test_known_issues_file.py counts them
+
+    def test_a_level_that_is_no_level(self):
+        self.assertIn("A level that is no number between 0 and 1 (a null, a word, a list, 5) is answered 400 by this route and by the routes "
+                      "of the Friedman, the Mann-Whitney and the Kruskal-Wallis test, in the sentence of the check. Version 1.2.0 ended such a "
+                      "request with status 500 when the level was no number, and took a level of 5 without a word.", self.flat)
+        sent = gate.TheLevelOfARequestTest()._sent()
+        self.assertEqual(sorted(sent), ["Fisher's exact test", "the Friedman test", "the Kruskal-Wallis test", "the Mann-Whitney test", "the check"])
+        check = {}
+        for way, (url, body) in sent.items():
+            for alpha in (None, "abc", [0.05], 5):
+                response = self.client.post(url, data=json.dumps(dict(body, alpha=alpha)), content_type="application/json")
+                self.assertEqual(response.status_code, 400, (way, alpha))
+                check.setdefault(json.dumps(alpha), set()).add(response.json()["error"])
+        self.assertEqual(set(map(len, check.values())), {1})               # one sentence for each such level, the check's among them
+        self.assertEqual({sentence for sentences in check.values() for sentence in sentences}, {gate.NOT_A_LEVEL})
 
 
 class TheUnitOfAnalysisSectionTest(TestCase):
