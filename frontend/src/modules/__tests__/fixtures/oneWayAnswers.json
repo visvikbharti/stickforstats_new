@@ -139,43 +139,47 @@
           "group_2": 8,
           "group_3": 8
         },
-        "outliers_group_1": {
+        "outliers": {
+          "procedure": "welch_anova",
+          "reported_as": "assumption",
+          "reason": "Means and variances are not resistant.",
+          "status": "satisfied",
           "is_met": true,
-          "p_value": null,
-          "test_statistic": 0.0,
-          "confidence": 1,
-          "warning_message": null,
+          "severity": null,
+          "test_name": "Largest studentized residual (Grubbs' test)",
+          "test_statistic": 1.574715827332802,
+          "p_value": 1.0,
+          "message": null,
+          "recommendation": null,
           "details": {
-            "n_outliers": 0,
-            "outlier_percentage": 0.0,
-            "outlier_values": [],
-            "method": "iqr"
-          }
-        },
-        "outliers_group_2": {
-          "is_met": true,
-          "p_value": null,
-          "test_statistic": 0.0,
-          "confidence": 1,
-          "warning_message": null,
-          "details": {
-            "n_outliers": 0,
-            "outlier_percentage": 0.0,
-            "outlier_values": [],
-            "method": "iqr"
-          }
-        },
-        "outliers_group_3": {
-          "is_met": true,
-          "p_value": null,
-          "test_statistic": 0.0,
-          "confidence": 1,
-          "warning_message": null,
-          "details": {
-            "n_outliers": 0,
-            "outlier_percentage": 0.0,
-            "outlier_values": [],
-            "method": "iqr"
+            "per_sample": {
+              "group 1": {
+                "status": "assessed",
+                "p_value": 0.8612190662137458,
+                "distance_in_sd": 1.5118578920369083,
+                "place": 7,
+                "value": 6.2,
+                "n": 8
+              },
+              "group 2": {
+                "status": "assessed",
+                "p_value": 0.867113313081524,
+                "distance_in_sd": 1.5093875493039575,
+                "place": 7,
+                "value": 6.6,
+                "n": 8
+              },
+              "group 3": {
+                "status": "assessed",
+                "p_value": 0.7189179624669944,
+                "distance_in_sd": 1.574715827332802,
+                "place": 7,
+                "value": 11.5,
+                "n": 8
+              }
+            },
+            "level": 0.05,
+            "samples_assessed": 3
           }
         }
       },
@@ -371,43 +375,47 @@
           "group_2": 8,
           "group_3": 8
         },
-        "outliers_group_1": {
+        "outliers": {
+          "procedure": "one_way_anova",
+          "reported_as": "assumption",
+          "reason": "Means and variances are not resistant.",
+          "status": "satisfied",
           "is_met": true,
-          "p_value": null,
-          "test_statistic": 0.0,
-          "confidence": 1,
-          "warning_message": null,
+          "severity": null,
+          "test_name": "Largest studentized residual (Grubbs' test)",
+          "test_statistic": 1.574715827332802,
+          "p_value": 1.0,
+          "message": null,
+          "recommendation": null,
           "details": {
-            "n_outliers": 0,
-            "outlier_percentage": 0.0,
-            "outlier_values": [],
-            "method": "iqr"
-          }
-        },
-        "outliers_group_2": {
-          "is_met": true,
-          "p_value": null,
-          "test_statistic": 0.0,
-          "confidence": 1,
-          "warning_message": null,
-          "details": {
-            "n_outliers": 0,
-            "outlier_percentage": 0.0,
-            "outlier_values": [],
-            "method": "iqr"
-          }
-        },
-        "outliers_group_3": {
-          "is_met": true,
-          "p_value": null,
-          "test_statistic": 0.0,
-          "confidence": 1,
-          "warning_message": null,
-          "details": {
-            "n_outliers": 0,
-            "outlier_percentage": 0.0,
-            "outlier_values": [],
-            "method": "iqr"
+            "per_sample": {
+              "group 1": {
+                "status": "assessed",
+                "p_value": 0.8612190662137458,
+                "distance_in_sd": 1.5118578920369083,
+                "place": 7,
+                "value": 6.2,
+                "n": 8
+              },
+              "group 2": {
+                "status": "assessed",
+                "p_value": 0.867113313081524,
+                "distance_in_sd": 1.5093875493039575,
+                "place": 7,
+                "value": 6.6,
+                "n": 8
+              },
+              "group 3": {
+                "status": "assessed",
+                "p_value": 0.7189179624669944,
+                "distance_in_sd": 1.574715827332802,
+                "place": 7,
+                "value": 11.5,
+                "n": 8
+              }
+            },
+            "level": 0.05,
+            "samples_assessed": 3
           }
         }
       },
@@ -607,44 +615,19 @@
           "group_2": 8,
           "group_3": 8
         },
-        "outliers_group_1": {
-          "is_met": true,
+        "outliers": {
+          "procedure": "welch_anova",
+          "reported_as": "assumption",
+          "reason": "Means and variances are not resistant.",
+          "status": "not_evaluated",
+          "is_met": null,
+          "severity": null,
+          "test_name": null,
+          "test_statistic": null,
           "p_value": null,
-          "test_statistic": 0.0,
-          "confidence": 1,
-          "warning_message": null,
-          "details": {
-            "n_outliers": 0,
-            "outlier_percentage": 0.0,
-            "outlier_values": [],
-            "method": "iqr"
-          }
-        },
-        "outliers_group_2": {
-          "is_met": true,
-          "p_value": null,
-          "test_statistic": 0.0,
-          "confidence": 1,
-          "warning_message": null,
-          "details": {
-            "n_outliers": 0,
-            "outlier_percentage": 0.0,
-            "outlier_values": [],
-            "method": "iqr"
-          }
-        },
-        "outliers_group_3": {
-          "is_met": true,
-          "p_value": null,
-          "test_statistic": 0.0,
-          "confidence": 1,
-          "warning_message": null,
-          "details": {
-            "n_outliers": 0,
-            "outlier_percentage": 0.0,
-            "outlier_values": [],
-            "method": "iqr"
-          }
+          "message": "The check was not made: Welch's ANOVA does not run: group 2 has no variation, and Welch's ANOVA weights every group by the inverse of its variance.",
+          "recommendation": null,
+          "details": null
         }
       },
       "post_hoc_results": {

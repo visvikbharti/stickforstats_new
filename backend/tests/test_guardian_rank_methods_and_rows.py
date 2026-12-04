@@ -396,12 +396,18 @@ class RowsThatRemainAndChecksThatAnswerNothingTest(SimpleTestCase):
 class TheFingerprintCoversTheRulesInTheCodeTest(SimpleTestCase):
     def test_a_rule_or_a_limit_that_changes_gives_another_ruleset(self):
         before = R.ruleset_hash()
-        self.assertEqual((len(R.CODE_RULES), len(R.RESULT_RULES)), (3, 10))
+        self.assertEqual((len(R.CODE_RULES), len(R.RESULT_RULES)), (5, 11))
+        self.assertEqual(R.RESULT_RULES[0], "values that are equal up to rounding are ranked as ties")
+        self.assertEqual(R.CODE_RULES[3:], (
+            "one column under a matched test is decided by the rule for one row per unit",
+            "columns of pandas with unlike row labels are not paired by position",
+        ))
         self.assertIn("an exact two-sided p-value is twice the smaller tail", R.RESULT_RULES)
         self.assertEqual(R.RESULT_RULES[7:], (
             "a chi-square test has no continuity correction, and the result names the method",
             "a rank correlation is exact, given the ties, within the sizes this fingerprint lists",
-            "the p-value of Spearman's rho from the t distribution is not below the smallest exact one",
+            "no approximate p-value of a rank correlation is below the smallest exact one, given the ties",
+            "Spearman's rho is computed from the ranks, in whole numbers",
         ))
         changes = {
             "CODE_RULES": R.CODE_RULES[:-1], "RESULT_RULES": R.RESULT_RULES[:-1],
@@ -410,6 +416,8 @@ class TheFingerprintCoversTheRulesInTheCodeTest(SimpleTestCase):
             "MANN_WHITNEY_EXACT_LARGER_UP_TO": 2000,
             # the sizes within which a rank correlation is exact
             "RANK_CORRELATION_EXACT_UP_TO": 8, "KENDALL_EXACT_WITHOUT_TIES_UP_TO": 30,
+            # the two limits of the exact count with tied values
+            "RANK_CORRELATION_EXACT_WITH_TIES_UP_TO": 30, "RANK_CORRELATION_ORDERINGS_AT_MOST": 40_320,
         }
         for name, value in changes.items():
             with self.subTest(changed=name):

@@ -187,7 +187,7 @@
     "procedure_for_all_features": "welch_t",
     "request_instead": null,
     "reason": "Welch's t-test for every feature. No feature is switched to another test.",
-    "ruleset": "acc791ab5efc"
+    "ruleset": "c6db0b8cade3"
    },
    "outcome_type_note": "The outcome type was not declared; it is treated as continuous. All values are non-negative whole numbers; if they are counts, declare it.",
    "how_to_declare": null
@@ -288,7 +288,7 @@
     "procedure_for_all_features": null,
     "request_instead": null,
     "reason": "12 observations come from 9 units; 2 units contribute more than one (maximum 3); 1 appear in more than one group. Observations are not independent. Use a model with the unit as a random or blocking factor; some units appear in more than one group, so per-unit averaging does not remove the dependence.",
-    "ruleset": "acc791ab5efc"
+    "ruleset": "c6db0b8cade3"
    },
    "outcome_type_note": "The outcome type was not declared; it is treated as continuous. All values are non-negative whole numbers; if they are counts, declare it.",
    "how_to_declare": null
@@ -368,7 +368,7 @@
     "procedure_for_all_features": null,
     "request_instead": null,
     "reason": "The outcome was declared as count; a test of means does not apply. Use a count model (for sequencing counts a negative binomial model such as edgeR or DESeq2; otherwise Poisson or negative binomial regression).",
-    "ruleset": "acc791ab5efc"
+    "ruleset": "c6db0b8cade3"
    },
    "outcome_type_note": null,
    "how_to_declare": null
@@ -446,7 +446,7 @@
     "procedure_for_all_features": null,
     "request_instead": null,
     "reason": "Independence was not assessed: no subject or sample identifier was supplied and the rows were not declared independent.",
-    "ruleset": "acc791ab5efc"
+    "ruleset": "c6db0b8cade3"
    },
    "outcome_type_note": "The outcome type was not declared; it is treated as continuous. All values are non-negative whole numbers; if they are counts, declare it.",
    "how_to_declare": "Send \"unit_ids\": one identifier for every sample, in the order of the columns, naming the patient, animal or culture the sample comes from. If every sample comes from a different one, send \"declared_independent\": true instead."

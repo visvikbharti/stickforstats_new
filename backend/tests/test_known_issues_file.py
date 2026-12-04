@@ -7,6 +7,7 @@ message says which sentence to look at.
 """
 
 import importlib
+import itertools
 import json
 import math
 import re
@@ -51,7 +52,8 @@ class TheFileAndTheRegistryTest(SimpleTestCase):
         rank_tests, rest = ours.split("\n## Differential expression (the genomics page)\n")
         expression, rest = rest.split("\n## Repeated-measures ANOVA\n")
         repeated, rest = rest.split("\n## The t-test of two samples and the one-way ANOVA\n")
-        t_test_and_anova, rest = rest.split("\n## The chi-square test of independence\n")
+        t_test_and_anova, rest = rest.split("\n## A value that lies far from the others\n")
+        far_value, rest = rest.split("\n## The chi-square test of independence\n")
         chi_square, rest = rest.split("\n## Fisher's exact test\n")
         fishers_exact_test, rest = rest.split("\n## The rank correlations\n")
         rank_correlations, rest = rest.split("\n## The Friedman test\n")
@@ -91,6 +93,8 @@ class TheFileAndTheRegistryTest(SimpleTestCase):
             "Results on tied or decimal data, with pairs that do not differ, and one-sided results differ from version 1.2.0",
             "Outside these sizes, data with very few distinct values get an approximation that rejects too often",
             "The Mann-Whitney route asks Guardian first: some requests are refused, and a missing value is left out",
+            "The Wilcoxon route and the sign route ask Guardian first: some requests are refused, and a missing value is left out",
+            "Three routes rank values that are equal up to rounding as they were computed",
             "The method of the p-value is shown on one page only",
             "A page that computes the Mann-Whitney test in the browser"])
         about_expression = re.findall(r"^### (.+)$", expression, re.M)
@@ -113,12 +117,21 @@ class TheFileAndTheRegistryTest(SimpleTestCase):
         self.assertEqual(about_the_chi_square_test,
                          ["A chi-square test of a 2 x 2 table through the engine has another p-value than in version 1.2.0"])
         about_the_rank_correlations = re.findall(r"^### (.+)$", rank_correlations, re.M)
-        self.assertEqual(about_the_rank_correlations, ["P-values of few pairs, and of rows in perfect order, differ from version 1.2.0"])
+        self.assertEqual(about_the_rank_correlations, ["P-values of few pairs, of rows in perfect order and of tied values differ from "
+                                                       "version 1.2.0"])
+        about_a_far_value = re.findall(r"^### (.+)$", far_value, re.M)
+        self.assertEqual(about_a_far_value, ["The check is a warning, looks for one value in each sample, and needs three different values"])
+        self.assertIn("\nThe tests that this check belongs to (the t-tests, the analyses of variance and Pearson's\ncorrelation) are "
+                      "Guardian procedures.", far_value)
+        with_the_check = sorted(key for key, spec in procedures.REGISTRY.items()
+                                if any(a.name.startswith("outliers") for a in spec.assumptions))
+        self.assertEqual(with_the_check, ["independent_t", "one_sample_t", "one_way_anova", "paired_t", "pearson", "repeated_measures_anova",
+                                          "welch_anova", "welch_t"])
         self.assertIn("\nThis test is a Guardian procedure.", chi_square)
         self.assertIn("\nSpearman's rank correlation and Kendall's tau are Guardian procedures.", rank_correlations)
         self.assertEqual({"chi_square_independence", "spearman", "kendall"} - set(procedures.REGISTRY), set())
         for entry in (about_the_two_tests + about_expression + about_repeated_measures + about_the_t_test_and_the_anova
-                      + about_the_chi_square_test + about_fishers_exact_test + about_the_rank_correlations + about_the_manuscript_check
+                      + about_a_far_value + about_the_chi_square_test + about_fishers_exact_test + about_the_rank_correlations + about_the_manuscript_check
                       + about_the_friedman_test + about_the_kruskal_wallis_test):
             self.assertNotIn(scope.NOT_ASSESSED, entry)
         self.assertIn("\nThis test is a Guardian procedure.", repeated)
@@ -1178,7 +1191,8 @@ class TheChiSquareTestAndTheRankCorrelationsTest(TestCase):
         self.assertEqual(sum(1 for level in corrected if level < 0.025), 13)
 
     def test_the_rank_correlations_of_the_entry(self):
-        for needed in ("## The rank correlations", "### P-values of few pairs, and of rows in perfect order, differ from version 1.2.0",
+        for needed in ("## The rank correlations",
+                       "### P-values of few pairs, of rows in perfect order and of tied values differ from version 1.2.0",
                        "for 4 pairs, where no p-value can be below 0.083,",
                        "A rank correlation of 3 or 4 pairs cannot reach p = 0.05, and nothing says so before the test runs.",
                        "No page shows the method of the p-value of a correlation yet; the answer of the route holds it (`p_value_method`).",
@@ -1192,24 +1206,105 @@ class TheChiSquareTestAndTheRankCorrelationsTest(TestCase):
             self.assertIn("not significant", answer["interpretation"])
             three = self._post(self.CORRELATION, {"x": [1, 2, 3], "y": [2.1, 3.9, 6.2], "method": method})["high_precision_result"]
             self.assertEqual(f"{float(three['p_value']):.2f}", "0.33")
-        # with tied values the floor of 2 / n! is far below the count: two values, 10 pairs that all agree
-        for needed in ("two variables of two values each that agree in all of 10 pairs get p = 0.00000055 from Spearman's test, which is "
-                       "2 / 10!, and p = 0.0027 from Kendall's, where the count over every ordering gives p = 0.0079, the p-value of "
-                       "Fisher's exact test of the same table. For 9 such pairs both are counted."):
+        # with tied values the orderings that differ are counted: two values, 10 pairs that all agree
+        for needed in ("both with tied values from 10 to 49 pairs, where the orderings that give different data number at most 362,880.",
+                       "Two variables of two values each that agree in all of 10 pairs have 252 such orderings and get p = 0.0079 from "
+                       "both, the p-value of Fisher's exact test of the same table.",
+                       "0.56 for the ten pairs above, where tau-b is 1."):
             self.assertIn(needed, self.flat)
+        from core.guardian import router
+
+        self.assertEqual((router.RANK_CORRELATION_EXACT_WITH_TIES_UP_TO, router.RANK_CORRELATION_ORDERINGS_AT_MOST,
+                          math.factorial(9)), (49, 362_880, 362_880))
         ten = [0, 0, 0, 0, 0, 1, 1, 1, 1, 1]
         found = {method: self._post(self.CORRELATION, {"x": ten, "y": ten, "method": method})["high_precision_result"]
                  for method in ("spearman", "kendall")}
-        self.assertEqual((f"{float(found['spearman']['p_value']):.8f}", found["spearman"]["p_value_method"]), ("0.00000055", "t approximation"))
-        self.assertEqual(float(found["spearman"]["p_value"]), 2 / math.factorial(10))
-        self.assertEqual((f"{float(found['kendall']['p_value']):.4f}", found["kendall"]["p_value_method"]),
-                         ("0.0027", "normal approximation with the correction for ties"))
+        for method in ("spearman", "kendall"):
+            self.assertEqual((float(found[method]["p_value"]), found[method]["p_value_method"], found[method]["tied_values"]),
+                             (2 / math.comb(10, 5), "exact, given the ties", True))
+            self.assertEqual(float(found[method]["correlation_coefficient"]), 1.0)
         # the count: of the 252 ways to place five ones among ten rows, two agree or disagree in every row
         self.assertEqual((math.comb(10, 5), f"{2 / math.comb(10, 5):.4f}", f"{stats.fisher_exact([[5, 0], [0, 5]])[1]:.4f}"), (252, "0.0079", "0.0079"))
+        # Kendall's tau-b of these pairs is 1. Version 1.2.0 divided by all 45 pairs, where 20 are tied in both variables
+        self.assertEqual((float(stats.kendalltau(ten, ten)[0]), f"{25 / 45:.2f}", math.comb(10, 2), 2 * math.comb(5, 2)), (1.0, "0.56", 45, 20))
         nine = ten[1:]
         for method in ("spearman", "kendall"):
             counted = self._post(self.CORRELATION, {"x": nine, "y": nine, "method": method})["high_precision_result"]
             self.assertEqual((float(counted["p_value"]), counted["p_value_method"]), (2 / math.comb(9, 4), "exact, given the ties"))
+        # values that are equal up to rounding are one rank
+        self.assertIn("0.1 + 0.2 and 0.3 are tied, as 3 and 3 are when the same data are written in tenths.", self.flat)
+        self.assertNotEqual(0.1 + 0.2, 0.3)
+        y = [1, 2, 3, 4, 5, 6]
+        for method in ("spearman", "kendall"):
+            as_computed = self._post(self.CORRELATION, {"x": [0.1 + 0.2, 0.3, 0.5, 0.7, 0.9, 1.1], "y": y, "method": method})["high_precision_result"]
+            in_tenths = self._post(self.CORRELATION, {"x": [3, 3, 5, 7, 9, 11], "y": y, "method": method})["high_precision_result"]
+            for key in ("correlation_coefficient", "p_value", "p_value_method", "tied_values"):
+                self.assertEqual(as_computed[key], in_tenths[key], (method, key))
+            self.assertEqual((in_tenths["p_value_method"], in_tenths["tied_values"]), ("exact, given the ties", True))
+        # ten pairs without tied values, one neighbouring pair exchanged: the t approximation, raised to 2 / 10!
+        for needed in ("10 pairs without tied values in which one neighbouring pair is exchanged get p = 0.00000055, and the count gives "
+                       "0.0000055.",):
+            self.assertIn(needed, self.flat)
+        swapped = self._post(self.CORRELATION, {"x": list(range(1, 11)), "y": [2, 1] + list(range(3, 11)), "method": "spearman"})["high_precision_result"]
+        self.assertEqual((float(swapped["p_value"]), swapped["p_value_method"]), (2 / math.factorial(10), "t approximation"))
+        # the count: the identity and the nine exchanges of two neighbours are the orderings that agree at least as well
+        self.assertEqual((f"{2 / math.factorial(10):.8f}", f"{20 / math.factorial(10):.7f}"), ("0.00000055", "0.0000055"))
+
+    def test_the_true_levels_of_the_approximations_at_ten_pairs(self):
+        """The table of the entry, counted again: every one of the 10! orderings of one variable against
+        the other is equally likely under the null; the share of them whose p-value, as the router
+        returns it, is at or below a nominal level is the true level."""
+        from core.guardian import router
+
+        entry = FILE.read_text(encoding="utf-8")
+        entry = entry[entry.index("### P-values of few pairs, of rows in perfect order and of tied values"):entry.index("## The Friedman test")]
+        rows = [[cell.strip() for cell in line.strip().strip("|").split("|")] for line in entry.splitlines() if line.strip().startswith("| ")]
+        self.assertEqual(rows[0], ["10 pairs", "Spearman's rho at a nominal 5%", "at 1%", "Kendall's tau at a nominal 5%", "at 1%"])
+        written = {row[0]: row[1:] for row in rows[1:]}      # the line of dashes is no row here
+        self.assertEqual(len(written), 6)
+        self.assertIn("counted over all 3,628,800 orderings", " ".join(entry.split()))
+        orders = np.array(list(itertools.permutations(range(10))), dtype=np.int8)
+        self.assertEqual(orders.shape[0], 3_628_800)
+        i, j = np.triu_indices(10, 1)
+        plain = np.arange(10.0)
+        patterns = {
+            "no tied values": (plain, plain),
+            "one pair of equal values in one variable": (np.array([0.0, 0, 1, 2, 3, 4, 5, 6, 7, 8]), plain),
+            "two pairs of equal values in one variable": (np.array([0.0, 0, 1, 1, 2, 3, 4, 5, 6, 7]), plain),
+            "three pairs of equal values in one variable": (np.array([0.0, 0, 1, 1, 2, 2, 3, 4, 5, 6]), plain),
+            "three equal values in one variable": (np.array([0.0, 0, 0, 1, 2, 3, 4, 5, 6, 7]), plain),
+            "one pair of equal values in each variable": (np.array([0.0, 0, 1, 2, 3, 4, 5, 6, 7, 8]), np.array([0.0, 1, 2, 3, 4, 4, 5, 6, 7, 8])),
+        }
+        self.assertEqual(set(written), set(patterns))
+
+        def levels(scores, x, y, test):
+            """One call for every score that occurs: orderings with one score have one p-value."""
+            _values, first, counts = np.unique(scores, return_index=True, return_counts=True)
+            p, methods = np.empty(first.size), set()
+            for k, at in enumerate(first):
+                _statistic, p[k], details = test(x, y[orders[at]])
+                methods.add(details["method"])
+            self.assertEqual(len(methods), 1)
+            return methods.pop(), counts[p <= 0.05].sum() / orders.shape[0], counts[p <= 0.01].sum() / orders.shape[0]
+
+        for label, (x, y) in patterns.items():
+            with self.subTest(pattern=label):
+                # twice the midranks: whole numbers, so that the score of an ordering is one too
+                a, b = (np.round(2 * stats.rankdata(v)).astype(np.int64) for v in (x, y))
+                in_x = np.sign(a[i] - a[j]).astype(np.int8)
+                spearman, kendall = np.empty(orders.shape[0], dtype=np.int64), np.empty(orders.shape[0], dtype=np.int64)
+                for start in range(0, orders.shape[0], 200_000):
+                    ordered = b[orders[start:start + 200_000]]
+                    spearman[start:start + 200_000] = ordered @ a
+                    kendall[start:start + 200_000] = (np.sign(ordered[:, i] - ordered[:, j]).astype(np.int8) * in_x).sum(axis=1)
+                s_method, s_5, s_1 = levels(spearman, x, y, router.spearman_test)
+                k_method, k_5, k_1 = levels(kendall, x, y, router.kendall_test)
+                self.assertEqual(s_method, "t approximation")
+                counted = " (counted)" if k_method == "exact" else ""
+                self.assertEqual(k_method, "exact" if label == "no tied values" else "normal approximation with the correction for ties")
+                self.assertEqual(written[label], [f"{100 * s_5:.2f}%", f"{100 * s_1:.2f}%", f"{100 * k_5:.2f}%{counted}", f"{100 * k_1:.2f}%{counted}"])
+
+    def test_what_version_1_2_0_computed_and_where_the_method_is_read(self):
         # what version 1.2.0 computed for Spearman's rho of four pairs in perfect order: SciPy's p-value
         self.assertEqual(float(stats.spearmanr([1, 2, 3, 4], [2.1, 3.9, 6.2, 8.1]).pvalue), 0.0)
         # Kendall's tau without tied values: SciPy's own choice, which version 1.2.0 called, is the
@@ -1660,16 +1755,19 @@ class TheMannWhitneyRouteTest(TestCase):
     def test_what_remains(self):
         from tests import test_the_mann_whitney_route_asks_guardian_first as route
 
-        self.assertIn("the routes of the Wilcoxon signed-rank test and the sign test do not ask Guardian yet (the section on the routes of the "
-                      "tests lists them). They test `true` among the values as the number 1, as version 1.2.0 did.", self.flat)
-        from tests.test_every_route_is_sorted import NOT_YET
+        self.assertIn("**What remains:** the U statistic of this route is computed from the route's own ranks (the entry on values that are "
+                      "equal up to rounding, below).", self.flat)
+        # The routes of the signed-rank test and of the sign test ask Guardian as well now: `true` among the values,
+        # which they tested as the number 1, is refused there too.
+        from tests.test_every_route_is_sorted import ASKS_GUARDIAN, NOT_YET
 
         with_true = [route.A[0], True] + route.A[2:]
         for path, body in (("api/v1/nonparametric/wilcoxon/", {"x": with_true, "y": route.B}), ("api/v1/nonparametric/sign/", {"x": with_true, "y": route.B})):
-            self.assertIn(path, NOT_YET)
+            self.assertIn(path, ASKS_GUARDIAN)
+            self.assertNotIn(path, NOT_YET)
             status, answer = self._post(body, "/" + path)
-            self.assertEqual(status, 200, path)
-            self.assertIsNotNone((answer.get("results") or answer.get("high_precision_result") or {}).get("p_value"), path)
+            self.assertEqual((status, answer.get("error")),
+                             (400, "the data hold True and False, not numbers; for a binary outcome send the table of counts"), path)
         self.assertIn("compute again a result of version 1.2.0 that came from a request with `true` among its values, and send numbers.", self.flat)
 
 

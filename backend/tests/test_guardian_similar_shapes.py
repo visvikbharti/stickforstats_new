@@ -266,9 +266,10 @@ class SimilarShapesNeverBlocksTests(SimpleTestCase):
         )
 
     def test_the_parametric_fallback_path_is_not_a_dead_end(self):
-        """End-to-end: data on which a t-test has a critical finding. Neither it nor the rank
-        test is stopped by what a distributional check finds, so nobody is left with nowhere to
-        go; each report says what it found."""
+        """End-to-end: skewed data with values that lie far from the others. Neither the t-test
+        nor the rank test is stopped by what a distributional check finds, so nobody is left with
+        nowhere to go; each report says what it found. A far value is a warning and never a
+        critical finding: until v1.3.0 the check for outliers called these data critical."""
         rng = np.random.default_rng(9)
         data = {
             "g1": rng.lognormal(0, 1.4, 60).tolist(),
@@ -276,7 +277,8 @@ class SimilarShapesNeverBlocksTests(SimpleTestCase):
         }
         t_report = self.guardian.check(data, "t_test", declared_independent=True, outcome_type="continuous")
         self.assertTrue(t_report.can_proceed)
-        self.assertEqual(t_report.critical_findings, ["outliers"])
+        self.assertEqual(t_report.critical_findings, [])
+        self.assertIn(("outliers", "warning"), [(v.assumption, v.severity) for v in t_report.violations])
         mw_report = self.guardian.check(data, "mann_whitney", declared_independent=True)
         self.assertTrue(mw_report.can_proceed)
         self.assertEqual([(v.assumption, v.severity) for v in mw_report.violations], [("similar_shapes", "warning")])

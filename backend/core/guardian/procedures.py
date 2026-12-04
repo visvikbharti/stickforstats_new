@@ -123,7 +123,7 @@ DIAGNOSTIC_NAMES = frozenset({
     "normality_per_group", "normality_of_differences", "normality_of_block_residuals", "equal_variance",
     "rank_resolution_two_sample", "rank_resolution_paired", "expected_frequencies", "table_is_2x2",
     "outliers", "outliers_of_differences", "outliers_of_residuals", "similar_shapes", "linearity",
-    "homoscedasticity", "residual_normality", "serial_independence",
+    "linearity_of_regression", "homoscedasticity", "residual_normality", "serial_independence",
 })
 
 
@@ -336,7 +336,7 @@ def _build_registry() -> Dict[str, ProcedureSpec]:
         ProcedureSpec(
             "linear_regression", "Ordinary least squares", "regression", "regression coefficients",
             (_ROWS,
-             _a("linearity", "linearity", "diagnosed", "warn",
+             _a("linearity", "linearity_of_regression", "diagnosed", "warn",
                 why="A rank correlation is not a substitute for a regression."),
              _a("homoscedasticity", "homoscedasticity", "diagnosed", "warn",
                 why="Heteroscedasticity-robust (HC3) standard errors are the usual remedy."),
@@ -525,6 +525,7 @@ BOUND: Dict[str, str] = {
     "outliers_of_residuals": "outliers",
     "similar_shapes": "similar_shapes",
     "linearity": "linearity",
+    "linearity_of_regression": "linearity",
     "homoscedasticity": "homoscedasticity",
     "expected_frequencies": "expected_frequencies",
     "table_is_2x2": "table_is_2x2",

@@ -192,6 +192,26 @@ def mann_whitney_u_test(request):
         return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
+def ask_about_one_or_two_columns(procedure, data, body):
+    """Put a request of the Wilcoxon route or the sign route to Guardian: "x" and "y", or "x" alone.
+
+    Two columns are the statement that row i is one unit in both: the decision says that this was
+    read from the requested test and was neither declared nor verified. One column has nothing to
+    match, and no design is read from the request: what the request declares of its rows decides,
+    as for a one-sample t-test.
+    """
+    if data.get("y") is None:
+        return ask_guardian(procedure, [data.get("x")], body)
+    return ask_guardian(procedure, [data.get("x"), data.get("y")], body, design="paired")
+
+
+def columns_as_guardian_read_them(asked):
+    """The one column, or the two columns of complete pairs, as arrays for the calculator."""
+    x = np.asarray(asked.groups[0], dtype=float)
+    y = np.asarray(asked.groups[1], dtype=float) if len(asked.groups) > 1 else None
+    return x, y
+
+
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def wilcoxon_signed_rank_test(request):
@@ -205,9 +225,25 @@ def wilcoxon_signed_rank_test(request):
         "alternative": "two-sided"
     }
 
+    "y" may be left out: "x" is then one column of differences, or of values tested against 0.
+
     The test is computed on the pairs that differ. "zero_method" may be sent as "wilcox" and
     "correction" as false, which is what is computed; another value is answered 400 with the reason.
     The answer names how the p-value was computed ("p_value_method").
+
+    The route puts the request to Guardian before it computes, as POST /api/guardian/check/ would be
+    asked for the signed-rank test. A request with "x" and "y" is read as the statement that the
+    i-th value of "x" and the i-th value of "y" come from one unit. A request with one column has
+    nothing to match: unless it declares its rows independent or sends identifiers, it runs with the
+    note that independence was not assessed, as a one-sample t-test does. "unit_ids", "matched",
+    "declared_independent", "outcome_type" and "alpha" are read as the check reads them. The values
+    are read by Guardian: numbers and missing values. A pair with a missing value is left out, and
+    the decision says so; a text or a true or false in the place of a number is answered 400.
+
+    Returns, when the test ran, what it returned before and with it "procedure", "test_name" and
+    "guardian": the decision, as the check answers it. When Guardian's decision is that the test
+    does not run, the status is 422: "error" holds the sentence of the decision, "results" is null
+    and "guardian" holds the decision.
     """
     try:
         # For Wilcoxon, we need x/y specifically, so handle this specially
@@ -234,16 +270,18 @@ def wilcoxon_signed_rank_test(request):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        x = np.array(data.get("x"))
-        y = data.get("y", None)
         alternative = pop_alternative(data)
         zero_method = data.get("zero_method", "wilcox")
         correction = data.get("correction", False)
 
-        if y is not None:
-            y = np.array(y)
+        # Guardian reads the columns as they were sent, and is asked before anything is computed.
+        asked = ask_about_one_or_two_columns("wilcoxon_signed_rank", data, request.data)
+        if not asked.runs:
+            body, code = stopped_by_guardian(asked, method="wilcoxon_signed_rank")
+            return Response(body, status=code)
 
-        # Perform calculation
+        # Perform calculation, on the columns as Guardian read them: the pairs that are complete
+        x, y = columns_as_guardian_read_them(asked)
         result = nonparametric_calculator.wilcoxon_signed_rank(
             x, y, alternative=alternative, zero_method=zero_method, correction=correction
         )
@@ -257,13 +295,19 @@ def wilcoxon_signed_rank_test(request):
                 "results": result.to_dict(),
                 "precision": "50 decimal places",
                 "method": "wilcoxon_signed_rank",
+                "procedure": asked.procedure,
+                "test_name": asked.test_name,
                 "metadata": {"precision": 50, "algorithm": "high_precision_decimal", "version": "1.0.0"},
+                "guardian": asked.report,
             },
             status=status.HTTP_200_OK,
         )
 
     except (InvalidAlternative, NotOffered) as e:
         return Response({"error": str(e)}, status=status.HTTP_400_BAD_REQUEST)
+
+    except GuardianInputError as e:
+        return Response({"error": str(e), "error_type": type(e).__name__}, status=status.HTTP_400_BAD_REQUEST)
 
     except Exception as e:
         logger.error(f"Error in Wilcoxon test: {str(e)}")
@@ -480,6 +524,14 @@ def sign_test(request):
         "y": [1.5, 2.1, 3.6, 4.2],
         "alternative": "two-sided"
     }
+    "y" may be left out: "x" is then one column of differences, or of values tested against 0.
+
+    The route puts the request to Guardian before it computes, as POST /api/guardian/check/ would be
+    asked for the sign test, and reads the request as the Wilcoxon route does: two columns are the
+    statement that their i-th values come from one unit; one column runs with the note that
+    independence was not assessed unless the request declares its rows independent or sends
+    identifiers. The answer holds "procedure", "test_name" and "guardian", the decision; a request
+    that the decision stops is answered 422, and one that cannot be read 400.
     """
     try:
         # For Sign test, we need x/y specifically, handle like Wilcoxon
@@ -503,25 +555,33 @@ def sign_test(request):
         if "x" not in data:
             return Response({"error": "Missing required parameter: x"}, status=status.HTTP_400_BAD_REQUEST)
 
-        x = np.array(data.get("x"))
-        y = data.get("y", None)
         alternative = pop_alternative(data)
 
-        if y is not None:
-            y = np.array(y)
+        # Guardian reads the columns as they were sent, and is asked before anything is computed.
+        asked = ask_about_one_or_two_columns("sign_test", data, request.data)
+        if not asked.runs:
+            body, code = stopped_by_guardian(asked, method="sign_test")
+            return Response(body, status=code)
 
-        # Perform calculation
+        # Perform calculation, on the columns as Guardian read them: the pairs that are complete
+        x, y = columns_as_guardian_read_them(asked)
         result = nonparametric_calculator.sign_test(x, y, alternative=alternative)
 
         logger.info(f"Sign test completed for user {request.user.id}")
 
         return Response(
-            {"success": True, "results": result.to_dict(), "precision": "50 decimal places", "method": "sign_test"},
+            {
+                "success": True, "results": result.to_dict(), "precision": "50 decimal places", "method": "sign_test",
+                "procedure": asked.procedure, "test_name": asked.test_name, "guardian": asked.report,
+            },
             status=status.HTTP_200_OK,
         )
 
     except InvalidAlternative as e:
         return Response({"error": str(e)}, status=status.HTTP_400_BAD_REQUEST)
+
+    except GuardianInputError as e:
+        return Response({"error": str(e), "error_type": type(e).__name__}, status=status.HTTP_400_BAD_REQUEST)
 
     except Exception as e:
         logger.error(f"Error in sign test: {str(e)}")

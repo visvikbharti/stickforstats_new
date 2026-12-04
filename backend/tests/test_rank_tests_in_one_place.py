@@ -259,7 +259,16 @@ class TheTwoRoutesTest(SimpleTestCase):
                 self.assertEqual((float(result["p_value"]), result["sample_sizes"], result["p_value_method"]), (0.0625, [14, 5], "exact"))
 
     def test_the_signed_rank_route_when_no_pair_differs(self):
-        result = self._result(self.SIGNED, x=[1.0, 2.0, 3.0, 4.0], y=[1.0, 2.0, 3.0, 4.0])
+        # The route asks Guardian before it computes, and Guardian stops a signed-rank test of pairs that do not
+        # differ: there is nothing to rank. The answer holds the sentence of the decision and no result.
+        same = [1.0, 2.0, 3.0, 4.0]
+        response = self._post(self.SIGNED, x=same, y=same)
+        self.assertEqual(response.status_code, 422, response.content[:300])
+        answer = response.json()
+        self.assertEqual((answer["error"], answer["results"]),
+                         ("Wilcoxon signed-rank test does not run: every difference is zero; there is nothing to rank or count.", None))
+        # the calculator, asked without the route, still answers that there is no evidence of a difference
+        result = HighPrecisionNonParametric().wilcoxon_signed_rank(np.array(same), np.array(same), correction=False).to_dict()
         self.assertEqual((float(result["p_value"]), result["sample_sizes"], result["interpretation"]),
                          (1.0, [4], "All differences are zero; no evidence of difference"))
         self.assertNotIn("p_value_method", result)

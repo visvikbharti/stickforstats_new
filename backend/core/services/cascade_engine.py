@@ -622,7 +622,9 @@ class AutonomousCascadeEngine:
         )
 
     def _exec_friedman(self, arrays: List[np.ndarray], alpha: float) -> TestResult:
-        stat, p = stats.friedmanchisquare(*arrays)
+        # The values are ranked as they are on paper: 0.1 + 0.2 and 0.3 are one value and one rank,
+        # as 3 and 3 are when the same data are written in tenths (router._on_paper).
+        stat, p = stats.friedmanchisquare(*router._on_paper(*arrays))
         n, k = len(arrays[0]), len(arrays)
         return TestResult(
             test_name="Friedman test",
@@ -659,7 +661,8 @@ class AutonomousCascadeEngine:
         )
 
     def _exec_kruskal_wallis(self, arrays: List[np.ndarray], alpha: float) -> TestResult:
-        stat, p = stats.kruskal(*arrays)
+        # Ranked as on paper, like every rank test here (router._on_paper).
+        stat, p = stats.kruskal(*router._on_paper(*arrays))
         n_total = sum(len(a) for a in arrays)
         k = len(arrays)
         # Two effect sizes are commonly reported for Kruskal-Wallis
@@ -701,9 +704,10 @@ class AutonomousCascadeEngine:
         )
 
     def _exec_spearman(self, arrays: List[np.ndarray], alpha: float) -> TestResult:
-        # The p-value and its method come from the router. Up to 9 pairs every ordering of one
-        # variable against the other is counted, ties included. Above that it is the t
-        # approximation, and never below 2 / n!, the smallest value an exact p-value of n pairs can
+        # rho, the p-value and its method come from the router. Up to 9 pairs every ordering of one
+        # variable against the other is counted, ties included; with tied values the count goes on
+        # up to 49 pairs where the orderings that differ can be listed. Everywhere else it is the t
+        # approximation, and never below the smallest value an exact p-value of these data can
         # take: SciPy alone gives 0 for a perfect correlation. The result names the method.
         rho, p, details = router.spearman_test(arrays[0], arrays[1])
         return TestResult(
@@ -716,9 +720,10 @@ class AutonomousCascadeEngine:
         )
 
     def _exec_kendall(self, arrays: List[np.ndarray], alpha: float) -> TestResult:
-        # From the router as well: exact up to 9 pairs with ties, and below 50 pairs without; the
-        # normal approximation otherwise. The method follows from the number of pairs and the ties
-        # alone, and the result names it: SciPy's own choice depends on the data and on its version.
+        # From the router as well: exact below 50 pairs without ties, and with ties where the
+        # orderings that differ can be listed; the normal approximation otherwise, never below the
+        # smallest exact value. The method follows from the number of pairs and the ties alone, and
+        # the result names it: SciPy's own choice depends on the data and on its version.
         tau, p, details = router.kendall_test(arrays[0], arrays[1])
         return TestResult(
             test_name="Kendall's Tau",

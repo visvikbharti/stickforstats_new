@@ -27,9 +27,7 @@ from core.guardian.guardian_core import (
     GuardianCore,
     GuardianInputError,
     HomoscedasticityValidator,
-    LinearityValidator,
     NormalityValidator,
-    OutlierDetector,
     SimilarShapesValidator,
     read_groups,
     read_table,
@@ -283,9 +281,10 @@ class AValidatorThatCouldNotAssessIsBelievedTest(SimpleTestCase):
     def test_every_bound_validator(self):
         answer = {"violated": False, "not_evaluable": True, "reason": "too_few_observations", "test_name": "the check",
                   "message": "could not be assessed"}
-        bound = {"outliers": OutlierDetector, "outliers_of_differences": OutlierDetector,
-                 "similar_shapes": SimilarShapesValidator, "linearity": LinearityValidator,
-                 "homoscedasticity": HomoscedasticityValidator, "residual_normality": NormalityValidator}
+        bound = {"similar_shapes": SimilarShapesValidator, "homoscedasticity": HomoscedasticityValidator,
+                 "residual_normality": NormalityValidator}
+        # these, and the lag-1 check of rows in sequence, are the checks that are still validators
+        self.assertEqual(set(bound) | {"serial_independence"}, set(R.EXTERNAL_DIAGNOSTICS))
         ctx = R.make_context([self.x, self.y], declared_independent=True)
         for diagnostic, validator in bound.items():
             with self.subTest(diagnostic=diagnostic):
@@ -295,24 +294,31 @@ class AValidatorThatCouldNotAssessIsBelievedTest(SimpleTestCase):
                 self.assertIs(outcome.reason, Reason.TOO_FEW_OBSERVATIONS)
 
     def test_a_regression_on_eight_points_is_not_called_clear(self):
+        # The residuals in an order that is no curve. The first eight of twelve normal scores in rising
+        # order bend, and the check for linearity, an F test of a squared term, says so.
+        y = 2.0 * self.x + _scores(12, roll=5)
         for run in ("check", "engine"):
             with self.subTest(through=run):
                 if run == "check":
-                    report = GuardianCore().check([self.x[:8], self.y[:8]], "linear_regression", declared_independent=True)
+                    report = GuardianCore().check([self.x[:8], y[:8]], "linear_regression", declared_independent=True)
                     status, score, missing = report.status, report.confidence_score, report.not_evaluable
                     checked = report.assumptions_checked
                 else:
                     result = AutonomousCascadeEngine().execute_with_cascade(
-                        [self.x[:8], self.y[:8]], "linear_regression", declared_independent=True)
+                        [self.x[:8], y[:8]], "linear_regression", declared_independent=True)
                     status, score, missing = result.guardian_report["status"], result.confidence_score, result.guardian_report["not_evaluable"]
                     checked = result.guardian_report["assumptions_checked"]
                     self.assertIsNone(result.assumptions_satisfied)
                 self.assertEqual((status, score), ("unverified", None))
                 self.assertEqual([(e["assumption"], e["reason"]) for e in missing], [("homoscedasticity", "too_few_observations")])
                 self.assertNotIn("homoscedasticity", checked)
+        # the eight points whose residuals bend: the curve is a warning, and the check that was not made is still named
+        bent = GuardianCore().check([self.x[:8], self.y[:8]], "linear_regression", declared_independent=True)
+        self.assertEqual((bent.status, [(v.assumption, v.severity) for v in bent.violations]), ("caveats", [("linearity", "warning")]))
+        self.assertEqual([(e["assumption"], e["reason"]) for e in bent.not_evaluable], [("homoscedasticity", "too_few_observations")])
 
     def test_a_diagnostic_that_raises_is_not_a_pass_and_not_an_error_of_the_request(self):
-        with mock.patch.object(OutlierDetector, "validate", side_effect=ZeroDivisionError("division by zero")):
+        with mock.patch.dict(R.DIAGNOSTICS, {"outliers": mock.Mock(side_effect=ZeroDivisionError("division by zero"))}):
             report = GuardianCore().check([_scores(20), _scores(20, 0.3, 5)], "welch_t", **DECLARED)
         self.assertEqual([(e["assumption"], e["reason"]) for e in report.not_evaluable], [("outliers", "diagnostic_error")])
         self.assertIn("ZeroDivisionError", report.not_evaluable[0]["message"])

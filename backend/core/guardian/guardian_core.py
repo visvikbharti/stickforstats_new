@@ -489,25 +489,36 @@ class ContextualSeverityAdjuster:
         return adjusted, descriptions
 
 
+def groups_as_sent(data: Any) -> List[Any]:
+    """The groups of a request, each as it was supplied: before anything is read as a number."""
+    if isinstance(data, dict):
+        return list(data.values())
+    if isinstance(data, pd.DataFrame):
+        # Missing values are removed by the router, which removes the whole row where columns
+        # share rows. Dropping them here, column by column, would misalign the rows.
+        return [column for _, column in data.items()]
+    if isinstance(data, (list, tuple)) and all(isinstance(x, (list, tuple, np.ndarray, pd.Series)) for x in data):
+        return list(data)
+    return [data]
+
+
 def read_groups(data: Any) -> List[np.ndarray]:
     """One array per group. What a number is, is said in one place, the gate of the router
     (router._as_numbers): a number written as text, a word, True and False, a date and a complex
     number are refused, each with the gate's sentence, and None is a missing value. Nothing is
     turned into a number here before the gate has seen it. router.make_context checks that each
-    group is one column."""
+    group is one column.
+
+    Two different whole numbers that one double holds (2**53 and 2**53 + 1) are refused by the
+    gate inside one group. Groups may be ranked together, so the same is asked across them, and it
+    is asked here: only the groups as they were sent can still tell the two numbers apart."""
     from . import router      # the router binds this module's validators
 
-    if isinstance(data, dict):
-        groups = list(data.values())
-    elif isinstance(data, pd.DataFrame):
-        # Missing values are removed by the router, which removes the whole row where columns
-        # share rows. Dropping them here, column by column, would misalign the rows.
-        groups = [column for _, column in data.items()]
-    elif isinstance(data, (list, tuple)) and all(isinstance(x, (list, tuple, np.ndarray, pd.Series)) for x in data):
-        groups = list(data)
-    else:
-        groups = [data]
-    return [router._as_numbers(group) for group in groups]
+    groups = groups_as_sent(data)
+    read = [router._as_numbers(group) for group in groups]
+    if len(read) > 1 and any(router._reaches_two_to_the_53(column) for column in read):
+        router._refuse_whole_numbers_read_as_one(*groups)
+    return read
 
 
 def read_yes_or_no_fields(payload: Any, names: Sequence[str]) -> Dict[str, bool]:
@@ -834,7 +845,7 @@ class GuardianCore:
             raise GuardianInputError(str(error)) from None
         key = procedures.procedure_for(target, design, welch=welch)
 
-        note, table, groups = None, None, []
+        note, table, groups, labels_differ = None, None, [], False
         if procedures.REGISTRY[key].family == "contingency":
             table, from_labels = read_table(data)
             if from_labels is not None:
@@ -845,6 +856,9 @@ class GuardianCore:
                 )
         else:
             groups = read_groups(data)
+            # Columns of pandas carry row labels, and pandas pairs two columns by them. Here rows
+            # are paired by position: labels that differ are found before the columns become arrays.
+            labels_differ = router._labels_differ(groups_as_sent(data))
         if isinstance(unit_ids, dict):
             # Identifiers given by group name: the names must be the names of the data.
             if not isinstance(data, dict) or set(unit_ids) != set(data):
@@ -854,6 +868,10 @@ class GuardianCore:
         # are matched, and the outcome says that it was read from the requested test. Identifiers,
         # where they are supplied, settle the question themselves.
         chosen = design in procedures.MATCHED_DESIGNS and unit_ids is None and not matched
+        if labels_differ and (matched or chosen):
+            # Declared matched: position i is the same unit in every column. Labels that say
+            # otherwise are a second statement about the rows, and the two disagree.
+            raise GuardianInputError(router.ROW_LABELS_DIFFER)
         ctx = router.make_context(
             groups, alpha=alpha, unit_ids=unit_ids, matched=matched or chosen,
             declared_independent=declared_independent, outcome_type=outcome_type, sequential=sequential,
@@ -861,6 +879,8 @@ class GuardianCore:
             matched_source=matched_source or ("requested_test" if chosen else "declared"),
             policy=policy or self.policy or router.SCOPED_POLICY,
         )
+        if labels_differ:
+            ctx = replace(ctx, row_labels_differ=True)
         return router.route(key, ctx), ctx, note
 
     def check(

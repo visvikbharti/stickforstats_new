@@ -65,6 +65,8 @@ ASKS_GUARDIAN = {
     'api/v1/nonparametric/friedman/',
     'api/v1/nonparametric/kruskal-wallis/',
     'api/v1/nonparametric/mann-whitney/',
+    'api/v1/nonparametric/sign/',
+    'api/v1/nonparametric/wilcoxon/',
     'api/v1/verify/analyze/',
     'api/v1/verify/bundle/',
     'api/v1/verify/report/<uuid:run_id>/',
@@ -72,8 +74,6 @@ ASKS_GUARDIAN = {
 NOT_YET = {
     'api/v1/anova/repeated-measures/',
     'api/v1/categorical/chi-square/independence/',
-    'api/v1/nonparametric/sign/',
-    'api/v1/nonparametric/wilcoxon/',
     'api/v1/regression/',
     'api/v1/regression/lasso/',
     'api/v1/regression/linear/',
@@ -481,7 +481,7 @@ class EveryRouteIsSortedTest(SimpleTestCase):
         files = [path for path in routes if path.startswith("media/")]
         self.assertLessEqual(len(files), 1)
         self.assertEqual((len(every_route()) - len(files), len(routes) - len(files), len(ASKS_GUARDIAN), len(NOT_YET), len(MARKED),
-                          len(NOT_ANALYSES), len(admin)), (507, 452, 16, 15, 140, 174, 107))
+                          len(NOT_ANALYSES), len(admin)), (507, 452, 18, 13, 140, 174, 107))
         self.assertEqual(len(ASSESSED) + len(MARKED) + len(NOT_ANALYSES) + len(admin), 452)
 
     def test_the_marked_routes_carry_the_marker_and_no_other_route_does(self):

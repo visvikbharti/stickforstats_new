@@ -68,11 +68,42 @@ differ from version 1.2.0 and what is not finished.
   before it computes, and returns the decision (`guardian`). A text and `true` are answered 400. A
   missing value is left out, and the decision says so. Two groups declared as matched, or with the
   same subjects in both, are answered 422, with the reason and the test to request.
-- **What remains:** the routes of the Wilcoxon signed-rank test and the sign test do not ask
-  Guardian yet (the section on the routes of the tests lists them). They test `true` among the
-  values as the number 1, as version 1.2.0 did.
+- **What remains:** the U statistic of this route is computed from the route's own ranks (the
+  entry on values that are equal up to rounding, below).
 - **What to do:** compute again a result of version 1.2.0 that came from a request with `true`
   among its values, and send numbers.
+
+### The Wilcoxon route and the sign route ask Guardian first: some requests are refused, and a missing value is left out
+
+- **Where:** `POST /api/v1/nonparametric/wilcoxon/` and `POST /api/v1/nonparametric/sign/`.
+- **What changed:** version 1.2.0 tested `true` among the values as the number 1, and ended a
+  request with a text or a missing value among the values with status 500. It did not read what a
+  request declares of its design. Now each route puts the request to Guardian before it computes,
+  and returns the decision (`guardian`). A text and `true` are answered 400. A pair with a missing
+  value is left out, and the decision says so. Two columns whose identifiers name different
+  subjects are answered 422, with the reason and the test to request. Two columns without
+  identifiers are read as pairs, and the decision says that this was read from the requested
+  test. One column runs, and the decision notes that independence was not assessed, as it does for
+  a one-sample t-test. Pairs that do not differ at all are answered 422, because there is nothing
+  to rank or count, and two columns of unlike length are answered 400.
+- **What to do:** compute again a result of version 1.2.0 that came from a request with `true`
+  among its values, and send numbers.
+
+### Three routes rank values that are equal up to rounding as they were computed
+
+- **Where:** `POST /api/v1/nonparametric/kruskal-wallis/`, `POST /api/v1/nonparametric/friedman/`,
+  and the U statistic of `POST /api/v1/nonparametric/mann-whitney/`.
+- **What happens:** Guardian's engine ranks values that are equal up to rounding as one value:
+  0.1 + 0.2 and 0.3 are tied, as 3 and 3 are when the same data are written in tenths. These
+  three routes compute with a calculator of their own, which ranks the values as they were
+  computed. The groups 0.3 (as 0.1 + 0.2), 0.5, 0.9, 1.3, 1.7; 0.3, 0.7, 1.1, 1.5, 1.9; and 0.2,
+  0.6, 1.0, 1.4, 2.5 get H = 0.18 from the Kruskal-Wallis route, and H = 0.25 when the same
+  values are sent in tenths. The Mann-Whitney route takes its p-value from the engine's function
+  and its U statistic from its own ranks: for the first two of these groups it answers U = 11
+  with p = 0.746, which is the p-value of U = 10.5.
+- **What to do:** send values that are the result of an addition or a division rounded to the
+  digits they were measured in, or in a unit in which they are whole numbers. The engine
+  (`POST /api/v1/autonomous/cascade/`) ranks such values as one.
 
 ### The method of the p-value is shown on one page only
 
@@ -270,6 +301,29 @@ what is not finished.
   and the degrees of freedom of the comparison (in R, `ptukey(q, k, df, lower.tail = FALSE)`; in
   SciPy, `scipy.stats.studentized_range.sf(q, k, df)`). Read an adjusted p-value above 1 as 1.
 
+## A value that lies far from the others
+
+The tests that this check belongs to (the t-tests, the analyses of variance and Pearson's
+correlation) are Guardian procedures. The entry of this section says what the check does since
+version 1.3.0 and what it does not find.
+
+### The check is a warning, looks for one value in each sample, and needs three different values
+
+- **Where:** Guardian's check for outliers, on the t-tests, the analyses of variance and Pearson's
+  correlation: `POST /api/guardian/check/`, the engine, and `assumptions.outliers` in the answers
+  of `POST /api/v1/stats/ttest/` and of a one-way design on `POST /api/v1/stats/anova/`.
+- **What changed:** version 1.2.0 counted every value beyond 1.5 interquartile ranges of its
+  group and called more than 10% of a group critical; the check then answered that the test
+  cannot proceed. In a group of fewer than 10 values one such value is more than 10%. The check
+  is Grubbs' test now, the largest studentized residual of each sample with the level of the
+  request shared by the samples, and a finding is a warning: it stops no test.
+- **What remains:** the check looks for one value in each sample, so two far values on the same
+  side can hide each other. A sample of fewer than 3 different values is not looked at: fourteen
+  values of 0 and one of 500 are answered "only 2 distinct values", and no far value is reported.
+  The two-way and the repeated-measures designs of the ANOVA route still report the interquartile
+  rule of that route.
+- **What to do:** look at a plot of the data beside the answer.
+
 ## The chi-square test of independence
 
 This test is a Guardian procedure.
@@ -335,27 +389,47 @@ This test is a Guardian procedure, and its route puts each request to Guardian b
 
 Spearman's rank correlation and Kendall's tau are Guardian procedures.
 
-### P-values of few pairs, and of rows in perfect order, differ from version 1.2.0
+### P-values of few pairs, of rows in perfect order and of tied values differ from version 1.2.0
 
 - **Where:** Spearman's rho and Kendall's tau, on `POST /api/v1/stats/correlation/` and through the
   engine (`POST /api/v1/autonomous/cascade/`).
 - **What happens:** version 1.2.0 computed Spearman's p-value from the t distribution at every
   size, so rows in perfect order had p = 0: for 4 pairs, where no p-value can be below 0.083, the
-  route said "highly significant (p < 0.001)". Both rank correlations count every ordering now
-  for 3 to 9 pairs, tied values included, and Kendall's tau without tied values below 50 pairs.
-  Above that Spearman's p-value is the t approximation and never below 2 / n!, and Kendall's is
-  the normal approximation. The answer names the method. Four limits remain. A rank correlation
-  of 3 or 4 pairs cannot reach p = 0.05, and nothing says so before the test runs. From 10 pairs
-  on Spearman's p-value is an approximation. With tied values it can be far too small there: two
-  variables of two values each that agree in all of 10 pairs get p = 0.00000055 from Spearman's
-  test, which is 2 / 10!, and p = 0.0027 from Kendall's, where the count over every ordering gives
-  p = 0.0079, the p-value of Fisher's exact test of the same table. For 9 such pairs both are
-  counted. No page shows the method of the p-value of a correlation yet; the answer of the route
-  holds it (`p_value_method`).
-- **What to do:** compute again a result of Spearman's rho with fewer than 10 pairs or with rows
-  in perfect order, and a result of Kendall's tau with tied values up to 9 pairs or without tied
-  values from 34 to 49 pairs. For two variables of two values each, send the table of counts to
-  Fisher's exact test.
+  route said "highly significant (p < 0.001)". What is counted now, over every ordering of one
+  variable against the other: both rank correlations for 3 to 9 pairs, tied values included;
+  Kendall's tau without tied values below 50 pairs; and both with tied values from 10 to 49 pairs,
+  where the orderings that give different data number at most 362,880. Two variables of two values
+  each that agree in all of 10 pairs have 252 such orderings and get p = 0.0079 from both, the
+  p-value of Fisher's exact test of the same table. The answer names the method ("exact",
+  "exact, given the ties"). Values that are equal up to rounding are one rank: 0.1 + 0.2 and 0.3
+  are tied, as 3 and 3 are when the same data are written in tenths. Rho and tau themselves are
+  the engine's on both routes. Kendall's tau of the correlation route was wrong in version 1.2.0
+  for pairs that are tied in both variables: 0.56 for the ten pairs above, where tau-b is 1.
+
+  What stays an approximation: Spearman's p-value from 10 pairs on without tied values, or with so
+  few of them that the orderings cannot be listed (the t distribution), and Kendall's from 50 pairs
+  on, or from 10 pairs on with such tied values (the normal approximation with the correction for
+  ties). Neither is reported below the smallest value that an exact p-value of the data can take.
+  For 10 pairs the true level of these p-values, counted over all 3,628,800 orderings, is:
+
+  | 10 pairs | Spearman's rho at a nominal 5% | at 1% | Kendall's tau at a nominal 5% | at 1% |
+  |---|---|---|---|---|
+  | no tied values | 5.44% | 1.26% | 4.66% (counted) | 0.91% (counted) |
+  | one pair of equal values in one variable | 5.55% | 1.30% | 5.74% | 0.63% |
+  | two pairs of equal values in one variable | 5.41% | 1.24% | 4.46% | 0.84% |
+  | three pairs of equal values in one variable | 5.35% | 1.19% | 5.51% | 0.57% |
+  | three equal values in one variable | 5.73% | 1.37% | 5.44% | 0.55% |
+  | one pair of equal values in each variable | 5.39% | 1.24% | 4.47% | 0.84% |
+
+  Far in the tail the t approximation is too small by more than that: 10 pairs without tied values
+  in which one neighbouring pair is exchanged get p = 0.00000055, and the count gives 0.0000055.
+  Two more limits remain. A rank correlation of 3 or 4 pairs cannot reach p = 0.05, and nothing
+  says so before the test runs. No page shows the method of the p-value of a correlation yet; the
+  answer of the route holds it (`p_value_method`).
+- **What to do:** compute again a result of Spearman's rho or Kendall's tau with fewer than 10
+  pairs, with rows in perfect order or with tied values, and a result of Kendall's tau without tied
+  values from 34 to 49 pairs. From 10 pairs on, read a p-value of Spearman's rho that lies near
+  the level as an approximation: its true level is a little above the nominal one.
 
 ## The Friedman test
 
@@ -480,11 +554,9 @@ The tests of this section are Guardian procedures.
 
 ### Routes that compute a procedure of the registry and do not ask Guardian themselves
 
-- **Where:** 15 routes:
+- **Where:** 13 routes:
   `POST /api/v1/anova/repeated-measures/`,
   `POST /api/v1/categorical/chi-square/independence/`,
-  `POST /api/v1/nonparametric/sign/`,
-  `POST /api/v1/nonparametric/wilcoxon/`,
   `POST /api/v1/regression/`,
   `POST /api/v1/regression/lasso/`,
   `POST /api/v1/regression/linear/`,
@@ -497,13 +569,17 @@ The tests of this section are Guardian procedures.
   `POST /api/v1/stats/regression/`,
   `POST /api/v1/stats/ttest/`.
 - **What happens:** each computes one of Guardian's procedures (the list is in the next section)
-  and returns the result without putting the request to Guardian. Two of them take a part of
+  and returns the result without putting the request to Guardian. Three of them take a part of
   their answer from Guardian's engine. `POST /api/v1/stats/ttest/` for two samples and
   `POST /api/v1/stats/anova/` for a one-way design report the check of equal variances as the
   engine reports it for the test that ran (`assumptions.equal_variance`,
   `assumptions.homogeneity`), and Welch's ANOVA is computed by the engine's function, with the
-  engine's sentence when it is not defined. Nothing else in an answer of these routes says what
-  Guardian finds; the other checks that some of them report are their own. A page of the site
+  engine's sentence when it is not defined. The same two routes report a value that lies far from
+  the others as the engine finds it (`assumptions.outliers`; the t-test route for each of its
+  three designs). `POST /api/v1/stats/correlation/` returns Spearman's rho and Kendall's tau, their
+  p-values and the method of each from the engine's two functions. Nothing else in an answer of
+  these routes says what Guardian finds; the other checks that some of them report are their own.
+  A page of the site
   that shows a Guardian panel beside such a result gets the panel from a request of its own to
   `POST /api/guardian/check/`. The route of the ANOVA and the routes of the regressions also
   compute analyses that are not Guardian procedures; the answers of those say "not assessed by

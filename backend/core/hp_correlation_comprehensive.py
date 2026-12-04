@@ -223,28 +223,34 @@ class HighPrecisionCorrelation:
         Returns:
             CorrelationResult with detailed statistics
         """
+        from core.guardian import router
+
         # Convert to numpy arrays for ranking
         x_arr = np.array(x)
         y_arr = np.array(y)
 
-        # Calculate ranks
-        x_ranks = self._calculate_ranks(x_arr)
-        y_ranks = self._calculate_ranks(y_arr)
+        # The values are ranked as they are on paper, as the router ranks them: 0.1 + 0.2 and 0.3
+        # are one value and one rank, as 3 and 3 are when the same data are written in tenths.
+        x_ranks = self._calculate_ranks(router._as_on_paper(x_arr))
+        y_ranks = self._calculate_ranks(router._as_on_paper(y_arr))
 
-        # Now calculate Pearson correlation on the ranks
+        # Pearson's correlation of the ranks gives the interval and the test statistic
         result = self.pearson_correlation(x_ranks, y_ranks, confidence_level)
 
         # Update the correlation type
         result.correlation_type = "Spearman"
 
-        # The p-value is the one the engine reports for the same data, from one place: every
-        # ordering counted up to 9 pairs, ties included; above that the t approximation, never below
-        # 2 / n!. The t distribution alone gives 0 for a perfect correlation of 8 pairs, where the
-        # exact value is 2 / 8!. A variable without variation has no coefficient and no p-value.
+        # rho, the p-value and its method are the ones the engine reports for the same data, from
+        # one place (router.spearman_test). rho is computed from the ranks in whole numbers. The
+        # p-value counts every ordering up to 9 pairs, ties included, and with tied values up to 49
+        # pairs where the orderings that differ can be listed; everywhere else it is the t
+        # approximation, never below the smallest value an exact p-value of these data can take.
+        # The t distribution alone gives 0 for a perfect correlation of 8 pairs, where the exact
+        # value is 2 / 8!. A variable without variation has no coefficient and no p-value.
         if result.correlation_coefficient is not None:
-            from core.guardian import router
-
-            _rho, p, how = router.spearman_test(x_arr, y_arr)
+            rho, p, how = router.spearman_test(x_arr, y_arr)
+            result.correlation_coefficient = Decimal(repr(rho))
+            result.r_squared = result.correlation_coefficient ** 2
             result.p_value = Decimal(repr(p))
             result.p_value_method = how["method"]
             result.tied_values = bool(how["tied_values"])
@@ -261,49 +267,23 @@ class HighPrecisionCorrelation:
         Returns:
             CorrelationResult with detailed statistics
         """
+        from core.guardian import router
+
         x_arr = np.array(x)
         y_arr = np.array(y)
         n = len(x_arr)
 
-        # Count concordant and discordant pairs
-        concordant = Decimal(0)
-        discordant = Decimal(0)
-        ties_x = Decimal(0)
-        ties_y = Decimal(0)
-        ties_xy = Decimal(0)
-
-        for i in range(n):
-            for j in range(i + 1, n):
-                x_diff = self._to_decimal(x_arr[j] - x_arr[i])
-                y_diff = self._to_decimal(y_arr[j] - y_arr[i])
-
-                if x_diff == 0 and y_diff == 0:
-                    ties_xy += 1
-                elif x_diff == 0:
-                    ties_x += 1
-                elif y_diff == 0:
-                    ties_y += 1
-                elif x_diff * y_diff > 0:
-                    concordant += 1
-                else:
-                    discordant += 1
-
-        # Calculate Tau-b (handles ties)
-        total_pairs = Decimal(n * (n - 1) / 2)
-        denominator = ((total_pairs - ties_x) * (total_pairs - ties_y)).sqrt()
-
-        if denominator == 0:
-            tau = Decimal(0)
-        else:
-            tau = (concordant - discordant) / denominator
-
-        # The p-value is the one the engine reports for the same data, from one place: exact up to 9
-        # pairs with ties and below 50 pairs without, the normal approximation otherwise. SciPy's own
-        # choice between the two depends on the data and on its version.
-        from core.guardian import router
-
-        _tau, p_router, how = router.kendall_test(x_arr, y_arr)
+        # tau, the p-value and its method are the ones the engine reports for the same data, from
+        # one place (router.kendall_test). tau-b is computed from the ranks of the values as they
+        # are on paper, so no value is subtracted from another: the difference of 1.7e308 and
+        # -1.7e308 is not a number in double precision, and 0.1 + 0.2 and 0.3 are one value. The
+        # p-value is exact below 50 pairs without ties, and with ties where the orderings that
+        # differ can be listed; the normal approximation otherwise, never below the smallest exact
+        # value. SciPy's own choice between the two depends on the data and on its version.
+        tau_router, p_router, how = router.kendall_test(x_arr, y_arr)
+        tau = Decimal(repr(tau_router))
         p_value = Decimal(repr(p_router))
+        x_arr, y_arr = router._as_on_paper(x_arr), router._as_on_paper(y_arr)   # the tied groups below are counted so
 
         # Tie-corrected variance for Kendall's tau-b (Hollander & Wolfe, 1999)
         # Group ties in x and y

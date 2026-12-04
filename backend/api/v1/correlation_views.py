@@ -12,6 +12,7 @@ import numpy as np
 import logging
 
 from core.assumption_checker import AssumptionChecker
+from core.guardian.guardian_core import GuardianInputError
 from .serializers import CorrelationRequestSerializer
 from .parameter_adapter import parameter_adapter
 
@@ -77,6 +78,16 @@ class HighPrecisionCorrelationView(APIView):
             # Specific correlation method
             logger.info(f"Performing {method} correlation")
 
+            if method in ("spearman", "kendall"):
+                # A rank correlation ranks the values. Two different whole numbers that one double
+                # holds (2**53 and 2**53 + 1) would be one value and one rank: the router refuses
+                # them, and it is asked with each variable as it was sent, before the numbers of the
+                # request became doubles.
+                from core.guardian import router
+
+                for sent in (adapted_data.get("x"), adapted_data.get("y")):
+                    router._refuse_whole_numbers_read_as_one(sent)
+
             if method == "pearson":
                 result = correlation.pearson_correlation(x, y, confidence_level)
             elif method == "spearman":
@@ -111,6 +122,12 @@ class HighPrecisionCorrelationView(APIView):
 
             return Response(response_data, status=status.HTTP_200_OK)
 
+        except GuardianInputError as refusal:
+            # The router read the two variables for a rank correlation and refused them, in its own
+            # sentence: two different whole numbers that one double holds, a variable of one value,
+            # fewer than 3 rows. That is the caller's to correct, and no failure of the server.
+            return Response({"error": str(refusal), "error_type": "GuardianInputError"},
+                            status=status.HTTP_400_BAD_REQUEST)
         except Exception as e:
             logger.error(f"Error: {str(e)}")
             return Response(

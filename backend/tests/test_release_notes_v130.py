@@ -148,8 +148,22 @@ class WhatARequestMayHoldTest(TestCase):
         for way, (url, body) in gate.requests_with(column).items():
             self._says(self._post(url, body), sentence, way)
 
-    def test_the_table_has_eight_lines_and_the_section_names_the_routes(self):
-        self.assertEqual(len(self.rows), 8)
+    def test_two_whole_numbers_that_one_double_holds(self):
+        row = self.rows["Two different whole numbers that one double holds (9007199254740992 and 9007199254740993) in one column"]
+        sentence = re.findall(r'"([^"]+)"', row)[0]
+        self.assertTrue(row.startswith("400: "), row)
+        self.assertEqual((2 ** 53, 2 ** 53 + 1, float(2 ** 53) == float(2 ** 53 + 1)), (9007199254740992, 9007199254740993, True))
+        self._every_route_refuses([2 ** 53, 2 ** 53 + 1] + gate.A[2:], sentence)
+        # one such number alone is read, by every route of the section
+        for way, (url, body) in gate.requests_with([2 ** 53 + 1] + gate.A[1:]).items():
+            self.assertEqual(self._post(url, body).status_code, 200, way)
+        for needed in ("one such number in each of two groups is refused in the same way.",
+                       "One such number alone is rounded like every other number, and is read.",
+                       "there two such numbers are still read as one value."):
+            self.assertIn(needed, self.flat)
+
+    def test_the_table_has_nine_lines_and_the_section_names_the_routes(self):
+        self.assertEqual(len(self.rows), 9)
         named = set(re.findall(r"`POST /(api/[^`]+)`", self.flat))
         self.assertIn("and the two exports of its report", self.flat)
         self.assertIn("the two routes under `/api/v1/genomics/` for a matrix sent as `expression_matrix`", self.flat)
@@ -984,7 +998,12 @@ class TheFishersRouteSectionTest(TestCase):
                       "of the Friedman, the Mann-Whitney and the Kruskal-Wallis test, in the sentence of the check. Version 1.2.0 ended such a "
                       "request with status 500 when the level was no number, and took a level of 5 without a word.", self.flat)
         sent = gate.TheLevelOfARequestTest()._sent()
-        self.assertEqual(sorted(sent), ["Fisher's exact test", "the Friedman test", "the Kruskal-Wallis test", "the Mann-Whitney test", "the check"])
+        # the Wilcoxon route and the sign route read the level since they ask Guardian; their own part of the notes says so
+        self.assertEqual(sorted(sent), ["Fisher's exact test", "the Friedman test", "the Kruskal-Wallis test", "the Mann-Whitney test",
+                                        "the Wilcoxon test", "the check", "the sign test"])
+        self.assertIn("The level is read as well: a level that is no number between 0 and 1 (a null, a word, a list, 5) is answered 400, in "
+                      "the sentence of the check. Version 1.2.0 did not read the level on these two routes.",
+                      " ".join(NOTES.read_text(encoding="utf-8").split()))
         check = {}
         for way, (url, body) in sent.items():
             for alpha in (None, "abc", [0.05], 5):

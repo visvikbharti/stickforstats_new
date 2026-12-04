@@ -21,7 +21,7 @@ from scipy import stats
 
 from core.guardian import procedures as P
 from core.guardian import router as R
-from core.guardian.guardian_core import GuardianCore, GuardianInputError, OutlierDetector
+from core.guardian.guardian_core import GuardianCore, GuardianInputError, HomoscedasticityValidator, SimilarShapesValidator
 from core.guardian.outcomes import CheckOutcome, Status
 
 DECLARED = {a.diagnostic for s in P.REGISTRY.values() for a in s.assumptions if a.kind == "declared"}
@@ -474,29 +474,38 @@ class BoundValidatorsTest(SimpleTestCase):
                 R.route("welch_t", R.make_context([_scores(12), _scores(12, 0.4, 3)], **kw), diagnostics=table)
 
     def test_a_bound_validator_that_raises_has_not_passed(self):
-        with mock.patch.object(OutlierDetector, "validate", side_effect=RuntimeError("validator blew up")):
-            decision = R.route("welch_t", _independent([_scores(20), _scores(20, 0.3, 5)]))
+        with mock.patch.object(SimilarShapesValidator, "validate", side_effect=RuntimeError("validator blew up")):
+            decision = R.route("mann_whitney_u", _independent([_scores(20), _scores(20, 0.3, 5)]))
         self.assertEqual(decision.status, "unverified")
-        self.assertEqual(decision.not_checked, ("outliers",))
+        self.assertEqual(decision.not_checked, ("similar_shapes",))
         self.assertIsNone(decision.confidence_score)
+
+    def test_a_check_of_the_router_itself_that_raises_has_not_passed_either(self):
+        with mock.patch.dict(R.DIAGNOSTICS, {"outliers": mock.Mock(side_effect=RuntimeError("the check blew up"))}):
+            decision = R.route("welch_t", _independent([_scores(20), _scores(20, 0.3, 5)]))
+        self.assertEqual((decision.status, decision.not_checked, decision.confidence_score), ("unverified", ("outliers",), None))
 
     def test_a_regression_handed_three_arrays_reports_the_checks_it_cannot_make(self):
         x = np.arange(1.0, 21.0)
         ctx = R.make_context([x, 2 * x + _scores(20), _scores(20, roll=3)], declared_independent=True)
         decision = R.route("linear_regression", ctx)
         self.assertEqual(decision.selected, "linear_regression")
-        self.assertIn("linearity", decision.not_checked)
+        # linearity is the router's own check and takes any number of predictors; the bound
+        # validator for the spread of the residuals takes one predictor, and says so
+        self.assertNotIn("linearity", decision.not_checked)
         self.assertIn("homoscedasticity", decision.not_checked)
 
     def test_a_borderline_critical_finding_of_a_bound_validator_is_a_warning_as_in_the_engine(self):
-        critical = {"violated": True, "test_name": "IQR Method", "severity": "critical", "p_value": 0.03,
-                    "statistic": 4.0, "message": "outliers", "recommendation": ""}
-        with mock.patch.object(OutlierDetector, "validate", return_value=critical):
-            borderline = R.route("welch_t", _independent([_scores(20), _scores(20, 0.3, 5)]))
-        with mock.patch.object(OutlierDetector, "validate", return_value=dict(critical, p_value=0.001)):
-            clear_cut = R.route("welch_t", _independent([_scores(20), _scores(20, 0.3, 5)]))
+        critical = {"violated": True, "test_name": "Breusch-Pagan", "severity": "critical", "p_value": 0.03,
+                    "statistic": 4.0, "message": "the spread of the residuals changes", "recommendation": ""}
+        x = np.arange(1.0, 21.0)
+        line = _independent([x, 2 * x + _scores(20)])
+        with mock.patch.object(HomoscedasticityValidator, "validate", return_value=critical):
+            borderline = R.route("linear_regression", line)
+        with mock.patch.object(HomoscedasticityValidator, "validate", return_value=dict(critical, p_value=0.001)):
+            clear_cut = R.route("linear_regression", line)
         self.assertEqual(borderline.critical_findings, ())
-        self.assertEqual(clear_cut.critical_findings, ("outliers",))
+        self.assertEqual(clear_cut.critical_findings, ("homoscedasticity",))
 
     def test_normality_above_five_thousand_observations_uses_anderson_darling_as_the_engine_does(self):
         big = _scores(5001)

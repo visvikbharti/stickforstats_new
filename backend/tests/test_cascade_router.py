@@ -18,7 +18,8 @@ from django.test import Client, SimpleTestCase, override_settings
 from scipy import stats
 
 from core.guardian import procedures as P
-from core.guardian.guardian_core import GuardianInputError, OutlierDetector, UnknownTestTypeError
+from core.guardian import router as R
+from core.guardian.guardian_core import GuardianInputError, UnknownTestTypeError
 from core.guardian.router import GuardianExecutionError
 from core.manuscript.claim_extractor import StatisticalClaim
 from core.manuscript.reanalysis_engine import _claims_a_matched_design, verify_claim
@@ -442,7 +443,7 @@ class ExecutionTest(SimpleTestCase):
             self.engine._exec_fisher_exact([np.ones((3, 3))], 0.05)
 
     def test_a_check_that_raises_is_never_reported_as_passed(self):
-        with mock.patch.object(OutlierDetector, "validate", side_effect=RuntimeError("validator blew up")):
+        with mock.patch.dict(R.DIAGNOSTICS, {"outliers": mock.Mock(side_effect=RuntimeError("validator blew up"))}):
             result = self.engine.execute_with_cascade([self.a, self.b], "welch_t", **DECLARED)
         self.assertIsNone(result.assumptions_satisfied)
         self.assertIsNone(result.confidence_score)

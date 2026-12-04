@@ -209,7 +209,10 @@ class RegressionChecksGuardTest(SimpleTestCase):
         self.assertNotIn("not_evaluable", ten)
 
     def test_a_regression_on_eight_points_says_which_check_was_not_made(self):
-        report = GuardianCore().check([self.x[:8], self.y[:8]], "linear_regression", declared_independent=True)
+        # The residuals in an order that is no curve: the first eight of twelve normal scores in rising
+        # order bend, and the check for linearity would say so (a warning beside this report).
+        y = 2.0 * self.x + np.array(_scores(12, roll=5))
+        report = GuardianCore().check([self.x[:8], y[:8]], "linear_regression", declared_independent=True)
         # The one check that was not made, and nothing else: the validator's own answer reaches
         # the report. (Through the router it was turned into a pass until this was fixed.)
         self.assertEqual([(e["assumption"], e["reason"]) for e in report.not_evaluable],
@@ -247,7 +250,8 @@ class EngineWithGuardsTest(SimpleTestCase):
     def test_two_observations_per_group_are_reported_as_not_verified(self):
         report = self.guardian.check({"a": [1.0, 2.0], "b": [3.0, 5.0]}, "student_t", declared_independent=True, outcome_type="continuous")
         reasons = {x["assumption"]: x["reason"] for x in report.not_evaluable}
-        self.assertEqual(reasons, {"normality": "too_few_observations", "variance_homogeneity": "too_few_observations"})
+        self.assertEqual(reasons, {"normality": "too_few_observations", "variance_homogeneity": "too_few_observations",
+                                   "outliers": "too_few_observations"})
         self.assertIsNone(report.confidence_score)
         self.assertEqual([v.assumption for v in report.violations], [])
         results = {e.assumption: e.result for e in report.audit_trail}

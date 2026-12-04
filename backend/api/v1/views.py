@@ -104,6 +104,51 @@ def equal_variance_as_the_engine_reports_it(procedure, groups, alpha):
     return reported
 
 
+#: The names under which the registry lists the check for one value that lies far from the others.
+FAR_VALUE_ASSUMPTIONS = ("outliers", "outliers_of_differences", "outliers_of_residuals")
+
+
+def far_value_as_the_engine_reports_it(procedure, groups, alpha, design=None):
+    """The check for one value that lies far from the others, taken from the engine's decision for
+    the procedure and worded by the engine.
+
+    It is the largest studentized residual of each sample (Grubbs' test), with the level of the
+    request shared by the samples: on data without such a value it gives an alarm in that share of
+    analyses, at every sample size. A finding is a warning and never more. It stops no test; its
+    sentence says which value it is, and its advice what to do with it. A check that could not be
+    made says so; it is never counted as met.
+    """
+    entry = next(a for a in guardian_procedures.REGISTRY[procedure].assumptions if a.name in FAR_VALUE_ASSUMPTIONS)
+    reported = {
+        "procedure": procedure,
+        "reported_as": "assumption",
+        "reason": entry.why,
+        "status": "not_evaluated", "is_met": None, "severity": None,
+        "test_name": None, "test_statistic": None, "p_value": None, "message": None,
+        "recommendation": None, "details": None,
+    }
+    try:
+        decision, _context, _note = GuardianCore().decide(groups, procedure, alpha, design=design)
+    except (GuardianInputError, UnknownTestTypeError) as refusal:
+        reported["message"] = f"The check was not made: {refusal}"
+        return reported
+    outcome = next((o for o in decision.trace[-1].outcomes if o.assumption == entry.name), None)
+    if outcome is None:
+        reported["message"] = "The check was not made: " + ("; ".join(decision.notes) if getattr(decision, "notes", None) else "the request was stopped before it.")
+        return reported
+    status_of_the_check = outcome.status.value
+    evaluated = status_of_the_check in ("satisfied", "violated")
+    reported.update({
+        "status": status_of_the_check if evaluated else "not_evaluated",
+        "is_met": (status_of_the_check == "satisfied") if evaluated else None,
+        "severity": outcome.severity if status_of_the_check == "violated" else None,
+        "test_name": outcome.diagnostic, "test_statistic": outcome.statistic, "p_value": outcome.p_value,
+        "message": outcome.message or None, "recommendation": outcome.recommendation or None,
+        "details": outcome.details,
+    })
+    return reported
+
+
 class HighPrecisionTTestView(APIView):
     """
     High-precision t-test implementation with assumption checking.
@@ -228,15 +273,13 @@ class HighPrecisionTTestView(APIView):
                     "warning": size_result.warning_message,
                 }
 
-                # Check for outliers
-                outlier_result = assumption_checker.check_outliers(np.array(data1))
-                assumptions["outliers_data1"] = {
-                    "is_met": outlier_result.is_met,
-                    "test_statistic": outlier_result.test_statistic,
-                    "confidence": outlier_result.confidence,
-                    "details": outlier_result.details,
-                    "warning": outlier_result.warning_message,
-                }
+                # One value that lies far from the others: as the engine's decision reports it for the
+                # test that runs. A finding is a warning, with the sentence and the advice of the check.
+                # (Until v1.3.0 this route looked at the first sample only, with a rule of its own: a
+                # value beyond 1.5 interquartile ranges.)
+                assumptions["outliers"] = far_value_as_the_engine_reports_it(
+                    procedure, [data1, data2] if data2 else [data1], validated_data.get("alpha", 0.05),
+                    design="paired" if test_type == "paired" else None)
 
                 response_data["assumptions"] = _json_safe(assumptions)
 
@@ -455,25 +498,15 @@ class HighPrecisionTTestView(APIView):
             # every default won, and `recommendations` was ALWAYS an empty list -- including
             # when the assumptions were violated. The Guardian did its work and the answer was
             # thrown away.
-            assumptions = response_data.get("assumptions") or {}
-            recommendations = []
-
-            def _met(key, default=True):
-                entry = assumptions.get(key)
-                if not isinstance(entry, dict):
-                    return default
-                return entry.get("is_met", default)
-
+            #
             # A normality check that rejects is reported under "assumptions". It is no reason to
             # name another test: choosing between a test and its rank counterpart from a normality
             # test on the same data changes the error rate of the test that is then run. The same
             # holds for the check of equal variances: Welch's test is the default, the check is
-            # reported with the test that ran, and no sentence here is made from it.
-            if assumptions:
-                if not _met("outliers_data1"):
-                    recommendations.append("Outliers detected. Consider robust alternatives or a transformation.")
-
-            response_data["recommendations"] = recommendations
+            # reported with the test that ran, and no sentence here is made from it. A value that
+            # lies far from the others is reported there too, with the advice of the check itself.
+            # So the list is empty; the key stays for the callers that read it.
+            response_data["recommendations"] = []
 
             # Log successful calculation
             logger.info(
@@ -849,17 +882,22 @@ class HighPrecisionANOVAView(guardian_scope.MarksItsOtherAnalysesMixin, APIView)
                 # Check sample sizes
                 assumptions["sample_sizes"] = {f"group_{i+1}": len(group) for i, group in enumerate(groups)}
 
-                # Check for outliers
-                for i, group in enumerate(groups):
-                    outliers_result = assumption_checker.check_outliers(np.array(group))
-                    assumptions[f"outliers_group_{i+1}"] = {
-                        "is_met": outliers_result.is_met,
-                        "p_value": outliers_result.p_value,
-                        "test_statistic": outliers_result.test_statistic,
-                        "confidence": outliers_result.confidence,
-                        "warning_message": outliers_result.warning_message,
-                        "details": outliers_result.details,
-                    }
+                # One value that lies far from the others. For a one-way request: as the engine's
+                # decision reports it for the test that runs: a warning, with the sentence and the
+                # advice of the check. The other designs keep the check of this route.
+                if procedure is not None:
+                    assumptions["outliers"] = far_value_as_the_engine_reports_it(procedure, list(groups), 0.05)
+                else:
+                    for i, group in enumerate(groups):
+                        outliers_result = assumption_checker.check_outliers(np.array(group))
+                        assumptions[f"outliers_group_{i+1}"] = {
+                            "is_met": outliers_result.is_met,
+                            "p_value": outliers_result.p_value,
+                            "test_statistic": outliers_result.test_statistic,
+                            "confidence": outliers_result.confidence,
+                            "warning_message": outliers_result.warning_message,
+                            "details": outliers_result.details,
+                        }
 
                 response_data["assumptions"] = _json_safe(assumptions)
 
@@ -1013,23 +1051,13 @@ class HighPrecisionANOVAView(guardian_scope.MarksItsOtherAnalysesMixin, APIView)
             # Step 7: Generate recommendations. Same dead-key bug as the t-test above: the
             # assumption dicts use "is_met", and this block asked for "is_normal" /
             # "equal_variance", so no ANOVA has ever emitted a recommendation.
-            assumptions = response_data.get("assumptions") or {}
-            recommendations = []
-
-            def _met(key, default=True):
-                entry = assumptions.get(key)
-                if not isinstance(entry, dict):
-                    return default
-                return entry.get("is_met", default)
-
+            #
             # As for the t-test: a normality check that rejects is reported, and names no other test.
             # Nor does the check of equal variances: Welch's ANOVA is the default, the check is
-            # reported with the test that ran, and no sentence here is made from it.
-            if assumptions:
-                if any(not _met(f"outliers_group_{i + 1}") for i in range(len(groups))):
-                    recommendations.append("Outliers detected. Consider robust alternatives or a transformation.")
-
-            response_data["recommendations"] = recommendations
+            # reported with the test that ran, and no sentence here is made from it. A value that
+            # lies far from the others is reported under "assumptions" with the advice of the check
+            # itself. So the list is empty; the key stays for the callers that read it.
+            response_data["recommendations"] = []
 
             # Log successful calculation
             logger.info(

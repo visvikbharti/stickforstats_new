@@ -162,8 +162,12 @@ equal variances with `"equal_var": true`. For one sample, `"mu"` holds the value
 block on equal variances says what that check is for the test that ran: `"information"` for
 Welch's t-test, where equal variances are no assumption, and `"assumption"` for Student's t-test,
 where the block also holds the reason and names `welch_t` in `counterpart`. The answer also
-holds the checks of normality and of far values, a comparison with standard precision, and
-`effect_size_ci`, the interval of Cohen's d from the noncentral t distribution.
+holds the checks of normality, a comparison with standard precision, and `effect_size_ci`, the
+interval of Cohen's d from the noncentral t distribution. `assumptions.outliers` is the check for
+a value that lies far from the others, as Guardian's engine reports it for the test that ran:
+Grubbs' test of each sample, with `status`, `p_value`, the sentence of the finding (`message`) and
+its advice (`recommendation`). A finding is a warning, and `recommendations` names no other test
+because of it.
 
 #### Example: One-way ANOVA
 
@@ -260,7 +264,9 @@ the sums of squares, the mean squares and the effect sizes are those of the clas
 table, computed with 50 digits, and `metadata` says which is which. The block on equal variances
 (`assumptions.homogeneity`) says what that check is for the test that ran: `"information"` for
 Welch's ANOVA, and `"assumption"` for the classical test, where the block also holds the reason
-and names `welch_anova` in `counterpart`.
+and names `welch_anova` in `counterpart`. For a one-way request `assumptions.outliers` is the
+check for a value that lies far from the others, as Guardian's engine reports it, in the form it
+has in the answer of the t-test.
 
 `post_hoc` names the post-hoc test and says whether it assumes equal variances. Tukey, Bonferroni
 and Scheffe do, as they are computed here: their error term is the pooled mean square of the
@@ -428,6 +434,13 @@ it held, and a request that the decision stops is answered 422. So does `POST
 /api/v1/nonparametric/kruskal-wallis/`, for the groups it is sent as `groups`, as a list or by
 name. A missing value among them is left out; with `"nan_policy": "raise"` such a request is
 answered 400.
+
+`POST /api/v1/nonparametric/wilcoxon/` and `POST /api/v1/nonparametric/sign/` ask Guardian in the
+same way. Sent `x` and `y`, a request is read as the statement that the i-th values of the two come
+from one unit, and the decision says that this was read from the requested test. Sent `x` alone, it
+is one column of differences: it runs, and the decision notes that independence was not assessed,
+unless the request sends `"declared_independent": true` or `unit_ids`. A pair with a missing value
+is left out.
 
 `POST /api/v1/categorical/fishers/` asks Guardian as well, for the table of counts it is sent as
 `table` or as `contingency_table`. Its `alternative` is `"two-sided"`, `"greater"` or `"less"`, and
@@ -607,7 +620,7 @@ POST /api/guardian/check/
     }
   ],
   "check_assumptions": true,
-  "ruleset": "843441db3dde",
+  "ruleset": "4ea37331f624",
   "guardian_status": {
     "level": "success",
     "message": "Every assumption was assessed and none was violated.",
@@ -686,7 +699,7 @@ POST /api/guardian/check/
     }
   ],
   "check_assumptions": true,
-  "ruleset": "843441db3dde",
+  "ruleset": "4ea37331f624",
   "guardian_status": {
     "level": "info",
     "message": "2 assumptions could not be assessed, so the assumptions are not verified. No violation was found in the checks that ran.",
@@ -765,7 +778,7 @@ POST /api/guardian/check/
     }
   ],
   "check_assumptions": true,
-  "ruleset": "843441db3dde",
+  "ruleset": "4ea37331f624",
   "guardian_status": {
     "level": "danger",
     "message": "The test runs. A critical finding was reported for: variance_homogeneity. Read it with the result.",
@@ -819,7 +832,7 @@ POST /api/guardian/check/
     }
   ],
   "check_assumptions": true,
-  "ruleset": "843441db3dde",
+  "ruleset": "4ea37331f624",
   "guardian_status": {
     "level": "danger",
     "message": "Paired t-test does not run: Matching was not assessed: the design was not declared as matched and no identifiers were supplied.",

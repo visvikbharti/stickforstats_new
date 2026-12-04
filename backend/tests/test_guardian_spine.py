@@ -130,12 +130,15 @@ class DesignAwareAssumptions(SimpleTestCase):
     def test_a_point_mass_and_a_spike_is_not_assessed_for_normality(self):
         # Two distinct values: W reflects the tie pattern, so normality is "not evaluable"
         # (heavily tied). Until v1.3.0 this was a critical normality violation that blocked.
-        # The outlier check still reports the spike; nothing blocks; there is no score.
+        # The check for a far value is not made either: of two different values the one that
+        # stands alone always holds all the variation, and the check needs three. Nothing blocks;
+        # there is no score.
         g1 = np.array([0.0] * 14 + [500.0])
         g2 = self.rng.normal(0, 1, 15)
         rep = self.g.check([g1, g2], "anova")
         self.assertNotIn("normality", [v.assumption for v in rep.violations])
         self.assertIn(("normality", "heavily_tied"), [(x["assumption"], x["reason"]) for x in rep.not_evaluable])
-        self.assertIn("outliers", [v.assumption for v in rep.violations])
+        self.assertNotIn("outliers", [v.assumption for v in rep.violations])
+        self.assertIn(("outliers", "heavily_tied"), [(x["assumption"], x["reason"]) for x in rep.not_evaluable])
         self.assertIsNone(rep.confidence_score)
         self.assertTrue(rep.can_proceed)

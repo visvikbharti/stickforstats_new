@@ -76,6 +76,10 @@ def requests_with(column):
         "the Mann-Whitney test, the second group": ("/api/v1/nonparametric/mann-whitney/", {"group1": B, "group2": column}),
         "the Kruskal-Wallis test, groups in a list": ("/api/v1/nonparametric/kruskal-wallis/", {"groups": [column, B, C]}),
         "the Kruskal-Wallis test, groups by name": ("/api/v1/nonparametric/kruskal-wallis/", {"groups": {"a": B, "b": column, "c": C}}),
+        "the Wilcoxon test, two columns": ("/api/v1/nonparametric/wilcoxon/", {"x": column, "y": B}),
+        "the Wilcoxon test, one column": ("/api/v1/nonparametric/wilcoxon/", {"x": column}),
+        "the sign test, two columns": ("/api/v1/nonparametric/sign/", {"x": B, "y": column}),
+        "the sign test, one column": ("/api/v1/nonparametric/sign/", {"x": column}),
     }
 
 
@@ -148,6 +152,20 @@ class TheValuesOfARequestTest(Posts, TestCase):
             self.assertEqual(answer.status_code, 200, way)
             self.assertEqual(answer.json()["results"]["sample_sizes"], sizes, way)
             self.assertAlmostEqual(float(answer.json()["results"]["p_value"]), stats.kruskal(left, B, C).pvalue, places=12)
+        # The signed-rank test and the sign test compare the two values of one unit: the pair with the missing value
+        # is left out. Sent one column, they leave the missing value out of it.
+        pairs_left = [a - b for a, b in zip(left, B[:1] + B[2:])]
+        for way, note, p in (
+                ("the Wilcoxon test, two columns", "1 unit(s) with a missing value were removed", stats.wilcoxon(pairs_left, method="exact").pvalue),
+                ("the Wilcoxon test, one column", "1 missing value(s) were removed from group 1", stats.wilcoxon(left, method="exact").pvalue),
+                ("the sign test, two columns", "1 unit(s) with a missing value were removed",
+                 stats.binomtest(sum(d > 0 for d in pairs_left), len(pairs_left), 0.5).pvalue),
+                ("the sign test, one column", "1 missing value(s) were removed from group 1",
+                 stats.binomtest(sum(v > 0 for v in left), len(left), 0.5).pvalue)):
+            answer = self.post(*sent[way])
+            self.assertEqual(answer.status_code, 200, way)
+            self.assertEqual(answer.json()["guardian"]["notes"][0], note, way)
+            self.assertAlmostEqual(float(answer.json()["results"]["p_value"]), float(p), places=12, msg=way)
         # The Friedman test compares one subject under every condition: the subject with the missing value is left out.
         for way in ("the Friedman test, one list per condition", "the Friedman test, one row per subject"):
             answer = self.post(*sent[way])
@@ -311,6 +329,8 @@ class TheLevelOfARequestTest(Posts, TestCase):
             "the Friedman test": ("/api/v1/nonparametric/friedman/", {"groups": [A, B, C]}),
             "the Mann-Whitney test": ("/api/v1/nonparametric/mann-whitney/", {"group1": A, "group2": B}),
             "the Kruskal-Wallis test": ("/api/v1/nonparametric/kruskal-wallis/", {"groups": [A, B, C]}),
+            "the Wilcoxon test": ("/api/v1/nonparametric/wilcoxon/", {"x": A, "y": B}),
+            "the sign test": ("/api/v1/nonparametric/sign/", {"x": A, "y": B}),
             "Fisher's exact test": ("/api/v1/categorical/fishers/", {"table": TABLE}),
         }
 

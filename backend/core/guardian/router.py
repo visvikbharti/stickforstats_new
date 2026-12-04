@@ -52,9 +52,7 @@ from .guardian_core import (
     GuardianInputError,
     HomoscedasticityValidator,
     IndependenceValidator,
-    LinearityValidator,
     NormalityValidator,
-    OutlierDetector,
     SimilarShapesValidator,
 )
 from .outcomes import SEVERITIES, SEVERITY_CODE, CheckOutcome, Reason, Status, outcome_from_legacy
@@ -95,6 +93,8 @@ class SeverityPolicy:
     min_distinct_normality: int = 3           # below this W reflects the tie pattern, not the shape
     min_n_variance: int = 3                   # median-centred Levene is degenerate at n = 2
     require_declared_unit: bool = True        # strict: the unit of analysis must be declared, for every procedure
+    min_n_far_value: int = 3                  # a studentized residual needs 2 degrees of freedom
+    min_distinct_far_value: int = 3           # of two values, the one that stands alone is always "far"
 
 
 DEFAULT_POLICY = SeverityPolicy()
@@ -186,13 +186,20 @@ RANK_CORRELATION_EXACT_UP_TO = 9
 # Kendall's tau without ties is counted by the pairs that stand out of order, for fewer than 50
 # pairs. That is where R's cor.test stops being exact by default.
 KENDALL_EXACT_WITHOUT_TIES_UP_TO = 49
-# 2 / n! is the smallest two-sided p-value of n pairs. From 178 pairs on it is below the smallest
-# number double precision holds.
-SMALLEST_EXACT_P_UP_TO = 177
+# With tied values, 10 to 49 pairs are counted exactly where the orderings of one variable against
+# the other that give different data can be listed: n! divided by the orderings inside every group
+# of equal values. 362,880 is 9!, what is listed for 9 pairs without ties. Ten pairs
+# of two values each, five and five, have 252 such orderings; the t approximation gave them
+# p = 0.00000055 where the count gives 0.0079.
+RANK_CORRELATION_EXACT_WITH_TIES_UP_TO = 49
+RANK_CORRELATION_ORDERINGS_AT_MOST = 362_880
+# Where the orderings that differ number more than e ** 800, twice their inverse is below the
+# smallest number double precision holds, and they are not counted.
+ORDERINGS_NOT_COUNTED_ABOVE_LOG = 800.0
 CHI_SQUARE_METHOD = "Pearson's chi-square, no continuity correction"
 # Rules that change a result and no decision. Part of the fingerprint, like CODE_RULES.
 RESULT_RULES = (
-    "differences that are equal up to rounding are ranked as ties",
+    "values that are equal up to rounding are ranked as ties",
     "a rank test is exact, given the ties, within the sizes this fingerprint lists",
     "the method of a rank test is chosen here and named in the result",
     "an exact two-sided p-value is twice the smaller tail",
@@ -201,7 +208,8 @@ RESULT_RULES = (
     "an outcome type nobody declared is reported once for a matrix, from the values that are tested",
     "a chi-square test has no continuity correction, and the result names the method",
     "a rank correlation is exact, given the ties, within the sizes this fingerprint lists",
-    "the p-value of Spearman's rho from the t distribution is not below the smallest exact one",
+    "no approximate p-value of a rank correlation is below the smallest exact one, given the ties",
+    "Spearman's rho is computed from the ranks, in whole numbers",
 )
 # Rules that can change a decision and live in the code, not in the registry or the policy. They
 # are part of the fingerprint: a decision made before one of them existed carries another ruleset.
@@ -209,6 +217,8 @@ CODE_RULES = (
     "rows without variation stop the request in the router",
     "a variance statistic without a denominator is not evaluable",
     "a check that returns no outcome is not evaluable",
+    "one column under a matched test is decided by the rule for one row per unit",
+    "columns of pandas with unlike row labels are not paired by position",
 )
 
 ROW_ALIGNED = ("matched", "blocked", "correlation", "regression")   # families whose columns share rows
@@ -380,6 +390,12 @@ DATES_NOT_NUMBERS = "the data hold dates or times, not numbers; express them as 
 BEYOND_DOUBLE_PRECISION = ("the values are too large or too small in magnitude for double-precision "
                            "arithmetic; express them in another unit")
 INFINITE_VALUES = "infinite values in the data; no assumption can be assessed"
+WHOLE_NUMBERS_READ_AS_ONE = ("the data hold two different whole numbers that double precision reads as one "
+                             "number: above 2**53 (9,007,199,254,740,992) it cannot tell neighbours apart")
+CATEGORIES_NOT_NUMBERS = ("the data are categories of pandas, not numbers; a category has no size, whatever "
+                          "its label looks like")
+ROW_LABELS_DIFFER = ("the columns carry row labels of pandas that differ; values are paired by their position "
+                     "here, so bring the rows of the columns into one order first")
 GROUPS_NOT_A_LIST = ("groups must be a list with one list of numbers per group; a table, a text or a mapping "
                      "does not say which values form a group")
 MATRIX_NOT_A_TABLE = "the matrix must be a table of numbers: one row per feature, one column per sample"
@@ -429,6 +445,96 @@ def _refuse_beyond_a_double(value: Any, number: float) -> None:
         raise _BelowEveryDouble(BEYOND_DOUBLE_PRECISION)
     if above:
         raise GuardianInputError(BEYOND_DOUBLE_PRECISION)
+
+
+def _large_whole_numbers(values: Any, found: List[int]) -> None:
+    """Adds to `found` every value of `values` that is a whole number of size 2**53 or more, as
+    the whole number that was supplied: before double precision rounds it. A decimal number of
+    that size is a whole number too. What is not a number is passed over; the gate has its own
+    sentence for it."""
+    values = _plain(values)
+    if isinstance(values, np.ma.MaskedArray):
+        values = values.compressed()
+    if type(values) in (list, tuple, range):
+        for value in values:
+            _large_whole_numbers(value, found)
+        return
+    if _says_what_it_holds(values) and getattr(values, "ndim", 0):
+        try:
+            a = np.asarray(values)
+        except Exception:
+            return
+        if a.dtype.kind in "iuf":
+            a = a[np.isfinite(a)] if a.dtype.kind == "f" else a.ravel()
+            with np.errstate(over="ignore"):
+                large = a[np.abs(a.astype(float)) >= LARGEST_EXACT_COUNT]
+            found.extend(int(value) for value in large.tolist())
+        elif a.dtype.kind == "O":
+            for value in a.ravel().tolist():
+                _large_whole_numbers(value, found)
+        return
+    if isinstance(values, (bool, np.bool_)) or not isinstance(values, (numbers.Real, decimal.Decimal)):
+        return
+    try:
+        if abs(values) >= 2 ** 53 and values == int(values):
+            found.append(int(values))
+    except Exception:                     # infinite, not a number, or of a class that cannot be compared
+        return
+
+
+def _refuse_whole_numbers_read_as_one(*columns: Any) -> None:
+    """Two different whole numbers that become one double. 2**53 + 1 is read as
+    2**53: in one column, or in two groups that are ranked together, two values that differ would
+    be a tie. One large whole number alone is rounded like every other
+    number, and is read."""
+    found: List[int] = []
+    for column in columns:
+        _large_whole_numbers(column, found)
+    read_as: Dict[float, int] = {}
+    for whole in found:
+        try:
+            number = float(whole)
+        except OverflowError:             # beyond 1.8e308: refused by its own sentence
+            continue
+        if read_as.setdefault(number, whole) != whole:
+            raise GuardianInputError(WHOLE_NUMBERS_READ_AS_ONE)
+
+
+def _is_categories(value: Any) -> bool:
+    """A column of pandas of categories, or a table with one. numpy reads the labels
+    of the categories, so categories labelled 1, 2 and 3 would pass for numbers."""
+    try:
+        if _has(value, "dtype"):
+            kinds = [value.dtype]
+        elif _has(value, "dtypes"):
+            kinds = list(value.dtypes)
+        else:
+            return False
+    except Exception:
+        return False
+    return any(type(kind).__name__ == "CategoricalDtype" for kind in kinds)
+
+
+def _row_labels(value: Any) -> Optional[List[Any]]:
+    """The row labels of a column of pandas, and None for everything else."""
+    if isinstance(value, np.ndarray) or not (_has(value, "index") and _has(value, "dtype")
+                                             and _has(value, "to_numpy")):
+        return None
+    try:
+        return list(value.index)
+    except Exception:
+        return None
+
+
+def _labels_differ(columns: Sequence[Any]) -> bool:
+    """Do two of the columns carry row labels of pandas that differ, in a label or in the order?
+    pandas pairs two columns by their labels; here they are paired by position. With labels in
+    opposite order a correlation of -1 was reported as +1."""
+    labelled = [labels for labels in map(_row_labels, columns) if labels is not None]
+    try:
+        return any(bool(labels != labelled[0]) for labels in labelled[1:])
+    except Exception:                     # labels that cannot be compared are not known to agree
+        return True
 
 
 def _refuse_rows_not_read(rows: Sequence[Any]) -> None:
@@ -494,7 +600,22 @@ def _number_or_missing(value: Any) -> float:
     return math.nan
 
 
+def _reaches_two_to_the_53(read: np.ndarray) -> bool:
+    """Does a value that was read reach 2**53 in size? Below it every whole number is a double."""
+    finite = read[np.isfinite(read)]
+    return bool(finite.size) and float(np.max(np.abs(finite))) >= LARGEST_EXACT_COUNT
+
+
 def _as_numbers(values: Any) -> np.ndarray:
+    """What was supplied, in double precision, with NaN where a value is missing (`_read_numbers`),
+    unless two different whole numbers of it became one double."""
+    read = _read_numbers(values)
+    if _reaches_two_to_the_53(read):
+        _refuse_whole_numbers_read_as_one(values)
+    return read
+
+
+def _read_numbers(values: Any) -> np.ndarray:
     """What was supplied, in double precision, with NaN where a value is missing.
 
     Read: the whole and the decimal numbers of Python and numpy, and None or pandas' NA for a
@@ -511,7 +632,9 @@ def _as_numbers(values: Any) -> np.ndarray:
     if isinstance(values, (list, tuple)):
         values = [_plain(row) for row in _plain(values)]
         if _only_numbers(values):         # rows that are named tuples of numbers
-            return _as_numbers(values)
+            return _read_numbers(values)
+        if any(_is_categories(row) for row in values):
+            raise GuardianInputError(CATEGORIES_NOT_NUMBERS)
         _refuse_rows_not_read(values)
     elif not (isinstance(values, range) or _says_what_it_holds(values)):
         # Not a list, a tuple, a range or an array: it is not walked through.
@@ -520,6 +643,8 @@ def _as_numbers(values: Any) -> np.ndarray:
         return np.array(_number_or_missing(values))    # one value, or the sentence for what it is
     mask = np.ma.getmaskarray(values) if isinstance(values, np.ma.MaskedArray) else None
     held = values if mask is None else np.ma.getdata(values)
+    if _is_categories(held):
+        raise GuardianInputError(CATEGORIES_NOT_NUMBERS)
     try:
         # An array, or a column or a table of pandas, says what it holds. Anything else is taken
         # value by value, so that numpy turns nothing into a number on the way.
@@ -695,6 +820,7 @@ class CheckContext:
     table: Optional[np.ndarray] = None  # contingency table for the categorical procedures
     check_assumptions: bool = True      # False: skip the distributional diagnostics only
     notes: Tuple[str, ...] = ()
+    row_labels_differ: bool = False     # two columns of pandas came with unlike row labels
 
     @property
     def sizes(self) -> Tuple[int, ...]:
@@ -760,6 +886,13 @@ def make_context(groups: Sequence[Any] = (), *, alpha: float = 0.05, unit_ids=No
     if as_sent is None:
         raise GuardianInputError(GROUPS_NOT_A_LIST)
     arrays = [_as_numbers(g) for g in as_sent]
+    if len(arrays) > 1 and any(_reaches_two_to_the_53(a) for a in arrays):
+        _refuse_whole_numbers_read_as_one(*as_sent)   # across the groups: they may be ranked together
+    row_labels_differ = _labels_differ(as_sent)
+    if matched and row_labels_differ:
+        # Declared matched: position i is the same unit in every column. Labels that say otherwise
+        # are a second statement about the rows, and the two disagree.
+        raise GuardianInputError(ROW_LABELS_DIFFER)
     for i, a in enumerate(arrays):
         if a.ndim != 1:   # a table sent as one group, or a single number
             raise GuardianInputError(f"group {i + 1} is not one column of numbers")
@@ -824,7 +957,7 @@ def make_context(groups: Sequence[Any] = (), *, alpha: float = 0.05, unit_ids=No
             # length) is one thing to the caller.
             if isinstance(refusal, _BelowEveryDouble):
                 raise GuardianInputError(TABLE_NOT_COUNTS) from None
-            if str(refusal) == BEYOND_DOUBLE_PRECISION:
+            if str(refusal) in (BEYOND_DOUBLE_PRECISION, WHOLE_NUMBERS_READ_AS_ONE):
                 raise GuardianInputError("a count above 2**53 cannot be held exactly in double precision") from None
             raise GuardianInputError("the table cannot be read as a rectangle of numbers") from None
         if tab.ndim != 2 or min(tab.shape) < 2 or not np.isfinite(tab).all() or (tab < 0).any():
@@ -840,7 +973,7 @@ def make_context(groups: Sequence[Any] = (), *, alpha: float = 0.05, unit_ids=No
                         missing=tuple(missing), matched=matched, matched_source=matched_source,
                         declared_independent=declared_independent, outcome_type=outcome_type,
                         sequential=sequential, mu0=float(mu0), table=tab,
-                        check_assumptions=check_assumptions)
+                        check_assumptions=check_assumptions, row_labels_differ=row_labels_differ)
 
 
 def _p_text(p: float) -> str:
@@ -997,6 +1130,277 @@ def diag_normality_of_block_residuals(ctx: CheckContext) -> CheckOutcome:
     return _normality_outcome("normality_of_residuals", [residuals],
                               ["the residuals of the unit + condition model"], ctx,
                               n_for_grading=int(ctx.groups[0].size))
+
+
+# One value that lies far from the others. The check that was bound here before this one
+# (OutlierDetector: a value beyond 1.5 interquartile ranges, "critical" above 10%
+# of a group) called one such value in a group of fewer than 10 "critical", and found one in 46% to
+# 56% of two groups of 5 to 9 values drawn from one normal distribution. This one has a known share
+# of alarms on such data: the level of the request (alpha) for the whole analysis, at every sample
+# size. It is the level every other check of Guardian uses.
+FAR_VALUE_CHECK = "Largest studentized residual (Grubbs' test)"
+FAR_VALUE_ADVICE = ("Check that value against the record. If it is a real observation, keep it: report the "
+                    "result with and without it, or use a rank-based test.")
+
+
+def _within_one(values: np.ndarray) -> np.ndarray:
+    """The values divided by a power of two that brings the largest below 1. A distance in standard
+    deviations and an F statistic have no unit, so no bit of them changes, and no square or
+    difference of two values leaves double precision."""
+    largest = float(np.max(np.abs(values))) if values.size else 0.0
+    return np.ldexp(values, -math.frexp(largest)[1]) if largest > 0.0 else values
+
+
+def far_value(residuals: Any, leverage: float, df: int) -> Tuple[int, float, float, float]:
+    """The residual that lies farthest from zero, among residuals that all have the same leverage:
+    its place, its distance in standard deviations, the same residual divided by its own standard
+    error with the standard deviation estimated without it, and the two-sided p-value of a
+    distance that large for the farthest of that many residuals of normal data.
+
+    The standard deviation is estimated from the sum of the squared residuals over `df` degrees of
+    freedom. A residual divided by its own standard error, with the standard deviation estimated
+    without it, follows a t distribution with df - 1 degrees of freedom. The p-value of the
+    farthest one is that of a single residual times the number of residuals, at most 1: an upper
+    bound, and the exact value where it is small. For one group (residuals from the mean, leverage
+    1 / n, n - 1 degrees of freedom) this is Grubbs' test."""
+    e = _as_numbers(residuals).ravel()
+    largest = float(np.max(np.abs(e))) if e.size and bool(np.isfinite(e).all()) else 0.0
+    if not largest > 0.0:
+        raise GuardianInputError("far_value needs residuals that are numbers, none missing, and not all zero")
+    if (not isinstance(df, (int, np.integer)) or not 2 <= df <= e.size or isinstance(leverage, (bool, np.bool_))
+            or not isinstance(leverage, numbers.Real) or not 0.0 <= leverage < 1.0):
+        raise GuardianInputError("far_value needs a leverage from 0 up to, but not, 1, and degrees of freedom from 2 up to the number of residuals")
+    leverage, df = float(leverage), int(df)
+    e = _within_one(e)
+    place = int(np.argmax(np.abs(e)))
+    distance = abs(float(e[place])) / math.sqrt(float(e @ e) / df)
+    squared = distance * distance / (1.0 - leverage)       # the studentized residual, squared
+    if squared >= df:                                       # the one value holds all the variation
+        return place, distance, math.inf, 0.0
+    t = math.sqrt(squared * (df - 1) / (df - squared))
+    return place, distance, t, min(1.0, 2.0 * int(e.size) * float(stats.t.sf(t, df - 1)))
+
+
+def _far_value_guard(x: np.ndarray, policy: SeverityPolicy) -> Optional[Tuple[Reason, str]]:
+    """Guard the input, as for normality. Of two different values the one that stands alone always
+    holds all the variation: five readings of 10 and one of 11 are rounding, not an outlier."""
+    if x.size < policy.min_n_far_value:
+        return Reason.TOO_FEW_OBSERVATIONS, f"n = {x.size} is below {policy.min_n_far_value}"
+    if _flat(x):
+        return Reason.ZERO_VARIANCE, "all values are identical"
+    found = _distinct(x, stop_at=policy.min_distinct_far_value)
+    if found < policy.min_distinct_far_value:
+        return Reason.HEAVILY_TIED, f"only {found} distinct values"
+    return None
+
+
+def _far_value_outcome(assumption: str, assessed: List[Tuple[float, float, str, str]],
+                       blocked: List[Tuple[Reason, str, str]], per_sample: Dict[str, Any],
+                       ctx: CheckContext) -> CheckOutcome:
+    """One outcome for the samples of an analysis. `assessed`: for each sample its p-value, the
+    distance of its farthest value, its name, and that value in words. The level of the request
+    is shared out over the samples that were assessed, so that data without a far value give an
+    alarm in that share of analyses, however many samples there are."""
+    level = ctx.alpha
+    details = {"per_sample": per_sample, "level": level, "samples_assessed": len(assessed)}
+    if assessed:
+        p, distance, label, which = min(assessed)
+        p_all = min(1.0, p * len(assessed))
+        if p_all < level:
+            return CheckOutcome(
+                assumption, FAR_VALUE_CHECK, Status.VIOLATED, severity="warning", p_value=p_all,
+                statistic=distance, details=details, recommendation=FAR_VALUE_ADVICE,
+                message=(f"One value lies far from the others in {label}: {which}. Normal data of this size "
+                         f"hold a value that far in fewer than {100 * level:g}% of analyses "
+                         f"({_p_text(p_all)})."))
+    if blocked:
+        reason, why, label = blocked[0]
+        return _not_evaluable(assumption, FAR_VALUE_CHECK, reason,
+                              f"A far value was not looked for in {label}: {why}.", **details)
+    return CheckOutcome(assumption, FAR_VALUE_CHECK, Status.SATISFIED, p_value=p_all, statistic=distance,
+                        details=details)
+
+
+def _far_value_per_sample(assumption: str, samples: Sequence[np.ndarray], labels: Sequence[str],
+                          ctx: CheckContext) -> CheckOutcome:
+    """Each sample on its own: its residuals are its distances from its own mean."""
+    per_sample: Dict[str, Any] = {}
+    assessed: List[Tuple[float, float, str, str]] = []
+    blocked: List[Tuple[Reason, str, str]] = []
+    for x, label in zip(samples, labels):
+        guard = _far_value_guard(x, ctx.policy)
+        if guard is not None:
+            blocked.append((guard[0], guard[1], label))
+            per_sample[label] = {"status": "not_evaluable", "reason": guard[0].value}
+            continue
+        n = int(x.size)
+        place, distance, _, p = far_value(x - float(np.mean(x)), 1.0 / n, n - 1)
+        others = np.delete(x, place)
+        spread = float(np.std(others, ddof=1))
+        which = f"{float(x[place]):.6g} (value {place + 1} of {n})"
+        if spread > 0.0:
+            apart = abs(float(x[place]) - float(np.mean(others))) / spread
+            which += f" lies {apart:.1f} standard deviations of the other values from their mean"
+        assessed.append((p, distance, label, which))
+        per_sample[label] = {"status": "assessed", "p_value": p, "distance_in_sd": distance,
+                             "place": place + 1, "value": float(x[place]), "n": n}
+    return _far_value_outcome(assumption, assessed, blocked, per_sample, ctx)
+
+
+def diag_far_value_per_group(ctx: CheckContext) -> CheckOutcome:
+    labels = [f"group {i + 1}" for i in range(len(ctx.groups))]
+    return _far_value_per_sample("outliers", ctx.groups, labels, ctx)
+
+
+def diag_far_value_of_differences(ctx: CheckContext) -> CheckOutcome:
+    return _far_value_per_sample("outliers_of_differences", [ctx.differences()], ["the differences"], ctx)
+
+
+def diag_far_value_of_block_residuals(ctx: CheckContext) -> CheckOutcome:
+    """Repeated-measures ANOVA: one far value is looked for among the residuals of the unit +
+    condition model. With n units and k conditions every residual has the leverage
+    (n + k - 1) / (n k), and (n - 1) (k - 1) degrees of freedom are left."""
+    assumption, label = "outliers_of_residuals", "the residuals of the unit + condition model"
+    if not ctx.groups or min(ctx.sizes) < 2:
+        return _not_evaluable(assumption, FAR_VALUE_CHECK, Reason.TOO_FEW_OBSERVATIONS,
+                              f"A far value was not looked for in {label}: fewer than 2 complete units.")
+    if _no_residual_variation(ctx):
+        return _not_evaluable(assumption, FAR_VALUE_CHECK, Reason.ZERO_VARIANCE,
+                              f"A far value was not looked for in {label}: the conditions differ by the same "
+                              "amount in every unit, so there is no residual variation.")
+    residuals = block_residuals(ctx)
+    n, k = residuals.shape
+    df = (n - 1) * (k - 1)
+    guard = ((Reason.TOO_FEW_OBSERVATIONS, f"{df} degree(s) of freedom are left for the residuals, below 2")
+             if df < 2 else _far_value_guard(residuals.ravel(), ctx.policy))
+    if guard is not None:
+        return _far_value_outcome(assumption, [], [(guard[0], guard[1], label)],
+                                  {label: {"status": "not_evaluable", "reason": guard[0].value}}, ctx)
+    place, distance, studentized, p = far_value(residuals, (n + k - 1) / (n * k), df)
+    unit, condition = divmod(place, k)
+    which = f"the residual of unit {unit + 1} under condition {condition + 1}"
+    if math.isfinite(studentized):
+        which += f" is {studentized:.1f} times its standard error"
+    per_sample = {label: {"status": "assessed", "p_value": p, "distance_in_sd": distance, "unit": unit + 1,
+                          "condition": condition + 1, "n": int(n * k)}}
+    return _far_value_outcome(assumption, [(p, distance, label, which)], [], per_sample, ctx)
+
+
+# Is a straight line enough? The check that was bound here before this one
+# (LinearityValidator) reported a violation when a squared term raised R-squared by more than 0.05,
+# without asking how much it rises by chance: for 5 pairs on a straight line with normal errors
+# that was 57% of analyses, for 10 pairs 36%, for 20 pairs 19%. An F test of the same squared term
+# gives an alarm in the share of the level, at every size.
+LINEARITY_CHECK = "F test of a squared term"
+
+
+def curvature_test(outcome: Any, predictors: Sequence[Any]) -> Optional[Tuple[float, int, int, float]]:
+    """Does a squared term of any predictor improve the least-squares fit of `outcome` on the
+    predictors? The F statistic, its two degrees of freedom, and its p-value. For a straight line
+    (a plane) with normal errors the statistic follows the F distribution exactly.
+
+    None where the test cannot be made: no predictor takes three different values (its square is
+    then a straight line of it), or no degree of freedom is left for the error. The values of a
+    predictor are counted up to rounding: one value moved by one unit in its last place is no third
+    value. Every predictor is centred and divided by its range first, so the unit of measurement
+    decides nothing."""
+    y = _one_column(outcome, "the outcome")
+    n = int(y.size)
+    listed = _items(predictors)
+    if not listed:
+        raise GuardianInputError("the predictors must be a list with one column of numbers for each predictor")
+    columns, squares = [], []
+    for x in listed:
+        x = _one_column(x, "each predictor")
+        if x.size != n:
+            raise GuardianInputError("the outcome and every predictor must hold one value per row each")
+        x = _within_one(x)
+        if _flat(x):                                   # no variation beyond rounding: it explains nothing
+            continue
+        z = (x - float(np.mean(x))) / float(np.ptp(x))
+        columns.append(z)
+        if _distinct(x, stop_at=3) >= 3:               # counted up to rounding, like every count of values here
+            squares.append(z * z)
+    line = np.column_stack([np.ones(n)] + columns)
+    curve = np.column_stack([line] + squares)
+    in_line, in_curve = int(np.linalg.matrix_rank(line)), int(np.linalg.matrix_rank(curve))
+    added, left = in_curve - in_line, n - in_curve
+    if added < 1 or left < 1:
+        return None
+    y = _within_one(y)
+    centred = y - float(np.mean(y))
+    total = float(centred @ centred)
+
+    def unexplained(design: np.ndarray) -> float:
+        rest = centred - design @ np.linalg.lstsq(design, centred, rcond=None)[0]
+        return float(rest @ rest)
+    by_line, by_curve = unexplained(line), unexplained(curve)
+    gained = max(0.0, by_line - by_curve)
+    nothing = RELATIVE_TOLERANCE ** 2 * total        # a sum of squares that is rounding and no more
+    if by_curve <= nothing:                           # the curve passes through every point
+        return (0.0, added, left, 1.0) if gained <= nothing else (math.inf, added, left, 0.0)
+    f = (gained / added) / (by_curve / left)
+    return f, added, left, min(1.0, max(0.0, float(stats.f.sf(f, added, left))))
+
+
+def _linearity_outcome(assumption: str, f: float, added: int, left: int, p: float, said: str, advice: str,
+                       details: Dict[str, Any], ctx: CheckContext) -> CheckOutcome:
+    """Graded like normality without its allowance for large samples: critical below a tenth of the
+    level (and below the borderline of the policy), a warning below the level."""
+    statistic = f if math.isfinite(f) else None
+    if p >= ctx.alpha:
+        return CheckOutcome(assumption, LINEARITY_CHECK, Status.SATISFIED, p_value=p, statistic=statistic, details=details)
+    critical = p < min(ctx.alpha / ctx.policy.normality_critical_divisor, ctx.policy.borderline_p)
+    shown = f"F = {f:.2f} on {added} and {left} degrees of freedom" if statistic is not None else "the curve fits exactly"
+    return CheckOutcome(assumption, LINEARITY_CHECK, Status.VIOLATED, severity="critical" if critical else "warning",
+                        p_value=p, statistic=statistic, details=details, recommendation=advice,
+                        message=f"{said} ({shown}, {_p_text(p)}).")
+
+
+def diag_linearity_of_two_variables(ctx: CheckContext) -> CheckOutcome:
+    """Pearson's r: each variable is fitted on the other, and the level is shared by the two tests,
+    so the answer does not depend on which variable is named first."""
+    assumption = "linearity"
+    x, y = ctx.groups[0], ctx.groups[1]
+    ways = [(curvature_test(y, [x]), "variable 2", "variable 1"), (curvature_test(x, [y]), "variable 1", "variable 2")]
+    if any(result is None for result, _, _ in ways):
+        if int(x.size) < 4:
+            return _not_evaluable(assumption, LINEARITY_CHECK, Reason.TOO_FEW_OBSERVATIONS,
+                                  f"Linearity was not assessed: {int(x.size)} rows leave no degree of freedom "
+                                  "for a squared term.")
+        return _not_evaluable(assumption, LINEARITY_CHECK, Reason.HEAVILY_TIED,
+                              "Linearity was not assessed: a variable takes fewer than 3 different values, so a "
+                              "curve cannot be told from a straight line.")
+    details = {f"{fitted} on {on}": {"f": result[0] if math.isfinite(result[0]) else None, "df": [result[1], result[2]],
+                                     "p_value": result[3]} for result, fitted, on in ways}
+    (f, added, left, p), fitted, on = min(ways, key=lambda way: way[0][3])
+    return _linearity_outcome(
+        assumption, f, added, left, min(1.0, 2.0 * p),
+        f"The relation between the two variables is not a straight line: a squared term of {on} improves the "
+        f"fit of {fitted}",
+        "Look at the scatter plot. If the relation rises or falls throughout, Spearman's correlation "
+        "measures it without assuming a straight line.", details, ctx)
+
+
+def diag_linearity_of_regression(ctx: CheckContext) -> CheckOutcome:
+    """Ordinary least squares: the first column is the outcome, the others are the predictors."""
+    assumption = "linearity"
+    result = curvature_test(ctx.groups[0], ctx.groups[1:])
+    if result is None:
+        n, predictors = int(ctx.groups[0].size), len(ctx.groups) - 1
+        if n < 2 * predictors + 2:
+            return _not_evaluable(assumption, LINEARITY_CHECK, Reason.TOO_FEW_OBSERVATIONS,
+                                  f"Linearity was not assessed: {n} rows leave no degree of freedom for the "
+                                  f"squared terms of {predictors} predictor(s).")
+        return _not_evaluable(assumption, LINEARITY_CHECK, Reason.HEAVILY_TIED,
+                              "Linearity was not assessed: no predictor takes 3 different values, so a curve "
+                              "cannot be told from a straight line.")
+    f, added, left, p = result
+    return _linearity_outcome(
+        assumption, f, added, left, p,
+        "A straight line is not enough: squared terms of the predictors improve the fit",
+        "Add the curvature to the model (a squared term or a transformation), or report the straight line as "
+        "an approximation.", {"f": f if math.isfinite(f) else None, "df": [added, left], "p_value": p}, ctx)
 
 
 def diag_equal_variance(ctx: CheckContext) -> CheckOutcome:
@@ -1190,6 +1594,9 @@ def diag_row_independence(ctx: CheckContext) -> CheckOutcome:
                           "and the rows were not declared independent.")
 
 
+ONE_ROW_PER_UNIT = "one row per unit"
+
+
 def diag_matching_complete(ctx: CheckContext) -> CheckOutcome:
     """The unit of analysis of a paired or blocked test: the same units under every condition.
 
@@ -1201,8 +1608,11 @@ def diag_matching_complete(ctx: CheckContext) -> CheckOutcome:
     assumption, diagnostic = "matching_complete", "Matching (declared design)"
     if len(ctx.groups) == 1:
         # One-sample use of a matched-family test (signed-rank or sign test on one column): there is
-        # nothing to match, and the unit of analysis is settled by the one-row-per-unit rule.
-        return diag_row_independence(ctx)
+        # nothing to match, and the unit of analysis is settled by the one-row-per-unit rule. The
+        # outcome says which rule it is, so that it is decided as that rule is decided everywhere
+        # else.
+        asked = diag_row_independence(ctx)
+        return replace(asked, details={**asked.details, "rule": ONE_ROW_PER_UNIT})
     conflict = _design_conflict(ctx, assumption, diagnostic)
     if conflict is not None:
         return conflict
@@ -1384,16 +1794,18 @@ DIAGNOSTICS: Dict[str, Callable[[CheckContext], CheckOutcome]] = {
     "rank_resolution_paired": diag_rank_resolution_paired,
     "expected_frequencies": diag_expected_frequencies,
     "table_is_2x2": diag_table_is_2x2,
+    "outliers": diag_far_value_per_group,
+    "outliers_of_differences": diag_far_value_of_differences,
+    "outliers_of_residuals": diag_far_value_of_block_residuals,
+    "linearity": diag_linearity_of_two_variables,
+    "linearity_of_regression": diag_linearity_of_regression,
 }
 
 # Checks that already exist as validators in guardian_core.py. The registry
-# names them; bind them at start-up with bridge_legacy_validator.
+# names them; bind them at start-up with bridge_legacy_validator. The three outlier checks and
+# the check of linearity were among them, and are the router's own now.
 EXTERNAL_DIAGNOSTICS: Dict[str, str] = {
-    "outliers": "OutlierDetector",
-    "outliers_of_differences": "OutlierDetector on the paired differences",
-    "outliers_of_residuals": "OutlierDetector on the residuals of the unit + condition model",
     "similar_shapes": "SimilarShapesValidator",
-    "linearity": "LinearityValidator",
     "homoscedasticity": "HomoscedasticityValidator",
     "residual_normality": "NormalityValidator on the model residuals (today it runs on raw x and y)",
     "serial_independence": "IndependenceValidator (lag-1, sequential data only)",
@@ -1544,6 +1956,12 @@ def _input_problem(spec: ProcedureSpec, ctx: CheckContext) -> Optional[str]:
     """`ctx` has been through _prepare. Columns that share rows are judged by their lengths as
     supplied: removing missing values column by column can make two columns of different length
     equal, and their rows would then no longer be the rows of the table."""
+    if ctx.row_labels_differ and len(ctx.as_supplied) >= 2 and (
+            spec.family in ("correlation", "regression")
+            or (spec.family in MATCHED_FAMILIES and ctx.unit_ids is None)):
+        # Rows are paired by position in these families. With identifiers a matched design is
+        # aligned by them, and the labels are not needed.
+        return ROW_LABELS_DIFFER[0].upper() + ROW_LABELS_DIFFER[1:] + "."
     fits, needs = INPUT_SHAPE[spec.family]
     view = ctx
     if spec.family in ROW_ALIGNED and not ctx.listwise and len(ctx.as_supplied) >= 2:
@@ -1590,7 +2008,9 @@ def ruleset_hash(registry: Mapping[str, ProcedureSpec] = REGISTRY, policy: Sever
                                    "mann_whitney_larger": MANN_WHITNEY_EXACT_LARGER_UP_TO},
         "matched_sources": {key: basis for key, (basis, _) in sorted(MATCHED_SOURCES.items())},
         "rank_correlations_exact_up_to": {"pairs": RANK_CORRELATION_EXACT_UP_TO,
-                                          "kendall_without_ties": KENDALL_EXACT_WITHOUT_TIES_UP_TO},
+                                          "kendall_without_ties": KENDALL_EXACT_WITHOUT_TIES_UP_TO,
+                                          "pairs_with_ties": RANK_CORRELATION_EXACT_WITH_TIES_UP_TO,
+                                          "orderings_with_ties": RANK_CORRELATION_ORDERINGS_AT_MOST},
     }
     return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()[:12]
 
@@ -1788,7 +2208,12 @@ def _action(a: AssumptionSpec, o: CheckOutcome, policy: SeverityPolicy) -> str:
     if o.reason is Reason.DESIGN_NOT_DECLARED:
         # A matched test is defined on within-unit differences, so it never runs on pairs nobody
         # declared, under either policy. For the other unit rules the policy decides.
-        strict = a.name == "matching_complete" or (policy.require_declared_unit and a.name in UNIT_OF_ANALYSIS)
+        # With one column there is nothing to match, and what was not declared is the rule for
+        # one row per unit: it is decided as for the one-sample t-test, by the policy. Decided
+        # as a matched design that nobody declared, one column under a signed test never ran
+        # under the policy that lets the one-sample t-test run.
+        matched_design = a.name == "matching_complete" and o.details.get("rule") != ONE_ROW_PER_UNIT
+        strict = matched_design or (policy.require_declared_unit and a.name in UNIT_OF_ANALYSIS)
         return "stop" if strict else "not_assessed"
     return "unverified" if a.on_violation == "warn" else "stop"
 
@@ -2049,6 +2474,60 @@ def _tied(values: np.ndarray) -> bool:
     return int(np.unique(values).size) < int(values.size)
 
 
+def _as_on_paper(values: Any) -> np.ndarray:
+    """The values, each replaced by the smallest value that it equals up to rounding: one that lies
+    within one part in 10 ** 12 of it (RELATIVE_TOLERANCE). 0.1 + 0.2 becomes 0.3.
+
+    The tolerance is taken from the values that are compared, not from the largest value of the
+    data, as `_distinct` takes it for values that were computed here. A rank must not change
+    because a far larger value stands in the same column: with 1e15 beside them, 1, 2 and 3 are
+    three values and three ranks. For the same reason there is no smallest spread here: 0 and
+    5e-324 are two values, as they are two differences for the signed-rank test. A chain of values,
+    each within the tolerance of the next, is cut into clusters from its smallest value on, as
+    `_as_one_value` does."""
+    v = np.asarray(values, dtype=float).ravel()
+    if v.size == 0:
+        return v.copy()
+    order = np.argsort(v, kind="stable")
+    x = v[order]
+    with np.errstate(over="ignore"):      # beside the largest double the sum is infinite: nothing lies beyond it
+        reach = x + RELATIVE_TOLERANCE * np.abs(x)
+    cuts = np.flatnonzero(x[1:] > reach[:-1])
+    first, last = np.concatenate(([0], cuts + 1)), np.concatenate((cuts, [x.size - 1]))
+    opener = np.repeat(first, last - first + 1)        # for every value: where its piece begins
+    for a, b in zip(first[x[last] > reach[first]], last[x[last] > reach[first]]):
+        start = int(a)
+        while start <= b:
+            stop = max(start + 1, int(np.searchsorted(x, float(reach[start]), side="right")))
+            opener[start:stop] = start
+            start = stop
+    out = np.empty_like(x)
+    out[order] = x[opener]
+    return out
+
+
+def _on_paper(*columns: np.ndarray) -> List[np.ndarray]:
+    """The columns with the values that are equal up to rounding made equal, across all of them.
+    This is what a rank test ranks: 0.1 + 0.2 and 0.3 are one rank, as 3 and 3 are
+    when the same data are written in tenths. With only the differences of a signed test
+    treated so, the p-value of a rank correlation changed with the unit of the data."""
+    sizes = [int(np.asarray(c).size) for c in columns]
+    if sum(sizes) == 0:
+        return [np.asarray(c, dtype=float) for c in columns]
+    as_one = _as_on_paper(np.concatenate([np.asarray(c, dtype=float).ravel() for c in columns]))
+    stops = np.cumsum(sizes)
+    return [as_one[stop - n:stop] for n, stop in zip(sizes, stops)]
+
+
+def _two_groups_as_ranked(x: Any, y: Any) -> List[np.ndarray]:
+    """Two groups that are ranked together: read by the rules of the gate, refused when two
+    different whole numbers of them are one double, and with their values as they are on paper."""
+    columns = [_one_column(x, "each group"), _one_column(y, "each group")]
+    if any(_reaches_two_to_the_53(column) for column in columns):
+        _refuse_whole_numbers_read_as_one(x, y)
+    return _on_paper(*columns)
+
+
 def _doubled_midranks(values: np.ndarray) -> np.ndarray:
     """Midranks times 2. They are whole numbers, so sums of them are compared exactly."""
     return np.rint(2.0 * stats.rankdata(values)).astype(np.int64)
@@ -2153,7 +2632,7 @@ def exact_p_rank_sum(x: Any, y: Any, alternative: str = "two-sided") -> float:
     numbers of the step before, taken in the other order. The lower tail of one group is then the
     sum of the same numbers as the upper tail of the other, so it does not matter which is counted."""
     alternative = _named_alternative(alternative)
-    x, y = _one_column(x, "each group"), _one_column(y, "each group")
+    x, y = _two_groups_as_ranked(x, y)
     if x.size == 0 or y.size == 0:
         return 1.0
     doubled = _in_common_steps(_doubled_midranks(np.concatenate([x, y])))
@@ -2211,7 +2690,7 @@ def mann_whitney_test(x: Any, y: Any, alternative: str = "two-sided") -> Tuple[f
     """The Mann-Whitney test of `x` against `y`: the statistic U of `x`, the p-value, and how it
     was computed. "greater": the values of `x` tend to be larger than those of `y`; "less": smaller."""
     alternative = _named_alternative(alternative)
-    x, y = _one_column(x, "each group"), _one_column(y, "each group")
+    x, y = _two_groups_as_ranked(x, y)
     if x.size == 0 or y.size == 0:
         raise GuardianInputError("each group needs at least one value")
     tied = _tied(np.concatenate([x, y]))
@@ -2256,35 +2735,161 @@ def _twice_the_smaller_tail(scores: np.ndarray, observed: int) -> float:
     return min(1.0, 2.0 * min(at_most, at_least) / int(scores.size))
 
 
-def _smallest_exact_p(n: int) -> float:
-    """2 / n!: no two-sided p-value of a rank correlation of n pairs is smaller. Above
-    SMALLEST_EXACT_P_UP_TO pairs it is 0.0 in double precision, and n! is not computed."""
-    return 2 / math.factorial(n) if n <= SMALLEST_EXACT_P_UP_TO else 0.0
+def _tie_sizes(doubled: np.ndarray) -> np.ndarray:
+    """How many values hold each rank: 1 for a value that stands alone."""
+    return np.unique(doubled, return_counts=True)[1]
 
 
-def _exact_p_spearman(x: np.ndarray, y: np.ndarray) -> float:
+def _orderings_that_differ(sizes: np.ndarray) -> Optional[int]:
+    """In how many orders can the values of one variable stand so that the data differ: n! divided
+    by t! for every group of t equal values. Counted group by group, in the whole numbers of
+    Python. None where there are more than e ** 800 of them: twice their inverse is then 0.0 in
+    double precision, and a count with hundreds of thousands of digits is not made for it."""
+    n = int(sizes.sum())
+    groups = [int(t) for t in sizes[sizes > 1]]
+    log_count = math.lgamma(n + 1) - sum(math.lgamma(t + 1) for t in groups)
+    if log_count > ORDERINGS_NOT_COUNTED_ABOVE_LOG:
+        return None
+    count, left = 1, n
+    for t in groups:
+        count *= math.comb(left, t)
+        left -= t
+    return count * math.factorial(left)
+
+
+def _smallest_exact_p(x_sizes: np.ndarray, y_sizes: np.ndarray) -> float:
+    """No exact two-sided p-value of a rank correlation of these data is smaller, given the ties.
+    Among the orderings of one variable against the other, those that only move
+    equal values of one variable among themselves give back the data as they are, so the observed
+    data have at least one chance in `_orderings_that_differ` under the null, for either variable;
+    the two-sided p-value is twice a tail that holds them. Without ties this is 2 / n!. With ten
+    pairs of two values each, five and five, it is 2 / 252 = 0.0079, where 2 / 10! is 0.00000055.
+    Two whole numbers and one division: the same on every machine."""
+    counts = [count for count in (_orderings_that_differ(x_sizes), _orderings_that_differ(y_sizes))
+              if count is not None]
+    return min(1.0, 2 / min(counts)) if counts else 0.0
+
+
+def _exact_p_spearman(a: np.ndarray, b: np.ndarray) -> float:
     """Spearman's rho rises and falls with the sum of the products of the two ranks of a row. That
-    sum is counted for every ordering of `y` against `x`, in doubled midranks, which are whole
+    sum is counted for every ordering of `b` against `a`, in doubled midranks, which are whole
     numbers."""
-    a, b = _doubled_midranks(x).astype(np.int32), _doubled_midranks(y).astype(np.int32)
+    a, b = a.astype(np.int32), b.astype(np.int32)
     return _twice_the_smaller_tail(b[_orderings(int(a.size))] @ a, int(a @ b))
 
 
 def _pairs_in_order(a: np.ndarray, b: np.ndarray) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    """For every pair of rows: the two rows, and which of them is larger in `a` and in `b`."""
+    """For every pair of rows: the two rows, and which of them has the larger rank in `a` and in
+    `b`. Ranks are compared, never the values: the difference of 1.7e308 and -1.7e308 is not a
+    number in double precision."""
     i, j = np.triu_indices(int(a.size), 1)
     return i, j, np.sign(a[i] - a[j]).astype(np.int8), np.sign(b[i] - b[j]).astype(np.int8)
 
 
-def _exact_p_kendall(x: np.ndarray, y: np.ndarray) -> float:
+def _exact_p_kendall(a: np.ndarray, b: np.ndarray) -> float:
     """Kendall's tau rises and falls with the number of pairs of rows in the same order in both
-    variables minus the number in opposite order. That number is counted for every ordering of `y`
-    against `x`."""
-    a, b = _doubled_midranks(x).astype(np.int8), _doubled_midranks(y).astype(np.int8)
+    variables minus the number in opposite order. That number is counted for every ordering of `b`
+    against `a`, in doubled midranks."""
+    a, b = a.astype(np.int8), b.astype(np.int8)
     i, j, in_x, in_y = _pairs_in_order(a, b)
     ordered = b[_orderings(int(a.size))]
     scores = (np.sign(ordered[:, i] - ordered[:, j]) * in_x).sum(axis=1, dtype=np.int64)
     return _twice_the_smaller_tail(scores, int((in_y.astype(np.int64) * in_x).sum()))
+
+
+def _arrangements(counts: Sequence[int]) -> np.ndarray:
+    """Every way to give sum(counts) places to kinds of value, counts[k] places to kind k: one row
+    for each way, one column for each place, holding the kind. Built kind by kind: among the places
+    still free, every choice of the places of the next kind; the last kind keeps what is left."""
+    n = int(sum(counts))
+    rows = np.full((1, n), len(counts) - 1, dtype=np.int8)
+    free = np.arange(n, dtype=np.int64)[None, :]
+    for kind, t in enumerate(counts[:-1]):
+        m = int(free.shape[1])
+        chosen = np.array(list(itertools.combinations(range(m), t)), dtype=np.int64).reshape(-1, t)
+        stays = np.ones((chosen.shape[0], m), dtype=bool)
+        np.put_along_axis(stays, chosen, False, axis=1)
+        left = np.broadcast_to(np.arange(m, dtype=np.int64), stays.shape)[stays].reshape(chosen.shape[0], m - t)
+        places = free[:, chosen].reshape(-1, t)
+        free = free[:, left].reshape(-1, m - t)
+        rows = np.repeat(rows, chosen.shape[0], axis=0)
+        np.put_along_axis(rows, places, kind, axis=1)
+    return rows
+
+
+def _in_order_minus_out_of_order(kinds: np.ndarray, n_kinds: int, other: np.ndarray) -> np.ndarray:
+    """For every row of `kinds` (the kind of value of one variable at every place, the kinds
+    numbered in rising order of value): the number of pairs of places that stand in the same order
+    in both variables minus the number that stand in opposite order. A pair that is tied in either
+    variable counts for neither. The places are walked in rising order of `other`; each is compared
+    with the places of a smaller value of `other`, of which `seen` holds how many are of each kind."""
+    order = np.argsort(other, kind="stable")
+    kinds, other = kinds[:, order], other[order]
+    rows = np.arange(int(kinds.shape[0]))
+    seen = np.zeros((rows.size, n_kinds), dtype=np.int64)
+    score = np.zeros(rows.size, dtype=np.int64)
+    start, n = 0, int(other.size)
+    while start < n:
+        stop = start + 1
+        while stop < n and other[stop] == other[start]:
+            stop += 1
+        up_to = np.cumsum(seen, axis=1)                    # seen places of this kind or a smaller one
+        for place in range(start, stop):
+            kind = kinds[:, place]
+            smaller = up_to[rows, kind] - seen[rows, kind]
+            larger = up_to[:, -1] - up_to[rows, kind]
+            score += smaller - larger
+        for place in range(start, stop):                   # the places of one value of `other` are tied
+            seen[rows, kinds[:, place]] += 1
+        start = stop
+    return score
+
+
+def _counted_with_ties(a: np.ndarray, b: np.ndarray, a_sizes: np.ndarray, b_sizes: np.ndarray
+                       ) -> Optional[Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]]:
+    """For the exact count with tied values: the variable that can stand in fewer
+    orders that differ is moved against the other. Returned: every such order of it, by kind of
+    value; the ranks of its kinds; its kinds as observed; and the ranks of the other variable. None
+    when both variables have more such orders than RANK_CORRELATION_ORDERINGS_AT_MOST."""
+    a_count, b_count = _orderings_that_differ(a_sizes), _orderings_that_differ(b_sizes)
+    usable = [(count, which) for count, which in ((a_count, 0), (b_count, 1))
+              if count is not None and count <= RANK_CORRELATION_ORDERINGS_AT_MOST]
+    if not usable:
+        return None
+    moved, other = (a, b) if min(usable)[1] == 0 else (b, a)
+    ranks, observed, counts = np.unique(moved, return_inverse=True, return_counts=True)
+    return _arrangements([int(c) for c in counts]), ranks, observed.ravel(), other
+
+
+def _whole_sum_of_products(u: np.ndarray, v: np.ndarray) -> int:
+    """The sum of u[i] * v[i] as a whole number of Python, added up in pieces that no 64-bit whole
+    number overflows."""
+    largest = max(1, int(np.max(np.abs(u))) * int(np.max(np.abs(v))))
+    step = max(1, (2 ** 62) // largest)
+    return sum(int(np.dot(u[i:i + step], v[i:i + step])) for i in range(0, int(u.size), step))
+
+
+def _rho_from_ranks(a: np.ndarray, b: np.ndarray) -> float:
+    """Spearman's rho from doubled midranks: Pearson's correlation of the ranks, with
+    its three sums in whole numbers. The doubled midranks of n values sum to n (n + 1) whatever the
+    ties, so each is centred by subtracting n + 1, and nothing is rounded before the last division.
+    The value does not change when the two variables change places, and no value of the data
+    enters it: scipy 1.11.3 returned NaN for values near 1.7e308."""
+    n = int(a.size)
+    u, v = a.astype(np.int64) - (n + 1), b.astype(np.int64) - (n + 1)
+    together, in_u, in_v = _whole_sum_of_products(u, v), _whole_sum_of_products(u, u), _whole_sum_of_products(v, v)
+    if together * together == in_u * in_v:
+        return 1.0 if together > 0 else -1.0
+    return max(-1.0, min(1.0, together / math.sqrt(in_u * in_v)))
+
+
+def _p_of_rho_from_t(rho: float, n: int) -> float:
+    """The two-sided p-value of Spearman's rho from the t distribution with n - 2 degrees of
+    freedom: scipy's formula, from rho alone."""
+    if abs(rho) >= 1.0:
+        return 0.0
+    t = rho * math.sqrt((n - 2) / ((1.0 + rho) * (1.0 - rho)))
+    return min(1.0, 2.0 * float(stats.t.sf(abs(t), n - 2)))
 
 
 def _orderings_out_of_order_at_most(n: int, c: int) -> int:
@@ -2301,17 +2906,21 @@ def _orderings_out_of_order_at_most(n: int, c: int) -> int:
     return sum(counts)
 
 
-def _exact_p_kendall_without_ties(x: np.ndarray, y: np.ndarray) -> float:
-    """Twice the smaller tail of the count of pairs out of order, at most 1. Two whole numbers and
-    one division: the same on every machine."""
-    _, _, in_x, in_y = _pairs_in_order(x, y)
+def _exact_p_kendall_without_ties(a: np.ndarray, b: np.ndarray) -> float:
+    """Twice the smaller tail of the count of pairs out of order, at most 1, from the ranks. Two
+    whole numbers and one division: the same on every machine."""
+    _, _, in_x, in_y = _pairs_in_order(a, b)
     pairs = int(in_x.size)
     out_of_order = int((in_x * in_y < 0).sum())
-    tail = _orderings_out_of_order_at_most(int(x.size), min(out_of_order, pairs - out_of_order))
-    return min(1.0, 2 * tail / math.factorial(int(x.size)))
+    tail = _orderings_out_of_order_at_most(int(a.size), min(out_of_order, pairs - out_of_order))
+    return min(1.0, 2 * tail / math.factorial(int(a.size)))
 
 
 def _two_variables(x: Any, y: Any) -> Tuple[np.ndarray, np.ndarray]:
+    """The two variables of a rank correlation as they are ranked: read by the rules of the gate,
+    and with the values that are equal up to rounding made equal, each variable by itself."""
+    if _labels_differ((x, y)):
+        raise GuardianInputError(ROW_LABELS_DIFFER)
     x, y = _one_column(x, "each variable"), _one_column(y, "each variable")
     if x.size != y.size:
         raise GuardianInputError("the two variables must hold one value per row each")
@@ -2319,7 +2928,7 @@ def _two_variables(x: Any, y: Any) -> Tuple[np.ndarray, np.ndarray]:
         raise GuardianInputError("a rank correlation needs at least 3 rows")
     if _distinct(x, stop_at=2) < 2 or _distinct(y, stop_at=2) < 2:
         raise GuardianInputError("a variable that takes a single value has no rank correlation")
-    return x, y
+    return _as_on_paper(x), _as_on_paper(y)
 
 
 def spearman_test(x: Any, y: Any) -> Tuple[float, float, Dict[str, Any]]:
@@ -2327,18 +2936,31 @@ def spearman_test(x: Any, y: Any) -> Tuple[float, float, Dict[str, Any]]:
     computed.
 
     Up to RANK_CORRELATION_EXACT_UP_TO pairs the p-value is exact, given the ties: every ordering of
-    one variable against the other is counted. Above that it is scipy's, from the t distribution,
-    and never below 2 / n!, the smallest value an exact p-value of n pairs can take. scipy alone
-    returns 0 for a perfect correlation of 8 pairs, where the exact value is 2 / 8! = 0.00005, and
-    0.037 for rho = 0.9 with 5 pairs, where it is 10 / 120 = 0.083."""
+    one variable against the other is counted. With tied values it is exact up to
+    RANK_CORRELATION_EXACT_WITH_TIES_UP_TO pairs as well, where the orderings that give different
+    data number at most RANK_CORRELATION_ORDERINGS_AT_MOST. Everywhere else it comes
+    from the t distribution, and is never below the smallest value an exact p-value of these data
+    can take. scipy alone returns 0 for a perfect correlation of 8 pairs, where the exact value is
+    2 / 8! = 0.00005, and 0.037 for rho = 0.9 with 5 pairs, where it is 10 / 120 = 0.083. rho
+    itself is computed here, from the ranks."""
     x, y = _two_variables(x, y)
-    n, tied = int(x.size), _tied(x) or _tied(y)
-    r = stats.spearmanr(x, y)
-    rho, p = float(r[0]), float(r[1])
+    n = int(x.size)
+    a, b = _doubled_midranks(x), _doubled_midranks(y)
+    a_sizes, b_sizes = _tie_sizes(a), _tie_sizes(b)
+    tied = int(a_sizes.size) < n or int(b_sizes.size) < n
+    rho = _rho_from_ranks(a, b)
+    counted = None
     if n <= RANK_CORRELATION_EXACT_UP_TO:
-        p, method = _exact_p_spearman(x, y), "exact, given the ties" if tied else "exact"
+        p, method = _exact_p_spearman(a, b), "exact, given the ties" if tied else "exact"
     else:
-        p, method = max(p, _smallest_exact_p(n)), "t approximation"
+        if tied and n <= RANK_CORRELATION_EXACT_WITH_TIES_UP_TO:
+            counted = _counted_with_ties(a, b, a_sizes, b_sizes)
+        if counted is not None:
+            orders, ranks, observed, other = counted
+            scores = ranks[orders] @ other
+            p, method = _twice_the_smaller_tail(scores, int(ranks[observed] @ other)), "exact, given the ties"
+        else:
+            p, method = max(_p_of_rho_from_t(rho, n), _smallest_exact_p(a_sizes, b_sizes)), "t approximation"
     return rho, p, {"pairs": n, "tied_values": tied, "method": method}
 
 
@@ -2347,19 +2969,43 @@ def kendall_test(x: Any, y: Any) -> Tuple[float, float, Dict[str, Any]]:
 
 
     Exact, given the ties, up to RANK_CORRELATION_EXACT_UP_TO pairs; exact without ties up to
-    KENDALL_EXACT_WITHOUT_TIES_UP_TO pairs; above that scipy's normal approximation, which stays far
-    above 2 / n! by itself. The method is chosen here, by the number of pairs and the ties alone,
-    and named in the result: scipy's own choice depends on the data and on its version."""
+    KENDALL_EXACT_WITHOUT_TIES_UP_TO pairs; exact with tied values up to
+    RANK_CORRELATION_EXACT_WITH_TIES_UP_TO pairs where the orderings that give different data number
+    at most RANK_CORRELATION_ORDERINGS_AT_MOST. Everywhere else it is scipy's normal
+    approximation, and never below the smallest value an exact p-value of these data can take. The
+    method is chosen here, by the number of pairs and the ties alone, and named in the result:
+    scipy's own choice depends on the data and on its version. tau is computed from the ranks, so
+    no value is subtracted from another."""
     x, y = _two_variables(x, y)
-    n, tied = int(x.size), _tied(x) or _tied(y)
-    r = stats.kendalltau(x, y, method="asymptotic")
+    n = int(x.size)
+    a, b = _doubled_midranks(x), _doubled_midranks(y)
+    a_sizes, b_sizes = _tie_sizes(a), _tie_sizes(b)
+    tied = int(a_sizes.size) < n or int(b_sizes.size) < n
+    # scipy divides by two square roots, one after the other: of the pairs that are not tied in
+    # the first variable, then of those not tied in the second. Its tau can therefore change in
+    # the last bit when the two variables change places. They are handed over with the variable of
+    # fewer tied pairs first, whichever way they came; with as many tied pairs in both, the two
+    # square roots are one number.
+    tied_pairs = [int((sizes * (sizes - 1)).sum()) for sizes in (a_sizes, b_sizes)]
+    first, second = (a, b) if tied_pairs[0] <= tied_pairs[1] else (b, a)
+    r = stats.kendalltau(first, second, method="asymptotic")
     tau, p = float(r[0]), float(r[1])
+    counted = None
     if n <= RANK_CORRELATION_EXACT_UP_TO:
-        p, method = _exact_p_kendall(x, y), "exact, given the ties" if tied else "exact"
+        p, method = _exact_p_kendall(a, b), "exact, given the ties" if tied else "exact"
     elif not tied and n <= KENDALL_EXACT_WITHOUT_TIES_UP_TO:
-        p, method = _exact_p_kendall_without_ties(x, y), "exact"
+        p, method = _exact_p_kendall_without_ties(a, b), "exact"
     else:
-        method = "normal approximation with the correction for ties" if tied else "normal approximation"
+        if tied and n <= RANK_CORRELATION_EXACT_WITH_TIES_UP_TO:
+            counted = _counted_with_ties(a, b, a_sizes, b_sizes)
+        if counted is not None:
+            orders, ranks, observed, other = counted
+            scores = _in_order_minus_out_of_order(orders, int(ranks.size), other)
+            seen = int(_in_order_minus_out_of_order(observed[None, :], int(ranks.size), other)[0])
+            p, method = _twice_the_smaller_tail(scores, seen), "exact, given the ties"
+        else:
+            p = max(p, _smallest_exact_p(a_sizes, b_sizes))
+            method = "normal approximation with the correction for ties" if tied else "normal approximation"
     return tau, p, {"pairs": n, "tied_values": tied, "method": method}
 
 
@@ -2410,20 +3056,20 @@ def _guarded(run: Callable[[CheckContext], CheckOutcome]) -> Callable[[CheckCont
 
 # Bound once, at import. residual_normality still runs on the raw variables, as in v1.2.0, and not
 # yet on the residuals of the fitted line.
+# The check for one value that lies far from the others and the check of linearity are the router's
+# own (above); no validator is bound for them.
 DIAGNOSTICS.update({
-    "outliers": _bound("outliers", OutlierDetector()),
-    "outliers_of_differences": _bound("outliers_of_differences", OutlierDetector(), on_differences=True),
-    "outliers_of_residuals": _bound("outliers_of_residuals", OutlierDetector(), on_block_residuals=True),
     "similar_shapes": _bound("similar_shapes", SimilarShapesValidator()),
-    "linearity": _bound("linearity", LinearityValidator()),
     "homoscedasticity": _bound("homoscedasticity", HomoscedasticityValidator()),
     "residual_normality": _bound("residual_normality", NormalityValidator()),
     "serial_independence": diag_serial_independence,
 })
+assert set(EXTERNAL_DIAGNOSTICS) == {"similar_shapes", "homoscedasticity", "residual_normality", "serial_independence"}
 assert set(DIAGNOSTICS) == set(EXTERNAL_DIAGNOSTICS) | {
     "unit_independence", "row_independence", "matching_complete", "outcome_type", "normality_per_group",
     "normality_of_differences", "normality_of_block_residuals", "equal_variance", "rank_resolution_two_sample",
-    "rank_resolution_paired", "expected_frequencies", "table_is_2x2",
+    "rank_resolution_paired", "expected_frequencies", "table_is_2x2", "outliers", "outliers_of_differences",
+    "outliers_of_residuals", "linearity", "linearity_of_regression",
 }, "every diagnostic of the registry is bound exactly once"
 
 

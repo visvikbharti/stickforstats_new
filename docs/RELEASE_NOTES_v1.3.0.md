@@ -206,24 +206,40 @@ were counted.
 
 ## Spearman's rho and Kendall's tau of few pairs have an exact p-value
 
-P-values of Spearman's rank correlation of 3 to 9 pairs, of rows in perfect order at any size, and
-of Kendall's tau with tied values up to 9 pairs or without tied values from 34 to 49 pairs differ
-from version 1.2.0. Compute such results again.
+P-values of Spearman's rank correlation of 3 to 9 pairs, of rows in perfect order at any size, of
+either rank correlation with tied values up to 49 pairs, and of Kendall's tau without tied values
+from 34 to 49 pairs differ from version 1.2.0. Kendall's tau itself differs where pairs are tied in
+both variables. Compute such results again.
 
 ### What changed
 
 - **Every ordering is counted up to 9 pairs.** Under the null hypothesis every ordering of one
   variable against the other is equally likely. For 3 to 9 pairs both rank correlations count all
   of them, tied values included. The two-sided p-value is twice the smaller tail, at most 1.
-- **Kendall's tau without tied values is counted below 50 pairs.** From 50 pairs on, and with tied
-  values above 9 pairs, its p-value is SciPy's normal approximation.
-- **Spearman's rho of 10 pairs and more** keeps the t approximation, and its p-value is never
-  below 2 / n!, the smallest value an exact p-value of n pairs can take.
+- **Kendall's tau without tied values is counted below 50 pairs.**
+- **With tied values the orderings that differ are counted, from 10 to 49 pairs.** Tied values
+  make many orderings give the same data. Where the orderings that give different data number at
+  most 362,880 (9!, what is listed for 9 pairs without tied values), both rank correlations count
+  them, and the method reads "exact, given the ties". Ten pairs of two values each, five and
+  five, have 252.
+- **Everywhere else the p-value is an approximation**: the t distribution for Spearman's rho,
+  SciPy's normal approximation for Kendall's tau. Neither is reported below the smallest value
+  that an exact p-value of the data can take: 2 divided by the number of orderings that differ,
+  which is 2 / n! without tied values.
 - **Rows in perfect order no longer have p = 0.** Version 1.2.0 computed Spearman's p-value from
   the t distribution at every size. For rows in perfect order t is infinite and the p-value was
   0, for 4 pairs as for 12.
-- **One place.** `POST /api/v1/stats/correlation/` and the engine take the p-value of a rank
-  correlation from the same function, so the two report the same number for the same rows.
+- **Values that are equal up to rounding are one rank.** 0.1 + 0.2 is not 0.3 in double
+  precision; the two are ranked as one value, as 3 and 3 are when the same data are written in
+  tenths. Version 1.2.0 gave such data another rho and another p-value in each unit.
+- **One place.** `POST /api/v1/stats/correlation/` and the engine take rho, tau, the p-value and
+  its method from the same two functions, so the two report the same numbers for the same rows.
+  Spearman's rho is computed from the ranks in whole numbers, and Kendall's tau from the ranks:
+  no value of the data is subtracted from another.
+- **Kendall's tau of pairs that are tied in both variables was wrong on the correlation route.**
+  Version 1.2.0 divided by the number of all pairs where tau-b leaves out the pairs that are tied
+  in a variable. For ten pairs of two values each in full agreement it answered tau = 0.56; tau-b
+  is 1.
 - **Every result names its method**: "exact", "exact, given the ties", "t approximation",
   "normal approximation" or "normal approximation with the correction for ties"
   (`p_value_method` and `tied_values` in the answer of the route, `additional.method` and
@@ -246,20 +262,36 @@ routes gave the same p-value.
 | The same nine pairs, Kendall | 0.00614 | 0.00509, "exact, given the ties" |
 | Forty pairs without tied values, tau = 0.549, Kendall | 0.00000061 | 0.00000014, "exact" |
 
+These lines were sent to `POST /api/v1/stats/correlation/` in both versions.
+
+| Sample | Version 1.2.0 | Version 1.3.0 |
+|---|---|---|
+| Ten pairs of two values each, five and five, in full agreement, Spearman | rho = 1, p = 0 | rho = 1, p = 0.0079, "exact, given the ties" |
+| The same ten pairs, Kendall | tau = 0.56, p = 0.0027 | tau = 1, p = 0.0079, "exact, given the ties" |
+| Ten pairs of three values (three, three and four) in full agreement, Kendall | tau = 0.73, p = 0.00078 | tau = 1, p = 0.00048, "exact, given the ties" |
+| x = 0.1 + 0.2, 0.3, 0.5, 0.7, 0.9, 1.1 against 1 to 6, Spearman | rho = 0.943, p = 0.0048 | rho = 0.986, p = 0.0056, "exact, given the ties" |
+| The same x written in tenths (3, 3, 5, 7, 9, 11), Spearman | rho = 0.986, p = 0.00031 | rho = 0.986, p = 0.0056, "exact, given the ties" |
+| x = 0.1 + 0.2, 0.3, 0.5, 0.7, 0.9, 1.1 against 1 to 6, Kendall | tau = 0.867, p = 0.0167 | tau = 0.966, p = 0.0056, "exact, given the ties" |
+| The same x written in tenths, Kendall | tau = 0.966, p = 0.0074 | tau = 0.966, p = 0.0056, "exact, given the ties" |
+
 ### Known limits
 
 - A rank correlation of 3 or 4 pairs cannot reach p = 0.05: the smallest p-values are 0.33 and
   0.083. The answer holds that p-value; nothing says so before the test runs.
-- From 10 pairs on, Spearman's p-value is the t approximation and no count. Where the floor of
-  2 / n! applies, the method still reads "t approximation".
-- With tied values that floor is far below the exact p-value. Two variables of two values each
-  that agree in all of 10 pairs get p = 0.00000055 from Spearman's test and p = 0.0027 from
-  Kendall's, where the count over every ordering gives p = 0.0079. `KNOWN_ISSUES.md` has the
-  entry.
-- Kendall's tau with tied values above 9 pairs, and without tied values from 50 pairs on, has the
-  normal approximation.
+- From 10 pairs on without tied values, Spearman's p-value is the t approximation and no count.
+  Where the smallest exact value applies, the method still reads "t approximation". Ten pairs in
+  which one neighbouring pair is exchanged get p = 0.00000055; the count gives 0.0000055.
+- With tied values the count stops where the orderings that differ number more than 362,880, or
+  above 49 pairs. Ten pairs with one pair of equal values in one variable have 1,814,400, and get
+  the approximations. `KNOWN_ISSUES.md` has the true level of both approximations at 10 pairs,
+  for six patterns of tied values: between 5.35% and 5.73% at a nominal 5% for Spearman's rho, and
+  between 4.46% and 5.74% for Kendall's tau.
+- Kendall's tau without tied values from 50 pairs on has the normal approximation: 49 pairs with
+  one pair out of order get their p-value from the count, 50 such pairs from the approximation.
 - From 178 pairs on, 2 / n! is below the smallest number that double precision holds, and rows in
   perfect order get p = 0 from Spearman's test.
+- Two values that agree in their first 12 digits are one rank. Data that hold more digits than
+  that can have neighbours ranked as one value.
 - Both p-values are two-sided.
 - No page shows the method of the p-value of a correlation yet. The answer of the route holds it.
 
@@ -392,9 +424,10 @@ The routes that ask Guardian read the values of a request in one place, and they
 /api/guardian/validate/normality/`, `POST /api/guardian/detect/outliers/`, `POST
 /api/v1/autonomous/cascade/`, and the two routes under `/api/v1/genomics/` for a matrix sent as
 `expression_matrix`. `POST /api/v1/nonparametric/friedman/`, `POST
-/api/v1/nonparametric/mann-whitney/` and `POST /api/v1/nonparametric/kruskal-wallis/` ask Guardian
-before they compute and read their values there as well; their own sections say what they answered
-before. A `null` is a missing value. Anything else in the place of a number is
+/api/v1/nonparametric/mann-whitney/`, `POST /api/v1/nonparametric/kruskal-wallis/`, `POST
+/api/v1/nonparametric/wilcoxon/` and `POST /api/v1/nonparametric/sign/` ask Guardian before they
+compute and read their values there as well; their own sections say what they answered before. A
+`null` is a missing value. Anything else in the place of a number is
 refused with status 400 and a sentence that says what to send. Version 1.2.0 handed the values to
 numpy as they came: some were tested as numbers that nobody had sent, and others ended in a
 server error. A result of version 1.2.0 that came from a request with text, or with `true` and
@@ -412,11 +445,26 @@ Each line was sent to the code of version 1.2.0 and to this branch.
 | A table of counts written as text | read as counts | 400: "the table cannot be read as a rectangle of numbers" |
 | A table of `true` and `false` | read as counts of 1 and 0 by the check; status 500 from the engine | 400, the sentence about the table |
 | A whole number of more than 308 digits as `alpha` | status 500 | 400 |
+| Two different whole numbers that one double holds (9007199254740992 and 9007199254740993) in one column | read as one value twice, with status 200 | 400: "the data hold two different whole numbers that double precision reads as one number: above 2**53 (9,007,199,254,740,992) it cannot tell neighbours apart" |
 
 Why text and `true` or `false` are refused and not converted: the server cannot know what the
 sender meant. "1,5" is one and a half in half of Europe and no number to Python, "1_000" is a
 thousand to Python and to nobody else, and `true` among measurements is more likely a mask in the
 wrong field than the number 1. The sender knows its own format and converts before sending.
+
+The last line holds for the routes named above and for the two rank correlations of the
+correlation route; one such number in each of two groups is refused in the same way. One such
+number alone is rounded like every other number, and is read. The t-test route, the ANOVA route,
+the regression routes and Pearson's correlation of the correlation route turn every number of a
+request into a double before Guardian's reader sees it; there two such numbers are still read as
+one value.
+
+A caller of the Python functions (`GuardianCore.check`, the engine) meets two refusals more, which
+no JSON request can cause. A column of pandas of categories is refused: "the data are categories
+of pandas, not numbers; a category has no size, whatever its label looks like". And two columns of
+pandas whose row labels differ are refused where rows are paired (a matched design without
+identifiers, a correlation, a regression): "the columns carry row labels of pandas that differ;
+values are paired by their position here, so bring the rows of the columns into one order first".
 
 Two columns of category labels for a chi-square or Fisher's exact test are labels and no values:
 texts, codes and `true` or `false` name categories there. This section is about values in the
@@ -560,6 +608,108 @@ comes out as lacking power, so the calculation says what the p-value has said. T
 gone. The two other suggestions of such a result are as they were: "Consider equivalence testing
 (TOST) to test for practical equivalence" and "Check if a Bayesian analysis provides evidence for
 the null hypothesis".
+
+## A value that lies far from the others is a warning, and stops no test
+
+Version 1.2.0 looked for outliers by the interquartile range. Guardian's check counted a value
+beyond 1.5 interquartile ranges of its group (or more than 3 standard deviations from its mean),
+and a group in which more than 10% of the values were counted was a critical finding. In a group
+of fewer than 10 values one such value is more than 10%. A critical finding made
+`POST /api/guardian/check/` answer that the test cannot proceed.
+
+Guardian has a check of its own now: the largest studentized residual of each sample (Grubbs'
+test), with the level of the request shared by the samples. A finding is a warning and never
+more. Its sentence says which value it is, and its advice is: "Check that value against the
+record. If it is a real observation, keep it: report the result with and without it, or use a
+rank-based test." For a paired design the differences are looked at, for a repeated-measures
+ANOVA the residuals of the unit + condition model. A sample of fewer than 3 values, or of fewer
+than 3 different values, is not looked at, and the answer says so.
+
+`POST /api/v1/stats/ttest/` and, for a one-way design, `POST /api/v1/stats/anova/` report the
+finding as Guardian's engine makes it, under `assumptions.outliers`. Until now each had the
+interquartile rule a second time (`outliers_data1` for the first sample of a t-test only,
+`outliers_group_1` and so on for an ANOVA) and answered "Outliers detected. Consider robust
+alternatives or a transformation." under `recommendations`. That sentence is gone, and the list is
+empty.
+
+Two groups of six values, 5.1, 4.9, 5.3, 5.0, 5.2, 9.8 and 4.7, 5.5, 5.2, 4.9, 5.1, 5.4:
+
+| The request | Version 1.2.0 | Version 1.3.0 |
+|---|---|---|
+| `POST /api/guardian/check/` for a t-test | the test cannot proceed: "16.7% of data are outliers", critical | the test can proceed; a warning: "One value lies far from the others in group 1: 9.8 (value 6 of 6) lies 29.7 standard deviations of the other values from their mean." |
+| `POST /api/v1/stats/ttest/` | `outliers_data1`: "1 outliers detected (16.7% of data)"; "Outliers detected. Consider robust alternatives or a transformation." | `outliers`: the same warning, Grubbs' test, p = 0.00013; `recommendations` is empty |
+
+Of 200 pairs of groups of 5 to 10 values drawn from one normal distribution, the t-test route
+stops none and reports a far value for 8. A test sends these 200 requests and holds the number
+between 4 and 18, which is 2% to 9%.
+
+**Known limits.** The check looks for one value in each sample: two far values on the same side
+can hide each other. Fourteen values of 0 and one of 500 are two different values, so no far value
+is looked for there, and the answer says "only 2 distinct values". The two-way and the
+repeated-measures designs of the ANOVA route keep the route's own interquartile rule in their
+answers.
+
+
+## Linearity is tested with an F test
+
+For Pearson's correlation and for a regression Guardian called the relation non-linear when a
+squared term raised R-squared by more than 0.05, without asking how much it rises by chance, or
+when a runs test of the residuals found a pattern. On few points a squared term raises R-squared by
+that much by chance. The check is an F test of the squared term now. For Pearson's correlation
+each variable is fitted on the other and the level is shared by the two tests; for a regression
+the squared terms of all predictors are tested together, so a regression with several predictors
+is assessed as well. A finding is a warning, and critical below a tenth of the level. Where no
+variable takes three different values, or no degree of freedom is left, the check is not made and
+the answer says so.
+
+
+## The Wilcoxon route and the sign route ask Guardian before they compute
+
+`POST /api/v1/nonparametric/wilcoxon/` and `POST /api/v1/nonparametric/sign/` handed their columns
+to numpy as they came, and read nothing of what a request says of its design. Each puts the request
+to Guardian first now, as `POST /api/guardian/check/` would be asked for its test. The answer holds
+what it held, and with it `procedure`, `test_name` and the decision under `guardian`. `unit_ids`,
+`matched`, `declared_independent`, `outcome_type` and `alpha` are read as the check reads them. A
+request that the decision stops is answered with status 422, as on the Friedman route.
+
+A request with `x` and `y` is read as the statement that the i-th values of the two come from one
+unit, and the decision says that this was read from the requested test. A request with one column
+has nothing to match. It runs, and the decision notes that independence was not assessed, as it
+does for a one-sample t-test of the same column; with `"declared_independent": true` or with
+identifiers the note is gone. The level is read as well: a level that is no number between 0 and 1
+(a null, a word, a list, 5) is answered 400, in the sentence of the check. Version 1.2.0 did not
+read the level on these two routes.
+
+Eight pairs, and one column of eight values, and what the two routes answer:
+
+| The request | Version 1.2.0 | Version 1.3.0 |
+|---|---|---|
+| two columns | p = 0.0156 (signed-rank), p = 0.0703 (sign) | the same p-values, and the decision |
+| one column | p = 0.0391, p = 0.2891 | the same p-values, and the decision with the note "Independence was not assessed: no subject or sample identifier was supplied and the rows were not declared independent." |
+| a missing value (null) in one pair | 500 | p = 0.03125, p = 0.125: the test of the seven other pairs, and the decision says that one unit was left out |
+| a value written as the text "0.4" | 500 | 400: "the data hold text, not numbers; send every value as a number" |
+| `true` in the place of a value | a result: `true` was tested as the number 1 | 400: "the data hold True and False, not numbers; for a binary outcome send the table of counts" |
+| two columns, with identifiers that name sixteen different subjects | the same p-values as without | 422: the test compares the same units under every condition, and the decision names the Mann-Whitney U test |
+| eight pairs that do not differ | p = 0.0078, "statistically significant" (signed-rank); p = 1 (sign) | 422: "every difference is zero; there is nothing to rank or count." |
+| two columns of 8 and 6 values | 500 | 400: "a matched design needs two or more groups of equal length" |
+
+
+## Values that are equal up to rounding are one rank
+
+0.1 + 0.2 and 0.3 are two numbers in double precision and one value on paper. The signed-rank test
+ranked such differences as one since the first change of this version. The engine ranks the
+values of every rank test so now: the Mann-Whitney test, the Kruskal-Wallis test, the Friedman
+test and the two rank correlations. A value is one rank with another when it lies within one part
+in 10^12 of it.
+
+**A known limit.** The three routes `POST /api/v1/nonparametric/mann-whitney/`, `.../kruskal-wallis/`
+and `.../friedman/` rank with a calculator of their own. The Kruskal-Wallis and the Friedman route
+still rank the values as they were computed: the groups 0.3 (as 0.1 + 0.2), 0.5, 0.9, 1.3, 1.7;
+0.3, 0.7, 1.1, 1.5, 1.9; and 0.2, 0.6, 1.0, 1.4, 2.5 get H = 0.18 from the Kruskal-Wallis route, and
+H = 0.25 when the same values are sent in tenths. The Mann-Whitney route takes its p-value from the
+engine's function and its U statistic from its own ranks: for the first two of these groups it
+answers U = 11 with the p-value of U = 10.5, which is 0.746.
+
 
 ## The Friedman route reads `groups` as conditions, and asks Guardian before it computes
 

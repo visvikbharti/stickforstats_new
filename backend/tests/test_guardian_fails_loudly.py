@@ -138,7 +138,9 @@ class EmptyAndSingletonInputFailsLoudly(SimpleTestCase):
         self.assertIsNone(report.confidence_score)
         self.assertEqual(
             {x["assumption"]: x["reason"] for x in report.not_evaluable},
-            {"normality": "too_few_observations", "variance_homogeneity": "too_few_observations"},
+            # the third: a value that lies far from the others cannot be looked for among two values
+            {"normality": "too_few_observations", "variance_homogeneity": "too_few_observations",
+             "outliers": "too_few_observations"},
         )
         self.assertEqual(report.violations, [])
         self.assertEqual(report.status, "unverified")
@@ -357,9 +359,9 @@ class CascadeEngineMustNotFailOpenTests(SimpleTestCase):
         The engine no longer calls GuardianCore.check; it asks the router, which
         reports a check that raised as "not evaluable".
         """
-        from unittest.mock import patch
+        from unittest.mock import Mock, patch
 
-        from core.guardian.guardian_core import OutlierDetector
+        from core.guardian import router
 
         rng = np.random.default_rng(4242)
         data = {
@@ -367,7 +369,7 @@ class CascadeEngineMustNotFailOpenTests(SimpleTestCase):
             "group2": rng.normal(0.5, 1, 40).tolist(),
         }
 
-        with patch.object(OutlierDetector, "validate", side_effect=RuntimeError("validator blew up")):
+        with patch.dict(router.DIAGNOSTICS, {"outliers": Mock(side_effect=RuntimeError("validator blew up"))}):
             result = self.engine.execute_with_cascade(
                 data=data, intended_test="t_test", declared_independent=True, outcome_type="continuous"
             )

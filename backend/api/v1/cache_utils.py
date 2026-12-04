@@ -45,7 +45,11 @@ logger = logging.getLogger(__name__)
 # the cached one was searched for d as if it were the t statistic.
 # v9 (version 1.3.0): a one-way ANOVA request ("anova_type": "one_way") is answered with Welch's
 # ANOVA; it used to be the classical F test. The answer names the test and the post-hoc test.
-CACHE_SCHEMA_VERSION = 9
+# v10 (version 1.3.0): the t-test and the one-way ANOVA report a value that lies far from the others
+# as the engine's check finds it, under "assumptions.outliers", and no longer by an interquartile
+# rule of the route ("outliers_data1", "outliers_group_1", ...). The sentence that advised a robust
+# alternative or a transformation because of that rule is gone from "recommendations".
+CACHE_SCHEMA_VERSION = 10
 
 
 def generate_cache_key(prefix, data_dict, version=CACHE_SCHEMA_VERSION):
