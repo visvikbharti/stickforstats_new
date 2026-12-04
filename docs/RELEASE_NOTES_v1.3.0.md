@@ -613,9 +613,10 @@ the null hypothesis".
 
 Version 1.2.0 looked for outliers by the interquartile range. Guardian's check counted a value
 beyond 1.5 interquartile ranges of its group (or more than 3 standard deviations from its mean),
-and a group in which more than 10% of the values were counted was a critical finding. In a group
-of fewer than 10 values one such value is more than 10%. A critical finding made
-`POST /api/guardian/check/` answer that the test cannot proceed.
+and a group in which more than 10% of the values were counted was a critical finding; where
+several groups held such values, the mean of their shares was graded. In a group of fewer than
+10 values one such value is more than 10%. A critical finding made `POST /api/guardian/check/`
+answer that the test cannot proceed.
 
 Guardian has a check of its own now: the largest studentized residual of each sample (Grubbs'
 test), with the level of the request shared by the samples. A finding is a warning and never

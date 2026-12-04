@@ -2,9 +2,9 @@
 
 WHAT WAS WRONG. The engine looked for outliers with a rule it had borrowed: a value beyond 1.5
 interquartile ranges of its group was counted, and a group in which more than 10% of the values
-were counted was a "critical" finding. In a group of fewer than 10 values one such value is more
-than 10%, and such a value turns up by chance in a large share of small samples that have nothing
-wrong with them. The t-test route and the ANOVA route had the same rule a second time, the t-test
+were counted was a "critical" finding (where several groups held such values, the mean of their
+shares was graded). In a group of fewer than 10 values one such value is more than 10%, and such
+a value turns up by chance in a large share of small samples that have nothing wrong with them. The t-test route and the ANOVA route had the same rule a second time, the t-test
 route for its first sample only, and both answered "Outliers detected. Consider robust
 alternatives or a transformation."
 
@@ -27,7 +27,7 @@ from scipy import stats
 
 from api.v1.cache_utils import CACHE_SCHEMA_VERSION
 from core.guardian import procedures, router
-from core.guardian.guardian_core import GuardianCore
+from core.guardian.guardian_core import GuardianCore, OutlierDetector
 
 T_TEST, ANOVA, CHECK = "/api/v1/stats/ttest/", "/api/v1/stats/anova/", "/api/guardian/check/"
 GRUBBS = "Largest studentized residual (Grubbs' test)"
@@ -270,6 +270,31 @@ class TheDocumentsTest(TestCase):
         q_1, q_3 = np.percentile(FAR_1, [25, 75])
         beyond = [value for value in FAR_1 if value < q_1 - 1.5 * (q_3 - q_1) or value > q_3 + 1.5 * (q_3 - q_1)]
         self.assertEqual((beyond, f"{100 * len(beyond) / len(FAR_1):.1f}"), ([9.8], "16.7"))
+
+    def test_the_rule_of_version_1_2_0_as_the_documents_state_it(self):
+        self.assertIn("and a group in which more than 10% of the values were counted was a critical finding; where several groups "
+                      "held such values, the mean of their shares was graded. In a group of fewer than 10 values one such value is "
+                      "more than 10%.", self.notes)
+        self.assertIn("called more than 10% of a group critical (where several groups held such values, more than 10% in the mean "
+                      "of those groups); the check then answered that the test cannot proceed. In a group of fewer than 10 values "
+                      "one such value is more than 10%.", self.issues)
+        # The class of that rule is in the code as it was in version 1.2.0: no check binds it, and it serves
+        # POST /api/guardian/detect/outliers/. So the sentence is held to the rule itself.
+        three_of_25 = [float(value) for value in list(range(1, 23)) + [100, 101, 102]]
+        one_of_25 = [float(value) for value in list(range(1, 25)) + [100]]
+        none_of_25 = [float(value) for value in range(1, 26)]
+
+        def graded(*groups):
+            answer = OutlierDetector().validate([np.array(group) for group in groups])
+            return answer["severity"], answer["message"]
+
+        self.assertEqual(graded(three_of_25), ("critical", "12.0% of data are outliers"))
+        self.assertEqual(graded(one_of_25), ("minor", "4.0% of data are outliers"))
+        self.assertEqual(graded(three_of_25, none_of_25), ("critical", "12.0% of data are outliers"))   # a group without such a value is left out
+        self.assertEqual(graded(three_of_25, one_of_25), ("warning", "8.0% of data are outliers"))      # the mean of 12% and 4%
+        # one such value in a group of nine is more than 10%; in a group of ten it is 10%, which is not more
+        self.assertEqual(graded([float(value) for value in range(1, 9)] + [50.0]), ("critical", "11.1% of data are outliers"))
+        self.assertEqual(graded([float(value) for value in range(1, 10)] + [50.0]), ("warning", "10.0% of data are outliers"))
 
     def test_the_count_of_the_release_notes(self):
         self.assertIn("Of 200 pairs of groups of 5 to 10 values drawn from one normal distribution, the t-test route stops none and "

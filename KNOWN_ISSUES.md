@@ -313,9 +313,10 @@ version 1.3.0 and what it does not find.
   correlation: `POST /api/guardian/check/`, the engine, and `assumptions.outliers` in the answers
   of `POST /api/v1/stats/ttest/` and of a one-way design on `POST /api/v1/stats/anova/`.
 - **What changed:** version 1.2.0 counted every value beyond 1.5 interquartile ranges of its
-  group and called more than 10% of a group critical; the check then answered that the test
-  cannot proceed. In a group of fewer than 10 values one such value is more than 10%. The check
-  is Grubbs' test now, the largest studentized residual of each sample with the level of the
+  group and called more than 10% of a group critical (where several groups held such values,
+  more than 10% in the mean of those groups); the check then answered that the test cannot
+  proceed. In a group of fewer than 10 values one such value is more than 10%. The check is
+  Grubbs' test now, the largest studentized residual of each sample with the level of the
   request shared by the samples, and a finding is a warning: it stops no test.
 - **What remains:** the check looks for one value in each sample, so two far values on the same
   side can hide each other. A sample of fewer than 3 different values is not looked at: fourteen
