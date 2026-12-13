@@ -755,9 +755,11 @@ request gets the answer of its ranks: rho = 0.098, p = 1.
 **The correlation route asks Guardian before it computes.** `POST /api/v1/stats/correlation/`
 answered a variable that takes a single value with status 500 in version 1.2.0. It answers with
 status 422, the sentence of the decision and the decision (`guardian`), for Pearson's, Spearman's
-and Kendall's correlation, and computes nothing. The route follows no other decision of Guardian
-yet, and a request that Guardian refuses to read is computed as before: KNOWN_ISSUES.md names the
-requests that still end in status 500 on this route.
+and Kendall's correlation, and computes nothing. The route asks about its two columns alone: it
+reads no identifiers and no declarations, and a request that sends them gets the answer of its two
+columns. Two columns that Guardian refuses are answered with status 400 and the sentence of the
+refusal: two variables that each take a single value, and values above 1e50 in size, of which
+version 1.2.0 computed a correlation.
 
 **Limits.** KNOWN_ISSUES.md lists them under "A rank test reads a value as it is written with 12
 significant digits". The ones a user will meet first: times in seconds since 1970 with three

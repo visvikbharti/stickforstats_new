@@ -27,31 +27,31 @@ logger = logging.getLogger(__name__)
 PROCEDURE_OF_A_METHOD = {"pearson": "pearson", "spearman": "spearman", "kendall": "kendall"}
 
 
-def stop_for_a_variable_of_one_value(method, x, y, body):
-    """The answer of the route to a request that Guardian stops because a variable takes a single value, or None.
+def what_guardian_says_of_the_two_columns(method, x, y):
+    """The answer of the route to two columns that Guardian refuses or stops, or None where the test runs.
 
-    The request is put to Guardian (the procedure, the two columns, and what the request declares of
-    the unit of analysis). Where the decision stops it by the rule of the procedure itself, which for
-    a correlation is that a variable takes a single value in the rows analysed, the answer is the
-    one every route gives to a stopped request: status 422, "error" with the sentence of the
-    decision, "results" null and "guardian" with the decision.
+    The route puts to Guardian what it reads and computes with: the procedure and the two columns.
+    It hands over no identifiers and no declarations, because it reads none. A request that sends
+    them gets the answer of its two columns.
 
-    Every other outcome leaves the route as it was, and None is returned: a request that runs; a
-    request that the decision stops for another reason (a unit that contributes more than one row,
-    identifiers that do not line up row by row); and a request that Guardian refuses to read (a
-    declaration that is neither true nor false, values too large for double precision, two variables
-    that each take a single value). The route does not follow those yet.
+    Guardian refuses the two columns (both take a single value, so nothing varies; or they hold
+    values too large for double precision): status 400, with the sentence of the refusal.
+
+    The decision stops (a variable takes a single value, as its values are counted or, for a rank
+    correlation, as a rank test reads them): the answer every route gives to a stopped request,
+    status 422, "error" with the sentence of the decision, "results" null and "guardian" with the
+    decision. Nothing is computed in either case.
     """
     procedure = PROCEDURE_OF_A_METHOD.get(method)
     if procedure is None:
         return None
     try:
-        asked = ask_guardian(procedure, [list(x), list(y)], body if isinstance(body, dict) else {})
-    except GuardianInputError:
+        asked = ask_guardian(procedure, [list(x), list(y)], {})
+    except GuardianInputError as refusal:
+        return {"error": str(refusal), "error_type": "GuardianInputError"}, status.HTTP_400_BAD_REQUEST
+    if asked.runs:
         return None
-    if asked.runs or asked.not_defined is None:
-        return None
-    return stopped_by_guardian(asked, method=method, reason=asked.not_defined)
+    return stopped_by_guardian(asked, method=method)
 
 
 class HighPrecisionCorrelationView(APIView):
@@ -113,17 +113,17 @@ class HighPrecisionCorrelationView(APIView):
             # Specific correlation method
             logger.info(f"Performing {method} correlation")
 
-            # Guardian is asked before anything is computed, as POST /api/guardian/check/ would be asked.
-            # One of its decisions changes what this route does: a variable that takes a single value,
-            # as its values are counted or, for a rank correlation, as a rank test reads them. Then no
-            # coefficient is defined, nothing is computed, and the answer is the sentence of the
-            # decision with status 422. Such a request was answered in three ways: status 400 for
-            # Kendall's tau, status 500 for Pearson's and Spearman's correlation (from the normality
-            # check of this route), and status 200 without a coefficient for values that only a rank
-            # test reads as one. Every other decision leaves the route as it is.
-            stopped = stop_for_a_variable_of_one_value(method, x, y, request.data)
-            if stopped is not None:
-                body, code = stopped
+            # Guardian is asked before anything is computed, about the two columns this route reads:
+            # the procedure and x and y, without identifiers or declarations, which the route does
+            # not read. A refusal of the two columns is answered with status 400 and its sentence; a
+            # decision that stops them, because a variable takes a single value, with status 422
+            # and the sentence of the decision. Such requests were answered in three ways: status
+            # 400 for Kendall's tau, status 500 for Pearson's and Spearman's correlation (from the
+            # normality check of this route), and status 200 without a coefficient for values that
+            # only a rank test reads as one.
+            answered = what_guardian_says_of_the_two_columns(method, x, y)
+            if answered is not None:
+                body, code = answered
                 return Response(body, status=code)
 
             if method in ("spearman", "kendall"):

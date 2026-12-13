@@ -282,14 +282,25 @@ class TheCorrelationRouteAsksGuardianFirstTest(Posts, TestCase):
                     self.assertEqual(answer["error"], check["notes"][0])
                     self.assertIn(f"variable {place} ", answer["error"])
 
-    def test_the_decision_in_the_answer_is_the_decision_for_the_request_as_it_was_sent(self):
-        request = {"x": NINE_TIMES_ONE_VALUE, "y": OTHER, "method": "pearson"}
-        declared = self.stopped(CORRELATION, {**request, "declared_independent": True})["guardian"]
-        silent = self.stopped(CORRELATION, request)["guardian"]
-        self.assertEqual((declared["design"][0]["assumption"], declared["design"][0]["basis"], declared["assumptions_checked"]),
-                         ("independence", "declared", ["independence"]))
-        self.assertEqual((silent["design"][0]["assumption"], silent["design"][0]["basis"], silent["assumptions_checked"]),
-                         ("independence", None, []))
+    def test_the_route_asks_about_its_two_columns_and_about_nothing_else(self):
+        """The route reads no identifiers and no declarations, so it hands none to Guardian: the answer to a request that
+        sends them is the answer to its two columns."""
+        subjects = [f"s{i}" for i in range(9)]
+        sent_with_it = {"a declaration of independence": {"declared_independent": True},
+                        "a declaration that is neither true nor false": {"matched": "yes"},
+                        "identifiers of which one comes twice": {"unit_ids": [subjects[:8] + subjects[:1]] * 2},
+                        "identifiers that do not line up row by row": {"unit_ids": [subjects, subjects[:8] + ["another"]]}}
+        for method, label in (("pearson", "Pearson correlation"), ("spearman", "Spearman rank correlation"), ("kendall", "Kendall's tau")):
+            alone = self.stopped(CORRELATION, {"x": NINE_TIMES_ONE_VALUE, "y": OTHER, "method": method})
+            self.assertEqual(alone["error"],
+                             f"{label} does not run: variable 1 takes a single value in the rows analysed, so the correlation is not defined.")
+            self.assertEqual((alone["guardian"]["design"][0]["assumption"], alone["guardian"]["design"][0]["basis"]), ("independence", None))
+            for what, more in sent_with_it.items():
+                with self.subTest(method=method, sent_with_it=what):
+                    self.assertEqual(self.stopped(CORRELATION, {"x": NINE_TIMES_ONE_VALUE, "y": OTHER, "method": method, **more}), alone)
+        with mock.patch("api.v1.correlation_views.ask_guardian", wraps=guardian_first.ask) as asked:
+            self.post(CORRELATION, {"x": OTHER[::-1], "y": OTHER, "method": "pearson", "declared_independent": True, "unit_ids": [subjects, subjects]})
+        self.assertEqual(asked.call_args.args, ("pearson", [OTHER[::-1], OTHER], {}))
 
     def test_the_rule_is_asked_of_the_rows_the_procedure_analyses(self):
         # the last row has no value of the second variable; in the rows that are left the first takes a single value
@@ -346,25 +357,70 @@ class TheCorrelationRouteAsksGuardianFirstTest(Posts, TestCase):
                 self.assertEqual(self.coefficient_and_p(computed), self.coefficient_and_p(tenths))
                 self.assertIs(computed["primary_result"]["tied_values"], True)
 
-    def test_two_variables_of_one_value_get_no_decision(self):
-        """The gate refuses a request in which nothing varies, so there is no decision to follow, and the route is as it
-        was. The two rank correlations are then refused by their test function, with status 400 and its sentence."""
-        both = [NINE_TIMES_ONE_VALUE, [7.0] * 9]
+    def test_two_columns_that_guardian_refuses_are_answered_400_with_its_sentence(self):
+        """Nothing is computed for them. Left to the route's own computation, these requests ended in status 500."""
+        nothing_varies = "every group is constant; there is no within-group variation to test"
+        too_large = "the values are too large or too small in magnitude for double-precision arithmetic; express them in another unit"
+        huge = [1e308, -1e308, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0]
+        refused = {"two variables of one value each": (NINE_TIMES_ONE_VALUE, [7.0] * 9, nothing_varies),
+                   "1e308 and -1e308 beside a variable that varies": (OTHER, huge, too_large),
+                   "1e308 and -1e308 beside a variable of one value": (NINE_TIMES_ONE_VALUE, huge, too_large),
+                   "values near 1e60 beside a variable that varies": ([v * 1e60 for v in OTHER[::-1]], OTHER, too_large),
+                   "one value of 1.1e50 among nine": ([1.1e50] + OTHER[:8], OTHER, too_large)}
+        calculator = hp_correlation_comprehensive.HighPrecisionCorrelation
+        for what, (x, y, sentence) in refused.items():
+            for method in self.METHODS:
+                for first, second in ((x, y), (y, x)):
+                    with self.subTest(refused=what, method=method):
+                        with self.assertRaises(GuardianInputError) as refusal:
+                            guardian_first.ask(method, [first, second], {})
+                        self.assertEqual(str(refusal.exception), sentence)
+                        with mock.patch.object(calculator, "pearson_correlation", side_effect=AssertionError("nothing is computed")), \
+                             mock.patch.object(calculator, "spearman_correlation", side_effect=AssertionError("nothing is computed")), \
+                             mock.patch.object(calculator, "kendall_tau", side_effect=AssertionError("nothing is computed")):
+                            status, answer = self.post(CORRELATION, {"x": first, "y": second, "method": method})
+                        self.assertEqual((status, answer), (400, {"error": sentence, "error_type": "GuardianInputError"}))
+        # the limit is the gate's: the largest value of the two columns above 1e50. At 1e50 the route computes
+        self.assertEqual(router.MAGNITUDE_LIMITS[1], 1e50)
         for method in self.METHODS:
-            with self.subTest(method=method):
-                with self.assertRaises(GuardianInputError) as refused:
-                    guardian_first.ask(method, both, {})
-                self.assertEqual(str(refused.exception), "every group is constant; there is no within-group variation to test")
-        for method in ("spearman", "kendall"):
-            with self.subTest(method=method):
-                status, answer = self.post(CORRELATION, {"x": both[0], "y": both[1], "method": method})
-                self.assertEqual((status, answer.get("error"), answer.get("error_type")),
-                                 (400, "a variable that takes a single value has no rank correlation", "GuardianInputError"))
+            status, answer = self.post(CORRELATION, {"x": [1e50] + OTHER[:8], "y": OTHER, "method": method})
+            self.assertEqual(status, 200, answer)
+            self.assertIsNotNone(answer["primary_result"]["correlation_coefficient"])
+        issues = " ".join((ROOT / "KNOWN_ISSUES.md").read_text(encoding="utf-8").split())
+        self.assertIn(f'two variables that each take a single value ("{nothing_varies}"), and values above 1e50 in size ("{too_large}").', issues)
+
+    def test_no_request_of_these_ends_in_a_server_error(self):
+        """Every request that ended in status 500 on this route before it asked about its two columns, and its neighbours."""
+        subjects = [f"s{i}" for i in range(9)]
+        x, y = OTHER[::-1], OTHER
+        huge = [1e308, -1e308, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0]
+        twice, not_lined_up = {"unit_ids": [subjects[:8] + subjects[:1]] * 2}, {"unit_ids": [subjects, subjects[:8] + ["another"]]}
+        requests = {
+            "nothing declared": ({"x": x, "y": y}, 200),
+            "declared_independent false": ({"x": x, "y": y, "declared_independent": False}, 200),
+            "a unit comes twice": ({"x": x, "y": y, **twice}, 200),
+            "identifiers that do not line up": ({"x": x, "y": y, **not_lined_up}, 200),
+            "a declaration that is neither true nor false": ({"x": x, "y": y, "matched": "yes"}, 200),
+            "three pairs": ({"x": [1.0, 2.0, 4.0], "y": [3.0, 5.0, 4.0]}, 200),
+            "two pairs": ({"x": [1.0, 2.0], "y": [3.0, 5.0]}, 400),
+            "nine values beside eight": ({"x": x, "y": y[:8]}, 400),
+            "one value, and a unit comes twice": ({"x": NINE_TIMES_ONE_VALUE, "y": y, **twice}, 422),
+            "one value, and identifiers that do not line up": ({"x": NINE_TIMES_ONE_VALUE, "y": y, **not_lined_up}, 422),
+            "one value, and a declaration that is neither true nor false": ({"x": NINE_TIMES_ONE_VALUE, "y": y, "matched": "yes"}, 422),
+            "both variables are one value": ({"x": NINE_TIMES_ONE_VALUE, "y": [7.0] * 9}, 400),
+            "1e308 and -1e308 beside a variable that varies": ({"x": y, "y": huge}, 400),
+            "1e308 and -1e308 beside one value": ({"x": NINE_TIMES_ONE_VALUE, "y": huge}, 400),
+        }
+        for what, (body, expected) in requests.items():
+            for method in self.METHODS:
+                with self.subTest(request=what, method=method):
+                    response = self.client.post(CORRELATION, data=json.dumps({**body, "method": method}), content_type="application/json")
+                    self.assertEqual(response.status_code, expected, response.content[:200])
 
     def test_every_other_stop_of_the_decision_leaves_the_route_as_it_was(self):
-        """The decision stops a correlation for other reasons than a variable of one value. This route does not follow
-        them yet. Before it asked Guardian it read nothing that a request declares, and for these requests it still
-        answers what it answers for the two columns alone."""
+        """Asked about a request with its identifiers, Guardian stops a correlation for other reasons than a variable of
+        one value. This route reads no identifiers and hands none over: for these requests it answers what it answers
+        for the two columns alone, as it did before it asked Guardian."""
         x, y = OTHER[::-1], OTHER
         subjects = [f"s{i}" for i in range(9)]
         stops = {"a unit contributes more than one row": ({"unit_ids": [subjects[:8] + subjects[:1]] * 2}, "9 rows come from 8 units"),
@@ -386,8 +442,8 @@ class TheCorrelationRouteAsksGuardianFirstTest(Posts, TestCase):
                     self.assertEqual(answer["high_precision_result"], alone["high_precision_result"])
                     self.assertAlmostEqual(float(answer["primary_result"]["correlation_coefficient"]), float(functions[method](x, y)[0]), places=12)
         issues = " ".join((ROOT / "KNOWN_ISSUES.md").read_text(encoding="utf-8").split())
-        self.assertIn("A request that the decision stops for another reason (a subject that contributes more than one row, identifiers that "
-                      "do not line up row by row) is computed as before, on the two columns as they were sent.", issues)
+        self.assertIn("A request that sends them gets the answer of its two columns, also where Guardian's check of the same request would "
+                      "stop it (a subject that contributes more than one row, identifiers that do not line up row by row).", issues)
 
     def test_a_request_that_declares_nothing_is_not_stopped(self):
         """Independence that was not assessed stops no correlation as this route asks: the decision lets the test run
@@ -770,8 +826,7 @@ class TheDocumentsSayWhatTheCodeDoesTest(Posts, TestCase):
         self.assertIn("### A variable that takes a single value is answered with status 422 on the correlation route", self.issues)
         for method in ("pearson", "spearman", "kendall"):
             self.assertEqual(self.post(CORRELATION, {"x": NINE_TIMES_ONE_VALUE, "y": OTHER, "method": method})[0], 422)
-            if method != "pearson":
-                self.assertEqual(self.post(CORRELATION, {"x": NINE_TIMES_ONE_VALUE, "y": [7.0] * 9, "method": method})[0], 400)
+            self.assertEqual(self.post(CORRELATION, {"x": NINE_TIMES_ONE_VALUE, "y": [7.0] * 9, "method": method})[0], 400)
         answers = {}
         for method in ("spearman", "kendall"):
             status, answer = self.engine(method, {"x": AT_THE_TOLERANCE, "y": ONE_TO_SIX}, declared_independent=True)

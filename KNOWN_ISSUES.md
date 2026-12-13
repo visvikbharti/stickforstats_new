@@ -507,25 +507,26 @@ Spearman's rank correlation and Kendall's tau are Guardian procedures.
 
 - **Where:** `POST /api/v1/stats/correlation/`, for Pearson's, Spearman's and Kendall's correlation.
 - **What changed:** a variable that takes a single value has no correlation. Version 1.2.0
-  answered such a request with status 500 for all three methods. Now the route puts the request
-  to Guardian before it computes. Where the decision stops it because a variable takes a single
-  value, as its values are counted or, for a rank correlation, as a rank test reads them, nothing
-  is computed, and the answer has status 422, the sentence of the decision (`error`) and the
-  decision (`guardian`). What the test function of a rank correlation refuses is answered with
-  status 400 and its sentence, for Spearman's correlation as for Kendall's tau: two variables
-  that each take a single value, for instance.
-- **What remains:** the route follows this one decision and no other outcome of its request to
-  Guardian. A request that the decision stops for another reason (a subject that contributes more
-  than one row, identifiers that do not line up row by row) is computed as before, on the two
-  columns as they were sent. So is a request that Guardian refuses to read (a declaration that is
-  neither true nor false, values too large for double precision, two variables that each take a
-  single value). The answer to a request that runs does not hold the decision (the entry on the
-  routes that do not ask Guardian themselves, below). Some of these requests still end in status
-  500, as in version 1.2.0: Pearson's correlation where a variable takes a single value and the
-  decision stops the request for another reason or Guardian refuses to read it, Pearson's
-  correlation of two variables that each take a single value, and each of the three methods on
-  values near the largest that double precision holds (1e308 beside -1e308).
+  answered such a request with status 500 for all three methods. Now the route puts its two
+  columns to Guardian before it computes. Where the decision stops them because a variable takes a
+  single value, as its values are counted or, for a rank correlation, as a rank test reads them,
+  nothing is computed, and the answer has status 422, the sentence of the decision (`error`) and
+  the decision (`guardian`). Where Guardian refuses the two columns, nothing is computed either,
+  and the answer has status 400 and the sentence of the refusal: two variables that each take a
+  single value ("every group is constant; there is no within-group variation to test"), and
+  values above 1e50 in size ("the values are too large or too small in magnitude for
+  double-precision arithmetic; express them in another unit"). Version 1.2.0 computed a
+  correlation of values near 1e60, and it answered values that hold 1e308 and -1e308 with status
+  500. What the test function of a rank correlation refuses is answered with status 400 and its
+  sentence, for Spearman's correlation as for Kendall's tau.
+- **What remains:** the route asks about its two columns and about nothing else. It reads no
+  identifiers (`unit_ids`) and no declarations (`matched`, `declared_independent`), as before. A
+  request that sends them gets the answer of its two columns, also where Guardian's check of the
+  same request would stop it (a subject that contributes more than one row, identifiers that do
+  not line up row by row). The answer to a request that runs does not hold the decision (the
+  entry on the routes that do not ask Guardian themselves, below).
 - **What to do:** read status 422 from this route as "no coefficient is defined for these data".
+  Express values above 1e50 in another unit.
 
 ### A rank correlation of a variable whose range lies at one part in 10^12 of its size
 
@@ -732,9 +733,9 @@ The tests of this section are Guardian procedures.
   the others as the engine finds it (`assumptions.outliers`; the t-test route for each of its
   three designs). `POST /api/v1/stats/correlation/` returns Spearman's rho and Kendall's tau, their
   p-values and the method of each from the engine's two functions. It is the one route of the 13
-  that puts its request to Guardian: it follows one decision, a variable that takes a single
-  value (status 422, the entry in the section on the rank correlations), and no other, and its
-  answer to a request that runs does not hold the decision. Nothing else in an answer of
+  that asks Guardian: it puts its two columns to it, without identifiers or declarations, and
+  follows a refusal (status 400) and a stop (status 422; the entry in the section on the rank
+  correlations). Its answer to a request that runs does not hold the decision. Nothing else in an answer of
   these routes says what Guardian finds; the other checks that some of them report are their own.
   A page of the site
   that shows a Guardian panel beside such a result gets the panel from a request of its own to
