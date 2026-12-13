@@ -13,10 +13,45 @@ import logging
 
 from core.assumption_checker import AssumptionChecker
 from core.guardian.guardian_core import GuardianInputError
+
+from .guardian_first import ask as ask_guardian
+from .guardian_first import stopped as stopped_by_guardian
 from .serializers import CorrelationRequestSerializer
 from .parameter_adapter import parameter_adapter
 
 logger = logging.getLogger(__name__)
+
+
+
+#: The name of each method of this route in Guardian's registry.
+PROCEDURE_OF_A_METHOD = {"pearson": "pearson", "spearman": "spearman", "kendall": "kendall"}
+
+
+def stop_for_a_variable_of_one_value(method, x, y, body):
+    """The answer of the route to a request that Guardian stops because a variable takes a single value, or None.
+
+    The request is put to Guardian (the procedure, the two columns, and what the request declares of
+    the unit of analysis). Where the decision stops it by the rule of the procedure itself, which for
+    a correlation is that a variable takes a single value in the rows analysed, the answer is the
+    one every route gives to a stopped request: status 422, "error" with the sentence of the
+    decision, "results" null and "guardian" with the decision.
+
+    Every other outcome leaves the route as it was, and None is returned: a request that runs; a
+    request that the decision stops for another reason (a unit that contributes more than one row,
+    identifiers that do not line up row by row); and a request that Guardian refuses to read (a
+    declaration that is neither true nor false, values too large for double precision, two variables
+    that each take a single value). The route does not follow those yet.
+    """
+    procedure = PROCEDURE_OF_A_METHOD.get(method)
+    if procedure is None:
+        return None
+    try:
+        asked = ask_guardian(procedure, [list(x), list(y)], body if isinstance(body, dict) else {})
+    except GuardianInputError:
+        return None
+    if asked.runs or asked.not_defined is None:
+        return None
+    return stopped_by_guardian(asked, method=method, reason=asked.not_defined)
 
 
 class HighPrecisionCorrelationView(APIView):
@@ -77,6 +112,19 @@ class HighPrecisionCorrelationView(APIView):
 
             # Specific correlation method
             logger.info(f"Performing {method} correlation")
+
+            # Guardian is asked before anything is computed, as POST /api/guardian/check/ would be asked.
+            # One of its decisions changes what this route does: a variable that takes a single value,
+            # as its values are counted or, for a rank correlation, as a rank test reads them. Then no
+            # coefficient is defined, nothing is computed, and the answer is the sentence of the
+            # decision with status 422. Such a request was answered in three ways: status 400 for
+            # Kendall's tau, status 500 for Pearson's and Spearman's correlation (from the normality
+            # check of this route), and status 200 without a coefficient for values that only a rank
+            # test reads as one. Every other decision leaves the route as it is.
+            stopped = stop_for_a_variable_of_one_value(method, x, y, request.data)
+            if stopped is not None:
+                body, code = stopped
+                return Response(body, status=code)
 
             if method in ("spearman", "kendall"):
                 # A rank correlation ranks the values. Two different whole numbers that one double

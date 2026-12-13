@@ -175,8 +175,10 @@ class AutonomousCascadeEngine:
        ("blocked") and the decision names the test to request, if one fits.
     3. The test that runs is the requested one. The single exception is Fisher's exact test for a
        chi-square request on a sparse 2 x 2 table: an exact computation of the same hypothesis.
-    4. A test that does not return a finite p-value raises GuardianExecutionError. Nothing is run
-       "anyway", and an executor's error is not turned into an empty result.
+    4. A test that does not return a finite p-value raises GuardianExecutionError, and so does one
+       that returns a statistic that is no number or a p-value outside 0 to 1. A p-value that
+       rounding put above 1 is 1. Nothing is run "anyway", and an executor's error is not turned
+       into an empty result.
     """
 
     # A result can be more than "unverified" only if the unit of analysis was declared. Not every
@@ -314,6 +316,18 @@ class AutonomousCascadeEngine:
             raise GuardianExecutionError(f"{spec.label} could not be computed: {error}") from error
         if result.p_value is None or not math.isfinite(result.p_value):
             raise GuardianExecutionError(f"{spec.label} did not return a finite p-value")
+        if 1.0 < result.p_value <= 1.0 + router.RELATIVE_TOLERANCE:
+            # Rounding above the largest value a p-value takes: on some of its versions and processors
+            # SciPy returns 1.0000000000000002 for some correlations of exactly 0. It is 1.
+            result.p_value = 1.0
+        if not 0.0 <= result.p_value <= 1.0:
+            # Any other p-value outside 0 to 1 is no probability. A p-value below 0 is never taken for 0:
+            # the result would say that the data cannot occur under the hypothesis.
+            raise GuardianExecutionError(f"{spec.label} did not return a p-value between 0 and 1")
+        if result.statistic != result.statistic:
+            # A statistic that is no number beside a p-value is no result. (One statistic can be infinite,
+            # the odds ratio of a 2 x 2 table with a zero cell, and it is a result.)
+            raise GuardianExecutionError(f"{spec.label} did not return a statistic")
         return result
 
     @staticmethod
@@ -622,9 +636,14 @@ class AutonomousCascadeEngine:
         )
 
     def _exec_friedman(self, arrays: List[np.ndarray], alpha: float) -> TestResult:
-        # The values are ranked as they are on paper: 0.1 + 0.2 and 0.3 are one value and one rank,
-        # as 3 and 3 are when the same data are written in tenths (router._on_paper).
-        stat, p = stats.friedmanchisquare(*router._on_paper(*arrays))
+        # The statistic and its p-value come from the router. The values are ranked within each unit
+        # as they are written (0.1 + 0.2 and 0.3 are one value and one rank, as 3 and 3 are when the
+        # same data are written in tenths). The rank sums are whole numbers and the statistic is one
+        # exact fraction: 0 where the conditions have equal rank sums, and never below. SciPy takes
+        # the statistic as the difference of two numbers of one size in double precision: for 21 units
+        # that hold every rank of 7 conditions three times it returns -5.7e-14, and SciPy 1.17.1 has
+        # no p-value for a statistic below zero.
+        stat, p, _ = router._run_friedman(self._as_context(arrays))
         n, k = len(arrays[0]), len(arrays)
         return TestResult(
             test_name="Friedman test",
@@ -661,8 +680,11 @@ class AutonomousCascadeEngine:
         )
 
     def _exec_kruskal_wallis(self, arrays: List[np.ndarray], alpha: float) -> TestResult:
-        # Ranked as on paper, like every rank test here (router._on_paper).
-        stat, p = stats.kruskal(*router._on_paper(*arrays))
+        # The statistic and its p-value come from the router, like those of every rank test here: the
+        # values are ranked as they are written, and H is one exact fraction of whole numbers, 0 where
+        # the mean ranks are equal and never below. SciPy's own H is -8.1e-14 for three groups that
+        # each hold 32 times one value and 19 times another, and SciPy 1.17.1 has no p-value for it.
+        stat, p, _ = router._run_kruskal_wallis(self._as_context(arrays))
         n_total = sum(len(a) for a in arrays)
         k = len(arrays)
         # Two effect sizes are commonly reported for Kruskal-Wallis

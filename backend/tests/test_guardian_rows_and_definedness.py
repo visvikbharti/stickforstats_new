@@ -520,11 +520,12 @@ class NamingEndsTest(SimpleTestCase):
 
 class TheFingerprintCoversTheNewRulesTest(SimpleTestCase):
     def test_the_ruleset_and_the_rules(self):
-        self.assertEqual(R.ruleset_hash(), "c6db0b8cade3")
+        self.assertEqual(R.ruleset_hash(), "a935e5ee8a6f")
         self.assertEqual(set(R.NOT_DEFINED_WHEN), set(P.UNDEFINED_RULES))
         with_a_rule = sorted(s.key for s in P.REGISTRY.values() if s.undefined is not None)
-        self.assertEqual(with_a_rule, ["chi_square_independence", "fisher_exact", "friedman", "kendall", "paired_t", "pearson",
-                                       "repeated_measures_anova", "sign_test", "spearman", "welch_anova", "wilcoxon_signed_rank"])
+        self.assertEqual(with_a_rule, ["chi_square_independence", "fisher_exact", "friedman", "kendall", "kruskal_wallis",
+                                       "linear_regression", "mann_whitney_u", "paired_t", "pearson", "repeated_measures_anova",
+                                       "sign_test", "spearman", "welch_anova", "wilcoxon_signed_rank"])
 
 
 class TheNullValueOfATestOnOneColumnTest(SimpleTestCase):

@@ -396,11 +396,14 @@ class RowsThatRemainAndChecksThatAnswerNothingTest(SimpleTestCase):
 class TheFingerprintCoversTheRulesInTheCodeTest(SimpleTestCase):
     def test_a_rule_or_a_limit_that_changes_gives_another_ruleset(self):
         before = R.ruleset_hash()
-        self.assertEqual((len(R.CODE_RULES), len(R.RESULT_RULES)), (5, 11))
+        self.assertEqual((len(R.CODE_RULES), len(R.RESULT_RULES)), (8, 16))
         self.assertEqual(R.RESULT_RULES[0], "values that are equal up to rounding are ranked as ties")
         self.assertEqual(R.CODE_RULES[3:], (
             "one column under a matched test is decided by the rule for one row per unit",
             "columns of pandas with unlike row labels are not paired by position",
+            "a rank test counts its values as it ranks them",
+            "ordinary least squares stops where it returns no test",
+            "one comparison says whether values differ beyond rounding, wherever they are counted",
         ))
         self.assertIn("an exact two-sided p-value is twice the smaller tail", R.RESULT_RULES)
         self.assertEqual(R.RESULT_RULES[7:], (
@@ -408,6 +411,11 @@ class TheFingerprintCoversTheRulesInTheCodeTest(SimpleTestCase):
             "a rank correlation is exact, given the ties, within the sizes this fingerprint lists",
             "no approximate p-value of a rank correlation is below the smallest exact one, given the ties",
             "Spearman's rho is computed from the ranks, in whole numbers",
+            "a value is ranked as it is written with 12 significant digits, never coarser than whole numbers",
+            "the differences of whole numbers are taken as they are, at every size",
+            "a statistic that is no number is an error of execution, never a result",
+            "the Kruskal-Wallis and the Friedman statistic are computed from the ranks, in whole numbers",
+            "a p-value that rounding put above 1 is 1; any other p-value outside 0 to 1 is an error of execution",
         ))
         changes = {
             "CODE_RULES": R.CODE_RULES[:-1], "RESULT_RULES": R.RESULT_RULES[:-1],

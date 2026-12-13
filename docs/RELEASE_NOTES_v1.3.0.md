@@ -229,9 +229,10 @@ both variables. Compute such results again.
 - **Rows in perfect order no longer have p = 0.** Version 1.2.0 computed Spearman's p-value from
   the t distribution at every size. For rows in perfect order t is infinite and the p-value was
   0, for 4 pairs as for 12.
-- **Values that are equal up to rounding are one rank.** 0.1 + 0.2 is not 0.3 in double
-  precision; the two are ranked as one value, as 3 and 3 are when the same data are written in
-  tenths. Version 1.2.0 gave such data another rho and another p-value in each unit.
+- **Values that are written alike are one rank.** 0.1 + 0.2 is not 0.3 in double precision; the
+  two are ranked as one value, as 3 and 3 are when the same data are written in tenths. A value is
+  ranked as it is written with 12 significant digits. Version 1.2.0 gave such data another rho and
+  another p-value in each unit.
 - **One place.** `POST /api/v1/stats/correlation/` and the engine take rho, tau, the p-value and
   its method from the same two functions, so the two report the same numbers for the same rows.
   Spearman's rho is computed from the ranks in whole numbers, and Kendall's tau from the ranks:
@@ -290,8 +291,8 @@ These lines were sent to `POST /api/v1/stats/correlation/` in both versions.
   one pair out of order get their p-value from the count, 50 such pairs from the approximation.
 - From 178 pairs on, 2 / n! is below the smallest number that double precision holds, and rows in
   perfect order get p = 0 from Spearman's test.
-- Two values that agree in their first 12 digits are one rank. Data that hold more digits than
-  that can have neighbours ranked as one value.
+- Two values that are written alike with 12 significant digits are one rank. Data that hold more
+  digits than that can have neighbours ranked as one value.
 - Both p-values are two-sided.
 - No page shows the method of the p-value of a correlation yet. The answer of the route holds it.
 
@@ -695,21 +696,75 @@ Eight pairs, and one column of eight values, and what the two routes answer:
 | two columns of 8 and 6 values | 500 | 400: "a matched design needs two or more groups of equal length" |
 
 
-## Values that are equal up to rounding are one rank
+## A rank test reads a value as it is written with 12 significant digits
 
-0.1 + 0.2 and 0.3 are two numbers in double precision and one value on paper. The signed-rank test
-ranked such differences as one since the first change of this version. The engine ranks the
-values of every rank test so now: the Mann-Whitney test, the Kruskal-Wallis test, the Friedman
-test and the two rank correlations. A value is one rank with another when it lies within one part
-in 10^12 of it.
+0.1 + 0.2 and 0.3 are two numbers in double precision and one value on paper. A rank test reads
+nothing of its data but their order, so it must say when two values are one.
 
-**A known limit.** The three routes `POST /api/v1/nonparametric/mann-whitney/`, `.../kruskal-wallis/`
-and `.../friedman/` rank with a calculator of their own. The Kruskal-Wallis and the Friedman route
-still rank the values as they were computed: the groups 0.3 (as 0.1 + 0.2), 0.5, 0.9, 1.3, 1.7;
-0.3, 0.7, 1.1, 1.5, 1.9; and 0.2, 0.6, 1.0, 1.4, 2.5 get H = 0.18 from the Kruskal-Wallis route, and
-H = 0.25 when the same values are sent in tenths. The Mann-Whitney route takes its p-value from the
-engine's function and its U statistic from its own ranks: for the first two of these groups it
-answers U = 11 with the p-value of U = 10.5, which is 0.746.
+**The rule.** A value is ranked as it is written with 12 significant digits. From 10^12 on, where 12
+digits no longer reach the units, it is the nearest whole number: a whole number is its own value at
+any size, and two different whole numbers are two values. The rule looks at one value at a time, so
+the sign of a column and the order of its values change nothing. It holds for the Mann-Whitney, the
+Kruskal-Wallis and the Friedman test and for the two rank correlations, on their routes and through
+the engine. The signed-rank and the sign test rank differences: those of whole numbers are taken as
+they are, at every size, and the others are read against the size of the data.
+
+**A rank test counts its values as it ranks them.** It runs on what varies both as its values are
+counted (within one part in 10^12 of the largest they are one) and as it ranks them, and it stops
+with a sentence on what does not: "Values that differ only beyond their first 12 significant digits
+are one value for a rank test: it reads no more of a value. If those differences are real, measure
+the data from an origin that shows them within 12 digits (times, for instance, from the first of
+them) and request the test again."
+
+**One request has one answer.** The routes `POST /api/v1/nonparametric/mann-whitney/`,
+`.../kruskal-wallis/` and `.../friedman/` rank with a calculator of their own. They hand it the
+columns as the engine's rank tests rank them, so the statistic and the p-value come from one set of
+ranks, the set the decision was made on.
+
+| The request | Version 1.2.0 | Version 1.3.0 |
+|---|---|---|
+| Kruskal-Wallis test, route and engine: 0.3 (as 0.1 + 0.2), 0.5, 0.9, 1.3, 1.7; 0.3, 0.7, 1.1, 1.5, 1.9; 0.2, 0.6, 1.0, 1.4, 2.5 | H = 0.18, p = 0.914; the same values in tenths H = 0.245, p = 0.885 | H = 0.245, p = 0.885 in both units |
+| Mann-Whitney route: the first two of these groups | U = 11, p = 0.841; in tenths U = 10.5, p = 0.753 | U = 10.5, p = 0.746, "exact, given the ties", in both units |
+| Spearman's correlation of nine values between 1.000000000001 and 1.000000000004 with nine other values | rho = 0.575, p = 0.105 | status 422 and the sentence above (the engine: no result) |
+| signed-rank and sign test of eight pairs of times in milliseconds that differ by 1, -2, 3, 4, -5, 6, 7, 8 | p = 0.1484375 and p = 0.2890625 | the same, also at 2^52 and without their common part |
+
+**The Kruskal-Wallis and the Friedman statistic come from the ranks, in whole numbers.** The engine
+handed both tests to SciPy, which takes each statistic as the difference of two numbers of one size.
+Where the rank sums do not differ at all the statistic is 0, SciPy returns a little less (-8.1e-14
+for three groups that each hold 32 times the value 1 and 19 times the value 2), and SciPy 1.17.1 has
+no p-value for a statistic below zero. With that SciPy, version 1.2.0 answers such a request to
+`POST /api/v1/autonomous/cascade/` with status 500. The engine computes each statistic as one exact
+fraction now and rounds it once: 0 with p = 1 for these data, never below zero, and the same bits
+whatever the order of the groups, the subjects or the conditions. Everywhere else it is SciPy's
+statistic up to its last places.
+
+**A result is a number and a probability.** A test of the engine that returns a statistic that is no
+number, or a p-value outside 0 to 1, has no result: the request is answered with status 422. A
+p-value that rounding put a last place above 1 is 1. SciPy returns 1.0000000000000002 for some
+Pearson correlations of exactly 0 (x = -2, -1, 0, 1, 2 with y = 1, 2, 5, 2, 1), on some of its
+versions and processors.
+
+**One comparison says whether values differ beyond rounding.** The check and the test function of a
+rank correlation counted the values of a variable by two comparisons, and disagreed where its range
+lies within rounding of one part in 10^12 of its size: for x = 2.000000000003 and 2.000000000005,
+three times each, with y = 1 to 6, the check said that the test can proceed and the engine's route
+answered with status 422. That was a fault of builds of this version before its release; version
+1.2.0 does not count values with a tolerance. One comparison decides in both places now, and the
+request gets the answer of its ranks: rho = 0.098, p = 1.
+
+**The correlation route asks Guardian before it computes.** `POST /api/v1/stats/correlation/`
+answered a variable that takes a single value with status 500 in version 1.2.0. It answers with
+status 422, the sentence of the decision and the decision (`guardian`), for Pearson's, Spearman's
+and Kendall's correlation, and computes nothing. The route follows no other decision of Guardian
+yet, and a request that Guardian refuses to read is computed as before: KNOWN_ISSUES.md names the
+requests that still end in status 500 on this route.
+
+**Limits.** KNOWN_ISSUES.md lists them under "A rank test reads a value as it is written with 12
+significant digits". The ones a user will meet first: times in seconds since 1970 with three
+decimals have 13 digits, and three of them that lie one millisecond apart are one value (send whole
+milliseconds, or times from the first of them); and data that do not vary as their values are
+counted are refused also where a rank test would see different values, such as two times in whole
+milliseconds that lie 1 apart (1733312345678 beside 1733312345679).
 
 
 ## The Friedman route reads `groups` as conditions, and asks Guardian before it computes
@@ -1085,6 +1140,22 @@ test of the whole model under `statistics`, before the tests of the coefficients
   reproduces the response. Both are null now. Such a request can also end in an error, before this
   change and after it.
 - The p-values of the coefficients are unchanged.
+
+## Ordinary least squares stops where it returns no test
+
+Guardian's decision for a linear regression (`POST /api/guardian/check/` and
+`POST /api/v1/autonomous/cascade/`) stops, with a sentence, on data for which ordinary least squares
+returns no test: an outcome that takes a single value, a predictor that takes a single value,
+predictors of which one is a constant plus multiples of the others, and an outcome that is an exact
+linear function of the predictors up to the rounding of the data.
+
+| The request | Version 1.2.0 | Version 1.3.0 |
+|---|---|---|
+| a predictor that takes a single value | the check and the engine: status 500 | "predictor 1 takes a single value in the rows analysed, so its coefficient cannot be told from the intercept." |
+| an outcome that takes a single value | the check: status 500; the engine: no result | "the outcome takes a single value in the rows analysed, so there is nothing for a predictor to explain: R-squared and the F statistic are not defined." |
+| y = 3x for x = 0.1, 0.2, ..., 0.6 | the check: can proceed; the engine: F = 1.3e8, p = 1.8e-32, numbers that rounding made | "the outcome is an exact linear function of the predictors in the rows analysed, up to the rounding of the data: no residual variation is left, so the standard errors and the t and F statistics are not defined." |
+
+The routes under `POST /api/v1/regression/` do not ask Guardian and are not changed by this.
 
 ## Answers that say "not assessed by Guardian"
 

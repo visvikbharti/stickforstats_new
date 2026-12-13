@@ -620,7 +620,7 @@ POST /api/guardian/check/
     }
   ],
   "check_assumptions": true,
-  "ruleset": "4ea37331f624",
+  "ruleset": "c6665ce9eb4f",
   "guardian_status": {
     "level": "success",
     "message": "Every assumption was assessed and none was violated.",
@@ -699,7 +699,7 @@ POST /api/guardian/check/
     }
   ],
   "check_assumptions": true,
-  "ruleset": "4ea37331f624",
+  "ruleset": "c6665ce9eb4f",
   "guardian_status": {
     "level": "info",
     "message": "2 assumptions could not be assessed, so the assumptions are not verified. No violation was found in the checks that ran.",
@@ -778,7 +778,7 @@ POST /api/guardian/check/
     }
   ],
   "check_assumptions": true,
-  "ruleset": "4ea37331f624",
+  "ruleset": "c6665ce9eb4f",
   "guardian_status": {
     "level": "danger",
     "message": "The test runs. A critical finding was reported for: variance_homogeneity. Read it with the result.",
@@ -832,7 +832,7 @@ POST /api/guardian/check/
     }
   ],
   "check_assumptions": true,
-  "ruleset": "4ea37331f624",
+  "ruleset": "c6665ce9eb4f",
   "guardian_status": {
     "level": "danger",
     "message": "Paired t-test does not run: Matching was not assessed: the design was not declared as matched and no identifiers were supplied.",

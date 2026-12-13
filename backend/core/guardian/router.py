@@ -158,6 +158,15 @@ MATCHED_SOURCES = {
 }
 # Said when the rows a procedure analyses hold no variation in any group.
 NOTHING_VARIES = "every group is constant in the rows analysed; there is no within-group variation to test."
+# What a rank test says of values that it reads as one value and that differ by more than rounding.
+# It reads 12 significant digits, which reach up to one part in
+# 10 ** 11, and what is counted as rounding lies within one part in 10 ** 12.
+# Between the two a variable is one value as it is ranked and several as its values are counted.
+READ_AS_ONE_VALUE = ("Values that differ only beyond their first 12 significant digits are one value for a rank test: "
+                     "it reads no more of a value. If those differences are real, measure the data from an origin that "
+                     "shows them within 12 digits (times, for instance, from the first of them) and request the test again.")
+NOTHING_VARIES_AS_RANKED = ("every group is constant in the rows analysed, as its values are counted or as a rank test "
+                            "reads them; there is no within-group variation to test. " + READ_AS_ONE_VALUE)
 # Rank tests. Within these sizes the p-value is exact, with ties given the ties; outside them it
 # is the normal approximation with the correction for ties. The sizes are set by what the count
 # costs, and they are the same with and without ties: a single tie must not move a sample from
@@ -210,6 +219,11 @@ RESULT_RULES = (
     "a rank correlation is exact, given the ties, within the sizes this fingerprint lists",
     "no approximate p-value of a rank correlation is below the smallest exact one, given the ties",
     "Spearman's rho is computed from the ranks, in whole numbers",
+    "a value is ranked as it is written with 12 significant digits, never coarser than whole numbers",
+    "the differences of whole numbers are taken as they are, at every size",
+    "a statistic that is no number is an error of execution, never a result",
+    "the Kruskal-Wallis and the Friedman statistic are computed from the ranks, in whole numbers",
+    "a p-value that rounding put above 1 is 1; any other p-value outside 0 to 1 is an error of execution",
 )
 # Rules that can change a decision and live in the code, not in the registry or the policy. They
 # are part of the fingerprint: a decision made before one of them existed carries another ruleset.
@@ -219,6 +233,9 @@ CODE_RULES = (
     "a check that returns no outcome is not evaluable",
     "one column under a matched test is decided by the rule for one row per unit",
     "columns of pandas with unlike row labels are not paired by position",
+    "a rank test counts its values as it ranks them",
+    "ordinary least squares stops where it returns no test",
+    "one comparison says whether values differ beyond rounding, wherever they are counted",
 )
 
 ROW_ALIGNED = ("matched", "blocked", "correlation", "regression")   # families whose columns share rows
@@ -246,15 +263,35 @@ def _flat(values: Any, scale: Optional[float] = None) -> bool:
     if x.size == 0:
         return True
     size = float(np.max(np.abs(x))) if scale is None else float(scale)
-    return float(np.ptp(x)) <= max(RELATIVE_TOLERANCE * size, SMALLEST_SPREAD)
+    with np.errstate(over="ignore"):      # two doubles of unlike sign can lie further apart than the largest double: that is variation, and no warning
+        return float(np.ptp(x)) <= max(RELATIVE_TOLERANCE * size, SMALLEST_SPREAD)
 
 
 def _pieces(x: np.ndarray, tolerance: float) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Sorted values cut where a value lies beyond the tolerance of its neighbour: the first and
-    the last index of every piece, and which pieces are wider than the tolerance."""
-    cuts = np.flatnonzero(x[1:] > x[:-1] + tolerance)
-    first, last = np.concatenate(([0], cuts + 1)), np.concatenate((cuts, [x.size - 1]))
-    return first, last, np.flatnonzero(x[last] > x[first] + tolerance)
+    the last index of every piece, and which pieces are wider than the tolerance. Beyond the
+    tolerance is a difference above it, the comparison of `_flat`."""
+    with np.errstate(over="ignore"):      # two doubles of unlike sign can lie further apart than the largest double: beyond any tolerance
+        cuts = np.flatnonzero(x[1:] - x[:-1] > tolerance)
+        first, last = np.concatenate(([0], cuts + 1)), np.concatenate((cuts, [x.size - 1]))
+        return first, last, np.flatnonzero(x[last] - x[first] > tolerance)
+
+
+def _next_beyond(x: np.ndarray, start: int, stop: int, tolerance: float) -> int:
+    """The first index after `start`, up to `stop`, whose value lies beyond the tolerance of
+    x[start]: its difference from x[start] is above the tolerance, the comparison of `_flat`.
+    `stop + 1` if there is none. x is sorted, so the difference grows with the index, and
+    bisection finds the place. A walk that looked for the first value above the rounded sum
+    x[start] + tolerance counted one value where `_flat` saw two."""
+    opener = float(x[start])
+    low, high = start + 1, stop + 1
+    while low < high:
+        middle = (low + high) // 2
+        if float(x[middle]) - opener > tolerance:
+            high = middle
+        else:
+            low = middle + 1
+    return low
 
 
 def _as_one_value(values: Any, scale: float) -> np.ndarray:
@@ -272,7 +309,7 @@ def _as_one_value(values: Any, scale: float) -> np.ndarray:
     for a, b in zip(first[wide], last[wide]):          # a chain is cut into clusters, as _distinct does
         start = int(a)
         while start <= b:
-            stop = int(np.searchsorted(x, float(x[start]) + tolerance, side="right"))
+            stop = _next_beyond(x, start, int(b), tolerance)
             opener[start:stop] = start
             start = stop
     out = np.empty_like(x)
@@ -282,7 +319,8 @@ def _as_one_value(values: Any, scale: float) -> np.ndarray:
 
 def _distinct(values: Any, stop_at: Optional[int] = None) -> int:
     """How many different values there are, where values that differ by rounding only are one
-    value. 0.1 + 0.2 and 0.3 are one value. `_flat(x)` is `_distinct(x) <= 1`.
+    value. 0.1 + 0.2 and 0.3 are one value. `_flat(x)` is `_distinct(x) <= 1`, for all finite
+    values: both ask for a difference above the tolerance.
 
     A value belongs to the value that opened its cluster when it lies within the tolerance of it.
     With `stop_at` the answer is min(count, stop_at): a caller that asks "fewer than 3?" does not
@@ -302,10 +340,10 @@ def _distinct(values: Any, stop_at: Optional[int] = None) -> int:
     for a, b in zip(first[wide], last[wide]):
         if stop_at is not None and count >= stop_at:
             break
-        opened = int(np.searchsorted(x, float(x[a]) + tolerance, side="right"))
-        while opened <= b:          # x[b + 1] lies beyond a cut, so the walk never leaves the piece
+        opened = _next_beyond(x, int(a), int(b), tolerance)
+        while opened <= b:          # a piece ends at a cut, and the walk stays within it
             count += 1
-            opened = int(np.searchsorted(x, float(x[opened]) + tolerance, side="right"))
+            opened = _next_beyond(x, opened, int(b), tolerance)
     return count if stop_at is None else min(count, stop_at)
 
 
@@ -526,13 +564,31 @@ def _row_labels(value: Any) -> Optional[List[Any]]:
         return None
 
 
+def _same_label(first: Any, second: Any) -> bool:
+    """Is this one row label? A missing label (NaN, NaT) is not equal to itself, and two of them
+    in the same place are the same label: the columns of one table share their index, and they
+    were refused when that index held a missing label."""
+    if isinstance(first, tuple) and isinstance(second, tuple):              # the labels of an index of several levels
+        return len(first) == len(second) and all(map(_same_label, first, second))
+    if first is second:
+        return True
+    equal = first == second
+    if isinstance(equal, (bool, np.bool_)):
+        if equal:
+            return True
+        missing = (first != first, second != second)
+        return all(isinstance(m, (bool, np.bool_)) and bool(m) for m in missing)
+    return False
+
+
 def _labels_differ(columns: Sequence[Any]) -> bool:
     """Do two of the columns carry row labels of pandas that differ, in a label or in the order?
     pandas pairs two columns by their labels; here they are paired by position. With labels in
     opposite order a correlation of -1 was reported as +1."""
     labelled = [labels for labels in map(_row_labels, columns) if labels is not None]
     try:
-        return any(bool(labels != labelled[0]) for labels in labelled[1:])
+        return any(len(labels) != len(labelled[0]) or not all(map(_same_label, labels, labelled[0]))
+                   for labels in labelled[1:])
     except Exception:                     # labels that cannot be compared are not known to agree
         return True
 
@@ -1151,6 +1207,10 @@ def _within_one(values: np.ndarray) -> np.ndarray:
     return np.ldexp(values, -math.frexp(largest)[1]) if largest > 0.0 else values
 
 
+FAR_VALUE_NEEDS = ("far_value needs a leverage from 0 up to, but not, 1, and the degrees of freedom that belong to it: the number of "
+                   "residuals times 1 - leverage, and at least 2")
+
+
 def far_value(residuals: Any, leverage: float, df: int) -> Tuple[int, float, float, float]:
     """The residual that lies farthest from zero, among residuals that all have the same leverage:
     its place, its distance in standard deviations, the same residual divided by its own standard
@@ -1162,14 +1222,20 @@ def far_value(residuals: Any, leverage: float, df: int) -> Tuple[int, float, flo
     without it, follows a t distribution with df - 1 degrees of freedom. The p-value of the
     farthest one is that of a single residual times the number of residuals, at most 1: an upper
     bound, and the exact value where it is small. For one group (residuals from the mean, leverage
-    1 / n, n - 1 degrees of freedom) this is Grubbs' test."""
+    1 / n, n - 1 degrees of freedom) this is Grubbs' test.
+
+    Residuals that all have the leverage h come from a fit that took h times their number from the
+    degrees of freedom. So `df` is the number of residuals times 1 - h, and another value is
+    refused: with two residuals of 1 and -1, a leverage of 0.5 and 2 degrees of freedom the
+    answer was p = 0."""
     e = _as_numbers(residuals).ravel()
     largest = float(np.max(np.abs(e))) if e.size and bool(np.isfinite(e).all()) else 0.0
     if not largest > 0.0:
         raise GuardianInputError("far_value needs residuals that are numbers, none missing, and not all zero")
     if (not isinstance(df, (int, np.integer)) or not 2 <= df <= e.size or isinstance(leverage, (bool, np.bool_))
-            or not isinstance(leverage, numbers.Real) or not 0.0 <= leverage < 1.0):
-        raise GuardianInputError("far_value needs a leverage from 0 up to, but not, 1, and degrees of freedom from 2 up to the number of residuals")
+            or not isinstance(leverage, numbers.Real) or not abs(leverage) <= 1        # a whole number of any length is compared, never converted
+            or not abs(int(df) - e.size * (1.0 - float(leverage))) <= 1e-6 * e.size):       # a leverage of 1 or more has none
+        raise GuardianInputError(FAR_VALUE_NEEDS)
     leverage, df = float(leverage), int(df)
     e = _within_one(e)
     place = int(np.argmax(np.abs(e)))
@@ -1726,6 +1792,19 @@ def diag_rank_resolution_two_sample(ctx: CheckContext) -> CheckOutcome:
     return _resolution_outcome(min_attainable_p_mann_whitney(n1, n2), ctx.alpha, f"n = {n1} and {n2}")
 
 
+def _all_whole(*columns: Any) -> bool:
+    """Are these all whole numbers? Double precision holds a whole number as it is, and the
+    difference of two of them as it is wherever one double holds that difference: always when
+    it is below 2 ** 53 in size. A larger difference is the nearest double, and no difference
+    of two numbers that differ is zero. With a largest size of 2 ** 52, a signed test took a
+    difference of up to 4,500 for none from there on."""
+    for column in columns:
+        column = np.asarray(column, dtype=float)
+        if column.size and not bool(np.all(column == np.floor(column))):
+            return False
+    return True
+
+
 def signed_differences(ctx: CheckContext) -> np.ndarray:
     """The differences a signed test ranks or counts, as they are on paper.
 
@@ -1734,8 +1813,14 @@ def signed_differences(ctx: CheckContext) -> np.ndarray:
     0.3000000000000007 and 6.3 - 6.0 is 0.2999999999999998, and the signed-rank test ranks sizes.
     Left as computed, seven pairs that all differ by 0.3 get p = 0.17 from SciPy 1.17.1, and
     p = 0.45 once the same data are written in tenths. Both rules use one tolerance, taken
-    against the size of the data the differences were computed from."""
+    against the size of the data the differences were computed from.
+
+    Whole numbers are exact, and so are their differences: no tolerance stands between two of
+    them, at any size. With the tolerance, paired times in milliseconds
+    (13 digits) that differ by 1 had no difference at all, and differences of 2 and 3 were tied."""
     d = ctx.differences()
+    if _all_whole(*ctx.groups, *([ctx.mu0] if len(ctx.groups) == 1 else [])):
+        return d                          # whole numbers are exact on paper, and so are their differences
     size = _size_of(*ctx.groups)
     d = np.where(np.abs(d) <= RELATIVE_TOLERANCE * size, 0.0, d)
     return np.sign(d) * _as_one_value(np.abs(d), size)
@@ -1862,6 +1947,28 @@ def _undefined_correlation(c: CheckContext) -> Optional[str]:
     return None
 
 
+def _undefined_rank_correlation(c: CheckContext) -> Optional[str]:
+    """A rank correlation needs two variables that vary as it ranks them. Asked only whether a
+    variable varies as its values are counted, and ranked as its values are written, nine values
+    between 1.000000000001 and 1.000000000004 got rho = -1 with p = 1."""
+    reason = _undefined_correlation(c)
+    if reason is not None:
+        return reason
+    for i, g in enumerate(c.groups):
+        if _one_value_as_ranked(g):
+            return (f"variable {i + 1} takes a single value in the rows analysed as a rank test reads it, so the "
+                    f"correlation is not defined. {READ_AS_ONE_VALUE}")
+    return None
+
+
+def _undefined_ranked_groups(c: CheckContext) -> Optional[str]:
+    """Groups that are ranked together, each of them one value as the test ranks it. The same
+    data written as their ranks are refused by the gate: every group is constant."""
+    if all(_nothing_to_rank(g) for g in c.groups):
+        return NOTHING_VARIES_AS_RANKED
+    return None
+
+
 def _undefined_welch_anova(c: CheckContext) -> Optional[str]:
     for i, g in enumerate(c.groups):
         if _flat(g):
@@ -1913,6 +2020,53 @@ def _undefined_friedman(c: CheckContext) -> Optional[str]:
     y = np.column_stack(c.groups)
     if all(_flat(row) for row in y):
         return "every unit has the same value under all conditions; there is nothing to rank."
+    if all(_nothing_to_rank(row) for row in y):          # one value in every unit, as the test ranks it
+        return ("every unit has the same value under all conditions, as its values are counted or as a rank test "
+                "reads them; there is nothing to "
+                f"rank. {READ_AS_ONE_VALUE}")
+    return _undefined_ranked_groups(c)
+
+
+def _a_line_of(target: np.ndarray, others: Sequence[np.ndarray]) -> bool:
+    """Is `target` a constant plus multiples of the `others`, up to rounding?
+
+    A column is known to one part in 10 ** 12 of its size, and what is left of
+    the target after the least-squares fit is compared with what that much can add up to: in
+    the target itself, and in each of the others times its coefficient. So the answer does not
+    change with the unit of a column, nor when a value moves in its last place; and values near
+    1,000,000 that vary in their ninth digit are a line of each other when they are one, although
+    rounding leaves more of them unexplained than of values that vary freely. No column of the
+    `others` is flat."""
+    columns, moves = [], []
+    for x in others:
+        spread = float(np.ptp(x))
+        columns.append((x - float(np.mean(x))) / spread)
+        moves.append(float(np.max(np.abs(x))) / spread)        # its size, in the units of the column that is fitted
+    design = np.column_stack([np.ones(target.size)] + columns)
+    fitted = np.linalg.lstsq(design, target, rcond=None)[0]
+    left = float(np.max(np.abs(target - design @ fitted)))
+    return left <= RELATIVE_TOLERANCE * (float(np.max(np.abs(target))) + float(np.abs(fitted[1:]) @ np.asarray(moves)))
+
+
+def _undefined_regression(c: CheckContext) -> Optional[str]:
+    """Data on which ordinary least squares returns no test. The first column is
+    the outcome, the others are the predictors."""
+    outcome, predictors = c.groups[0], list(c.groups[1:])
+    if _flat(outcome):
+        return ("the outcome takes a single value in the rows analysed, so there is nothing for a predictor to "
+                "explain: R-squared and the F statistic are not defined.")
+    for i, x in enumerate(predictors):
+        if _flat(x):
+            return (f"predictor {i + 1} takes a single value in the rows analysed, so its coefficient cannot be told "
+                    "from the intercept.")
+    # Columns are linearly dependent exactly when one of them is a constant plus multiples of those before it.
+    if any(_a_line_of(x, predictors[:i]) for i, x in enumerate(predictors) if i):
+        return ("the predictors are linearly dependent in the rows analysed: one of them is a constant plus "
+                "multiples of the others, so their coefficients are not determined. Remove one of them.")
+    if _a_line_of(outcome, predictors):
+        return ("the outcome is an exact linear function of the predictors in the rows analysed, up to the rounding of "
+                "the data: no residual variation is left, so the standard errors and the t and F statistics are not "
+                "defined.")
     return None
 
 
@@ -1926,6 +2080,9 @@ NOT_DEFINED_WHEN: Dict[str, Callable[[CheckContext], Optional[str]]] = {
     "empty_row_or_column": _undefined_table,
     "units_without_variation": _undefined_friedman,
     "empty_or_too_large_table": _undefined_fisher,
+    "variable_without_variation_as_ranked": _undefined_rank_correlation,
+    "groups_without_variation_as_ranked": _undefined_ranked_groups,
+    "no_test_from_least_squares": _undefined_regression,
 }
 assert set(NOT_DEFINED_WHEN) == UNDEFINED_RULES
 
@@ -1972,6 +2129,8 @@ def _input_problem(spec: ProcedureSpec, ctx: CheckContext) -> Optional[str]:
                  "a contingency table and no observations" if view.table is not None else "no data")
         return f"This test needs {needs}. It was given {given}."
     need = MIN_COMPLETE_ROWS.get(spec.family, 2)
+    if spec.family == "regression":       # one degree of freedom for the error: two rows more than predictors
+        need = max(need, len(ctx.groups) + 1)
     if spec.family in ROW_ALIGNED and len(ctx.groups) >= 2 and min(ctx.sizes) < need:
         left = ("remained after the rows with a missing value were removed" if ctx.missing else "were supplied")
         return f"This test needs at least {need} complete rows. {min(ctx.sizes)} {left}."
@@ -2468,46 +2627,75 @@ def route(requested: str, ctx: CheckContext, *, registry: Mapping[str, Procedure
 
 
 # ---------------------------------------------------------------------------
-# 6. The two rank tests and the two rank correlations: the method is chosen here, by the data
+# 6. The rank tests and the two rank correlations: the method is chosen here, by the data
 # ---------------------------------------------------------------------------
 def _tied(values: np.ndarray) -> bool:
     return int(np.unique(values).size) < int(values.size)
 
 
-def _as_on_paper(values: Any) -> np.ndarray:
-    """The values, each replaced by the smallest value that it equals up to rounding: one that lies
-    within one part in 10 ** 12 of it (RELATIVE_TOLERANCE). 0.1 + 0.2 becomes 0.3.
+ON_PAPER_DIGITS = 12
+# Two values that are written alike with 12 significant digits lie within one part in 10 ** 11 of
+# each other. Only values this near are written out and compared.
+ON_PAPER_REACH = 1.1e-11
 
-    The tolerance is taken from the values that are compared, not from the largest value of the
-    data, as `_distinct` takes it for values that were computed here. A rank must not change
-    because a far larger value stands in the same column: with 1e15 beside them, 1, 2 and 3 are
-    three values and three ranks. For the same reason there is no smallest spread here: 0 and
-    5e-324 are two values, as they are two differences for the signed-rank test. A chain of values,
-    each within the tolerance of the next, is cut into clusters from its smallest value on, as
-    `_as_one_value` does."""
+
+def _as_written(value: float) -> float:
+    """One value as it is written with 12 significant digits, and never coarser than whole numbers:
+    from 10 ** 12 on, where 12 digits no longer reach the units, it is the nearest whole number.
+    A whole number is its own value at any size."""
+    if abs(value) >= 1e12:
+        return round(value, 0)
+    return float(f"{value:.{ON_PAPER_DIGITS - 1}e}")
+
+
+def _as_on_paper(values: Any) -> np.ndarray:
+    """The values as a rank test ranks them. A value is ranked as it is written with
+    12 significant digits, and never coarser than whole numbers: 0.1 + 0.2 and 0.3 are one value.
+    Values that are written alike come back as that written value, and every other value comes
+    back as it was given. So the ranks of what comes back are the ranks of the values as each is
+    written by itself, the order of the values is kept, and a column that went through here does
+    not change when it goes through again.
+
+    The rule looks at one value at a time. Nothing depends on the sign of the column or on the
+    order of its values: with 1e15 beside them, 1, 2 and 3 are three values, and a chain of
+    values, each close to the next, is no case of its own. Two different whole numbers are two
+    values at any size (times in milliseconds have 13 digits), and 0 and 5e-324 are two values,
+    as they are two differences for the signed-rank test. A rule that compares each value with
+    its neighbour and cuts a chain from its smallest value on makes groups that change with
+    the sign of the column, and whole numbers of 13 digits one rank.
+
+    Only values within reach of each other can be written alike, and a whole number is written as
+    itself. So the values are sorted once and only those with a near neighbour are written out:
+    data without near neighbours cost no step in Python."""
     v = np.asarray(values, dtype=float).ravel()
-    if v.size == 0:
-        return v.copy()
+    out = v.copy()
+    if v.size < 2:
+        return out
     order = np.argsort(v, kind="stable")
     x = v[order]
-    with np.errstate(over="ignore"):      # beside the largest double the sum is infinite: nothing lies beyond it
-        reach = x + RELATIVE_TOLERANCE * np.abs(x)
-    cuts = np.flatnonzero(x[1:] > reach[:-1])
-    first, last = np.concatenate(([0], cuts + 1)), np.concatenate((cuts, [x.size - 1]))
-    opener = np.repeat(first, last - first + 1)        # for every value: where its piece begins
-    for a, b in zip(first[x[last] > reach[first]], last[x[last] > reach[first]]):
-        start = int(a)
-        while start <= b:
-            stop = max(start + 1, int(np.searchsorted(x, float(reach[start]), side="right")))
-            opener[start:stop] = start
-            start = stop
-    out = np.empty_like(x)
-    out[order] = x[opener]
+    with np.errstate(over="ignore", invalid="ignore"):      # beside the largest double, and beside a value that is no number
+        near = np.diff(x) <= ON_PAPER_REACH * np.maximum(np.abs(x[1:]), np.abs(x[:-1]))
+        whole = x == np.floor(x)
+    close = np.zeros(x.size, dtype=bool)
+    close[1:] |= near
+    close[:-1] |= near
+    close &= ~whole & np.isfinite(x)
+    if not close.any():
+        return out
+    written = {value: _as_written(value) for value in set(x[close].tolist())}
+    as_written = x.copy()                 # a whole number is its own written value, and a value with no other within reach is alone with its
+    as_written[close] = [written[value] for value in x[close].tolist()]
+    alike = as_written[1:] == as_written[:-1]         # the written values stand in the order of the values
+    shared = np.zeros(x.size, dtype=bool)
+    shared[1:] |= alike
+    shared[:-1] |= alike
+    shared &= close
+    out[order[shared]] = as_written[shared]
     return out
 
 
 def _on_paper(*columns: np.ndarray) -> List[np.ndarray]:
-    """The columns with the values that are equal up to rounding made equal, across all of them.
+    """The columns with the values that are written alike made equal (`_as_on_paper`), across all of them.
     This is what a rank test ranks: 0.1 + 0.2 and 0.3 are one rank, as 3 and 3 are
     when the same data are written in tenths. With only the differences of a signed test
     treated so, the p-value of a rank correlation changed with the unit of the data."""
@@ -2519,18 +2707,70 @@ def _on_paper(*columns: np.ndarray) -> List[np.ndarray]:
     return [as_one[stop - n:stop] for n, stop in zip(sizes, stops)]
 
 
+def as_ranked(*columns: Any) -> List[np.ndarray]:
+    """The columns as the rank tests rank them. A value is ranked as it is written
+    with 12 significant digits, and never coarser than whole numbers: values that are written
+    alike, in whichever column they stand, come back as that written value (0.1 + 0.2 and 0.3 as
+    0.3), and every other value comes back as it was given. A caller that ranks by itself gets the
+    ranks of this module by ranking these, and what went through here does not change when it goes
+    through again. Each column is read by the rules of the gate, and two different whole numbers
+    that one double holds are refused, as the rank tests refuse them."""
+    read = [_one_column(column, "each column") for column in columns]
+    if any(_reaches_two_to_the_53(column) for column in read):
+        _refuse_whole_numbers_read_as_one(*columns)
+    return _on_paper(*read)
+
+
+def _one_value_as_ranked(values: Any) -> bool:
+    """Do these values come out as one value when a rank test ranks them? Each is
+    written with 12 significant digits, and all of them are written alike."""
+    written = _as_on_paper(values)
+    return written.size > 0 and bool(np.all(written == written[0]))
+
+
+def _nothing_to_rank(values: Any) -> bool:
+    """A rank test finds no variation in these values: as they are counted (they
+    differ by rounding at most), or as it ranks them (they are written alike).
+    The two rules do not cover each other. Values that agree in 12 digits can lie ten times
+    further apart than rounding, and two values within rounding can be written differently. A
+    rank test runs on what varies by both."""
+    return _flat(values) or _one_value_as_ranked(values)
+
+
 def _two_groups_as_ranked(x: Any, y: Any) -> List[np.ndarray]:
     """Two groups that are ranked together: read by the rules of the gate, refused when two
-    different whole numbers of them are one double, and with their values as they are on paper."""
+    different whole numbers of them are one double, and in the rank order of their values as
+    they are written (`_in_rank_order`)."""
     columns = [_one_column(x, "each group"), _one_column(y, "each group")]
     if any(_reaches_two_to_the_53(column) for column in columns):
         _refuse_whole_numbers_read_as_one(x, y)
-    return _on_paper(*columns)
+    return _in_rank_order(*columns)
 
 
 def _doubled_midranks(values: np.ndarray) -> np.ndarray:
-    """Midranks times 2. They are whole numbers, so sums of them are compared exactly."""
-    return np.rint(2.0 * stats.rankdata(values)).astype(np.int64)
+    """Midranks times 2. They are whole numbers, so sums of them are compared exactly. They are
+    counted from the order of the values and from nothing else. SciPy 1.11.3 adds the values up
+    to see whether one of them is no number: for data that hold values near 1.8e308 of both signs
+    that sum is no number, and neither were its ranks."""
+    values = np.asarray(values, dtype=float).ravel()
+    _, place, count = np.unique(values, return_inverse=True, return_counts=True)
+    highest = np.cumsum(count)                         # the highest rank among the values that are equal
+    return (2 * highest - count + 1)[place.ravel()].astype(np.int64)
+
+
+def _in_rank_order(*columns: np.ndarray) -> List[np.ndarray]:
+    """The columns as a rank test computes on them: small whole numbers that stand in the order of
+    the values as they are written, ties kept, across all of the columns (their midranks, times
+    2). A rank test reads nothing but that order. So no arithmetic meets the values themselves,
+    here or in SciPy, and the answer for values near 1.8e308 is the answer for 1, 2 and 3 on
+    every version."""
+    written = _on_paper(*columns)
+    sizes = [int(c.size) for c in written]
+    if sum(sizes) == 0:
+        return written
+    places = _doubled_midranks(np.concatenate(written)).astype(float)
+    stops = np.cumsum(sizes)
+    return [places[stop - n:stop] for n, stop in zip(sizes, stops)]
 
 
 def signed_rank_is_exact(n_nonzero: int) -> bool:
@@ -2668,12 +2908,13 @@ def signed_rank_test(d: Any, alternative: str = "two-sided") -> Tuple[float, flo
     d = _one_column(d, "the differences")
     d = d[d != 0]
     n = int(d.size)
+    d = np.sign(d) * _doubled_midranks(np.abs(d))          # the sizes in their rank order: the test reads nothing else
     tied = _tied(np.abs(d))
     # The method is chosen here, by the number of differences alone, and named in the result.
     # scipy's own choice depends on its version when there are ties, and on every version it is
     # the normal approximation from 14 tied differences on.
     if signed_rank_is_exact(n):
-        ranks = stats.rankdata(np.abs(d))
+        ranks = np.abs(d) / 2.0
         positive, negative = float(ranks[d > 0].sum()), float(ranks[d < 0].sum())
         statistic = min(positive, negative) if alternative == "two-sided" else positive
         p, method = exact_p_signed_rank(d, alternative), "exact, given the ties" if tied else "exact"
@@ -2878,6 +3119,8 @@ def _rho_from_ranks(a: np.ndarray, b: np.ndarray) -> float:
     n = int(a.size)
     u, v = a.astype(np.int64) - (n + 1), b.astype(np.int64) - (n + 1)
     together, in_u, in_v = _whole_sum_of_products(u, v), _whole_sum_of_products(u, u), _whole_sum_of_products(v, v)
+    if in_u == 0 or in_v == 0:            # one rank for every row: 0 divided by 0, which is no correlation of -1
+        raise GuardianInputError("a variable that takes a single value has no rank correlation")
     if together * together == in_u * in_v:
         return 1.0 if together > 0 else -1.0
     return max(-1.0, min(1.0, together / math.sqrt(in_u * in_v)))
@@ -2918,7 +3161,8 @@ def _exact_p_kendall_without_ties(a: np.ndarray, b: np.ndarray) -> float:
 
 def _two_variables(x: Any, y: Any) -> Tuple[np.ndarray, np.ndarray]:
     """The two variables of a rank correlation as they are ranked: read by the rules of the gate,
-    and with the values that are equal up to rounding made equal, each variable by itself."""
+    and with the values that are written alike made equal, each variable by itself. Both tests
+    compute on the midranks of these and hand SciPy nothing else."""
     if _labels_differ((x, y)):
         raise GuardianInputError(ROW_LABELS_DIFFER)
     x, y = _one_column(x, "each variable"), _one_column(y, "each variable")
@@ -2926,9 +3170,13 @@ def _two_variables(x: Any, y: Any) -> Tuple[np.ndarray, np.ndarray]:
         raise GuardianInputError("the two variables must hold one value per row each")
     if x.size < 3:                        # with two rows every correlation is 1 or -1
         raise GuardianInputError("a rank correlation needs at least 3 rows")
-    if _distinct(x, stop_at=2) < 2 or _distinct(y, stop_at=2) < 2:
+    if _flat(x) or _flat(y):              # the router's question, asked with the router's function
         raise GuardianInputError("a variable that takes a single value has no rank correlation")
-    return _as_on_paper(x), _as_on_paper(y)
+    x, y = _as_on_paper(x), _as_on_paper(y)
+    if bool(np.all(x == x[0])) or bool(np.all(y == y[0])):       # one value as it is ranked, and several as its values are counted
+        raise GuardianInputError("a variable that takes a single value as it is ranked has no rank correlation: values that "
+                                 "differ only beyond their first 12 significant digits are one value for a rank test")
+    return x, y
 
 
 def spearman_test(x: Any, y: Any) -> Tuple[float, float, Dict[str, Any]]:
@@ -3007,6 +3255,71 @@ def kendall_test(x: Any, y: Any) -> Tuple[float, float, Dict[str, Any]]:
             p = max(p, _smallest_exact_p(a_sizes, b_sizes))
             method = "normal approximation with the correction for ties" if tied else "normal approximation"
     return tau, p, {"pairs": n, "tied_values": tied, "method": method}
+
+
+def _kruskal_wallis(ranked: Sequence[np.ndarray]) -> Tuple[float, float]:
+    """The Kruskal-Wallis statistic H and its p-value, from the groups in rank order.
+
+    H is 12 / (N (N + 1)) times the sum over the groups of R ** 2 / n, minus 3 (N + 1), divided
+    by the correction for ties. The two terms are of one size, and where the groups do not differ
+    their difference is small. SciPy computes it in double precision: for three groups that each
+    hold 32 times one value and 19 times another it returns -8.1e-14, and from 1.16 on it has no
+    p-value for a statistic below zero. Here the rank sums are whole numbers and H is one exact
+    fraction that is rounded once. It is 0 where the mean ranks are equal and never below, and
+    no bit of it depends on the order of the groups."""
+    sizes = [int(r.size) for r in ranked]
+    n = sum(sizes)
+    doubled = np.concatenate(ranked).astype(np.int64)
+    sums = [int(r.astype(np.int64).sum()) for r in ranked]                 # twice the rank sum of each group
+    between = sum(fractions.Fraction(s * s, 4 * m) for s, m in zip(sums, sizes))
+    lost = sum(int(t) ** 3 - int(t) for t in _tie_sizes(doubled))          # nothing for a value that stands alone
+    h = (fractions.Fraction(12, n * (n + 1)) * between - 3 * (n + 1)) / (1 - fractions.Fraction(lost, n ** 3 - n))
+    statistic = float(h)
+    return statistic, float(stats.chi2.sf(statistic, len(sizes) - 1))
+
+
+def _doubled_midranks_within_rows(table: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
+    """For a table with one row for each unit: twice the midrank of each value within its row, and
+    how many values of its row equal it. One sort of the table and no loop over its rows, so
+    100,000 units under 5 conditions take 0.03 seconds and not 3."""
+    n, k = table.shape
+    order = np.argsort(table, axis=1, kind="stable")
+    in_order = np.take_along_axis(table, order, axis=1)
+    begins = in_order[:, 1:] != in_order[:, :-1]                # a value that is not equal to the one before it
+    alone = np.ones((n, 1), dtype=bool)
+    place = np.broadcast_to(np.arange(k), (n, k))
+    first = np.maximum.accumulate(np.where(np.hstack([alone, begins]), place, 0), axis=1)
+    last = np.minimum.accumulate(np.where(np.hstack([begins, alone]), place, k - 1)[:, ::-1], axis=1)[:, ::-1]
+    doubled, tied = np.empty((n, k), dtype=np.int64), np.empty((n, k), dtype=np.int64)
+    np.put_along_axis(doubled, order, first + last + 2, axis=1)         # places first to last hold ranks first + 1 to last + 1
+    np.put_along_axis(tied, order, last - first + 1, axis=1)
+    return doubled, tied
+
+
+def _friedman(table: np.ndarray) -> Tuple[float, float]:
+    """The Friedman statistic and its p-value, from a table with one row for each unit and one
+    column for each condition. The values are ranked within each unit. As for
+    the Kruskal-Wallis test, the rank sums are whole numbers and the statistic is one exact
+    fraction that is rounded once: 0 where the conditions have equal rank sums, never below.
+    SciPy returns -5.7e-14 for 21 units that hold every rank of 7 conditions equally often, and
+    from 1.16 on no p-value with it."""
+    n, k = (int(size) for size in table.shape)
+    doubled, tied = _doubled_midranks_within_rows(table)
+    sums = [int(s) for s in doubled.sum(axis=0)]                          # twice the rank sum of each condition
+    lost = int((tied * tied - 1).sum())                # t ** 3 - t for t equal values of a unit: t ** 2 - 1 for each of them
+    between = fractions.Fraction(12 * sum(s * s for s in sums), 4 * n * k * (k + 1))
+    statistic = float((between - 3 * n * (k + 1)) / (1 - fractions.Fraction(lost, n * k * (k * k - 1))))
+    return statistic, float(stats.chi2.sf(statistic, k - 1))
+
+
+def _run_kruskal_wallis(c: CheckContext):
+    statistic, p = _kruskal_wallis(_in_rank_order(*c.groups))
+    return statistic, p, None
+
+
+def _run_friedman(c: CheckContext):
+    statistic, p = _friedman(np.column_stack(_on_paper(*c.groups)))
+    return statistic, p, None
 
 
 # ---------------------------------------------------------------------------

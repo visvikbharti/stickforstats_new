@@ -137,6 +137,15 @@ UNDEFINED_RULES = frozenset({
     "units_without_variation",      # Friedman: every unit has the same value under all conditions
     "empty_row_or_column",          # a table: no expected counts
     "empty_or_too_large_table",     # Fisher's exact test: the same, or more observations than it is computed for
+    # a rank correlation: a variable takes a single value as its values are counted, or as a rank test
+    # reads them (it reads 12 significant digits of a value)
+    "variable_without_variation_as_ranked",
+    # the Mann-Whitney and the Kruskal-Wallis test, and the Friedman test for its conditions: every group
+    # is one value, as its values are counted or as a rank test reads them
+    "groups_without_variation_as_ranked",
+    # ordinary least squares: an outcome or a predictor that takes a single value, predictors that are
+    # linearly dependent, or an outcome that is an exact linear function of the predictors
+    "no_test_from_least_squares",
 })
 
 
@@ -195,7 +204,7 @@ def _build_registry() -> Dict[str, ProcedureSpec]:
                 why="Needed for the location-shift reading, not for the test itself.")),
             executable=True,
             blocked_counterpart="wilcoxon_signed_rank", aliases=("mann_whitney", "wilcoxon_rank_sum"),
-            compares="ranks",
+            compares="ranks", undefined="groups_without_variation_as_ranked",
         ),
         # ---- matched pairs and one sample -------------------------------
         ProcedureSpec(
@@ -269,6 +278,7 @@ def _build_registry() -> Dict[str, ProcedureSpec]:
              _a("similar_shapes", "similar_shapes", "diagnosed", "warn",
                 why="Needed for the location reading, not for the test itself.")),
             executable=True, blocked_counterpart="friedman", compares="ranks",
+            undefined="groups_without_variation_as_ranked",
         ),
         ProcedureSpec(
             "friedman", "Friedman test", "blocked",
@@ -305,14 +315,14 @@ def _build_registry() -> Dict[str, ProcedureSpec]:
             (_ROWS,
              _a("monotonic_relationship", None, "diagnosed", "warn", why=_NO_CHECK)),
             executable=True,
-            undefined="variable_without_variation",
+            undefined="variable_without_variation_as_ranked",
         ),
         ProcedureSpec(
             "kendall", "Kendall's tau", "correlation", "monotone association (concordance)",
             (_ROWS,
              _a("monotonic_relationship", None, "diagnosed", "warn", why=_NO_CHECK)),
             executable=True,
-            undefined="variable_without_variation",
+            undefined="variable_without_variation_as_ranked",
         ),
         # ---- contingency tables -----------------------------------------
         ProcedureSpec(
@@ -344,6 +354,7 @@ def _build_registry() -> Dict[str, ProcedureSpec]:
                 why="Concerns the residuals. The marginal distributions of x and y are not assumptions."),
              _a("serial_independence", "serial_independence", "diagnosed", "warn",
                 why="Assessed only for sequential data.")),
+            undefined="no_test_from_least_squares",
         ),
     ]
     return {s.key: s for s in specs}

@@ -229,10 +229,22 @@ class HighPrecisionCorrelation:
         x_arr = np.array(x)
         y_arr = np.array(y)
 
-        # The values are ranked as they are on paper, as the router ranks them: 0.1 + 0.2 and 0.3
+        # rho, the p-value and its method are the ones the engine reports for the same data, from
+        # one place (router.spearman_test). rho is computed from the ranks in whole numbers. The
+        # p-value counts every ordering up to 9 pairs, ties included, and with tied values up to 49
+        # pairs where the orderings that differ can be listed; everywhere else it is the t
+        # approximation, never below the smallest value an exact p-value of these data can take.
+        # The t distribution alone gives 0 for a perfect correlation of 8 pairs, where the exact
+        # value is 2 / 8!.
+        # It is asked first, as Kendall's tau is below: what it refuses (fewer than three rows, a
+        # variable that takes a single value, as its values are counted or as a rank test reads
+        # them) is refused here in its sentence, and nothing is computed from ranks that are all one.
+        rho, p, how = router.spearman_test(x_arr, y_arr)
+
+        # The values are ranked as a rank test ranks them, by the router: 0.1 + 0.2 and 0.3
         # are one value and one rank, as 3 and 3 are when the same data are written in tenths.
-        x_ranks = self._calculate_ranks(router._as_on_paper(x_arr))
-        y_ranks = self._calculate_ranks(router._as_on_paper(y_arr))
+        x_ranks = self._calculate_ranks(router.as_ranked(x_arr)[0])
+        y_ranks = self._calculate_ranks(router.as_ranked(y_arr)[0])
 
         # Pearson's correlation of the ranks gives the interval and the test statistic
         result = self.pearson_correlation(x_ranks, y_ranks, confidence_level)
@@ -240,21 +252,12 @@ class HighPrecisionCorrelation:
         # Update the correlation type
         result.correlation_type = "Spearman"
 
-        # rho, the p-value and its method are the ones the engine reports for the same data, from
-        # one place (router.spearman_test). rho is computed from the ranks in whole numbers. The
-        # p-value counts every ordering up to 9 pairs, ties included, and with tied values up to 49
-        # pairs where the orderings that differ can be listed; everywhere else it is the t
-        # approximation, never below the smallest value an exact p-value of these data can take.
-        # The t distribution alone gives 0 for a perfect correlation of 8 pairs, where the exact
-        # value is 2 / 8!. A variable without variation has no coefficient and no p-value.
-        if result.correlation_coefficient is not None:
-            rho, p, how = router.spearman_test(x_arr, y_arr)
-            result.correlation_coefficient = Decimal(repr(rho))
-            result.r_squared = result.correlation_coefficient ** 2
-            result.p_value = Decimal(repr(p))
-            result.p_value_method = how["method"]
-            result.tied_values = bool(how["tied_values"])
-            result.interpretation = self._interpret_correlation(result.correlation_coefficient, result.p_value)
+        result.correlation_coefficient = Decimal(repr(rho))
+        result.r_squared = result.correlation_coefficient ** 2
+        result.p_value = Decimal(repr(p))
+        result.p_value_method = how["method"]
+        result.tied_values = bool(how["tied_values"])
+        result.interpretation = self._interpret_correlation(result.correlation_coefficient, result.p_value)
 
         return result
 
@@ -283,7 +286,7 @@ class HighPrecisionCorrelation:
         tau_router, p_router, how = router.kendall_test(x_arr, y_arr)
         tau = Decimal(repr(tau_router))
         p_value = Decimal(repr(p_router))
-        x_arr, y_arr = router._as_on_paper(x_arr), router._as_on_paper(y_arr)   # the tied groups below are counted so
+        x_arr, y_arr = router.as_ranked(x_arr)[0], router.as_ranked(y_arr)[0]   # the tied groups below are counted so
 
         # Tie-corrected variance for Kendall's tau-b (Hollander & Wolfe, 1999)
         # Group ties in x and y

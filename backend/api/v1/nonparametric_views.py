@@ -27,6 +27,7 @@ from core.hp_nonparametric_comprehensive import (
 from core.guardian.guardian_core import GuardianInputError
 from core.utils.rank_tests import NotOffered
 from .guardian_first import ask as ask_guardian
+from .guardian_first import columns_as_ranked
 from .guardian_first import stopped as stopped_by_guardian
 from .parameter_adapter import parameter_adapter
 
@@ -159,9 +160,11 @@ def mann_whitney_u_test(request):
             body, code = stopped_by_guardian(asked, method="mann_whitney_u")
             return Response(body, status=code)
 
-        # Perform calculation with 50 decimal precision, on the groups as Guardian read them
+        # Perform calculation with 50 decimal precision, on the groups as Guardian read them and as a
+        # rank test ranks them: values that are written alike with 12 significant digits are one value
+        group1, group2 = columns_as_ranked(asked)
         result = nonparametric_calculator.mann_whitney_u(
-            asked.groups[0], asked.groups[1], alternative=alternative, use_continuity=use_continuity
+            group1, group2, alternative=alternative, use_continuity=use_continuity
         )
 
         logger.info(f"Mann-Whitney U test completed for user {request.user.id}")
@@ -379,8 +382,9 @@ def kruskal_wallis_test(request):
             body, code = stopped_by_guardian(asked, method="kruskal_wallis")
             return Response(body, status=code)
 
-        # Perform calculation, on the groups as Guardian read them: they hold no missing value
-        result = nonparametric_calculator.kruskal_wallis(*asked.groups, nan_policy="omit")
+        # Perform calculation, on the groups as Guardian read them (they hold no missing value) and as
+        # a rank test ranks them: values that are written alike with 12 significant digits are one value
+        result = nonparametric_calculator.kruskal_wallis(*columns_as_ranked(asked), nan_policy="omit")
 
         logger.info(f"Kruskal-Wallis test completed for user {request.user.id}")
 
@@ -494,8 +498,9 @@ def friedman_test(request):
         body, code = stopped_by_guardian(asked, method="friedman")
         return Response(body, status=code)
     try:
-        # One row per subject, as Guardian read them: the units that are complete.
-        measurements = np.column_stack([np.asarray(condition, dtype=float) for condition in asked.groups])
+        # One row per subject, as Guardian read them (the units that are complete) and as a rank test
+        # ranks them: values that are written alike with 12 significant digits are one value.
+        measurements = np.column_stack([np.asarray(condition, dtype=float) for condition in columns_as_ranked(asked)])
         result = nonparametric_calculator.friedman(measurements)
     except Exception as e:
         logger.error(f"Error in Friedman test: {str(e)}")

@@ -78,7 +78,9 @@ class TheFileAndTheRegistryTest(SimpleTestCase):
         self.assertIn("fisher_exact", procedures.REGISTRY)
         about_the_kruskal_wallis_test = re.findall(r"^### (.+)$", kruskal_wallis, re.M)
         self.assertEqual(about_the_kruskal_wallis_test, ["Some requests are refused or get no result any more, and a missing value is left out: "
-                                                         "results differ from version 1.2.0"])
+                                                         "results differ from version 1.2.0",
+                                                         "Groups whose rank sums do not differ at all: version 1.2.0 answers with status 500 "
+                                                         "through the engine"])
         self.assertIn("\nThis test is a Guardian procedure, and its route puts each request to Guardian before it computes.", kruskal_wallis)
         self.assertIn("kruskal_wallis", procedures.REGISTRY)
         about_the_manuscript_check = re.findall(r"^### (.+)$", manuscript_check, re.M)
@@ -94,7 +96,7 @@ class TheFileAndTheRegistryTest(SimpleTestCase):
             "Outside these sizes, data with very few distinct values get an approximation that rejects too often",
             "The Mann-Whitney route asks Guardian first: some requests are refused, and a missing value is left out",
             "The Wilcoxon route and the sign route ask Guardian first: some requests are refused, and a missing value is left out",
-            "Three routes rank values that are equal up to rounding as they were computed",
+            "A rank test reads a value as it is written with 12 significant digits: some results differ, and some requests are stopped",
             "The method of the p-value is shown on one page only",
             "A page that computes the Mann-Whitney test in the browser"])
         about_expression = re.findall(r"^### (.+)$", expression, re.M)
@@ -118,7 +120,9 @@ class TheFileAndTheRegistryTest(SimpleTestCase):
                          ["A chi-square test of a 2 x 2 table through the engine has another p-value than in version 1.2.0"])
         about_the_rank_correlations = re.findall(r"^### (.+)$", rank_correlations, re.M)
         self.assertEqual(about_the_rank_correlations, ["P-values of few pairs, of rows in perfect order and of tied values differ from "
-                                                       "version 1.2.0"])
+                                                       "version 1.2.0",
+                                                       "A variable that takes a single value is answered with status 422 on the correlation route",
+                                                       "A rank correlation of a variable whose range lies at one part in 10^12 of its size"])
         about_a_far_value = re.findall(r"^### (.+)$", far_value, re.M)
         self.assertEqual(about_a_far_value, ["The check is a warning, looks for one value in each sample, and needs three different values"])
         self.assertIn("\nThe tests that this check belongs to (the t-tests, the analyses of variance and Pearson's\ncorrelation) are "
@@ -1755,8 +1759,15 @@ class TheMannWhitneyRouteTest(TestCase):
     def test_what_remains(self):
         from tests import test_the_mann_whitney_route_asks_guardian_first as route
 
-        self.assertIn("**What remains:** the U statistic of this route is computed from the route's own ranks (the entry on values that are "
-                      "equal up to rounding, below).", self.flat)
+        # the U statistic of this route came from the route's own ranks; it comes from the ranks of the decision now
+        self.assertNotIn("the U statistic of this route is computed from the route's own ranks", self.flat)
+        computed, tenths = [0.1 + 0.2, 0.5, 0.9, 1.3, 1.7], [0.3, 0.7, 1.1, 1.5, 1.9]
+        answers = [self._post({"group1": first, "group2": second, "declared_independent": True})[1]["results"]
+                   for first, second in ((computed, tenths), ([3, 5, 9, 13, 17], [3, 7, 11, 15, 19]))]
+        self.assertEqual([(float(a["test_statistic"]), f"{float(a['p_value']):.3f}") for a in answers], [(10.5, "0.746")] * 2)
+        self.assertEqual({a["p_value_method"] for a in answers}, {"exact, given the ties"})
+        self.assertIn("Now the routes and the engine answer H = 0.245 (p = 0.885) and U = 10.5 (p = 0.746, exact, given the ties) for the "
+                      "values as computed and in tenths.", " ".join(FILE.read_text(encoding="utf-8").split()))
         # The routes of the signed-rank test and of the sign test ask Guardian as well now: `true` among the values,
         # which they tested as the number 1, is refused there too.
         from tests.test_every_route_is_sorted import ASKS_GUARDIAN, NOT_YET

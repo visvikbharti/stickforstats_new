@@ -4,8 +4,8 @@
    rank test that ranks the two as they were computed gives the same data another result in each
    unit they are written in. The engine ranks them as one value in every rank test: the
    Mann-Whitney, the Kruskal-Wallis and the Friedman test and the two rank correlations. Three
-   routes still rank with a calculator of their own; what they answer is written down in
-   KNOWN_ISSUES.md and held here, so that it cannot change unnoticed.
+   routes rank with a calculator of their own; they hand it the columns as the engine ranks
+   them, and what they answer is held here beside the sentences of KNOWN_ISSUES.md.
 
 2. TWO DIFFERENT WHOLE NUMBERS THAT ONE DOUBLE HOLDS ARE REFUSED. 2**53 + 1 is read as 2**53. In
    one column, or in two groups that may be ranked together, two values that differ would be one
@@ -62,9 +62,9 @@ class TheEngineRanksValuesAsOnPaperTest(Posts, TestCase):
     def test_the_data_are_two_numbers_and_one_value(self):
         self.assertNotEqual(COMPUTED[0][0], COMPUTED[1][0])
         self.assertEqual([round(10 * value) for group in COMPUTED for value in group], [value for group in TENTHS for value in group])
-        self.assertEqual(list(router._as_on_paper([0.1 + 0.2, 0.3])), [0.3, 0.3])
+        self.assertEqual(router.as_ranked([0.1 + 0.2, 0.3])[0].tolist(), [0.3, 0.3])
         # a value far larger in the same column does not make smaller values one rank
-        self.assertEqual(len(set(router._as_on_paper([1e15, 1.0, 2.0, 3.0]))), 4)
+        self.assertEqual(len(set(router.as_ranked([1e15, 1.0, 2.0, 3.0])[0].tolist())), 4)
 
     def test_the_three_rank_tests_of_groups(self):
         independent = {"declared_independent": True}
@@ -147,9 +147,10 @@ class TheEngineRanksValuesAsOnPaperTest(Posts, TestCase):
 
 
 @override_settings(**SETTINGS)
-class ThreeRoutesStillRankByThemselvesTest(Posts, TestCase):
-    """A limit, written down in KNOWN_ISSUES.md and in the release notes. This test holds the entry to
-    what the routes answer; when a route ranks through the engine, it fails and the entry goes."""
+class TheThreeRoutesRankAsTheEngineTest(Posts, TestCase):
+    """These three routes ranked with a calculator of their own, on the values as they were computed, and the
+    documents said so as a limit. They hand the calculator the columns as the engine's rank tests rank them now.
+    This test holds the entry and the release notes to what the routes answer."""
 
     def setUp(self):
         self.entry = " ".join((ROOT / "KNOWN_ISSUES.md").read_text(encoding="utf-8").split())
@@ -157,26 +158,47 @@ class ThreeRoutesStillRankByThemselvesTest(Posts, TestCase):
 
     def test_the_kruskal_wallis_route(self):
         answers = [self.post(KRUSKAL, {"groups": groups})[1]["results"] for groups in (COMPUTED, TENTHS)]
-        self.assertEqual([f"{float(answer['test_statistic']):.2f}" for answer in answers], ["0.18", "0.25"])
-        for text in (self.entry, self.notes):
-            self.assertIn("get H = 0.18 from the Kruskal-Wallis route, and H = 0.25 when the same values are sent in tenths.", text)
-        self.assertAlmostEqual(float(answers[1]["test_statistic"]), float(stats.kruskal(*TENTHS).statistic), places=10)
+        self.assertEqual([(f"{float(answer['test_statistic']):.3f}", f"{float(answer['p_value']):.3f}") for answer in answers],
+                         [("0.245", "0.885")] * 2)
+        self.assertAlmostEqual(float(answers[0]["test_statistic"]), float(stats.kruskal(*TENTHS).statistic), places=10)
+        # version 1.2.0 ranked the doubles: the test of the values as they were computed is what it answered
+        before, in_tenths = stats.kruskal(*COMPUTED), stats.kruskal(*TENTHS)
+        self.assertEqual((f"{before.statistic:.2f}", f"{before.pvalue:.3f}", f"{in_tenths.statistic:.3f}", f"{in_tenths.pvalue:.3f}"),
+                         ("0.18", "0.914", "0.245", "0.885"))
+        self.assertIn("got H = 0.18 (p = 0.914) from its Kruskal-Wallis route and from its engine, and H = 0.245 (p = 0.885) when the "
+                      "same values were sent in tenths.", self.entry)
+        self.assertIn("Now the routes and the engine answer H = 0.245 (p = 0.885) and U = 10.5 (p = 0.746, exact, given the ties) for "
+                      "the values as computed and in tenths.", self.entry)
+        self.assertIn("| H = 0.18, p = 0.914; the same values in tenths H = 0.245, p = 0.885 | H = 0.245, p = 0.885 in both units |",
+                      self.notes)
+        for groups in (COMPUTED, TENTHS):
+            result = self.engine(dict(zip("abc", groups)), "kruskal_wallis", declared_independent=True)
+            self.assertEqual((f"{result['statistic']:.3f}", f"{result['p_value']:.3f}"), ("0.245", "0.885"))
 
     def test_the_friedman_route(self):
         answers = [self.post(FRIEDMAN, {"groups": groups})[1]["results"] for groups in (COMPUTED, TENTHS)]
-        self.assertNotAlmostEqual(float(answers[0]["test_statistic"]), float(answers[1]["test_statistic"]), places=3)
-        self.assertAlmostEqual(float(answers[1]["test_statistic"]), float(stats.friedmanchisquare(*TENTHS).statistic), places=10)
-        self.assertIn("### Three routes rank values that are equal up to rounding as they were computed", (ROOT / "KNOWN_ISSUES.md").read_text(encoding="utf-8"))
+        self.assertEqual(answers[0]["test_statistic"], answers[1]["test_statistic"])
+        self.assertEqual(answers[0]["p_value"], answers[1]["p_value"])
+        self.assertAlmostEqual(float(answers[0]["test_statistic"]), float(stats.friedmanchisquare(*TENTHS).statistic), places=10)
+        self.assertNotAlmostEqual(float(stats.friedmanchisquare(*COMPUTED).statistic), float(stats.friedmanchisquare(*TENTHS).statistic), places=3)
+        self.assertNotIn("### Three routes rank values that are equal up to rounding as they were computed",
+                         (ROOT / "KNOWN_ISSUES.md").read_text(encoding="utf-8"))
 
-    def test_the_mann_whitney_route_mixes_the_two(self):
+    def test_the_mann_whitney_route_no_longer_mixes_the_two(self):
         answers = [self.post(MANN_WHITNEY, {"group1": groups[0], "group2": groups[1]})[1]["results"] for groups in (COMPUTED, TENTHS)]
-        # its U is of its own ranks, its p-value is the engine's: the p-value of the data as they are on paper
-        self.assertEqual([float(answer["test_statistic"]) for answer in answers], [11.0, 10.5])
+        # its U was of its own ranks and its p-value the engine's; both are of the ranks of the decision now
+        self.assertEqual([float(answer["test_statistic"]) for answer in answers], [10.5, 10.5])
         self.assertEqual(answers[0]["p_value"], answers[1]["p_value"])
         self.assertEqual(f"{float(answers[0]['p_value']):.3f}", "0.746")
-        for text in (self.entry, self.notes):
-            self.assertIn("it answers U = 11 with", text)
-        self.assertIn("for the first two of these groups it answers U = 11 with p = 0.746, which is the p-value of U = 10.5.", self.entry)
+        self.assertEqual({answer["p_value_method"] for answer in answers}, {"exact, given the ties"})
+        # version 1.2.0 ranked the doubles, and took the normal approximation where it found tied values
+        before, in_tenths = stats.mannwhitneyu(COMPUTED[0], COMPUTED[1]), stats.mannwhitneyu(TENTHS[0], TENTHS[1])
+        self.assertEqual((float(before.statistic), f"{before.pvalue:.3f}", float(in_tenths.statistic), f"{in_tenths.pvalue:.3f}"),
+                         (11.0, "0.841", 10.5, "0.753"))
+        self.assertIn("Its Mann-Whitney route answered U = 11 with p = 0.841 for the first two of them, and U = 10.5 with p = 0.753 in "
+                      "tenths.", self.entry)
+        self.assertIn('| U = 11, p = 0.841; in tenths U = 10.5, p = 0.753 | U = 10.5, p = 0.746, "exact, given the ties", in both units |',
+                      self.notes)
 
 
 @override_settings(**SETTINGS)
@@ -342,13 +364,18 @@ class TheReleaseNotesTest(TestCase):
         self.notes = " ".join((ROOT / "docs/RELEASE_NOTES_v1.3.0.md").read_text(encoding="utf-8").split())
 
     def test_values_that_are_equal_up_to_rounding(self):
-        for needed in ("## Values that are equal up to rounding are one rank",
-                       "A value is one rank with another when it lies within one part in 10^12 of it.",
-                       "Two values that agree in their first 12 digits are one rank."):
+        for needed in ("## A rank test reads a value as it is written with 12 significant digits",
+                       "A value is ranked as it is written with 12 significant digits.",
+                       "Two values that are written alike with 12 significant digits are one rank."):
             self.assertIn(needed, self.notes)
+        self.assertNotIn("A value is one rank with another when it lies within one part in 10^12 of it.", self.notes)
         self.assertEqual(router.RELATIVE_TOLERANCE, 1e-12)
-        just_inside, just_outside = 1.0 + 0.5e-12, 1.0 + 2e-12
-        self.assertEqual((len(set(router._as_on_paper([1.0, just_inside]))), len(set(router._as_on_paper([1.0, just_outside])))), (1, 2))
+        values = lambda *column: len(set(router.as_ranked(list(column))[0].tolist()))                    # noqa: E731
+        # written with 12 significant digits, 1.000000000004 is 1.00000000000 and 1.000000000006 is 1.00000000001
+        self.assertEqual((values(1.0, 1.0 + 4e-12), values(1.0, 1.0 + 6e-12)), (1, 2))
+        self.assertEqual((values(9.0, 9.0 + 4e-12), values(9.0, 9.0 + 6e-12)), (1, 2))
+        # never coarser than whole numbers: two times in whole milliseconds are two values
+        self.assertEqual(values(1733312345678.0, 1733312345679.0), 2)
 
     def test_the_whole_numbers_and_the_two_refusals_for_pandas(self):
         for needed in ('400: "' + WHOLE_NUMBERS + '"', '"' + CATEGORIES + '"', '"' + ROW_LABELS + '"',

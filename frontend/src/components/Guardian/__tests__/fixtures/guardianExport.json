@@ -147,7 +147,7 @@
      }
     ],
     "check_assumptions": true,
-    "ruleset": "4ea37331f624",
+    "ruleset": "c6665ce9eb4f",
     "guardian_status": {
      "level": "success",
      "message": "Every assumption was assessed and none was violated.",
@@ -156,8 +156,8 @@
    },
    "export": {
     "report_metadata": {
-     "report_id": "48E404666509",
-     "generated_at": "2026-12-04T12:00:10.038246",
+     "report_id": "74138AE2F8F9",
+     "generated_at": "2026-12-05T16:42:35.312814",
      "generator": "Guardian Validation System v1.0.0",
      "platform": "StickForStats v1.0"
     },
@@ -227,7 +227,7 @@
        "status": "satisfied"
       }
      ],
-     "ruleset": "4ea37331f624",
+     "ruleset": "c6665ce9eb4f",
      "summary": "Every assumption was assessed and none was violated."
     },
     "validation_results": {
@@ -427,7 +427,7 @@
      }
     ],
     "check_assumptions": true,
-    "ruleset": "4ea37331f624",
+    "ruleset": "c6665ce9eb4f",
     "guardian_status": {
      "level": "danger",
      "message": "The test runs. A critical finding was reported for: variance_homogeneity. Read it with the result.",
@@ -436,8 +436,8 @@
    },
    "export": {
     "report_metadata": {
-     "report_id": "FFF120E69691",
-     "generated_at": "2026-12-04T12:00:10.766546",
+     "report_id": "64AB297634AE",
+     "generated_at": "2026-12-05T16:42:36.149340",
      "generator": "Guardian Validation System v1.0.0",
      "platform": "StickForStats v1.0"
     },
@@ -508,7 +508,7 @@
       }
      ],
      "information": [],
-     "ruleset": "4ea37331f624",
+     "ruleset": "c6665ce9eb4f",
      "summary": "The test runs. A critical finding was reported for: variance_homogeneity. Read it with the result."
     },
     "validation_results": {
@@ -651,7 +651,7 @@
     ],
     "design": [],
     "check_assumptions": true,
-    "ruleset": "4ea37331f624",
+    "ruleset": "c6665ce9eb4f",
     "guardian_status": {
      "level": "danger",
      "message": "Welch's t-test does not run: This test needs two groups of observations. It was given 1 group(s) of observations (n = 12). For one sample request the one-sample t-test.",
@@ -660,8 +660,8 @@
    },
    "export": {
     "report_metadata": {
-     "report_id": "3AFC31D3A18E",
-     "generated_at": "2026-12-04T12:00:11.185131",
+     "report_id": "64B11B4D0571",
+     "generated_at": "2026-12-05T16:42:36.633602",
      "generator": "Guardian Validation System v1.0.0",
      "platform": "StickForStats v1.0"
     },
@@ -701,7 +701,7 @@
      ],
      "design": [],
      "information": [],
-     "ruleset": "4ea37331f624",
+     "ruleset": "c6665ce9eb4f",
      "summary": "Welch's t-test does not run: This test needs two groups of observations. It was given 1 group(s) of observations (n = 12). For one sample request the one-sample t-test."
     },
     "validation_results": {
@@ -808,7 +808,7 @@
      }
     ],
     "check_assumptions": true,
-    "ruleset": "4ea37331f624",
+    "ruleset": "c6665ce9eb4f",
     "guardian_status": {
      "level": "warning",
      "message": "Chi-square test of independence was not used: Smallest expected count is 2.00. Fisher's exact test is an exact computation of the same hypothesis.",
@@ -817,8 +817,8 @@
    },
    "export": {
     "report_metadata": {
-     "report_id": "8B650AA763E6",
-     "generated_at": "2026-12-04T12:00:11.188745",
+     "report_id": "5C198A1301CF",
+     "generated_at": "2026-12-05T16:42:36.638446",
      "generator": "Guardian Validation System v1.0.0",
      "platform": "StickForStats v1.0"
     },
@@ -861,7 +861,7 @@
       }
      ],
      "information": [],
-     "ruleset": "4ea37331f624",
+     "ruleset": "c6665ce9eb4f",
      "summary": "Chi-square test of independence was not used: Smallest expected count is 2.00. Fisher's exact test is an exact computation of the same hypothesis."
     },
     "validation_results": {
@@ -1044,7 +1044,7 @@
      }
     ],
     "check_assumptions": true,
-    "ruleset": "4ea37331f624",
+    "ruleset": "c6665ce9eb4f",
     "guardian_status": {
      "level": "danger",
      "message": "The test runs. A critical finding was reported for: normality. Read it with the result.",
@@ -1053,8 +1053,8 @@
    },
    "export": {
     "report_metadata": {
-     "report_id": "197B51419D19",
-     "generated_at": "2026-12-04T12:00:11.601687",
+     "report_id": "5746763787BD",
+     "generated_at": "2026-12-05T16:42:37.156799",
      "generator": "Guardian Validation System v1.0.0",
      "platform": "StickForStats v1.0"
     },
@@ -1124,7 +1124,7 @@
       }
      ],
      "information": [],
-     "ruleset": "4ea37331f624",
+     "ruleset": "c6665ce9eb4f",
      "summary": "The test runs. A critical finding was reported for: normality. Read it with the result."
     },
     "validation_results": {
@@ -1332,7 +1332,7 @@
      }
     ],
     "check_assumptions": true,
-    "ruleset": "4ea37331f624",
+    "ruleset": "c6665ce9eb4f",
     "guardian_status": {
      "level": "info",
      "message": "2 assumptions could not be assessed, so the assumptions are not verified. No violation was found in the checks that ran.",
@@ -1341,8 +1341,8 @@
    },
    "export": {
     "report_metadata": {
-     "report_id": "CE48965AA6D1",
-     "generated_at": "2026-12-04T12:00:12.271790",
+     "report_id": "1D5789D19F5E",
+     "generated_at": "2026-12-05T16:42:37.953849",
      "generator": "Guardian Validation System v1.0.0",
      "platform": "StickForStats v1.0"
     },
@@ -1413,7 +1413,7 @@
        "status": "satisfied"
       }
      ],
-     "ruleset": "4ea37331f624",
+     "ruleset": "c6665ce9eb4f",
      "summary": "2 assumptions could not be assessed, so the assumptions are not verified. No violation was found in the checks that ran."
     },
     "validation_results": {
