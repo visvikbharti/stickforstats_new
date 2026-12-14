@@ -159,7 +159,7 @@ so the strategy is **soundness-not-novelty** venues (PLOS ONE / PeerJ / GigaByte
 # backend dev server
 cd backend && DJANGO_DEBUG=True ../.venv-django/bin/python manage.py runserver 0.0.0.0:8000
 # frontend dev server
-cd frontend && HOST=0.0.0.0 npm start            # use: npm ci --legacy-peer-deps
+cd frontend && HOST=0.0.0.0 npm start            # use: npm ci
 
 # run the new tests (DJANGO_DEBUG=True avoids the SSL-redirect 301)
 cd backend && DJANGO_DEBUG=True DJANGO_SETTINGS_MODULE=stickforstats.settings \

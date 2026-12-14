@@ -86,7 +86,7 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
 
       - name: Install dependencies
-        run: npm ci --legacy-peer-deps
+        run: npm ci
 
       # `eslint src/` expands a DIRECTORY to .js only (plus overrides[].files globs,
       # and react-app's only such glob is **/*.ts?(x)). It therefore linted 293 files
@@ -171,7 +171,7 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
 
       - name: Install dependencies
-        run: npm ci --legacy-peer-deps
+        run: npm ci
 
       - name: Run tests
         run: npx react-scripts test --watchAll=false --passWithNoTests --ci
@@ -224,7 +224,7 @@ jobs:
 
       - name: Install frontend deps
         working-directory: frontend
-        run: npm ci --legacy-peer-deps
+        run: npm ci
 
       - name: Install e2e deps
         working-directory: e2e

@@ -119,5 +119,10 @@
     "@testing-library/user-event": "^14.4.3",
     "typescript": "^5.3.3"
   },
+  "overrides": {
+    "react-scripts": {
+      "typescript": "$typescript"
+    }
+  },
   "proxy": "http://127.0.0.1:8000"
 }

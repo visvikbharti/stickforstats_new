@@ -381,7 +381,9 @@ StickForStats makes statistical assumption validation a default precondition of 
 - **Archived version:** Zenodo concept DOI 10.5281/zenodo.21258381, which always resolves to the latest archived version; the snapshot this article describes is v1.2.0 (git tag `v1.2.0`, version DOI 10.5281/zenodo.21797621)
 - **Operating system(s):** Platform-independent (Docker / Docker Compose; runs in any modern web browser)
 - **Programming language:** Python (backend), JavaScript / React (frontend)
+<!-- DRAFT, to be read by V.B. (14 Dec 2026): the item that follows, on installing the web client. The versions are those the install was run with. -->
 - **Other requirements:** Python >= 3.10, Django 4.2, PostgreSQL 15, Redis 7 (SciPy >= 1.11, NumPy >= 1.24, statsmodels 0.14, mpmath 1.3)
+- **Web client:** Node.js and npm. The client installs with a plain `npm ci`, without a flag: installed, built and tested with Node.js 22.15.0 (npm 11.3.0), and installed with Node.js 18.20.8 (npm 10.8.2), the version of the client's Docker image
 - **License:** MIT
 - **Any restrictions to use by non-academics:** None
 
