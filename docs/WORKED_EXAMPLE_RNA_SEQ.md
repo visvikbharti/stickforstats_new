@@ -80,5 +80,50 @@ The script gives the results of the job for every gene.
 **What runs where.** Guardian's design check, with its five checks, and the choice of the design run in the request, on the
 server. The model runs as a job of a worker with R, on a server that runs count models; the files and the results of a job are
 removed 24 hours after it ends. A server that does not run count models answers with the design check, the design and the
-script, and says that the analysis was not run there, so that the model is run from the script. This example goes through the API; the
+script, and says that the analysis was not run there, so that the model is run from the script. The steps above go through the API; the
 genomics page of the web interface sends the same form to the same route and asks the same address of the job.
+
+### The same example through the genomics page
+
+The same study was taken through the genomics page of the web interface (`/genomics-analysis`) on 15 December 2026, in a
+browser, against a local server of this version that runs count models. Each step is given with what the page showed.
+
+1. **The two files.** "Choose the count table": `GSE271517_Sample_Counts.csv.gz`, gzipped as it was downloaded. "Choose the
+   sample sheet": `GSE271517_sample_assignment.csv`. The page reads the sheet and says: "Sample sheet:
+   GSE271517_sample_assignment.csv, 91 samples, columns gsm, sample_title, patient_id, fusion_gene, histology, tumor_type,
+   metastasis, overall_survival." It chooses no column: this sheet has none that is named `sample` or `condition`.
+2. **What the samples are.** "The column with the name of the sample": `sample_title`. "The column with the condition":
+   `tumor_type`. "Compare the condition": `Metastasis`; "against the condition": `Primary_tumor`. Of the subject nothing is
+   declared yet: neither statement is ticked beforehand.
+3. **Without the patients.** "Check the design and run". The page shows "Guardian's design check: stopped". The first two
+   checks are passed ("The table holds raw counts: 63677 genes by 91 samples, whole numbers of zero or more."; "Every
+   condition has at least two samples: Metastasis 36, Primary_tumor 55."); the third is not passed ("The unit of analysis is
+   not declared, so no model is fitted."); the fourth and the fifth are not reached. Under the checks: "The count model
+   itself: not assessed by Guardian." Nothing was run.
+4. **With the patients.** "A column of the sheet holds the subject (patient, animal or culture) of every sample", and "The
+   column with the subject": `patient_id`. "Check the design and run". The third check is passed ("The subject of every
+   sample is given: 55 subjects for 91 samples."), and the fourth stops the request: the patients gave unequal sets of
+   samples. The page offers the two designs, all samples with the subject as a random block (91 samples of 55 subjects) and
+   the paired design (35 samples of 10 subjects), and "Run with this design" cannot be pressed until one is chosen.
+5. **The analysis.** The paired design is chosen; "Run with this design". The page shows "Guardian's design check: passed",
+   all five checks passed ("The design can be estimated: 11 coefficients for 35 samples."), the design ("paired, fitted by
+   edger_ql, on 35 samples of 10 subjects"), and the state of the job until it reads "The job is done." with "The files and
+   the results of a job are removed 24 hours after it ends."
+6. **The results.** "111 genes called at a false discovery rate of 0.05, of 28141 genes kept (63677 read; 0 without a
+   p-value)." A table of the genes, "The 200 genes with the smallest adjusted p-values, of 28141; the file holds them all.",
+   the diagnostics, and the versions, which begin with R version 4.4.1.
+7. **The export.** Three buttons: "Download the results (results.csv)", "Download the script (count_model_analysis.R)" and
+   "Download the versions (session_info.txt)". The script is the one of step 6 of the example above: beside `counts.csv` and
+   `samples.csv` it gives the same results outside the site.
+
+### Which part of the application does each step
+
+| Step of the workflow | What is done | The part that does it |
+|---|---|---|
+| Public data | The count table is downloaded from the accession, and the sample sheet with the patient of every sample is made from its sample records | Outside the application. The replication package holds both files (`paper/replication/case_study_4/data/`), and `paper/replication/case_study_4_genomics.py` downloads the count table when it is not there |
+| Upload | The two files are chosen and sent as a form | The genomics page (`frontend/src/pages/GenomicsAnalysisPage.jsx`), to `POST /api/v1/genomics/count-models/` |
+| Sample annotation | The columns of the sheet are named: the sample, the condition and its two levels, the subject or the statement that every sample is another subject, a batch | The genomics page; nothing is declared until the user declares it |
+| Design check | Five checks before any model, and the design from what was declared | Guardian's design check (`backend/core/guardian/design_check.py`), in the request |
+| Analysis | edgeR, DESeq2 or limma-voom is fitted | A job of a worker with R (`backend/core/services/genomics/count_model_jobs.py`, `count_model_runner.R`) |
+| Results | The state of the job, the genes called, the table of genes, the diagnostics, the versions | The genomics page, from the address of the job |
+| Export | The results, the script and the versions as files | The genomics page; the script then runs outside the application |

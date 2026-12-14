@@ -258,6 +258,93 @@ class TheWorkedExample(SimpleTestCase):
         self.assertNotIn("differential-expression", page)
         self.assertIn("no model is fitted inside a request", body)
 
+    def test_the_example_through_the_page_quotes_the_page_and_gives_the_numbers_of_analysis_a(self):
+        document = (ROOT / "docs" / "WORKED_EXAMPLE_RNA_SEQ.md").read_text(encoding="utf-8")
+        supplement = (PAPER / "additional_file_1.md").read_text(encoding="utf-8")
+        part = document[document.index("### The same example through the genomics page\n"):]
+        self.assertEqual(supplement.count(part), 1)                       # the section of Additional file 1 holds the same text
+        self.assertEqual(part.count("### Which part of the application does each step\n"), 1)
+        steps, table = part.split("### Which part of the application does each step\n")
+        flat = " ".join(steps.split())
+        page = (ROOT / "frontend" / "src" / "pages" / "GenomicsAnalysisPage.jsx").read_text(encoding="utf-8")
+        page = " ".join(page.replace("&apos;", "'").split())
+        # what the example says the page shows is what the page writes
+        for label in ("Choose the count table", "Choose the sample sheet", "The column with the name of the sample", "The column with the condition",
+                      "Compare the condition", "against the condition", "Check the design and run",
+                      "A column of the sheet holds the subject (patient, animal or culture) of every sample", "The column with the subject",
+                      "Run with this design", "Download the results (results.csv)", "Download the versions (session_info.txt)"):
+            self.assertIn(f'"{label}"', flat, label)
+            self.assertIn(label, page, label)
+        for shown, written in (('"Guardian\'s design check: stopped"', "Guardian's design check: {guardian.design_check.outcome === 'passed' ? 'passed' : 'stopped'}"),
+                               ('"The count model itself: not assessed by Guardian."', "The count model itself: {guardian.count_model.status}."),
+                               ('"The job is done."', "done: 'The job is done.'"),
+                               ('"Download the script (count_model_analysis.R)"', "Download the script ({answer.script_name})"),
+                               ("genes called at a false discovery rate of", "genes called at a false discovery rate of {job.alpha}, of {job.summary.genes_kept} genes kept"),
+                               ("genes with the smallest adjusted p-values, of", "genes with the smallest adjusted p-values, of ${results.length}; the file holds them all.")):
+            self.assertIn(shown, flat, shown)
+            self.assertIn(written, page, written)
+        # the sentences of the checks are those of Guardian's design check, and the numbers those of the study and of analysis A
+        data = SUMMARY["data"]
+        for sentence in (f"The table holds raw counts: {A['genes_read']} genes by {data['samples']} samples, whole numbers of zero or more.",
+                         f"Every condition has at least two samples: Metastasis {B['samples_of_each_tissue']['Metastasis']}, "
+                         f"Primary_tumor {B['samples_of_each_tissue']['Primary_tumor']}.",
+                         "The unit of analysis is not declared, so no model is fitted.",
+                         f"The subject of every sample is given: {data['patients']} subjects for {data['samples']} samples.",
+                         f"The design can be estimated: {A['patients'] + 1} coefficients for {A['samples']} samples.",
+                         f"({B['samples']} samples of {B['patients']} subjects)", f"({A['samples']} samples of {A['patients']} subjects)",
+                         f"on {A['samples']} samples of {A['patients']} subjects",
+                         f"{A['genes_called']} genes called at a false discovery rate of 0.05, of {A['genes_kept']} genes kept ({A['genes_read']} read; "
+                         f"{A['genes_without_a_p_value']} without a p-value).",
+                         f"The 200 genes with the smallest adjusted p-values, of {A['genes_kept']}; the file holds them all.",
+                         f"{data['samples']} samples, columns gsm, sample_title, patient_id, fusion_gene, histology, tumor_type, metastasis, overall_survival."):
+            self.assertIn(sentence, flat, sentence)
+        self.assertIn("The files and the results of a job are removed 24 hours after it ends.", flat)
+        # each of the two designs with its own samples and subjects
+        self.assertIn(f"all samples with the subject as a random block ({B['samples']} samples of {B['patients']} subjects) and the paired design "
+                      f"({A['samples']} samples of {A['patients']} subjects)", flat)
+        # no column was chosen for the user: the sheet has neither of the two names that the page takes
+        self.assertIn("It chooses no column: this sheet has none that is named `sample` or `condition`.", flat)
+        self.assertIn("if (read.columns.includes('sample')) setSampleColumn('sample');", page)
+        self.assertIn("if (read.columns.includes('condition')) setConditionColumn('condition');", page)
+        self.assertEqual(page.count("read.columns.includes("), 2)
+        # every quotation of the example is accounted for: 29 of them, and nothing is quoted that was not checked above
+        quoted = re.findall(r'"([^"]+)"', flat)
+        self.assertEqual(len(quoted), 29)
+        checked = " | ".join([
+            "Choose the count table", "Choose the sample sheet", "The column with the name of the sample", "The column with the condition",
+            "Compare the condition", "against the condition", "Check the design and run",
+            "A column of the sheet holds the subject (patient, animal or culture) of every sample", "The column with the subject",
+            "Run with this design", "Download the results (results.csv)", "Download the versions (session_info.txt)",
+            "Download the script (count_model_analysis.R)", "Guardian's design check: stopped", "Guardian's design check: passed",
+            "The count model itself: not assessed by Guardian.", "The job is done.",
+            "The files and the results of a job are removed 24 hours after it ends.",
+            f"The table holds raw counts: {A['genes_read']} genes by {data['samples']} samples, whole numbers of zero or more.",
+            f"Every condition has at least two samples: Metastasis {B['samples_of_each_tissue']['Metastasis']}, "
+            f"Primary_tumor {B['samples_of_each_tissue']['Primary_tumor']}.",
+            "The unit of analysis is not declared, so no model is fitted.",
+            f"The subject of every sample is given: {data['patients']} subjects for {data['samples']} samples.",
+            f"The design can be estimated: {A['patients'] + 1} coefficients for {A['samples']} samples.",
+            f"paired, fitted by edger_ql, on {A['samples']} samples of {A['patients']} subjects",
+            f"{A['genes_called']} genes called at a false discovery rate of 0.05, of {A['genes_kept']} genes kept ({A['genes_read']} read; "
+            f"{A['genes_without_a_p_value']} without a p-value).",
+            f"The 200 genes with the smallest adjusted p-values, of {A['genes_kept']}; the file holds them all.",
+            f"Sample sheet: GSE271517_sample_assignment.csv, {data['samples']} samples, columns gsm, sample_title, patient_id, fusion_gene, histology, "
+            "tumor_type, metastasis, overall_survival."]).split(" | ")
+        self.assertEqual(sorted(set(quoted)), sorted(checked))
+        self.assertEqual((quoted.count("Run with this design"), quoted.count("Check the design and run")), (2, 2))
+        with open(STUDY / "data" / "GSE271517_sample_assignment.csv", encoding="utf-8") as handle:
+            self.assertEqual(handle.readline().strip(), "gsm,sample_title,patient_id,fusion_gene,histology,tumor_type,metastasis,overall_survival")
+        # the table of the workflow: its seven steps, and every file it names is there
+        rows = [line for line in table.splitlines() if line.startswith("| ") and not line.startswith("| Step of the workflow")]
+        self.assertEqual([row.split(" | ")[0][2:] for row in rows],
+                         ["Public data", "Upload", "Sample annotation", "Design check", "Analysis", "Results", "Export"])
+        named = re.findall(r"`((?:paper|frontend|backend)/[^`]+)`", table)
+        self.assertEqual(len(named), 5)
+        for file in named:
+            self.assertTrue((ROOT / file).exists(), file)
+        self.assertTrue((ROOT / "backend" / "core" / "services" / "genomics" / "count_model_runner.R").is_file())
+        self.assertIn("`POST /api/v1/genomics/count-models/`", table)
+
     def test_the_example_script_goes_through_its_steps_against_the_route(self):
         """The example is run against the route as it is here: where R is installed the site runs the job (the task runs at
         once in a test), and where it is not the site says that the analysis was not run."""
