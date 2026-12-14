@@ -13,7 +13,7 @@ replication/
 ├── verify_case_studies_FINAL.py   # Iris (ANOVA) + Wine (correlation), real data
 ├── validate_wine_quality_REAL.py  # UCI Wine Quality (red + white), Pearson/Spearman
 ├── verify_meta_analysis_real.py   # IV-magnesium meta-analysis (Egger 1997), cross-validated vs R metafor
-├── case_study_4_genomics.py       # Case Study 4 — real RNA-seq (GSE271517) with Guardian
+├── case_study_4_genomics.py       # The RNA-seq study (GSE271517) by four count-model analyses
 ├── additional_real_data_analysis.py
 ├── validate_against_R.R           # R cross-validation
 ├── data/                          # Cached datasets (e.g. winequality-red.csv)
@@ -47,7 +47,7 @@ python run_all_validations.py        # SciPy reference checks (t-test, ANOVA, co
 python case_study_1_crispr.py        # Case Study 1 (CRISPR TOPSIS)
 python verify_case_studies_FINAL.py  # Iris + Wine (real data)
 python verify_meta_analysis_real.py  # IV-magnesium meta-analysis (vs R metafor)
-python case_study_4_genomics.py      # Case Study 4 (RNA-seq GSE271517)
+python case_study_4_genomics.py      # The RNA-seq study (GSE271517): every reported number, from the stored results
 ```
 
 ## Expected Output
@@ -102,33 +102,38 @@ data (k = 16 trials, `metafor::dat.egger2001`) and the DerSimonian-Laird
 calculation cross-validated against R metafor 4.8.0 to 4+ decimal
 places.
 
-### Case Study 4 (Real RNA-seq with Guardian)
+### The RNA-seq study (GSE271517) by four count-model analyses
 
 See `case_study_4_genomics.py` for the GSE271517 (Chen Y et al. 2024,
-*Adv Sci* 11(41):e2404510, PMID 39257029) synovial-sarcoma dataset.
-The script:
+*Adv Sci* 11(41):e2404510, PMID 39257029) synovial-sarcoma dataset: raw
+counts of 91 samples from 55 patients, metastasis against primary tumour.
 
-1. Downloads the raw count matrix (~3 MB) from NCBI GEO if not cached.
-2. MD5-checks the download.
-3. Runs the production genomics differential-expression module
-   (`backend/core/services/genomics/differential_expression.py`) with
-   Guardian's per-gene Shapiro-Wilk + Levene's cascade.
-4. Runs a naive parametric baseline (per-gene Welch t-test) on the same
-   data.
-5. Verifies 13 specific manuscript claims (sample counts, gene counts,
-   cascade rate ~ 90.55 %, hit-list counts, MKI67 + TOP2A behaviour).
-6. Exits 0 on PASS, non-zero on FAIL.
-
-The full Phase A→G working directory (plan, tracker, audit log,
-evidence, intermediate scripts, outputs) is at
-`paper/replication/case_study_4/`. Read its `PLAN_*.md` and `AUDIT_LOG_*.md`
-for the complete provenance.
+The analysis plan, `case_study_4/ANALYSIS_PLAN_2026-12-14.md`, was fixed and
+committed before any of its four analyses was run: edgeR with the paired
+design on the patients who gave both tissues, limma-voom with the patient as
+a random block on all samples, edgeR on one sample of each patient who gave
+one tissue, and DESeq2 with the paired design.
 
 ```bash
-python case_study_4_genomics.py
-# Expected: "CASE STUDY 4 REPLICATION: PASS (13/13 checks)"
-# Runtime ~ 20 s (after first run; first run downloads ~3 MB from GEO)
+python case_study_4_genomics.py          # a few seconds; needs numpy and scipy
+python case_study_4_genomics.py --run    # runs the four analyses again; needs R with edgeR, limma, DESeq2 and jsonlite
 ```
+
+Without `--run` the script computes every reported number from the stored
+results of each gene (`case_study_4/outputs/count_models/`) and holds it to
+`summary.json` there. With `--run` it first runs the four analyses again:
+the genomics service of the site makes its five checks on each request,
+chooses the design from the patients of the sample sheet and writes the
+script of the analysis, and that script is run by `Rscript` beside the two
+files of the study. It then says whether the results of every gene are those
+that were stored. The versions of R and of the packages of the stored run are
+in `session_info.txt` beside each analysis.
+
+The older files of `case_study_4/` (the plan, tracker and audit log of May
+2026, and the outputs named `C_*`, `D_*` and `threeway/`) belong to the
+per-gene analysis that this plan retires. One of them is still read:
+`outputs/D_guardian_vs_naive.csv`, for the count of old calls that keep
+their call.
 
 ## Data Sources
 
@@ -140,8 +145,8 @@ peer-reviewed:
 2. IV Magnesium meta-analysis (Egger 1997 BMJ; Sterne 2001 J Clin Epi) —
    classic published example for funnel-plot asymmetry.
 3. Synovial sarcoma RNA-seq (Chen Y et al. 2024 Adv Sci, PMID 39257029,
-   GEO GSE271517) — 91 tumours from 55 patients; downloaded by the
-   `case_study_4_genomics.py` script.
+   GEO GSE271517) — 91 tumours from 55 patients; the count file of the
+   accession is in `case_study_4/data/`.
 
 ## Contact
 

@@ -1,5 +1,22 @@
 # Case Study 4 — Real RNA-seq with Guardian
 
+## The four count-model analyses (December 2026)
+
+The study is now analysed by count models, as the plan in
+`ANALYSIS_PLAN_2026-12-14.md` fixes it: four analyses of metastasis against
+primary tumour, written down and committed before any of them was run. The
+replication script is `../case_study_4_genomics.py`; its results are in
+`outputs/count_models/` (for each analysis the results of every gene, the
+diagnostics, the versions, and the script that was run) with the reported
+numbers in `outputs/count_models/summary.json`.
+
+Everything below this section describes the per-gene analysis of May 2026,
+which that plan retires. Its files are kept as they were. One of them is
+still read: `outputs/D_guardian_vs_naive.csv`, for the count of old calls
+that keep their call.
+
+## The per-gene analysis of May 2026
+
 This directory contains all artifacts for Case Study 4 of the StickForStats
 PLOS Comp Bio manuscript: a real-data demonstration of the genomics
 differential-expression module with the Guardian assumption-checking pipeline,

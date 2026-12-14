@@ -29,7 +29,7 @@ scripts = [
     ("verify_case_studies_FINAL.py", "Case Studies Verification (Iris, Wine)"),
     ("verify_meta_analysis_real.py", "Real Meta-Analysis (IV Magnesium / Egger 1997)"),
     ("additional_real_data_analysis.py", "Additional Datasets Validation"),
-    ("case_study_4_genomics.py", "Case Study 4 — Real RNA-seq with Guardian (GSE271517 / Chen 2024)"),
+    ("case_study_4_genomics.py", "The RNA-seq study by four count-model analyses (GSE271517 / Chen 2024)"),
 ]
 
 all_passed = True
@@ -45,7 +45,7 @@ for script, description in scripts:
             [sys.executable, script],
             capture_output=True,
             text=True,
-            timeout=300  # case_study_4 needs ~20s + GEO download time
+            timeout=300
         )
 
         # Authoritative pass/fail signal is the subprocess exit code.
