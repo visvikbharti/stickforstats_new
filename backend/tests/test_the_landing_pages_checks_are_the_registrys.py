@@ -121,6 +121,15 @@ class TheLandingPage(SimpleTestCase):
         self.assertEqual(sorted(named), sorted(held))
 
 
+class TheDeployDocument(SimpleTestCase):
+
+    def test_the_sentence_to_look_for_after_a_deploy_is_the_pages(self):
+        text = (command.PATH.parents[4] / "DEPLOY.md").read_text(encoding="utf-8")
+        held = json.loads(command.PATH.read_text(encoding="utf-8"))
+        self.assertEqual(re.findall(r'The page says "(\d+) assumption checks"', text), [str(len(held["checks"]))])
+        self.assertNotIn("assumption validators", text)
+
+
 class TheHealthRoute(SimpleTestCase):
 
     def test_it_lists_the_checks_that_a_test_has(self):
