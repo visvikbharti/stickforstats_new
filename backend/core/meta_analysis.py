@@ -4,7 +4,7 @@ Meta-Analysis Engine for StickForStats
 Provides comprehensive meta-analysis functionality including:
 - Fixed-effects and random-effects models
 - Heterogeneity statistics (Q, I², τ²)
-- Publication bias detection (Egger's test, funnel plot)
+- Funnel-plot asymmetry and small-study effects (Egger's test, Begg's test, funnel plot)
 - Forest plot data generation
 - Subgroup analysis
 - Meta-regression
@@ -21,6 +21,16 @@ import numpy as np
 from scipy import stats
 from dataclasses import dataclass
 from typing import List, Dict, Optional, Tuple, Any
+
+
+# What a test of funnel-plot asymmetry shows and what it does not. Egger's and Begg's tests detect
+# small-study effects. They do not say what caused them, so their interpretation names the finding
+# and lists the causes; it never says "publication bias" was found.
+CAUSES_OF_ASYMMETRY = (
+    "Publication bias is one possible cause; heterogeneity between the studies, differences in their "
+    "methods or their quality, and chance are others."
+)
+NO_ASYMMETRY = "No significant funnel-plot asymmetry. This is not evidence that publication bias is absent."
 
 
 @dataclass
@@ -279,10 +289,11 @@ class MetaAnalysisEngine:
 
     def eggers_test(self, studies: List[StudyData]) -> Dict[str, float]:
         """
-        Egger's regression test for publication bias.
+        Egger's regression test for funnel-plot asymmetry (small-study effects).
 
         Tests asymmetry in funnel plot using regression of
-        standardized effect on precision.
+        standardized effect on precision. Asymmetry has several possible causes, of which
+        publication bias is one: see CAUSES_OF_ASYMMETRY.
 
         Returns:
             Dictionary with intercept, se, t-statistic, p-value
@@ -377,7 +388,7 @@ class MetaAnalysisEngine:
 
         # Egger's own recommendation, and Cochrane's: below ~10 studies the test has so little
         # power that a non-significant result says nothing. Say so rather than let the caller
-        # read "No significant evidence of publication bias" as evidence of no bias.
+        # read "No significant funnel-plot asymmetry" as evidence of no bias.
         if n < 10:
             result["underpowered"] = True
             result["power_note"] = (
@@ -405,19 +416,20 @@ class MetaAnalysisEngine:
         }
 
     def _interpret_eggers(self, p_value: float) -> str:
-        """Interpret Egger's test result."""
+        """Interpret Egger's test result: what it found, and that the cause is not known from it."""
         if p_value < 0.01:
-            return "Strong evidence of publication bias (p < 0.01)"
+            found = "Strong evidence of funnel-plot asymmetry (small-study effects), p < 0.01."
         elif p_value < 0.05:
-            return "Evidence of publication bias (p < 0.05)"
+            found = "Evidence of funnel-plot asymmetry (small-study effects), p < 0.05."
         elif p_value < 0.10:
-            return "Weak evidence of possible publication bias (p < 0.10)"
+            found = "Weak evidence of funnel-plot asymmetry (small-study effects), p < 0.10."
         else:
-            return "No significant evidence of publication bias"
+            return NO_ASYMMETRY
+        return f"{found} {CAUSES_OF_ASYMMETRY}"
 
     def beggs_test(self, studies: List[StudyData]) -> Dict[str, float]:
         """
-        Begg's rank correlation test for publication bias.
+        Begg's rank correlation test for funnel-plot asymmetry (small-study effects).
 
         Tests correlation between effect sizes and variances
         using Kendall's tau.
@@ -518,11 +530,10 @@ class MetaAnalysisEngine:
         }
 
     def _interpret_beggs(self, p_value: float) -> str:
-        """Interpret Begg's test result."""
+        """Interpret Begg's test result: what it found, and that the cause is not known from it."""
         if p_value < 0.05:
-            return "Evidence of publication bias detected"
-        else:
-            return "No significant evidence of publication bias"
+            return f"Evidence of funnel-plot asymmetry (small-study effects), p < 0.05. {CAUSES_OF_ASYMMETRY}"
+        return NO_ASYMMETRY
 
     def funnel_plot_data(self, studies: List[StudyData], pooled_effect: float) -> Dict[str, Any]:
         """

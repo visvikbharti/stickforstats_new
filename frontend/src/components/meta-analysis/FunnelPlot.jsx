@@ -1,7 +1,7 @@
 /**
  * Funnel Plot Component
  *
- * Visualizes publication bias using a funnel plot.
+ * Shows a funnel plot and the two tests of its asymmetry (small-study effects).
  * Shows effect sizes vs standard errors with pseudo-CI lines.
  *
  * @author StickForStats Team
@@ -30,6 +30,10 @@ import {
   ReferenceLine,
 } from 'recharts';
 import { isSignificant, formatPValue } from '../../utils/formatStats';
+
+// Egger's and Begg's tests detect asymmetry of the funnel plot. They do not say what caused it.
+export const CAUSES_OF_ASYMMETRY =
+  'Publication bias is one possible cause; heterogeneity between the studies, differences in their methods or their quality, and chance are others.';
 
 const FunnelPlot = ({ data, publicationBias }) => {
   // Prepare scatter data for studies
@@ -121,17 +125,17 @@ const FunnelPlot = ({ data, publicationBias }) => {
     if (eggersSignificant && beggsSignificant) {
       return {
         severity: 'error',
-        message: 'Both tests suggest publication bias may be present'
+        message: `Both tests find funnel-plot asymmetry (small-study effects). ${CAUSES_OF_ASYMMETRY}`
       };
     } else if (eggersSignificant || beggsSignificant) {
       return {
         severity: 'warning',
-        message: 'One test suggests possible publication bias'
+        message: `One of the two tests finds funnel-plot asymmetry (small-study effects). ${CAUSES_OF_ASYMMETRY}`
       };
     } else {
       return {
         severity: 'success',
-        message: 'No significant evidence of publication bias detected'
+        message: 'Neither test finds significant funnel-plot asymmetry. This is not evidence that publication bias is absent.'
       };
     }
   };
@@ -145,7 +149,7 @@ const FunnelPlot = ({ data, publicationBias }) => {
       </Typography>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
         Studies should cluster symmetrically around the pooled effect (vertical line).
-        Asymmetry may indicate publication bias.
+        Asymmetry points to small-study effects, of which publication bias is one possible cause among several.
       </Typography>
 
       {biasInterpretation && (
@@ -325,8 +329,8 @@ const FunnelPlot = ({ data, publicationBias }) => {
                 Interpretation Guide
               </Typography>
               <Typography variant="body2" color="text.secondary">
-                • Symmetric funnel → no bias evidence<br />
-                • Asymmetric funnel → possible bias<br />
+                • Symmetric funnel → no sign of small-study effects<br />
+                • Asymmetric funnel → small-study effects: publication bias, heterogeneity, differences in methods or quality, or chance<br />
                 • Missing lower-left studies → small studies with null results may be unpublished
               </Typography>
             </CardContent>
