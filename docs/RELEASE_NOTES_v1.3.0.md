@@ -166,6 +166,10 @@ A chi-square test of independence on a 2 x 2 table that ran through the engine
 (`POST /api/v1/autonomous/cascade/`) has another p-value than in version 1.2.0. Compute such
 results again. No page of the site calls that route.
 
+Fixed: the two chi-square routes answered `"independence": true` and `"random_sampling": true`
+under `assumptions_met` for every table, although nothing checks either. Both are `null` now;
+`expected_frequencies_ge_5` is computed as before.
+
 ### What changed
 
 - **The engine applies no continuity correction.** Version 1.2.0 computed the engine's chi-square

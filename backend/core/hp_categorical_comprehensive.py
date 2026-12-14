@@ -114,7 +114,8 @@ class CategoricalResult:
     # Interpretation
     interpretation: Optional[str] = None
     recommendations: Optional[List[str]] = None
-    assumptions_met: Optional[Dict[str, bool]] = None
+    # True or False for an assumption that the code checks; None for one that it does not check
+    assumptions_met: Optional[Dict[str, Optional[bool]]] = None
 
     def to_dict(self) -> Dict[str, Any]:
         """Convert result to JSON-serializable dictionary"""
@@ -315,11 +316,13 @@ class HighPrecisionCategorical:
             risk_difference = None
             risk_difference_ci = None
 
-        # Check assumptions
+        # The one assumption that is checked here is the size of the expected counts. Nothing in a
+        # table of counts says whether its observations are independent or how they were sampled:
+        # the two are not assessed, and they read None. They used to read True ("assumed").
         assumptions_met = {
             "expected_frequencies_ge_5": low_expected == 0,
-            "independence": True,  # Assumed unless proven otherwise
-            "random_sampling": True,  # Assumed
+            "independence": None,
+            "random_sampling": None,
         }
 
         # Create result
@@ -407,10 +410,11 @@ class HighPrecisionCategorical:
 
         # Check assumptions
         low_expected = np.sum(expected < 5)
+        # as for the test of independence above: the two that nothing checks read None
         assumptions_met = {
             "expected_frequencies_ge_5": low_expected == 0,
-            "independence": True,
-            "random_sampling": True,
+            "independence": None,
+            "random_sampling": None,
         }
 
         # Create result
