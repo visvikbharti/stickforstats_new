@@ -16,7 +16,10 @@ as a finding or as a planning number, and that rests on assumptions about data.
    they fit it (``core.guardian.design_check``, asked through the bridge,
    ``api.v1.guardian_first.ask_about_a_design``). Under the key "guardian" their answers say two
    things, in this order: the design was checked by Guardian, with the outcome of each check; the
-   model itself is not assessed. Today that is one route, the count models for RNA-seq counts.
+   model itself is not assessed. Today that is the route of the count models for RNA-seq counts,
+   with the address of a job: no model is fitted inside a request, so a request that passes the
+   design check becomes a job, and the address of the job answers with what Guardian said of the
+   request and, when the job is done, with the results.
 
 3. MARKED. The routes that answer with an analysis that is not a procedure of the registry: a
    power calculation, a factor analysis, a control chart, a ridge regression. Every result they
@@ -96,6 +99,11 @@ NOT_YET = {
 }
 ASKS_THE_DESIGN_CHECK = {
     'api/v1/genomics/count-models/',
+    'api/v1/genomics/count-models/jobs/<str:job_id>/',
+}
+# Of these, the addresses of a job: they ask nothing themselves, and answer with what the request of the job was told.
+THE_ADDRESS_OF_A_JOB = {
+    'api/v1/genomics/count-models/jobs/<str:job_id>/': 'api/v1/genomics/count-models/',
 }
 MARKED = {
     'api/bayesian/anova/': '(writes it itself)',
@@ -494,13 +502,25 @@ class EveryRouteIsSortedTest(SimpleTestCase):
         files = [path for path in routes if path.startswith("media/")]
         self.assertLessEqual(len(files), 1)
         self.assertEqual((len(every_route()) - len(files), len(routes) - len(files), len(ASKS_GUARDIAN), len(NOT_YET),
-                          len(ASKS_THE_DESIGN_CHECK), len(MARKED), len(NOT_ANALYSES), len(admin)), (508, 453, 18, 13, 1, 140, 174, 107))
-        self.assertEqual(len(ASSESSED) + len(ASKS_THE_DESIGN_CHECK) + len(MARKED) + len(NOT_ANALYSES) + len(admin), 453)
+                          len(ASKS_THE_DESIGN_CHECK), len(MARKED), len(NOT_ANALYSES), len(admin)), (509, 454, 18, 13, 2, 140, 174, 107))
+        self.assertEqual(len(ASSESSED) + len(ASKS_THE_DESIGN_CHECK) + len(MARKED) + len(NOT_ANALYSES) + len(admin), 454)
 
     def test_the_routes_of_the_design_check_ask_it_through_the_bridge_and_carry_no_marker(self):
         found = {base(path): callback for path, callback in every_route() if base(path) in ASKS_THE_DESIGN_CHECK}
         self.assertEqual(set(found), ASKS_THE_DESIGN_CHECK)
         asking = {}
+        self.assertEqual(set(THE_ADDRESS_OF_A_JOB) | set(THE_ADDRESS_OF_A_JOB.values()), ASKS_THE_DESIGN_CHECK)
+        for path, of in THE_ADDRESS_OF_A_JOB.items():
+            # the address of a job asks nothing: it gives again what its request was answered, Guardian's two statements among it
+            callback = found.pop(path)
+            module = inspect.getmodule(callback.cls)
+            self.assertIs(module, inspect.getmodule(found[of].cls))
+            source = inspect.getsource(module)
+            view = source[source.index(f"def {callback.cls.__name__}(request"):]
+            self.assertNotIn("ask_about_a_design", view)
+            self.assertIn("count_model_jobs.answer_of(job)", view)
+            self.assertIn('"guardian"', inspect.getsource(module.count_model_jobs.create))
+            self.assertIsNone(scope.marked_analysis(callback), path)
         for path, callback in found.items():
             module = inspect.getmodule(callback.cls)           # a function view: the module that defines the function
             self.assertIs(module.ask_about_a_design, guardian_first.ask_about_a_design, path)

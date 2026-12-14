@@ -30,6 +30,9 @@ app.conf.task_routes = {
     "core.tasks.send_webhook_delivery": {"queue": "webhooks"},
     "core.tasks.sync_usage_aggregates": {"queue": "default"},
     "core.tasks.cleanup_expired_sessions": {"queue": "default"},
+    # A count model runs on a queue of its own, which a worker with R serves with one process.
+    "core.tasks.run_count_model_job": {"queue": "count_models"},
+    "core.tasks.remove_expired_count_model_jobs": {"queue": "default"},
 }
 
 # Beat schedule — periodic tasks
@@ -49,6 +52,10 @@ app.conf.beat_schedule = {
     "check-subscription-expirations-daily": {
         "task": "core.tasks.check_subscription_expirations",
         "schedule": crontab(hour=6, minute=0),  # 6 AM daily
+    },
+    "remove-expired-count-model-jobs-hourly": {
+        "task": "core.tasks.remove_expired_count_model_jobs",
+        "schedule": crontab(minute=30),  # Every hour, at half past
     },
 }
 

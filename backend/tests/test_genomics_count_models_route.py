@@ -5,9 +5,10 @@ Before any model Guardian's design check is made (core/guardian/design_check.py)
 asks through the bridge. It checks, in this order: the table holds raw counts; every condition
 has at least two samples; the unit of analysis is declared; repeated subjects are in the design;
 the design can be estimated. The design is chosen from what the request declares about its
-samples. Where R and the packages are installed the count-model runner is run; where they are
-not, the answer says so. In both cases the answer carries the script of the analysis, which
-gives the route's own results outside the site, beside counts.csv and samples.csv.
+samples. No model is run inside a request: where the site runs count models, a request that
+passes the design check becomes a job (tests/test_genomics_count_model_jobs.py), and where it
+does not, the answer says so. In both cases the answer carries the script of the analysis, which
+gives the site's own results outside the site, beside counts.csv and samples.csv.
 
 A count model is not a procedure of the Guardian registry. Under the key "guardian" an answer
 with status 200 or 422 says two things, in this order: the design was checked by Guardian, with
@@ -104,6 +105,8 @@ class Asked(SimpleTestCase):
         self.assertNotIn("clear", json.dumps(said).lower())
         self.assertEqual(list(answer)[:2], ["status", "guardian"])
         self.assertNotIn("checks", answer)                    # the five outcomes stand in one place
+        # no model is run inside a request: its answer never holds results
+        self.assertEqual((answer["results"], answer["diagnostics"], answer["versions"], answer["summary"]), (None, None, None, None))
         return answer
 
     @staticmethod
@@ -373,11 +376,12 @@ class TheDesignFollowsFromWhatWasDeclared(Asked):
         other = numpy.random.RandomState(1).poisson(3000, (300, 12)).tolist()
         self.assertEqual(self.design(pairs(counts=other)), self.design(pairs()))
 
-    def test_where_r_is_not_installed_the_answer_says_that_the_analysis_was_not_run(self):
+    def test_where_count_models_are_not_run_the_answer_says_that_the_analysis_was_not_run(self):
         answer = self.ask(pairs())
         self.assertEqual(answer["status"], "not_run_here")
-        self.assertEqual(answer["sentence"], "The analysis was not run here: R with the packages edgeR, limma and DESeq2 is not installed "
-                                             "on this server. The script in this answer runs it outside the site, beside counts.csv and samples.csv.")
+        self.assertEqual(answer["sentence"], "The analysis was not run here: count models are not run on this server. The script in this "
+                                             "answer runs it outside the site, beside counts.csv and samples.csv.")
+        self.assertNotIn("job", answer)
         self.assertEqual((answer["results"], answer["diagnostics"], answer["versions"], answer["summary"]), (None, None, None, None))
         self.assertEqual(answer["script_name"], "count_model_analysis.R")
         self.assertIn("DESIGN <- '{\"engine\": \"edger_ql\", \"design\": \"paired\", \"contrast\": {\"level\": \"treated\", \"against\": \"control\"}, \"alpha\": 0.05}'",
@@ -389,16 +393,6 @@ class TheDesignFollowsFromWhatWasDeclared(Asked):
             run.assert_not_called()
         with mock.patch.object(count_models, "PACKAGES", ("edgeR", "a_package_that_is_not_installed")):
             self.assertIs(ASK_FOR_R(), False)
-
-    def test_what_the_packages_say_and_what_the_runner_notes_are_caveats(self):
-        ran = {"results": [], "versions": "R", "said_by_the_packages": "-- note: the dispersion trend\n   was not well captured",
-               "diagnostics": {"genes_read": 3, "genes_kept": 2, "genes_with_a_p_value": 1, "genes_without_a_p_value": 1, "genes_called": 0,
-                               "notes": ["a note of the runner"]}}
-        with mock.patch.object(count_models, "r_is_here", return_value=True), mock.patch.object(count_models, "run_the_runner", return_value=ran):
-            answer = self.ask(pairs())
-        self.assertEqual(answer["status"], "ran")
-        self.assertEqual(answer["caveats"], ["The packages said: -- note: the dispersion trend was not well captured", "a note of the runner"])
-        self.assertEqual(answer["summary"], {"genes_read": 3, "genes_kept": 2, "genes_with_a_p_value": 1, "genes_without_a_p_value": 1, "genes_called": 0})
 
 
 class TheScriptOfTheAnalysis(Asked):
@@ -451,6 +445,27 @@ class TheScriptOfTheAnalysis(Asked):
 
 @unittest.skipUnless(ASK_FOR_R(), "R with edgeR, limma, DESeq2 and jsonlite is not installed here")
 class TheAnalysisIsRunAndTheScriptGivesTheSameResults(Asked):
+    """With R: the site runs the analysis as a job, and the script of the answer gives the job's results outside the site."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        settings = override_settings(COUNT_MODELS_RUN_HERE=True, COUNT_MODEL_JOBS_DIR=Path(folder.name))
+        settings.enable()
+        self.addCleanup(settings.disable)
+
+    def ask(self, body, status=202):
+        """The answer of the job that a request becomes: the task runs at once in a test, so the job has ended."""
+        made = super().ask(body, status)
+        self.assertEqual(sorted(made["job"]), ["address", "id", "kept_for", "state"])
+        self.assertEqual(made["job"]["address"], f"{ROUTE}jobs/{made['job']['id']}/")
+        answer = self.client.get(made["job"]["address"])
+        self.assertEqual(answer.status_code, 200, answer.content[:300])
+        answer = answer.json()
+        self.assertEqual({key: answer[key] for key in ("guardian", "design", "script", "script_name", "contrast", "alpha")},
+                         {key: made[key] for key in ("guardian", "design", "script", "script_name", "contrast", "alpha")})
+        self.assertEqual((made["status"], made["job"]["state"]), (answer["status"], answer["job"]["state"]))
+        return answer
 
     def by_the_script(self, answer, names, counts, sheet_columns, sheet_rows):
         """The results that the script of an answer gives beside the two files of the whole request."""
@@ -474,7 +489,7 @@ class TheAnalysisIsRunAndTheScriptGivesTheSameResults(Asked):
         for engine in count_models.ENGINES:
             with self.subTest(engine=engine):
                 answer = self.ask(pairs(engine=engine))
-                self.assertEqual((answer["status"], answer["design"]["design"], answer["design"]["engine"]), ("ran", "paired", engine))
+                self.assertEqual((answer["status"], answer["design"]["design"], answer["design"]["engine"]), ("done", "paired", engine))
                 self.assertEqual(answer["summary"], {key: answer["diagnostics"][key] for key in (
                     "genes_read", "genes_kept", "genes_with_a_p_value", "genes_without_a_p_value", "genes_called")})
                 self.assertEqual((answer["summary"]["genes_read"], answer["summary"]["genes_kept"], len(answer["results"])), (300, 280, 280))
@@ -496,7 +511,7 @@ class TheAnalysisIsRunAndTheScriptGivesTheSameResults(Asked):
 
     def test_a_declaration_that_every_sample_is_another_subject_and_a_sheet_without_subjects(self):
         answer = self.ask(pairs(subjects=None, declared_independent=True, engine="limma_voom"))
-        self.assertEqual((answer["status"], answer["design"]["design"], answer["design"]["subjects"]), ("ran", "independent", 12))
+        self.assertEqual((answer["status"], answer["design"]["design"], answer["design"]["subjects"]), ("done", "independent", 12))
         rows, _ = self.by_the_script(answer, SAMPLES, list(zip(GENES, COUNTS)), ["sample", "condition"],
                                      [[name, condition] for name, condition in zip(SAMPLES, CONDITIONS)])
         self.assertEqual(rows, answer["results"])
@@ -508,14 +523,14 @@ class TheAnalysisIsRunAndTheScriptGivesTheSameResults(Asked):
         whole_table = list(zip(STUDY_GENES, STUDY_COUNTS))
         block = self.ask(study(design="random_block"))
         self.assertEqual((block["status"], block["diagnostics"]["samples"], block["diagnostics"]["subjects"], block["diagnostics"]["random_block"]),
-                         ("ran", 91, 55, "subject"))
+                         ("done", 91, 55, "subject"))
         self.assertIsNotNone(block["diagnostics"]["consensus_correlation"])
         rows, _ = self.by_the_script(block, STUDY_SAMPLES, whole_table, ["sample", "condition", "subject"], whole_sheet)
         self.assertEqual(rows, block["results"])
 
         paired = self.ask(study(design="paired"))
         self.assertEqual((paired["status"], paired["diagnostics"]["samples"], paired["diagnostics"]["subjects"], paired["diagnostics"]["terms"]),
-                         ("ran", 35, 10, ["subject", "condition"]))
+                         ("done", 35, 10, ["subject", "condition"]))
         self.assertEqual(len(paired["diagnostics"]["library_sizes"]), 35)
         rows, diagnostics = self.by_the_script(paired, STUDY_SAMPLES, whole_table, ["sample", "condition", "subject"], whole_sheet)
         self.assertEqual(rows, paired["results"])
@@ -552,13 +567,13 @@ class TheAnalysisIsRunAndTheScriptGivesTheSameResults(Asked):
                 self.assertFalse((folder / "results.csv").exists())
                 self.assertFalse((folder / "count_model_run").exists())
 
-    def test_a_table_that_the_runner_refuses_stops_the_request_with_the_runners_sentence(self):
-        answer = self.ask(pairs(gene_names=GENES[:20], counts=[[1] * 12 for _ in range(20)]), 422)
-        self.assertEqual((answer["status"], answer["stopped_by"], answer.get("refused_by_the_runner")), ("stopped", "runner", "no_gene_kept"))
+    def test_a_table_that_the_runner_refuses_fails_the_job_with_the_runners_sentence(self):
+        answer = self.ask(pairs(gene_names=GENES[:20], counts=[[1] * 12 for _ in range(20)]))
+        self.assertEqual((answer["status"], answer["job"]["state"], answer["refused_by_the_runner"]), ("failed", "failed", "no_gene_kept"))
         self.assertEqual(answer["sentence"], "No gene has enough reads to be tested: filterByExpr of edgeR kept none of the 20 genes.")
         self.assertEqual([entry["outcome"] for entry in self.checks(answer)], ["passed"] * 5)
-        self.assertEqual(answer["guardian"]["design_check"]["outcome"], "passed")      # the runner stopped it, and no check of the design
-        self.assertEqual((answer["results"], answer["diagnostics"], answer["versions"], answer["script"], answer["summary"]), (None,) * 5)
+        self.assertEqual(answer["guardian"]["design_check"]["outcome"], "passed")      # the runner refused it, and no check of the design
+        self.assertEqual((answer["results"], answer["diagnostics"], answer["versions"], answer["summary"]), (None,) * 4)
         self.assertEqual(answer["design"]["design"], "paired")
 
     def test_a_batch_is_in_the_independent_design_and_the_paired_design_says_that_it_does_not_hold_it(self):

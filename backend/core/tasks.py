@@ -365,3 +365,41 @@ def check_subscription_expirations():
     except Exception as exc:
         logger.error(f"Subscription check failed: {exc}")
         return {"error": str(exc)}
+
+
+# The runner is stopped by the service at the seconds of the limit; the two limits of the task lie above it.
+from django.conf import settings as _settings  # noqa: E402  (the other tasks of this module import what they need when they run)
+
+_SECONDS_OF_A_COUNT_MODEL_JOB = int(_settings.COUNT_MODEL_JOB_SECONDS)
+
+
+@shared_task(bind=True, max_retries=None, default_retry_delay=10,
+             soft_time_limit=_SECONDS_OF_A_COUNT_MODEL_JOB + 60, time_limit=_SECONDS_OF_A_COUNT_MODEL_JOB + 120)
+def run_count_model_job(self, job_id):
+    """
+    Run the count-model runner for one job (core/services/genomics/count_model_jobs.py).
+    It is routed to the queue "count_models", which a worker with R serves.
+
+    Where as many jobs are running as may run at the same time, the task is put back and tried
+    again ten seconds later: the job goes on waiting.
+    """
+    from core.services.genomics import count_model_jobs
+
+    try:
+        job = count_model_jobs.run(job_id)
+    except count_model_jobs.NoPlaceFree as no_place:
+        raise self.retry(exc=no_place)
+    return None if job is None else job["state"]
+
+
+@shared_task
+def remove_expired_count_model_jobs():
+    """
+    Remove the files and the results of the count-model jobs that ended more than
+    COUNT_MODEL_JOB_KEPT_HOURS hours ago. Runs every hour via Celery Beat (at half past).
+    """
+    from core.services.genomics import count_model_jobs
+
+    done = count_model_jobs.remove_what_has_expired()
+    logger.info(f"Count-model jobs: {done['expired']} expired, {done['records_removed']} records removed")
+    return done

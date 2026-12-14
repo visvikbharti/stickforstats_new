@@ -13,10 +13,12 @@ import importlib.util
 import io
 import json
 import re
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import SimpleTestCase, override_settings
 
 from core.guardian import design_check
@@ -240,36 +242,53 @@ class TheWorkedExample(SimpleTestCase):
         self.assertTrue(document.startswith("# A worked genomics example: from a GEO accession to the exported script\n\n"))
         self.assertEqual(supplement.count("## S1.7 A worked genomics example: from a GEO accession to the exported script\n"), 1)
         self.assertEqual(supplement.count(body), 1)
-        for step in ("**1. The accession.**", "**2. The sample sheet, with the patient.**", "**3. The upload.**", "**4. Guardian's design check.**",
-                     "**5. The analysis.**", "**6. The export.**", "**What runs where.**"):
+        for step in ("**1. The accession.**", "**2. The sample sheet, with the patient, and the upload.**", "**3. Without the patients.**",
+                     "**4. Guardian's design check.**", "**5. The analysis.**", "**6. The export.**", "**What runs where.**"):
             self.assertEqual(body.count(step), 1, step)
         # the output that it shows holds the numbers of analysis A
         self.assertIn(f"{{'genes_read': {A['genes_read']}, 'genes_kept': {A['genes_kept']}, 'genes_with_a_p_value': {A['genes_with_a_p_value']}, "
                       f"'genes_without_a_p_value': {A['genes_without_a_p_value']}, 'genes_called': {A['genes_called']}}}", body)
-        self.assertIn(f"status 200; ran; the engine edger_ql, the design paired, {A['samples']} samples of {A['patients']} patients", body)
-        self.assertIn(f"{A['genes_kept']} genes in results.csv\nThe script gives the results of the answer for every gene.", body)
-        self.assertIn("the genomics page of the web\ninterface does not use this route yet.", body)
+        self.assertIn(f"status 202; the engine edger_ql, the design paired, {A['samples']} samples of {A['patients']} patients\n"
+                      "the request has become a job. The files and the results of a job are removed 24 hours after it ends.\n"
+                      "the address of the job: status 200; done\n", body)
+        self.assertIn(f"{A['genes_kept']} genes in results.csv\nThe script gives the results of the job for every gene.", body)
+        self.assertIn("the genomics page of the web interface does not use this route yet.", body)
+        self.assertIn("no model is fitted inside a request", body)
 
     def test_the_example_script_goes_through_its_steps_against_the_route(self):
+        """The example is run against the route as it is here: where R is installed the site runs the job (the task runs at
+        once in a test), and where it is not the site says that the analysis was not run."""
         spec = importlib.util.spec_from_file_location("worked_example", STUDY / "worked_example.py")
         example = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(example)
-        asked = []
+        asked, looked = [], []
 
-        def ask(server, body):
-            answer = self.client.post(example.ROUTE, data=json.dumps(body), content_type="application/json")
-            asked.append((sorted(set(body) - {"gene_names", "sample_names", "counts", "conditions", "contrast"}), answer.status_code))
+        def ask(server, fields, files):
+            form = {**fields, **{name: SimpleUploadedFile(called, data) for name, (called, data) in files.items()}}
+            answer = self.client.post(example.ROUTE, data=form)
+            asked.append((sorted(fields), sorted((name, called) for name, (called, _data) in files.items()), answer.status_code))
             return answer.status_code, answer.json()
 
+        def look(server, address):
+            answer = self.client.get(address)
+            looked.append(answer.status_code)
+            return answer.status_code, answer.json()
+
+        r_is_here = count_models.r_is_here()
         printed = io.StringIO()
-        with mock.patch.object(example, "ask", ask), contextlib.redirect_stdout(printed):
+        with tempfile.TemporaryDirectory() as jobs, override_settings(COUNT_MODELS_RUN_HERE=True, COUNT_MODEL_JOBS_DIR=Path(jobs)), \
+                mock.patch.object(example, "ask", ask), mock.patch.object(example, "look", look), contextlib.redirect_stdout(printed):
             try:
                 status = example.main("http://the-test-client")
             except SystemExit as stopped:
                 self.fail(f"the worked example stopped: {stopped}")
         said = printed.getvalue()
         self.assertEqual(status, 0)
-        self.assertEqual(asked, [([], 422), (["subjects"], 422), (["design", "subjects"], 200)])
+        the_two_files = [("counts", "GSE271517_Sample_Counts.csv.gz"), ("samples", "GSE271517_sample_assignment.csv")]
+        named = ["against", "condition_column", "level", "sample_column"]
+        self.assertEqual(asked, [(named, the_two_files, 422), (sorted(named + ["subject_column"]), the_two_files, 422),
+                                 (sorted(named + ["subject_column", "design"]), the_two_files, 202 if r_is_here else 200)])
+        self.assertEqual(looked, [200] if r_is_here else [])
         self.assertIn(f"{A['genes_read']} genes by {SUMMARY['data']['samples']} samples", said)
         self.assertIn("status 422; stopped by the check unit_of_analysis: The unit of analysis is not declared", said)
         self.assertIn("status 422; stopped by the check design: Subjects gave unequal sets of samples", said)
@@ -280,10 +299,16 @@ class TheWorkedExample(SimpleTestCase):
                             ("estimable: passed. The design can be estimated: 11 coefficients for 35 samples.", "the count model itself: not assessed by Guardian")):
             self.assertIn(f"   {first}\n   {then}", said)
             self.assertIn(f"\n{first}\n{then}", document)
-        if count_models.r_is_here():
+        if r_is_here:
+            # every line that the example printed stands in the document, in the order in which it was printed
+            place = 0
+            for line in said.splitlines():
+                if line.startswith("   "):
+                    self.assertIn(line[3:] + "\n", document[place:], line)
+                    place = document.index(line[3:] + "\n", place)
             self.assertIn(f"'genes_kept': {A['genes_kept']}", said)
             self.assertIn(f"'genes_called': {A['genes_called']}", said)
-            self.assertIn("The script gives the results of the answer for every gene.\nDONE", said)
+            self.assertIn("The script gives the results of the job for every gene.\nDONE", said)
         else:
             self.assertIn("The analysis was not run here", said)
             self.assertIn("The design check, the design and the script are in the answer.", said)

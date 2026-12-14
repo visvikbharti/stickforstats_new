@@ -11,12 +11,14 @@ answer, the analysis as the runner takes it, and the script.
 
 The design is chosen from what was declared. No model is chosen by a test on the data.
 
-Then the count-model runner (``count_model_runner.R``: edgeR, DESeq2 or limma-voom) is run where
-R and the three packages are installed. Where they are not, the answer holds the design check, the
-design and the script, and says that the analysis was not run here. In both cases the answer
-carries the script of the analysis: the runner as the site runs it, with the design of the
-request written into it. Beside the two files (counts.csv and samples.csv) it gives the same
-results outside the site.
+No model is run inside a request. Where the site runs count models (the setting
+``COUNT_MODELS_RUN_HERE``, and R with the three packages installed), a request that passes the
+design check becomes a job (``count_model_jobs``), and the count-model runner
+(``count_model_runner.R``: edgeR, DESeq2 or limma-voom) is run for it by a worker. Where the site
+does not, the answer holds the design check, the design and the script, and says that the
+analysis was not run here. In both cases the answer carries the script of the analysis: the
+runner as the site runs it, with the design of the request written into it. Beside the two files
+(counts.csv and samples.csv) it gives the same results outside the site.
 
 Nothing of a request becomes part of the script or of a file name but names that hold letters,
 digits, dots, dashes and underscores only, and numbers.
@@ -28,7 +30,6 @@ import json
 import re
 import shutil
 import subprocess
-import tempfile
 from pathlib import Path
 
 from core.guardian.design_check import DESIGNS
@@ -38,12 +39,13 @@ SCRIPT_NAME = "count_model_analysis.R"
 ENGINES = ("edger_ql", "deseq2", "limma_voom")
 PACKAGES = ("edgeR", "limma", "DESeq2", "jsonlite")
 A_NAME = re.compile(r"[A-Za-z0-9._-]+")
-SECONDS_FOR_THE_RUNNER = 900
 
-NOT_RUN_HERE = (
-    "The analysis was not run here: R with the packages edgeR, limma and DESeq2 is not installed on this server. "
-    "The script in this answer runs it outside the site, beside counts.csv and samples.csv."
-)
+THE_SCRIPT_RUNS_IT = "The script in this answer runs it outside the site, beside counts.csv and samples.csv."
+NOT_RUN_HERE = {
+    "not_run_on_this_server": "The analysis was not run here: count models are not run on this server. " + THE_SCRIPT_RUNS_IT,
+    "r_is_not_installed": ("The analysis was not run here: R with the packages edgeR, limma and DESeq2 is not installed on this server. "
+                           + THE_SCRIPT_RUNS_IT),
+}
 
 
 class Unreadable(ValueError):
@@ -255,25 +257,26 @@ def _number(text):
     return None if text == "" else float(text)
 
 
-def run_the_runner(analysis, request):
-    """The runner's three outputs, or Stopped with the runner's own sentence."""
-    with tempfile.TemporaryDirectory(prefix="count_models_") as work:
-        asked, answered = Path(work) / "asked", Path(work) / "answered"
-        asked.mkdir()
-        write_the_files(asked, analysis, request)
-        done = subprocess.run([shutil.which("Rscript"), "--vanilla", str(RUNNER), str(asked), str(answered)],
-                              capture_output=True, text=True, timeout=SECONDS_FOR_THE_RUNNER)
-        if done.returncode == 2:
-            refusal = json.loads((answered / "refusal.json").read_text(encoding="utf-8"))
-            raise Stopped("runner", refusal["sentence"], refused=refusal["refused"])
-        if done.returncode != 0:
-            raise RuntimeError("the count-model runner stopped: " + " ".join(done.stderr.strip().splitlines()[-3:]))
-        with open(answered / "results.csv", newline="", encoding="utf-8") as handle:
-            results = [{"gene": row["gene"], **{key: _number(row[key]) for key in row if key != "gene"}} for row in csv.DictReader(handle)]
-        return {"results": results,
-                "diagnostics": json.loads((answered / "diagnostics.json").read_text(encoding="utf-8")),
-                "versions": (answered / "session_info.txt").read_text(encoding="utf-8"),
-                "said_by_the_packages": done.stderr.strip() or None}
+def run_the_runner(asked, answered, seconds):
+    """The runner's three outputs for the files of one analysis, or Stopped with the runner's own sentence.
+
+    `asked` holds counts.csv, samples.csv and design.json (`write_the_files`); the runner writes into
+    `answered`. After `seconds` the runner is stopped, and subprocess.TimeoutExpired is raised.
+    """
+    asked, answered = Path(asked), Path(answered)
+    done = subprocess.run([shutil.which("Rscript"), "--vanilla", str(RUNNER), str(asked), str(answered)],
+                          capture_output=True, text=True, timeout=seconds)
+    if done.returncode == 2:
+        refusal = json.loads((answered / "refusal.json").read_text(encoding="utf-8"))
+        raise Stopped("runner", refusal["sentence"], refused=refusal["refused"])
+    if done.returncode != 0:
+        raise RuntimeError("the count-model runner stopped: " + " ".join(done.stderr.strip().splitlines()[-3:]))
+    with open(answered / "results.csv", newline="", encoding="utf-8") as handle:
+        results = [{"gene": row["gene"], **{key: _number(row[key]) for key in row if key != "gene"}} for row in csv.DictReader(handle)]
+    return {"results": results,
+            "diagnostics": json.loads((answered / "diagnostics.json").read_text(encoding="utf-8")),
+            "versions": (answered / "session_info.txt").read_text(encoding="utf-8"),
+            "said_by_the_packages": done.stderr.strip() or None}
 
 
 # -------------------------------------------------------------------------------------------------
@@ -324,20 +327,14 @@ def prepare(request, checked):
     return answer, analysis
 
 
-def analyse(request, checked):
-    """The answer to one request: Guardian's design check, the design and the script, and the
-    analysis where R is installed. `request` and `checked` as for `prepare`."""
-    answer, analysis = prepare(request, checked)
-    if analysis is None:
-        return answer
-    if not r_is_here():
-        answer["status"], answer["sentence"] = "not_run_here", NOT_RUN_HERE
-        return answer
-    try:
-        ran = run_the_runner(analysis, request)
-    except Stopped as stop:
-        _stopped(answer, stop.check, stop.sentence, stop.more)
-        return answer
+def not_run_here(answer, why):
+    """The answer of a request whose analysis is not run on this site: the design check, the design and the script, and why."""
+    answer["status"], answer["sentence"] = "not_run_here", NOT_RUN_HERE[why]
+    return answer
+
+
+def with_the_results(answer, ran):
+    """`answer` with what the runner gave (`run_the_runner`): the results, the diagnostics, the versions and the summary."""
     diagnostics = ran["diagnostics"]
     answer.update(status="ran", results=ran["results"], diagnostics=diagnostics, versions=ran["versions"])
     answer["summary"] = {key: diagnostics[key] for key in ("genes_read", "genes_kept", "genes_with_a_p_value",
@@ -345,4 +342,10 @@ def analyse(request, checked):
     if ran["said_by_the_packages"]:
         answer["caveats"].append("The packages said: " + " ".join(ran["said_by_the_packages"].split()))
     answer["caveats"].extend(diagnostics["notes"])
+    return answer
+
+
+def stopped_by_the_runner(answer, stop):
+    """`answer` for an analysis that the runner refused, in the runner's own sentence."""
+    _stopped(answer, stop.check, stop.sentence, stop.more)
     return answer
