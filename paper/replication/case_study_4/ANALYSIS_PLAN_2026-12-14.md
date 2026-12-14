@@ -52,3 +52,20 @@ Written on 14 December 2026 at 18:45 IST. By then the data had been opened only 
    the sign that it has in that file (column `log2_fold_change`). Reported beside it: how many of
    the old calls were tested there, and how many were called there whatever the sign.
 8. **The versions** of R and of the packages are reported as the runner writes them.
+
+## A note added after the results were seen (14 December 2026, 23:56 IST)
+
+The plan above was fixed and committed before any of its analyses was run. Nothing in it is
+changed, and its four analyses and their results stand as they were reported.
+
+Two things are reported that the plan did not name. They were chosen after the results of the
+four analyses had been seen, and they are said here to be so:
+
+1. **The genes that both analyses of a pair call**, for each of the six pairs, and how many of
+   them change in the same direction in both.
+2. **The most samples that one patient gives** to an analysis.
+
+Both are computed from the stored results of the four analyses, and from the samples that their
+stored scripts name, by `paper/replication/case_study_4_genomics.py`. They stand in
+`outputs/count_models/summary.json` under `genes_called_by_both_analyses_of_a_pair` and, for
+each analysis, `most_samples_of_one_patient`. No analysis was run for them.

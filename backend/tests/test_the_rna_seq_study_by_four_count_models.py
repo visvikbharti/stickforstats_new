@@ -8,9 +8,13 @@ hold the numbers that are reported (outputs/count_models/summary.json) to those 
 each is counted here a second time, from the files, by code that shares nothing with the script.
 """
 
+import collections
+import contextlib
 import csv
 import gzip
+import hashlib
 import importlib.util
+import io
 import json
 import os
 import re
@@ -20,6 +24,8 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+
+from unittest import mock
 
 from scipy import stats
 
@@ -186,6 +192,71 @@ class TheReportedNumbersAreThoseOfTheStoredResults(unittest.TestCase):
                 rho, _p = stats.pearsonr(stats.rankdata([change[first][gene] for gene in both]), stats.rankdata([change[second][gene] for gene in both]))
                 self.assertAlmostEqual(row["spearman_rho"], rho, places=5)
 
+    def test_the_genes_that_both_analyses_of_a_pair_call(self):
+        calls = {letter: {line["gene"]: float(line["log2_fold_change"]) for line in rows
+                          if line["adjusted_p_value"] != "" and float(line["adjusted_p_value"]) < 0.05} for letter, rows in RESULTS.items()}
+        reported = SUMMARY["genes_called_by_both_analyses_of_a_pair"]
+        self.assertEqual(list(reported), ["A and B", "A and C", "A and D", "B and C", "B and D", "C and D"])
+        for pair, row in reported.items():
+            with self.subTest(pair=pair):
+                first, second = pair.split(" and ")
+                both = set(calls[first]) & set(calls[second])
+                self.assertEqual(row, {"called_in_both": len(both),
+                                       "in_the_same_direction": sum(calls[first][gene] * calls[second][gene] > 0 for gene in both)})
+                self.assertLessEqual(len(both), min(len(calls[first]), len(calls[second])))
+        # the pairs differ, so a number that stood for the wrong pair would be seen
+        self.assertEqual(len({row["called_in_both"] for row in reported.values()}), 6)
+        self.assertTrue(any(row["in_the_same_direction"] < row["called_in_both"] for row in reported.values()))
+
+    def test_the_most_samples_that_one_patient_gives_to_an_analysis(self):
+        patient_of = {row["sample_title"]: row["patient_id"] for row in SHEET}
+        for letter in FOLDERS:
+            with self.subTest(letter=letter):
+                counted = collections.Counter(patient_of[title] for title in samples_in(letter))
+                self.assertEqual(SUMMARY["analyses"][letter]["most_samples_of_one_patient"], max(counted.values()))
+                self.assertEqual((sum(counted.values()), len(counted)), (SUMMARY["analyses"][letter]["samples"], SUMMARY["analyses"][letter]["patients"]))
+        self.assertEqual([SUMMARY["analyses"][letter]["most_samples_of_one_patient"] for letter in "ABCD"], [9, 9, 1, 9])
+
+    def test_the_script_stops_where_a_stored_script_does_not_name_the_samples_that_the_diagnostics_count(self):
+        script = the_script()
+        with tempfile.TemporaryDirectory() as folder:
+            copy = Path(folder) / "count_models"
+            shutil.copytree(OUTPUTS, copy)
+            script.OUTPUTS = copy
+            file = copy / FOLDERS["A"] / "count_model_analysis.R"
+            text = file.read_text(encoding="utf-8")
+            first = samples_in("A")[0]
+            file.write_text(text.replace(f'SAMPLES <- c("{first}", ', "SAMPLES <- c("), encoding="utf-8")
+            with self.assertRaises(SystemExit) as stopped:
+                script.summary()
+            self.assertIn("Analysis A: the stored script does not name the samples that the diagnostics count.", str(stopped.exception))
+
+    def test_the_summary_is_written_again_from_the_stored_results_and_no_analysis_is_run(self):
+        script = the_script()
+        stored = (OUTPUTS / "summary.json").read_text(encoding="utf-8")
+        with tempfile.TemporaryDirectory() as folder:
+            copy = Path(folder) / "count_models"
+            shutil.copytree(OUTPUTS, copy)
+            script.OUTPUTS, script.REPLICATION = copy, Path(folder)          # (the script names its files from the folder above them)
+            (copy / "summary.json").write_text("{}\n", encoding="utf-8")
+            with mock.patch.object(script, "run_the_four", side_effect=AssertionError("an analysis was run")), contextlib.redirect_stdout(io.StringIO()) as said:
+                with mock.patch.object(sys, "argv", ["case_study_4_genomics.py"]):
+                    self.assertEqual(script.main(), 1)                  # the summary of the copy is not the one that is computed
+                self.assertIn("FAILED: these numbers are not those of", said.getvalue())
+                with mock.patch.object(sys, "argv", ["case_study_4_genomics.py", "--write-summary"]):
+                    self.assertEqual(script.main(), 0)
+                self.assertEqual((copy / "summary.json").read_text(encoding="utf-8"), stored)
+                with mock.patch.object(sys, "argv", ["case_study_4_genomics.py"]):
+                    self.assertEqual(script.main(), 0)
+                printed = said.getvalue()
+            for pair, row in SUMMARY["genes_called_by_both_analyses_of_a_pair"].items():
+                self.assertIn(f"   {pair}: {row['called_in_both']} ({row['in_the_same_direction']} of them in the same direction)\n", printed)
+            self.assertIn("The most samples that one patient gives: A 9 of 35, B 9 of 91, C 1 of 45, D 9 of 35\n", printed)
+            with mock.patch.object(sys, "argv", ["case_study_4_genomics.py", "--run", "--write-summary"]), contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit) as refused:
+                    script.main()
+            self.assertEqual(refused.exception.code, 2)
+
     def test_the_calls_of_the_old_per_gene_tests(self):
         with open(STUDY / "outputs" / "D_guardian_vs_naive.csv", newline="", encoding="utf-8") as handle:
             old = list(csv.DictReader(handle))
@@ -307,3 +378,18 @@ class ThePlan(unittest.TestCase):
                     "| D | as A | DESeq2, paired |"):
             self.assertIn(row, plan)
         self.assertIn("The false discovery rate is 5%\n(Benjamini-Hochberg).", plan)
+
+    def test_the_plan_stands_as_it_was_committed_and_a_dated_note_under_it_says_what_was_not_named(self):
+        plan = (STUDY / "ANALYSIS_PLAN_2026-12-14.md").read_text(encoding="utf-8")
+        heading = "\n## A note added after the results were seen (14 December 2026, 23:56 IST)\n"
+        self.assertEqual(plan.count(heading), 1)
+        before, note = plan.split(heading)
+        # the plan as it was committed before the first analysis was run: its checksum, taken from that commit
+        self.assertEqual(hashlib.sha256(before.encode("utf-8")).hexdigest(), "02ea39f3e8a371e2bbdf92e71e1db55e0eb79ad86df2e983e3130bb7d79e4104")
+        for says in ("Nothing in it is\nchanged", "They were chosen after the results of the\nfour analyses had been seen",
+                     "**The genes that both analyses of a pair call**", "**The most samples that one patient gives**", "No analysis was run for them."):
+            self.assertIn(says, note)
+        for key in ("genes_called_by_both_analyses_of_a_pair", "most_samples_of_one_patient"):
+            self.assertIn(f"`{key}`", note)
+        self.assertIn("genes_called_by_both_analyses_of_a_pair", SUMMARY)
+        self.assertNotIn("called by both", before)

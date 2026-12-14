@@ -28,6 +28,7 @@ STUDY = ROOT / "paper" / "replication" / "case_study_4"
 SUMMARY = json.loads((STUDY / "outputs" / "count_models" / "summary.json").read_text(encoding="utf-8"))
 A, B, C, D = (SUMMARY["analyses"][letter] for letter in "ABCD")
 AGREEMENT = SUMMARY["agreement_of_the_log2_fold_changes"]
+BOTH = SUMMARY["genes_called_by_both_analyses_of_a_pair"]
 OLD = SUMMARY["calls_of_the_old_per_gene_tests"]
 CHOSEN, T_TEST = OLD["the test chosen for each gene"], OLD["the t-test on every gene"]
 MARK = re.compile(r"<!-- DRAFT, to be read by V\.B\..*?-->\n?", re.S)
@@ -107,8 +108,45 @@ class ThePassage(unittest.TestCase):
         self.assertEqual(list(found), [rho("A and D"), genes("A and D"), rho("A and B"), rho("B and D"), genes("A and B"), rho("B and C"), genes("B and C"),
                                        rho("A and C"), rho("C and D"), genes("A and C")])
         self.assertEqual((genes("B and D"), genes("C and D")), (genes("A and B"), genes("A and C")))
-        called = self.numbers(r"they differ in how many genes they call \(" + N + r" and " + N + r"\)")
-        self.assertEqual([whole(number) for number in called], [A["genes_called"], D["genes_called"]])
+        called = self.numbers(r"differ in how many genes they call: " + N + r" \(A\) and " + N + r" \(D\), and " + N + r" genes are called by both\.")
+        self.assertEqual([whole(number) for number in called], [A["genes_called"], D["genes_called"], BOTH["A and D"]["called_in_both"]])
+        # "by both": each of the two calls them, so they are no more than either calls
+        self.assertLessEqual(BOTH["A and D"]["called_in_both"], min(A["genes_called"], D["genes_called"]))
+        self.assertIn("The fold changes of C are nearly unrelated to those of A and D; C holds other patients, so this does not show what the pairing "
+                      "changes (Limitations).", self.passage)
+
+    def test_what_the_case_study_shows_and_what_it_does_not(self):
+        start = self.passage.index("**What this case study shows, and what it does not.**")
+        paragraph = self.passage[start:self.passage.index("\n\n", start)]
+        found = self.numbers(r"the per-gene analysis of the first version is stopped: " + N + r" observations come from " + N + r" units\. Of its " + N
+                             + r" calls, " + N + r" keep their call in A and " + N + r" in B; of the " + N + r" calls of the t-test on every gene, " + N
+                             + r" and " + N + r"\.", paragraph)
+        self.assertEqual([whole(number) for number in found], [
+            SUMMARY["data"]["samples"], SUMMARY["data"]["patients"], CHOSEN["calls"], CHOSEN["A"]["keep_their_call"], CHOSEN["B"]["keep_their_call"],
+            T_TEST["calls"], T_TEST["A"]["keep_their_call"], T_TEST["B"]["keep_their_call"]])
+        self.assertIn("The answer depends on the design and on the engine, and both are named in the answer and in the exported script.", paragraph)
+        self.assertTrue(paragraph.endswith("We draw no conclusion on the biology of metastasis from these lists of genes, and none on which engine is right."))
+        # the passage ends in that paragraph and the figure, and says of no engine that it is the right one
+        self.assertEqual(self.passage[start + len(paragraph):].strip().count("\n\n"), 0)
+        for claimed in ("is the right", "is correct", "more reliable", "should be preferred", "biologically"):
+            self.assertNotIn(claimed, self.passage)
+
+    def test_the_three_limits_of_the_case_study(self):
+        limitations = self.text[self.text.index("### Limitations"):self.text.index("## Conclusions")]
+        found = self.numbers(r"Three further limits are those of the RNA-seq study of Case Study 2 itself\. On the same samples and the same design the two engines call "
+                             r"different numbers of genes, " + N + r" and " + N + r", and we do not say which is right\. One patient gives " + N + r" of the "
+                             + N + r" samples of the paired analyses, and the samples of one patient and tissue are treated as replicates of each other\. "
+                             r"Analysis C compares other patients, the " + N + r" who gave a primary tumour only with the " + N + r" who gave a metastasis "
+                             r"only, so its fold changes do not show what the pairing changes\.", limitations)
+        self.assertEqual([whole(number) for number in found], [
+            A["genes_called"], D["genes_called"], A["most_samples_of_one_patient"], A["samples"], SUMMARY["data"]["patients_with_a_primary_only"],
+            SUMMARY["data"]["patients_with_a_metastasis_only"]])
+        # the same samples and the same design; the paired analyses are A and D; C holds one sample of each of the other patients
+        self.assertEqual((A["samples"], A["patients"], A["design"], A["most_samples_of_one_patient"]),
+                         (D["samples"], D["patients"], D["design"], D["most_samples_of_one_patient"]))
+        self.assertEqual(A["design"], "paired")
+        self.assertEqual((C["samples_of_each_tissue"]["Primary_tumor"], C["samples_of_each_tissue"]["Metastasis"], C["most_samples_of_one_patient"]),
+                         (SUMMARY["data"]["patients_with_a_primary_only"], SUMMARY["data"]["patients_with_a_metastasis_only"], 1))
 
     def test_what_became_of_the_calls_of_the_first_version(self):
         found = self.numbers(r"The per-gene tests of the first version called " + N + r" genes, and the t-test on every gene called " + N + r"\. Of the " + N

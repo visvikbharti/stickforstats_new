@@ -29,8 +29,14 @@ the script itself are stored in case_study_4/outputs/count_models/.
 In both cases the numbers that the paper reports are then computed from the stored results of
 each gene and held to case_study_4/outputs/count_models/summary.json: the genes read, kept and
 called in each analysis; Spearman's rho of the log2 fold changes for each pair of analyses, over
-the genes kept in both; and how many calls of the old per-gene tests (outputs/D_guardian_vs_naive.csv)
-keep their call in A and in B. The script ends with status 0 if all of them agree.
+the genes kept in both; the genes that both analyses of a pair call; the most samples that one
+patient gives to an analysis; and how many calls of the old per-gene tests
+(outputs/D_guardian_vs_naive.csv) keep their call in A and in B. The script ends with status 0 if
+all of them agree.
+
+With --write-summary no analysis is run: summary.json is written again from the stored results.
+It is for a number that is added to the summary after the analyses were run, as the genes called
+by both analyses of a pair were (the note of 14 December 2026 under the plan says so).
 """
 
 import argparse
@@ -217,6 +223,12 @@ def results_of(letter):
                 for row in csv.DictReader(handle)}
 
 
+def samples_in(letter):
+    """The samples of an analysis: those that its stored script names."""
+    script = (OUTPUTS / ANALYSES[letter]["folder"] / "count_model_analysis.R").read_text(encoding="utf-8")
+    return re.findall(r'"([^"]+)"', re.search(r"^SAMPLES <- c\((.*)\)$", script, re.M).group(1))
+
+
 def called(result):
     return result[1] is not None and result[1] < ALPHA
 
@@ -235,9 +247,13 @@ def summary():
     sheet = the_sheet()
     results = {letter: results_of(letter) for letter in ANALYSES}
     analyses = {}
+    patient_of = {row["sample_title"]: row["patient_id"] for row in sheet}
     for letter, analysis in ANALYSES.items():
         diagnostics = json.loads((OUTPUTS / analysis["folder"] / "diagnostics.json").read_text(encoding="utf-8"))
         kept = results[letter]
+        patients = [patient_of[title] for title in samples_in(letter)]
+        if (len(patients), len(set(patients))) != (diagnostics["samples"], diagnostics["subjects"]):
+            raise SystemExit(f"Analysis {letter}: the stored script does not name the samples that the diagnostics count.")
         analyses[letter] = {
             "engine": diagnostics["engine"], "design": diagnostics["design"], "samples": diagnostics["samples"], "patients": diagnostics["subjects"],
             "samples_of_each_tissue": diagnostics["samples_of_each_condition"], "genes_read": diagnostics["genes_read"], "genes_kept": len(kept),
@@ -245,6 +261,7 @@ def summary():
             "genes_without_a_p_value": sum(not result[2] for result in kept.values()),
             "genes_called": sum(called(result) for result in kept.values()),
             "consensus_correlation": diagnostics["consensus_correlation"],
+            "most_samples_of_one_patient": max(patients.count(patient) for patient in set(patients)),
             "versions": versions_of(letter),
         }
         counted = {key: diagnostics[key] for key in ("genes_kept", "genes_with_a_p_value", "genes_without_a_p_value", "genes_called")}
@@ -255,6 +272,14 @@ def summary():
         both = sorted(set(results[first]) & set(results[second]))
         rho = stats.spearmanr([results[first][gene][0] for gene in both], [results[second][gene][0] for gene in both]).statistic
         agreement[f"{first} and {second}"] = {"genes_kept_in_both": len(both), "spearman_rho": round(float(rho), 6)}
+    # Not named in the plan before the results were seen (the note of 14 December 2026 under it): the genes that both
+    # analyses of a pair call, and how many of them change in the same direction in both.
+    overlap = {}
+    for first, second in PAIRS:
+        both = [gene for gene in results[first] if called(results[first][gene]) and gene in results[second] and called(results[second][gene])]
+        overlap[f"{first} and {second}"] = {
+            "called_in_both": len(both),
+            "in_the_same_direction": sum(same_direction(results[first][gene][0], results[second][gene][0]) for gene in both)}
     with open(OLD, newline="", encoding="utf-8") as handle:
         old = list(csv.DictReader(handle))
     old_calls = {}
@@ -274,7 +299,8 @@ def summary():
                  "patients_with_a_primary_only": sum(of == {AGAINST} for of in tissues.values()),
                  "patients_with_a_metastasis_only": sum(of == {LEVEL} for of in tissues.values())},
         "contrast": {"level": LEVEL, "against": AGAINST}, "alpha": ALPHA,
-        "analyses": analyses, "agreement_of_the_log2_fold_changes": agreement, "calls_of_the_old_per_gene_tests": old_calls,
+        "analyses": analyses, "agreement_of_the_log2_fold_changes": agreement, "genes_called_by_both_analyses_of_a_pair": overlap,
+        "calls_of_the_old_per_gene_tests": old_calls,
     }
 
 
@@ -285,7 +311,10 @@ def as_text(numbers):
 def main():
     parser = argparse.ArgumentParser(description="The RNA-seq study (GSE271517) by four count-model analyses.")
     parser.add_argument("--run", action="store_true", help="run the four analyses again (needs R with edgeR, limma, DESeq2 and jsonlite)")
+    parser.add_argument("--write-summary", action="store_true", help="write summary.json again from the stored results; no analysis is run")
     arguments = parser.parse_args()
+    if arguments.run and arguments.write_summary:
+        parser.error("--write-summary runs no analysis: give it without --run")
     if arguments.run:
         before = {letter: results_of(letter) for letter in ANALYSES} if all(
             (OUTPUTS / analysis["folder"] / "results.csv.gz").exists() for analysis in ANALYSES.values()) else None
@@ -296,7 +325,7 @@ def main():
                   "THE RESULTS DIFFER from those that were stored before: see the versions in session_info.txt.")
     numbers = summary()
     file = OUTPUTS / "summary.json"
-    if arguments.run and not file.exists():
+    if arguments.write_summary or (arguments.run and not file.exists()):
         file.write_text(as_text(numbers), encoding="utf-8")
         print(f"written: {file.relative_to(REPLICATION)}")
     print(f"\n{'':3}{'engine':11}{'design':14}{'samples':>8}{'patients':>9}{'genes kept':>11}{'called':>8}{'no p-value':>11}")
@@ -306,6 +335,11 @@ def main():
     print("\nSpearman's rho of the log2 fold changes, over the genes kept in both:")
     for pair, row in numbers["agreement_of_the_log2_fold_changes"].items():
         print(f"   {pair}: {row['spearman_rho']:.3f} ({row['genes_kept_in_both']} genes)")
+    print("\nThe genes that both analyses of a pair call:")
+    for pair, row in numbers["genes_called_by_both_analyses_of_a_pair"].items():
+        print(f"   {pair}: {row['called_in_both']} ({row['in_the_same_direction']} of them in the same direction)")
+    print("\nThe most samples that one patient gives: " + ", ".join(
+        f"{letter} {row['most_samples_of_one_patient']} of {row['samples']}" for letter, row in numbers["analyses"].items()))
     print("\nThe calls of the old per-gene tests:")
     for name, row in numbers["calls_of_the_old_per_gene_tests"].items():
         for letter in ("A", "B"):

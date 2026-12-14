@@ -30,6 +30,7 @@
       "genes_without_a_p_value": 0,
       "genes_called": 111,
       "consensus_correlation": null,
+      "most_samples_of_one_patient": 9,
       "versions": [
         "The engine edger_ql, run by count_model_runner.R.",
         "R version 4.4.1 (2024-06-14)",
@@ -52,6 +53,7 @@
       "genes_without_a_p_value": 0,
       "genes_called": 530,
       "consensus_correlation": 0.331749236043514,
+      "most_samples_of_one_patient": 9,
       "versions": [
         "The engine limma_voom, run by count_model_runner.R.",
         "R version 4.4.1 (2024-06-14)",
@@ -74,6 +76,7 @@
       "genes_without_a_p_value": 0,
       "genes_called": 443,
       "consensus_correlation": null,
+      "most_samples_of_one_patient": 1,
       "versions": [
         "The engine edger_ql, run by count_model_runner.R.",
         "R version 4.4.1 (2024-06-14)",
@@ -96,6 +99,7 @@
       "genes_without_a_p_value": 27,
       "genes_called": 476,
       "consensus_correlation": null,
+      "most_samples_of_one_patient": 9,
       "versions": [
         "The engine deseq2, run by count_model_runner.R.",
         "R version 4.4.1 (2024-06-14)",
@@ -129,6 +133,32 @@
     "C and D": {
       "genes_kept_in_both": 20536,
       "spearman_rho": 0.017574
+    }
+  },
+  "genes_called_by_both_analyses_of_a_pair": {
+    "A and B": {
+      "called_in_both": 39,
+      "in_the_same_direction": 39
+    },
+    "A and C": {
+      "called_in_both": 2,
+      "in_the_same_direction": 1
+    },
+    "A and D": {
+      "called_in_both": 91,
+      "in_the_same_direction": 91
+    },
+    "B and C": {
+      "called_in_both": 13,
+      "in_the_same_direction": 11
+    },
+    "B and D": {
+      "called_in_both": 131,
+      "in_the_same_direction": 131
+    },
+    "C and D": {
+      "called_in_both": 11,
+      "in_the_same_direction": 5
     }
   },
   "calls_of_the_old_per_gene_tests": {
