@@ -82,67 +82,75 @@ DATA = os.path.join(BASE, '..', '..', '..', 'examples', 'biological_datasets')
 
 
 # ═══════════════════════════════════════════════════════════════════
-# Figure 3: Case Study Results — CRISPR + Meta-analysis
+# The two plots of the case studies, each an image of its own. They are
+# written into the figure folder of the BMC Bioinformatics manuscript:
+#   fig5_case_study_1          Fig. 5 of the main text
+#   figS1_iv_magnesium_forest  the plot of Supplementary Case Study 2, in
+#                              Additional file 1
+# Until December 2026 they were the two panels of one figure, and each
+# carried a box with a test and its p-value. The numbers are in the
+# captions now, and the plots carry axis labels only.
 # ═══════════════════════════════════════════════════════════════════
 
-def fig3_case_studies():
-    """Case study results: CRISPR strategy comparison + meta-analysis."""
-    fig, axes = plt.subplots(1, 2, figsize=(12, 5))
+BMC_FIGURES = os.path.join(BASE, '..', '..', 'bmc_bioinformatics', 'figures')
+REPLICATION_DATA = os.path.join(BASE, '..', '..', 'replication', 'data')
+MODALITIES = ['ABE', 'PE', 'HDR_SSODN', 'HDR_CSSDNA']
+MODALITY_LABELS = ['ABE', 'PE', 'HDR (ssODN)', 'HDR (cssDNA)']
 
-    # Panel A: CRISPR TOPSIS scores by modality
-    ax = axes[0]
-    with open(os.path.join(DATA, 'crispr_editing_strategies', 'real_scored_strategies.json')) as f:
-        crispr = json.load(f)
 
-    modalities = ['ABE', 'PE', 'HDR_SSODN', 'HDR_CSSDNA']
-    mod_labels = ['ABE\n(Base Edit)', 'PE\n(Prime Edit)', 'HDR\n(ssODN)', 'HDR\n(cssDNA)']
+def scores_by_variant():
+    """The TOPSIS scores of Case Study 1: for every variant, its score under each modality, in the order of MODALITIES."""
+    with open(os.path.join(REPLICATION_DATA, 'crispr_topsis_scores.json')) as f:
+        rows = json.load(f)
+    by_variant = {}
+    for row in rows:
+        by_variant.setdefault(row['variant_id'], {})[row['modality']] = row['topsis_score']
+    return {variant: [scores[m] for m in MODALITIES] for variant, scores in sorted(by_variant.items())}
+
+
+def fig5_case_study_1(folder=None):
+    """Case Study 1 with its design: one line for every variant, across the four modalities."""
+    by_variant = scores_by_variant()
     colors = ['#2ecc71', '#3498db', '#e67e22', '#e74c3c']
+    fig, ax = plt.subplots(figsize=(6, 4.5))
+    x = list(range(1, len(MODALITIES) + 1))
+    for scores in by_variant.values():
+        ax.plot(x, scores, color='#7f8c8d', linewidth=0.9, alpha=0.8, zorder=1)
+    for position, color in zip(x, colors):
+        ax.scatter([position] * len(by_variant), [scores[position - 1] for scores in by_variant.values()],
+                   s=30, color=color, edgecolors='white', linewidths=0.6, zorder=2)
+    ax.set_xticks(x)
+    ax.set_xticklabels(MODALITY_LABELS)
+    ax.set_xlim(0.6, len(MODALITIES) + 0.4)
+    ax.set_ylim(0, 0.7)
+    ax.set_xlabel('Editing modality', fontsize=11)
+    ax.set_ylabel('TOPSIS composite score', fontsize=11)
+    for side in ('top', 'right'):
+        ax.spines[side].set_visible(False)
+    plt.tight_layout()
+    folder = folder or BMC_FIGURES
+    plt.savefig(os.path.join(folder, 'fig5_case_study_1.png'))
+    plt.savefig(os.path.join(folder, 'fig5_case_study_1.pdf'))
+    print(f"Saved fig5_case_study_1.png/pdf: {len(by_variant)} variants, each under {len(MODALITIES)} modalities")
+    plt.close()
+    return by_variant
 
-    data_by_mod = {m: [r['topsis_score'] for r in crispr if r['modality'] == m] for m in modalities}
-    # tick_labels, not labels: matplotlib deprecated `labels=` in 3.9 and
-    # REMOVED it in 3.11, so on the pinned 3.11.0 this was a hard TypeError.
-    # Because __main__ calls the figure functions in sequence with no error
-    # handling, the documented `python generate_figures.py` died here and never
-    # reached fig4, fig5 or fig6 -- including figures this submission regenerated.
-    bp = ax.boxplot([data_by_mod[m] for m in modalities], tick_labels=mod_labels,
-                     patch_artist=True, widths=0.6)
-    for patch, color in zip(bp['boxes'], colors):
-        patch.set_facecolor(color)
-        patch.set_alpha(0.7)
-    for median in bp['medians']:
-        median.set_color('black')
-        median.set_linewidth(1.5)
 
-    # Add individual points
-    for i, m in enumerate(modalities):
-        x = np.random.normal(i + 1, 0.04, len(data_by_mod[m]))
-        ax.scatter(x, data_by_mod[m], alpha=0.5, s=20, c=colors[i], edgecolors='gray', linewidths=0.5)
-
-    # Guardian annotation
-    ax.annotate('Guardian: Normality WARNING\n→ Kruskal-Wallis (p < 0.001)',
-                xy=(1, 0.62), xytext=(2.5, 0.62),
-                fontsize=8, ha='center',
-                bbox=dict(boxstyle='round,pad=0.3', facecolor='#fff3cd', edgecolor='#ffc107'),
-                arrowprops=dict(arrowstyle='->', color='#ffc107'))
-
-    ax.set_ylabel('TOPSIS Composite Score', fontsize=11)
-    ax.set_title('A. CRISPR Editing Strategy Comparison', fontsize=12, fontweight='bold')
-    ax.set_ylim(0, 0.75)
-
-    # Panel B: Meta-analysis forest plot — REAL published data
-    # Source: Egger 1997 BMJ; Sterne & Egger 2001 J Clin Epi
-    # Dataset: 16 RCTs of intravenous magnesium for acute MI
-    # (metafor::dat.egger2001). Cross-validated against R metafor 4.8.0.
-    ax = axes[1]
-
+def trials_of_the_meta_analysis():
+    """The 16 trials of intravenous magnesium (metafor::dat.egger2001): name, log odds ratio and its variance."""
     import csv as _csv
-    meta_csv = os.path.join(BASE, '..', '..', 'replication', 'data',
-                            'iv_magnesium_meta_analysis.csv')
-    rows = list(_csv.DictReader(open(meta_csv)))
-    effect_sizes = np.array([float(r['log_or']) for r in rows])
-    variances = np.array([float(r['variance']) for r in rows])
+    with open(os.path.join(REPLICATION_DATA, 'iv_magnesium_meta_analysis.csv')) as f:
+        rows = list(_csv.DictReader(f))
+    return [(f"{r['author']} {r['year']}", float(r['log_or']), float(r['variance'])) for r in rows]
+
+
+def figS1_iv_magnesium_forest(folder=None):
+    """The forest plot of the meta-analysis of Supplementary Case Study 2: the trials and the random-effects pooled estimate."""
+    trials = trials_of_the_meta_analysis()
+    study_names = [name for name, _es, _v in trials]
+    effect_sizes = np.array([es for _name, es, _v in trials])
+    variances = np.array([v for _name, _es, v in trials])
     standard_errors = np.sqrt(variances)
-    study_names = [f"{r['author']} {r['year']}" for r in rows]
 
     # Random-effects pooled (DerSimonian-Laird)
     w = 1.0 / variances
@@ -154,113 +162,51 @@ def fig3_case_studies():
     pooled_re = np.sum(w_re * effect_sizes) / np.sum(w_re)
     se_re = np.sqrt(1.0 / np.sum(w_re))
 
-    # Plot — log OR scale
+    fig, ax = plt.subplots(figsize=(6.5, 5.5))
     y_positions = list(range(len(effect_sizes), 0, -1))
-    for i, (es, se, y, name) in enumerate(zip(effect_sizes, standard_errors, y_positions, study_names)):
-        ci_lo = es - 1.96 * se
-        ci_hi = es + 1.96 * se
+    for i, (es, se, y) in enumerate(zip(effect_sizes, standard_errors, y_positions)):
         weight = w_re[i] / np.sum(w_re)
-        ax.plot([ci_lo, ci_hi], [y, y], color='#333', linewidth=1)
-        ax.scatter(es, y, s=max(weight * 800, 8), color='#2196F3', zorder=5,
-                   edgecolors='#1565C0', linewidths=0.5)
+        ax.plot([es - 1.96 * se, es + 1.96 * se], [y, y], color='#333', linewidth=1)
+        ax.scatter(es, y, s=max(weight * 800, 8), color='#2196F3', zorder=5, edgecolors='#1565C0', linewidths=0.5)
 
     # Pooled diamond
     y_pooled = 0
-    ci_lo_re = pooled_re - 1.96 * se_re
-    ci_hi_re = pooled_re + 1.96 * se_re
-    diamond_x = [ci_lo_re, pooled_re, ci_hi_re, pooled_re]
-    diamond_y = [y_pooled, y_pooled + 0.3, y_pooled, y_pooled - 0.3]
-    ax.fill(diamond_x, diamond_y, color='#d32f2f', alpha=0.7)
-    # Study labels as Y-TICK labels, not in-axes text. Drawing them at x = -3.4
-    # inside the axes put them in the data region, so every confidence interval
-    # reaching past -3.4 was struck through its own study's name -- five of the
-    # sixteen (Shechter 1989, Ceremuzynski 1989, Bertschat 1989, Pereira 1990,
-    # Shechter 1991). Tick labels live in the margin, which matplotlib reserves,
-    # so a wide interval can never collide with them.
+    ci_lo_re, ci_hi_re = pooled_re - 1.96 * se_re, pooled_re + 1.96 * se_re
+    ax.fill([ci_lo_re, pooled_re, ci_hi_re, pooled_re], [y_pooled, y_pooled + 0.3, y_pooled, y_pooled - 0.3], color='#d32f2f', alpha=0.7)
+    # Study labels as Y-TICK labels, not in-axes text: tick labels live in the
+    # margin, which matplotlib reserves, so a wide interval can never run
+    # through the name of its own study.
     ax.set_yticks([y_pooled] + y_positions)
-    ax.set_yticklabels(['Pooled (RE)'] + study_names, fontsize=7)
-    for lbl in ax.get_yticklabels()[:1]:
-        lbl.set_fontweight('bold')
-        lbl.set_fontsize(8)
+    ax.set_yticklabels(['Pooled (random effects)'] + study_names, fontsize=8)
+    ax.get_yticklabels()[0].set_fontweight('bold')
     ax.tick_params(axis='y', length=0)
-
     ax.axvline(x=0, color='gray', linestyle='--', linewidth=0.8)
-    ax.set_xlabel('log Odds Ratio (mortality)', fontsize=11)
-    # x range from the intervals themselves, with a small pad. The old hardcoded
-    # -3.5 existed only to make room for the in-axes labels; with the labels in
-    # the margin the data can use the full width.
+    ax.set_xlabel('log odds ratio (mortality)', fontsize=11)
     _lo = float(np.min(effect_sizes - 1.96 * standard_errors))
     _hi = float(np.max(effect_sizes + 1.96 * standard_errors))
     _pad = 0.08 * (_hi - _lo)
     ax.set_xlim(_lo - _pad, _hi + _pad)
-    # A band BELOW the pooled diamond for the Guardian annotation. There is no
-    # empty space inside the forest -- the assertion at the end of this function
-    # rejected every in-forest placement tried -- and putting it in headroom
-    # above the studies forced the leader to sweep diagonally across a dozen
-    # confidence intervals. Below the diamond is genuinely empty.
-    ax.set_ylim(-3.4, len(effect_sizes) + 0.9)
-    ax.set_title('B. IV Magnesium for AMI: Meta-Analysis Forest Plot', fontsize=11, fontweight='bold')
-
-    # Guardian annotation — Egger's test result from real data
-    # Annotation in the headroom band, anchored on the pooled estimate rather
-    # than on an arbitrary mid-plot row. It previously sat at (0.4, 12), inside
-    # the forest, overlapping the Feldstedt 1988 row.
-    # Annotation beside the pooled diamond, which is the estimate the bias
-    # actually threatens, in the empty lower-left. Two earlier placements were
-    # worse: at (0.4, 12) it sat on top of the Feldstedt 1988 row, and in the
-    # top-left headroom the leader had to sweep diagonally across the whole
-    # forest, crossing a dozen confidence intervals on its way down.
-    ax.annotate('Guardian: Publication bias\nEgger t = -5.78, p < 0.001',
-                xy=(pooled_re, y_pooled - 0.35),
-                xytext=(pooled_re, y_pooled - 2.5),
-                fontsize=8, ha='center', va='center',
-                bbox=dict(boxstyle='round,pad=0.3', facecolor='#fff3cd', edgecolor='#ffc107'),
-                arrowprops=dict(arrowstyle='->', color='#ffc107', linewidth=1.2))
-
+    ax.set_ylim(-0.9, len(effect_sizes) + 0.9)
+    for side in ('top', 'right'):
+        ax.spines[side].set_visible(False)
     plt.tight_layout()
 
-    # Geometry assertions for panel B, in the same spirit as the fig4 checks.
-    # This panel shipped for months with the study labels drawn inside the axes
-    # at x = -3.4, so five confidence intervals ran straight through their own
-    # study's name, and with the Guardian box parked mid-forest on top of the
-    # Feldstedt 1988 row. Neither is visible in a thumbnail and neither is
-    # caught by any test, so assert it here where it can fail loudly.
+    # No tick label may reach into the plotting area.
     fig.canvas.draw()
     rend = fig.canvas.get_renderer()
-
-    # (a) no tick label may overlap the plotting area
     ax_bb = ax.get_window_extent(renderer=rend)
     for lbl in ax.get_yticklabels():
         tb = lbl.get_window_extent(renderer=rend)
-        assert tb.x1 <= ax_bb.x0 + 1.0, (
-            f'study label {lbl.get_text()!r} extends into the axes '
-            f'(label right {tb.x1:.0f}px vs axes left {ax_bb.x0:.0f}px) -- '
-            f'confidence intervals will strike through it'
-        )
+        assert tb.x1 <= ax_bb.x0 + 1.0, f'study label {lbl.get_text()!r} extends into the axes'
 
-    # (b) the Guardian annotation box may not cover any confidence-interval line
-    ann = [c for c in ax.get_children() if isinstance(c, matplotlib.text.Annotation)]
-    assert len(ann) == 1, f'expected 1 annotation on panel B, found {len(ann)}'
-    bb = ann[0].get_bbox_patch().get_window_extent(renderer=rend)
-    worst = None
-    for i, (es, se, y) in enumerate(zip(effect_sizes, standard_errors, y_positions)):
-        x0, x1 = es - 1.96 * se, es + 1.96 * se
-        (px0, py) = ax.transData.transform([[x0, y]])[0]
-        (px1, _) = ax.transData.transform([[x1, y]])[0]
-        if bb.y0 <= py <= bb.y1 and px0 <= bb.x1 and px1 >= bb.x0:
-            raise AssertionError(
-                f'Guardian box overlaps the {study_names[i]} interval '
-                f'(row y={py:.0f}px, box y {bb.y0:.0f}-{bb.y1:.0f}px)'
-            )
-        gap = min(abs(py - bb.y0), abs(py - bb.y1)) if not (bb.y0 <= py <= bb.y1) else 0
-        worst = gap if worst is None else min(worst, gap)
-    print(f'  fig3 panel B: {len(ax.get_yticklabels())} labels clear of the axes; '
-          f'Guardian box clears every CI row (nearest {worst:.0f} px)')
-
-    plt.savefig(os.path.join(BASE, 'fig3_case_studies.png'))
-    plt.savefig(os.path.join(BASE, 'fig3_case_studies.pdf'))
-    print("Saved fig3_case_studies.png/pdf")
+    folder = folder or BMC_FIGURES
+    plt.savefig(os.path.join(folder, 'figS1_iv_magnesium_forest.png'))
+    plt.savefig(os.path.join(folder, 'figS1_iv_magnesium_forest.pdf'))
+    print(f"Saved figS1_iv_magnesium_forest.png/pdf: {len(trials)} trials; pooled odds ratio {float(np.exp(pooled_re)):.3f} "
+          f"[{float(np.exp(ci_lo_re)):.3f}, {float(np.exp(ci_hi_re)):.3f}]")
     plt.close()
+    return {"trials": len(trials), "pooled_odds_ratio": float(np.exp(pooled_re)),
+            "interval": (float(np.exp(ci_lo_re)), float(np.exp(ci_hi_re)))}
 
 
 # ═══════════════════════════════════════════════════════════════════
@@ -785,7 +731,8 @@ if __name__ == '__main__':
     print("Generating PLOS Comp Bio figures...\n")
     fig1_architecture()
     fig2_guardian_flowchart()
-    fig3_case_studies()
+    fig5_case_study_1()
+    figS1_iv_magnesium_forest()
     fig4_manuscript_review()
     fig5_validation()
     fig6_genomics_case_study()

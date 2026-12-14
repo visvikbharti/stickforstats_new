@@ -32,10 +32,13 @@ DATA = {modality: [row["topsis_score"] for row in SCORES if row["modality"] == m
 UNITS = {modality: [row["variant_id"] for row in SCORES if row["modality"] == modality] for modality in ORDER}
 
 NUMBER = r"([0-9.]+(?:e-[0-9]+)?)"
+# The Friedman test leads, and the repeated-measures ANOVA follows it.
 BLOCKED = re.compile(
-    r"repeated-measures ANOVA with the Greenhouse-Geisser correction gives F = " + NUMBER + r" \(epsilon = " + NUMBER
-    + r"; corrected degrees of freedom " + NUMBER + r" and " + NUMBER + r"\), p = " + NUMBER
-    + r", and the Friedman test gives chi-square = " + NUMBER + r" on 3 degrees of freedom, p = " + NUMBER + r", Kendall's W = " + NUMBER + r":")
+    r"Requested for the same data, the Friedman test gives chi-square = " + NUMBER + r" on 3 degrees of freedom, p = " + NUMBER
+    + r", Kendall's W = " + NUMBER + r": all 10 variants rank the four modalities in the same order \(ABE, PE, HDR with ssODN, HDR with cssDNA\)\. "
+    + r"We give it first because [^.]*\. Repeated-measures ANOVA with the Greenhouse-Geisser correction agrees with it: F = " + NUMBER
+    + r" \(epsilon = " + NUMBER + r"; corrected degrees of freedom " + NUMBER + r" and " + NUMBER + r"\), p = " + NUMBER + r"\.")
+IN_THE_ABSTRACT = re.compile(r"named the blocked ones \(Friedman chi-square = " + NUMBER + r", p = " + NUMBER + r"\)")
 FIRST = re.compile(r"A one-way ANOVA on the 40 scores gives F = " + NUMBER + r", p = " + NUMBER
                    + r", and a Kruskal-Wallis test gives H = " + NUMBER + r", p = " + NUMBER + r"\.")
 
@@ -60,9 +63,15 @@ class CaseStudy1InTheManuscript(SimpleTestCase):
         friedman = self.engine("friedman")["result"]
         more = anova["additional"]
         self.assertEqual(list(found[0]), [
+            f"{friedman['statistic']:.2f}", f"{friedman['p_value']:.2e}", f"{friedman['effect_size']:.2f}",
             f"{anova['statistic']:.2f}", f"{more['greenhouse_geisser_epsilon']:.3f}", f"{more['df1_corrected']:.2f}",
-            f"{more['df2_corrected']:.2f}", f"{anova['p_value']:.1e}",
-            f"{friedman['statistic']:.2f}", f"{friedman['p_value']:.2e}", f"{friedman['effect_size']:.2f}"])
+            f"{more['df2_corrected']:.2f}", f"{anova['p_value']:.1e}"])
+        # the message names the tests in the same order, and the abstract gives the test that leads
+        self.assertIn("the Friedman test for the Kruskal-Wallis test and repeated-measures ANOVA for the two ANOVAs (Table 2)", self.text)
+        self.assertEqual(IN_THE_ABSTRACT.findall(self.text), [(f"{friedman['statistic']:.2f}", f"{friedman['p_value']:.2e}")])
+        abstract = self.text[self.text.index("## Abstract"):self.text.index("## Keywords")]
+        self.assertEqual(len(IN_THE_ABSTRACT.findall(abstract)), 1)
+        self.assertNotIn("Kruskal-Wallis", abstract)
         self.assertEqual(friedman["effect_size_name"], "Kendall's W")
         self.assertEqual(friedman["degrees_of_freedom"], 3.0)
 

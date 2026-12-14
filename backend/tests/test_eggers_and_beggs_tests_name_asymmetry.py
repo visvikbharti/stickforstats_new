@@ -97,22 +97,34 @@ class TheWordsOfTheModuleAndOfThePages(SimpleTestCase):
 
 class TheManuscript(SimpleTestCase):
 
+    """The study of the 16 trials is Supplementary Case Study 2 of Additional file 1; the main text names it in its
+    abstract and in one sentence."""
+
     def setUp(self):
         self.text = (ROOT / "paper" / "bmc_bioinformatics" / "manuscript.md").read_text(encoding="utf-8")
+        self.supplement = (ROOT / "paper" / "bmc_bioinformatics" / "additional_file_1.md").read_text(encoding="utf-8")
 
     def test_it_does_not_say_publication_bias_of_the_result_of_eggers_test(self):
         for gone in ("severe publication bias", "severely asymmetric", "severe funnel asymmetry", "publication-bias check",
                      "Egger's publication bias test", "--- Publication bias", "Publication bias (Egger p < 0.001)", "Inflated pooled effect"):
             self.assertNotIn(gone, self.text)
+            self.assertNotIn(gone, self.supplement)
 
     def test_it_names_asymmetry_and_lists_its_causes(self):
-        self.assertIn("### Case Study 3: IV magnesium for acute MI --- Funnel-plot asymmetry", self.text)
+        self.assertIn("### Supplementary Case Study 2: IV magnesium for acute MI --- Funnel-plot asymmetry", self.supplement)
         self.assertIn("Such asymmetry is a small-study effect. Publication bias is one possible cause of it; heterogeneity between the "
-                      "trials, differences in their methods or their quality, and chance are others, and Egger's test does not tell them apart.", self.text)
-        self.assertIn("| IV magnesium meta-analysis [32,38] | Funnel-plot asymmetry (Egger p < 0.001) |", self.text)
+                      "trials, differences in their methods or their quality, and chance are others, and Egger's test does not tell them apart.",
+                      self.supplement)
+        self.assertIn("| IV magnesium meta-analysis | Funnel-plot asymmetry (Egger p < 0.001) |", self.supplement)
+        self.assertIn("a random-effects meta-analysis of 16 trials of intravenous magnesium after acute myocardial infarction, whose funnel "
+                      "plot is asymmetric [32,38,39]", self.text)
 
     def test_the_numbers_of_eggers_test_that_it_gives_are_the_engines(self):
         eggers = get_meta_analysis_engine().eggers_test([meta_analysis.StudyData(study_id=str(number), **study) for number, study in enumerate(MAGNESIUM, start=1)])
-        self.assertIn(f"Egger's regression test (intercept = {eggers['intercept']:.2f}, t = {eggers['t_statistic']:.2f}, df = {eggers['df']}, p < 0.001)", self.text)
+        self.assertIn(f"Egger's regression test (intercept = {eggers['intercept']:.2f}, t = {eggers['t_statistic']:.2f}, df = {eggers['df']}, p < 0.001)",
+                      self.supplement)
         self.assertLess(eggers["p_value"], 0.001)
-        self.assertEqual(self.text.count(f"t = {eggers['t_statistic']:.2f}, p < 0.001"), 2)
+        # once in the abstract; in the supplement, in the caption of the plot
+        self.assertEqual(self.text.count(f"t = {eggers['t_statistic']:.2f}, p < 0.001"), 1)
+        self.assertEqual(self.supplement.count(f"t = {eggers['t_statistic']:.2f}, p < 0.001"), 1)
+        self.assertIn(f"Egger's test finds funnel-plot asymmetry (t = {eggers['t_statistic']:.2f}, p < 0.001)", self.supplement)
