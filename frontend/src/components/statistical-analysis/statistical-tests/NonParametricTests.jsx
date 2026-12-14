@@ -56,6 +56,7 @@ import { calculateDescriptiveStats } from '../utils/statisticalUtils';
 import { groupName, leftOutSentence, rowsThatTakePart } from '../utils/groupCells';
 import { isExactPValue, methodChipLabel, pValueMethodOf, pValueRowNote } from './rankTestMethod';
 import guardianService from '../../../services/GuardianService';
+import { useDeclaration, declaredOptions } from '../../Guardian/declaration';
 import { formatPValue, formatNumber } from '../../../utils/formatStats';
 import GuardianWarning from '../../Guardian/GuardianWarning';
 import VisualEvidence from '../../VisualEvidence';
@@ -142,6 +143,8 @@ const NonParametricTests = ({ data }) => {
   const [guardianError, setGuardianError] = useState(null);
   const [isTestBlocked, setIsTestBlocked] = useState(false);
   const [showVisualEvidence, setShowVisualEvidence] = useState(false);
+  // What the user declares about these data, for this test and these columns.
+  const [declared, declare] = useDeclaration(data, [testType, selectedColumn, groupColumn].join('|'));
 
   /**
    * Guardian Action Handlers
@@ -331,7 +334,8 @@ const NonParametricTests = ({ data }) => {
         const report = await guardianService.checkAssumptions(
           dataToCheck,
           backendTestType,
-          alpha
+          alpha,
+          declaredOptions(backendTestType, declared)
         );
 
         setGuardianReport(report);
@@ -348,7 +352,7 @@ const NonParametricTests = ({ data }) => {
     };
 
     checkGuardianAssumptions();
-  }, [testType, groupedData, alpha, data, expertMode]);
+  }, [testType, groupedData, alpha, data, expertMode, declared]);
 
   /**
    * Every non-parametric test on this screen is computed by the backend.
@@ -814,6 +818,7 @@ const NonParametricTests = ({ data }) => {
           guardianReport={guardianReport}
           data={columnData}
           alpha={alpha}
+          declaration={{ declared, onDeclare: declare }}
           onProceed={handleGuardianProceed}
           onSelectAlternative={handleSelectAlternative}
           onViewEvidence={handleViewEvidence}

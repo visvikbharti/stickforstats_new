@@ -25,6 +25,8 @@ import {
 import { motion, AnimatePresence } from 'framer-motion';
 import guardianService from '../../services/GuardianService';
 import TransformationWizard from './TransformationWizard';
+import TheStatementsOfTheUser from './TheStatementsOfTheUser';
+import { asksFor } from './declaration';
 import { formatPValue } from '../../utils/formatStats';
 
 // Golden Ratio for confidence calculations
@@ -40,6 +42,7 @@ const GuardianWarning = ({
   onViewEvidence,
   educationalMode = false,
   data = null,  // the column the transformation wizard works on (the export does not read it)
+  declaration = null,  // { declared, onDeclare }: where the page lets its user declare what Guardian cannot see
   onTransformComplete = null  // Callback when transformation is applied
 }) => {
   const theme = useTheme();
@@ -91,7 +94,10 @@ const GuardianWarning = ({
   // The export is the decision shown here: the service sends the request of this report again,
   // unchanged. (It used to build a new request from the `data` prop, which for a two-group test
   // is one column.) A report that did not come from a check of this session cannot be exported.
-  const canExport = Boolean(guardianService.requestFor(guardianReport));
+  const sentRequest = guardianService.requestFor(guardianReport);
+  const canExport = Boolean(sentRequest);
+  // What the user can declare for this test. The test is that of the request which this report answers.
+  const asks = declaration && sentRequest ? asksFor(sentRequest.test_type) : [];
 
   // Handle PDF export
   const handleExportPDF = async () => {
@@ -199,6 +205,17 @@ const GuardianWarning = ({
           <Typography variant="body1" sx={{ mt: 1, mb: 2 }}>
             {guardian_status.message || 'Assumption check complete'}
           </Typography>
+
+          {/* What Guardian cannot see in the values, and the user declares */}
+          {asks.length > 0 && (
+            <TheStatementsOfTheUser
+              asks={asks}
+              declared={declaration.declared}
+              onDeclare={declaration.onDeclare}
+              sent={sentRequest}
+              clear={guardianReport.status === 'clear'}
+            />
+          )}
 
           {/* Confidence Score Display */}
           {!hasScore && (

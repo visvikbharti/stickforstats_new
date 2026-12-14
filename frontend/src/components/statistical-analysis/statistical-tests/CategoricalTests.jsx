@@ -53,6 +53,7 @@ import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
 import CancelOutlinedIcon from '@mui/icons-material/CancelOutlined';
 import CircularProgress from '@mui/material/CircularProgress';
 import guardianService from '../../../services/GuardianService';
+import { useDeclaration, declaredOptions } from '../../Guardian/declaration';
 import GuardianWarning from '../../Guardian/GuardianWarning';
 import VisualEvidence from '../../VisualEvidence';
 import { CodeExportPanel } from '../../common';
@@ -86,6 +87,8 @@ const CategoricalTests = ({ data }) => {
   const [guardianError, setGuardianError] = useState(null);
   const [isTestBlocked, setIsTestBlocked] = useState(false);
   const [showVisualEvidence, setShowVisualEvidence] = useState(false);
+  // What the user declares about these data, for these two variables.
+  const [declared, declare] = useDeclaration(data, [variable1, variable2].join('|'));
 
   /**
    * Guardian Action Handlers
@@ -411,7 +414,8 @@ const CategoricalTests = ({ data }) => {
         const report = await guardianService.checkAssumptions(
           dataToCheck,
           backendTestType,
-          alpha
+          alpha,
+          declaredOptions(backendTestType, declared)
         );
 
         setGuardianReport(report);
@@ -428,7 +432,7 @@ const CategoricalTests = ({ data }) => {
     };
 
     checkGuardianAssumptions();
-  }, [variable1, variable2, contingencyTable, alpha, data, expertMode]);
+  }, [variable1, variable2, contingencyTable, alpha, data, expertMode, declared]);
 
   /**
    * Prepare visualization data
@@ -592,6 +596,7 @@ const CategoricalTests = ({ data }) => {
           guardianReport={guardianReport}
           data={categoryData}
           alpha={alpha}
+          declaration={{ declared, onDeclare: declare }}
           onProceed={handleGuardianProceed}
           onSelectAlternative={handleSelectAlternative}
           onViewEvidence={handleViewEvidence}

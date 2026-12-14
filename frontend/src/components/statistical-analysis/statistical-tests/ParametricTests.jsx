@@ -62,6 +62,7 @@ import { groupName, leftOutSentence, rowsThatTakePart } from '../utils/groupCell
 import { formatPValue, formatPClause } from '../../../utils/formatStats';
 import { typedNumber } from '../../../utils/typedNumber';
 import guardianService from '../../../services/GuardianService';
+import { useDeclaration, declaredOptions } from '../../Guardian/declaration';
 import GuardianWarning from '../../Guardian/GuardianWarning';
 import {
   NON_PARAMETRIC_ROUTE,
@@ -113,6 +114,8 @@ const ParametricTests = ({ data }) => {
   const [guardianError, setGuardianError] = useState(null);
   const [isTestBlocked, setIsTestBlocked] = useState(false);
   const [alternativeNotice, setAlternativeNotice] = useState(null);
+  // What the user declares about these data, for this test and these columns.
+  const [declared, declare] = useDeclaration(data, [testType, selectedColumn, selectedColumn2, groupColumn].join('|'));
   const [showVisualEvidence, setShowVisualEvidence] = useState(false);
 
   /**
@@ -497,7 +500,7 @@ const ParametricTests = ({ data }) => {
           dataToCheck,
           backendTestType,
           alpha,
-          { design, mu0 }
+          { design, mu0, ...declaredOptions(backendTestType, declared) }
         );
 
         setGuardianReport(report);
@@ -516,7 +519,7 @@ const ParametricTests = ({ data }) => {
     };
 
     checkGuardianAssumptions();
-  }, [testType, columnData, columnData2, groupedData, alpha, data, expertMode, populationMean]);
+  }, [testType, columnData, columnData2, groupedData, alpha, data, expertMode, populationMean, declared]);
 
   /**
    * Guardian's alternative list, rewritten to fit the design the user chose.
@@ -848,6 +851,7 @@ const ParametricTests = ({ data }) => {
           guardianReport={guardianReportForDisplay}
           data={columnData}
           alpha={alpha}
+          declaration={{ declared, onDeclare: declare }}
           onProceed={() => {
             setIsTestBlocked(false);
           }}

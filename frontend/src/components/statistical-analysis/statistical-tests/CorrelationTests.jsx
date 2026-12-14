@@ -57,6 +57,7 @@ import CircularProgress from '@mui/material/CircularProgress';
 import { pearsonCorrelation, spearmanCorrelation } from '../utils/statisticalUtils';
 import { runCorrelation } from '../utils/hubTestService';
 import { COEFFICIENTS, guardianTestFor } from './correlationCoefficients';
+import { useDeclaration, declaredOptions } from '../../Guardian/declaration';
 import { formatPValue, formatNumber, formatPClause } from '../../../utils/formatStats';
 import guardianService from '../../../services/GuardianService';
 import GuardianWarning from '../../Guardian/GuardianWarning';
@@ -90,6 +91,8 @@ const CorrelationTests = ({ data }) => {
   const [guardianError, setGuardianError] = useState(null);
   const [isTestBlocked, setIsTestBlocked] = useState(false);
   const [showVisualEvidence, setShowVisualEvidence] = useState(false);
+  // What the user declares about these data, for this coefficient and these two columns.
+  const [declared, declare] = useDeclaration(data, [correlationType, xColumn, yColumn].join('|'));
 
   /**
    * Guardian Action Handlers
@@ -335,7 +338,8 @@ const CorrelationTests = ({ data }) => {
         const report = await guardianService.checkAssumptions(
           dataToCheck,
           backendTestType,
-          alpha
+          alpha,
+          declaredOptions(backendTestType, declared)
         );
 
         setGuardianReport(report);
@@ -352,7 +356,7 @@ const CorrelationTests = ({ data }) => {
     };
 
     checkGuardianAssumptions();
-  }, [analysisMode, xColumn, yColumn, pairwiseData, alpha, data, correlationType, expertMode]);
+  }, [analysisMode, xColumn, yColumn, pairwiseData, alpha, data, correlationType, expertMode, declared]);
 
   /**
    * Get correlation strength label
@@ -563,11 +567,9 @@ const CorrelationTests = ({ data }) => {
       {/* Guardian Warning Display */}
       {guardianReport && (
         <GuardianWarning
-          // Only Spearman is runnable on this screen (the correlation-type
-          // dropdown offers Pearson and Spearman). The backend also suggests
-          // Kendall and distance correlation, which used to dead-end in an
-          // alert pointing at options that do not exist here — so offer only
-          // what this screen can actually run.
+          // Of the alternatives that the backend suggests, this screen switches to
+          // Spearman's rho only (see handleSelectAlternative). The others used to
+          // dead-end in an alert, so only that one is offered.
           guardianReport={{
             ...guardianReport,
             alternative_tests: (guardianReport.alternative_tests || []).filter(
@@ -576,6 +578,7 @@ const CorrelationTests = ({ data }) => {
           }}
           data={combinedData}
           alpha={alpha}
+          declaration={{ declared, onDeclare: declare }}
           onProceed={handleGuardianProceed}
           onSelectAlternative={handleSelectAlternative}
           onViewEvidence={handleViewEvidence}
