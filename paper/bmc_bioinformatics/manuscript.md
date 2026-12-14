@@ -111,29 +111,33 @@ C = max(0, 1 - sum_{i in V} w_i / (W_max x 1.2)),  W_max = 3.0 |V|
 
 where V is the set of violations actually raised---not the set of validators run---so W_max is the penalty those same violations would have carried had every one of them been critical. Because |V| cancels between numerator and denominator, C measures the *mean* severity of a report and is independent of how many violations it contains: a clean report scores 1.0, and reports whose violations are uniformly minor, warning or critical score 0.722, 0.444 and 0.167 respectively, at any count. Mixed-severity reports fall between those anchors (for a four-validator test, C takes one of thirteen values, the largest being 0.722). C is therefore an ordinal display summary rather than a calibrated probability, and the implementation documents it as such---"an internal heuristic, not a named statistic". It gates nothing. Routing is decided entirely by severity: an analysis proceeds if and only if no violation is graded critical, and the AutonomousCascadeEngine re-routes to a nonparametric alternative (Table 2) exactly when one is.
 
-**Table 2. Alternative test recommendations when violations are detected.**
+<!-- DRAFT, to be read by V.B. (14 Dec 2026): Table 2 below takes the place of the table of the cascade, of its paragraph on re-routing and of its footnotes a to d. The sentences that still point to the old table (the caption of Fig. 2, Case Study 4) are not yet rewritten. -->
+<!-- Table 2 begins. It is written by paper/replication/table_2_from_the_registry.py from the registry of procedures, and a test compares the two: change the registry, not the table. -->
+**Table 2. What Guardian does when an assumption of a test is not met.** One row for each of the 18 procedures of the registry (`backend/core/guardian/procedures.py`), written from it by `paper/replication/table_2_from_the_registry.py`.
 
-| Original test | Violation | Graded critical when | Test the engine executes instead |
-|---|---|---|---|
-| t-test | Normality | worst group p < alpha/10 **and** min n < 30 | Mann-Whitney U test |
-| t-test | Variance | variance ratio > 4 | Mann-Whitney U test^a^ |
-| t-test | Outliers | > 10% of observations flagged | no nonparametric target^b^ |
-| ANOVA | Normality | worst group p < alpha/10 **and** min n < 30 | Kruskal-Wallis test |
-| ANOVA | Variance | ratio > 4 **and** max n / min n > 1.5 | Kruskal-Wallis test^c^ |
-| Pearson r | Normality | p < alpha/10 **and** n < 30 | Spearman's rho |
-| Pearson r | Linearity | residual runs test significant, or R-squared gain > 0.10 | Spearman's rho |
-| Regression | Homoscedasticity | Breusch-Pagan significant **and** residual variance ratio > 4 or < 0.25 | Spearman's rho^d^ |
-| Regression | Independence | lag-1 autocorrelation significant with abs(r) > 0.5 | Spearman's rho^d^ |
+| Test | Stops the test | Computed exactly instead | Reported with the result | For information | No diagnostic |
+|---|---|---|---|---|---|
+| Welch's t-test | independent units (Paired t-test); outcome type (Mann-Whitney U test) |  | normality (Mann-Whitney U test); outliers | equal variances |  |
+| Student's t-test (equal variances) | independent units (Paired t-test); outcome type (Mann-Whitney U test) |  | normality (Mann-Whitney U test); equal variances (Welch's t-test); outliers |  |  |
+| Mann-Whitney U test | independent units (Wilcoxon signed-rank test) |  | smallest attainable exact p-value; similar shapes |  |  |
+| Paired t-test | complete matching (Welch's t-test); outcome type (Wilcoxon signed-rank test) |  | normality of the differences (Wilcoxon signed-rank test); outliers among the differences |  |  |
+| Wilcoxon signed-rank test | complete matching (Mann-Whitney U test) |  | smallest attainable exact p-value |  | symmetry of the differences |
+| Sign test | complete matching (Mann-Whitney U test) |  | smallest attainable exact p-value |  |  |
+| One-sample t-test | independent rows |  | normality (Wilcoxon signed-rank test); outliers |  |  |
+| Welch's ANOVA | independent units (Repeated-measures ANOVA (Greenhouse-Geisser corrected)); outcome type (Kruskal-Wallis test) |  | normality (Kruskal-Wallis test); outliers | equal variances |  |
+| One-way ANOVA (equal variances) | independent units (Repeated-measures ANOVA (Greenhouse-Geisser corrected)); outcome type (Kruskal-Wallis test) |  | normality (Kruskal-Wallis test); equal variances (Welch's ANOVA); outliers |  |  |
+| Kruskal-Wallis test | independent units (Friedman test) |  | similar shapes |  |  |
+| Friedman test | complete matching (Kruskal-Wallis test) |  |  |  |  |
+| Repeated-measures ANOVA (Greenhouse-Geisser corrected) | complete matching (Welch's ANOVA); outcome type (Friedman test) |  | normality of the residuals (Friedman test); outliers among the residuals |  |  |
+| Pearson correlation | independent rows |  | normality (Spearman rank correlation); linearity (Spearman rank correlation); outliers |  |  |
+| Spearman rank correlation | independent rows |  |  |  | monotonic relationship |
+| Kendall's tau | independent rows |  |  |  | monotonic relationship |
+| Chi-square test of independence | independent rows | expected counts (Fisher's exact test) |  |  |  |
+| Fisher's exact test | independent rows; a 2 x 2 table |  |  |  |  |
+| Ordinary least squares | independent rows |  | linearity; constant variance of the residuals; normality of the residuals; serial independence of the residuals |  |  |
 
-A violation graded warning or minor does not re-route: the originally requested test executes and the Guardian report is returned alongside it. Two severity adjustments therefore change the outcome and not merely the label---a normality violation is downgraded one level once every group has n >= 30 (central limit theorem; Lumley et al. [xx]), and an ANOVA variance violation is downgraded once the design is balanced to within a 1.5:1 size ratio (Box [22])---so large balanced designs are executed parametrically with a report rather than re-routed.
-
-^a^Welch's t-test is implemented and is the first alternative the engine tries, but it is not the endpoint for a variance violation in the present release: the Welch step is re-validated against the same t-test requirement set, the same violation is raised again, and the cascade continues to Mann-Whitney U.
-
-^b^Yuen's trimmed t-test is available as a standalone robust estimator but is not wired into the cascade, which has no outlier-specific target.
-
-^c^Welch's ANOVA is offered as advice by the test recommender but is not an executable target of the cascade.
-
-^d^Spearman's rho is a rank correlation and does not return regression coefficients or standard errors. Heteroscedasticity-robust standard errors and generalized least squares are advisory recommendations in this release, not cascade targets.
+A test in parentheses is the one that the message names: after a stop, where the design or the outcome fits it; beside a violation that is reported, where it can be used at the sample size. It is named for the user to request, and it is not run in place of the requested test. Only under "Computed exactly instead" does the test in parentheses run: it is an exact computation of the hypothesis that the requested test approximates. An assumption under "No diagnostic" is one that Guardian cannot check; it is reported as not assessed on every result.
+<!-- Table 2 ends. -->
 
 ### Software implementation
 
