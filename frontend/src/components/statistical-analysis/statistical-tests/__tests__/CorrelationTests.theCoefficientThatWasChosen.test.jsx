@@ -101,10 +101,10 @@ describe('the coefficients of the tab', () => {
     });
   });
 
-  test('the matrix, the export and the square are not offered for Kendall\'s tau', () => {
+  test('the matrix and the export are not offered for Kendall\'s tau, and the square for Pearson\'s r alone', () => {
     expect(Object.entries(COEFFICIENTS).map(([name, c]) => [name, c.inTheMatrix, c.exportTest, c.rSquared, c.symbol])).toEqual([
       ['pearson', true, 'pearson_correlation', true, 'r'],
-      ['spearman', true, 'spearman_correlation', true, 'ρ'],
+      ['spearman', true, 'spearman_correlation', false, 'ρ'],
       ['kendall', false, null, false, 'τ'],
     ]);
   });
@@ -161,12 +161,28 @@ describe('what the tab shows for Kendall\'s tau', () => {
     expect(screen.queryByTestId('debugger')).not.toBeInTheDocument();
   });
 
+  test('for Spearman\'s rho: the coefficient under its own name and symbol, and no square of it as explained variance', async () => {
+    // The square of a rank correlation is not the share of the variance that is explained. The tab showed it so, as for Pearson's r.
+    await open('Spearman ρ (Rank/Monotonic)');
+    expect(screen.getAllByText('Spearman ρ').length).toBeGreaterThan(0);
+    expect(screen.getByText('Correlation Coefficient (ρ)')).toBeInTheDocument();
+    expect(screen.queryByText('Coefficient of Determination (R²)')).not.toBeInTheDocument();
+    expect(screen.queryByText('R² (Explained Variance)')).not.toBeInTheDocument();
+    expect(screen.queryByText(/of the variance/)).not.toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/R²/);
+    expect(document.body.textContent).not.toMatch(/[Ee]xplain(s|ed) /);
+    // what the tab offers for Spearman's rho beside it stays: the code and the debugger know the test
+    expect(screen.getByTestId('code-export')).toBeInTheDocument();
+    expect(screen.getByTestId('debugger')).toBeInTheDocument();
+  });
+
   test('for Pearson\'s r the square and the export are there as before', async () => {
     await open(null);
     expect(screen.getByText('Correlation Coefficient (r)')).toBeInTheDocument();
     expect(screen.getByText('Coefficient of Determination (R²)')).toBeInTheDocument();
     expect(screen.getByText('R² (Explained Variance)')).toBeInTheDocument();
     expect(screen.getByText(/of the variance/)).toBeInTheDocument();
+    expect(document.body.textContent).toMatch(/, R² = /);
     expect(screen.getByTestId('code-export')).toBeInTheDocument();
     expect(screen.getByTestId('debugger')).toBeInTheDocument();
   });
