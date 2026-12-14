@@ -39,9 +39,11 @@ class TheManuscriptCountsTheChecksOfTheRegistry(SimpleTestCase):
 
     def test_every_number_of_kinds_of_check_is_the_number_of_names_in_reports(self):
         found = (self.numbers_before(r"kinds of assumption check\b") + self.numbers_before(r"kinds of Guardian check\b")
+                 + self.numbers_before(r"kinds of check\b")
                  + [int(number) for number in re.findall(r"reported under (\d+) names", self.text)])
         self.assertEqual(found, [len(names_in_reports())] * len(found))
-        self.assertEqual(len(found), 3)
+        # the abstract, the Guardian section and the test section; the note to the author on Fig. 2 and its caption; the caption of Table 1
+        self.assertEqual(len(found), 6)
 
     def test_every_number_of_procedures_is_the_registrys(self):
         found = self.numbers_before(r"procedures\b")

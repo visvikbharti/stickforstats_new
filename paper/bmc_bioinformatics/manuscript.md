@@ -52,8 +52,8 @@ StickForStats follows a three-tier architecture (Fig. 1): a user interface layer
 
 The Guardian operates on a simple principle: **assumptions are checked automatically before every statistical test, and violations are reported alongside results.** When a user requests a statistical test, the Guardian middleware intercepts the request, selects the relevant validators, runs them, and computes a composite confidence score before the primary test executes (Fig. 2).
 
-<!-- DRAFT, to be read by V.B. (14 Dec 2026): the caption of Fig. 2 no longer counts nine validators. The figure itself still lists nine on its right side and is to be drawn again. -->
-![**Fig. 2. Guardian validation workflow.** The Guardian identifies test requirements, runs the checks that the requested test has, calculates the composite confidence score for the report, and routes the analysis on violation severity---executing the requested test with a Guardian report when no violation is graded critical, and re-routing to an appropriate nonparametric alternative when one is.](figures/fig2_guardian_flowchart.png){ width=60% }
+<!-- DRAFT, to be read by V.B. (14 Dec 2026): the caption of Fig. 2, and the figure itself. The figure is drawn again from the registry: it lists the 12 kinds of check and ends in a stop or in the test with its findings, and nothing in it recommends an alternative. -->
+![**Fig. 2. Guardian's workflow.** For the requested test Guardian takes the assumptions from its registry and runs the check of every assumption that has one: 12 kinds of assumption check for the 18 procedures (Table 1). A finding that stops the test ends the request: the answer says why and, where the rule names one, names the test that fits. Otherwise the requested test is run, and the findings are reported with its result. The one computation that takes the place of a requested one is the exact test for a sparse 2 x 2 table (Table 2).](figures/fig2_guardian_flowchart.png){ width=60% }
 
 Guardian is designed around four principles: (1) *Comprehensiveness*---check the major statistical assumptions for each test type; (2) *Transparency*---report all validation results, not just failures; (3) *Actionability*---provide specific recommendations when violations occur; and (4) *Configurable protection*---block by default (Protected Mode), with expert override available (Expert Mode).
 
@@ -74,21 +74,34 @@ Guardian is designed around four principles: (1) *Comprehensiveness*---check the
 
 Table 1 shows which validators are activated for the test types most often used in the biomedical setting this paper addresses.
 
-**Table 1. Assumption requirements by test type.** Values are read from `GuardianCore.test_requirements`, not curated. The registry holds 25 entries; the rows below cover the seven test types exercised in this paper's case studies (Mann-Whitney and Kruskal-Wallis share a row because their requirements are identical), and Additional file 1 prints the complete table.
+<!-- DRAFT, to be read by V.B. (14 Dec 2026): Table 1 below is written from the registry of Guardian's procedures, as Table 2 is: a row for every procedure and a column for every kind of check. It takes the place of the table of seven test types with the columns "Size" and "Modal", and of its footnote. -->
+<!-- Table 1 begins. It is written by paper/replication/table_1_from_the_registry.py from the registry of procedures, and a test compares the two: change the registry, not the table. -->
+**Table 1. The checks that each test has.** One row for each of the 18 procedures of the registry (`backend/core/guardian/procedures.py`) and one column for each of the 12 kinds of check, written from the registry by `paper/replication/table_1_from_the_registry.py`. The last row counts the procedures that have the check.
 
-| Test | Norm | Var | Indep | Outl | Size | Modal | Linear | Homosc | Other |
-|---|---|---|---|---|---|---|---|---|---|
-| t-test | X | X | X | X | | | | | |
-| ANOVA | X | X | X | X | | | | | |
-| Pearson r | X | | | X | | | X | | |
-| Regression | X | | X | | | | X | X | |
-| Chi-square | | | X | | | | | | expected frequencies^a^ |
-| Mann-Whitney / Kruskal-Wallis | | | X | | | | | | similar shapes^a^ |
+| Test | Indep | Outcome | Norm | Var | Outl | Exact p | Shapes | Linear | Counts | 2x2 | Homosc | Serial |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Welch's t-test | X | X | X | X | X |  |  |  |  |  |  |  |
+| Student's t-test (equal variances) | X | X | X | X | X |  |  |  |  |  |  |  |
+| Mann-Whitney U test | X |  |  |  |  | X | X |  |  |  |  |  |
+| Paired t-test | X | X | X |  | X |  |  |  |  |  |  |  |
+| Wilcoxon signed-rank test | X |  |  |  |  | X |  |  |  |  |  |  |
+| Sign test | X |  |  |  |  | X |  |  |  |  |  |  |
+| One-sample t-test | X |  | X |  | X |  |  |  |  |  |  |  |
+| Welch's ANOVA | X | X | X | X | X |  |  |  |  |  |  |  |
+| One-way ANOVA (equal variances) | X | X | X | X | X |  |  |  |  |  |  |  |
+| Kruskal-Wallis test | X |  |  |  |  |  | X |  |  |  |  |  |
+| Friedman test | X |  |  |  |  |  |  |  |  |  |  |  |
+| Repeated-measures ANOVA (Greenhouse-Geisser corrected) | X | X | X |  | X |  |  |  |  |  |  |  |
+| Pearson correlation | X |  | X |  | X |  |  | X |  |  |  |  |
+| Spearman rank correlation | X |  |  |  |  |  |  |  |  |  |  |  |
+| Kendall's tau | X |  |  |  |  |  |  |  |  |  |  |  |
+| Chi-square test of independence | X |  |  |  |  |  |  |  | X |  |  |  |
+| Fisher's exact test | X |  |  |  |  |  |  |  |  | X |  |  |
+| Ordinary least squares | X |  | X |  |  |  |  | X |  |  | X | X |
+| *Procedures with the check* | 18 | 6 | 9 | 4 | 8 | 3 | 2 | 2 | 1 | 1 | 1 | 1 |
 
-^a^ Chi-square's expected-cell-frequency requirement is evaluated outside the validator registry, by a
-dedicated contingency-table path applying Cochran's rule; on a 2x2 table with a small expected cell it
-raises a critical violation and blocks the test. Shape similarity is validator 9 above. Neither
-requirement is the sample-size validator.
+The columns: Indep, independent units or rows; Outcome, the type of the outcome; Norm, normality; Var, equal variances; Outl, outliers; Exact p, the smallest attainable exact p-value; Shapes, similar shapes of the groups; Linear, linearity; Counts, expected counts; 2x2, a table of two rows and two columns; Homosc, constant variance of the residuals; Serial, serial independence of the residuals. A column says that the check is made for the test. What follows from a finding (the test stops, an exact computation takes its place, or the finding is reported with the result) is in Table 2, and so are the assumptions that have no check.
+<!-- Table 1 ends. -->
 
 The shape-similarity check is graded warning at most and never critical, so it informs the interpretation
 of a rank test without blocking it. This is deliberate on two grounds. Statistically, differing shapes do
@@ -98,7 +111,7 @@ normality and variance validators recommend exactly these rank tests when a para
 so a critical shape violation would block the test Guardian had just recommended and leave the user with
 no permitted analysis.
 
-<!-- DRAFT, to be read by V.B. (14 Dec 2026): the sentence on `modality` and `sample_size` is gone from the next paragraph, because neither is counted any more. Table 1 above still has their two columns and is to be written from the registry, as Table 2 is. -->
+<!-- DRAFT, to be read by V.B. (14 Dec 2026): the sentence on `modality` and `sample_size` is gone from the next paragraph, because neither is counted any more. -->
 One further property of the registry is worth stating, because a reader who inspects the code will
 find it. The t-test requirements are design-aware at call time: for a one-sample or paired design the
 variance-homogeneity requirement is dropped, and for a paired design normality and outliers are assessed

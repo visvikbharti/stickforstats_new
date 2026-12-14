@@ -32,52 +32,24 @@ plt.rcParams.update({
 BASE = os.path.dirname(os.path.abspath(__file__))
 
 
-# Display names for the Guardian validator registry keys. Deliberately a
-# lookup rather than a prettified key, so that a validator added to the code
-# without a label here fails loudly instead of silently rendering as a raw
-# snake_case key in a submitted figure.
-_VALIDATOR_LABELS = {
-    "normality": "Normality",
-    "variance_homogeneity": "Variance",
-    "independence": "Independence",
-    "outliers": "Outliers",
-    "sample_size": "Sample Size",
-    "modality": "Modality",
-    "linearity": "Linearity",
-    "homoscedasticity": "Homoscedasticity",
-    "similar_shapes": "Similar Shapes",
-}
+def the_kinds_of_check():
+    """The kinds of check of Guardian's registry, as Table 1 of the manuscript names them, and the number of procedures.
 
-
-def _live_validator_labels():
-    """Read the validator registry from the running code, not from memory.
-
-    Returns display labels in the order the registry declares them. Raises if
-    the registry and the label map have diverged in either direction, because
-    a figure that quietly disagrees with the software is worse than a build
-    failure.
+    Read from the code, by the script that writes Table 1 (paper/replication/table_1_from_the_registry.py): the figure and the
+    table cannot name the checks differently, and a kind of check that has no name there stops both.
     """
-    backend = os.path.join(os.path.dirname(os.path.dirname(
-        os.path.dirname(BASE))), "backend")
-    if backend not in sys.path:
-        sys.path.insert(0, backend)
+    import importlib.util
     os.environ.setdefault("DJANGO_SETTINGS_MODULE", "stickforstats.settings")
     os.environ.setdefault("DJANGO_SECRET_KEY", "figure-generation-only")
-    import django
-    django.setup()
-    from core.guardian.guardian_core import GuardianCore
+    spec = importlib.util.spec_from_file_location(
+        "table_1_from_the_registry", os.path.join(BASE, '..', '..', 'replication', 'table_1_from_the_registry.py'))
+    table = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(table)
+    procedures = table.the_guardian()
+    kinds = table.kinds_of_check(procedures.REGISTRY, procedures.BOUND)
+    return [table.HEAD[name][1] for name in kinds], len(procedures.REGISTRY)
 
-    keys = list(GuardianCore().validators.keys())
-    missing = [k for k in keys if k not in _VALIDATOR_LABELS]
-    extra = [k for k in _VALIDATOR_LABELS if k not in keys]
-    if missing or extra:
-        raise RuntimeError(
-            f"Guardian validator registry and figure labels disagree. "
-            f"In the code but unlabelled here: {missing}. "
-            f"Labelled here but not in the code: {extra}. "
-            f"Fix _VALIDATOR_LABELS before regenerating the figure."
-        )
-    return [_VALIDATOR_LABELS[k] for k in keys]
+
 DATA = os.path.join(BASE, '..', '..', '..', 'examples', 'biological_datasets')
 
 
@@ -292,11 +264,25 @@ def fig5_validation():
 # Figure 2: Guardian Decision Flowchart (programmatic)
 # ═══════════════════════════════════════════════════════════════════
 
-def fig2_guardian_flowchart():
-    """Guardian validation workflow flowchart."""
-    fig, ax = plt.subplots(figsize=(8, 10))
-    ax.set_xlim(0, 10)
-    ax.set_ylim(0, 14)
+# What Fig. 2 says, box by box. A finding either stops the test or is reported with its result; the one computation
+# that is put in the place of a requested one is the exact test for a sparse table of two rows and two columns.
+FIG2 = {
+    'request': 'Request\n(the data, the test,\nwhat is declared)',
+    'assumptions': '1. The assumptions of the test,\nfrom the registry',
+    'checks': '2. The check of every\nassumption that has one',
+    'question': 'Does a finding\nstop the test?',
+    'runs': 'The test is run\n(a sparse 2 x 2 table:\nby the exact test).\nThe findings are reported\nwith the result.',
+    'stops': 'The test is not run.\nThe answer says why and,\nwhere the rule names one,\nnames the test that fits.',
+    'answer': "The answer,\nwith Guardian's report",
+}
+
+
+def fig2_guardian_flowchart(folder=None):
+    """Guardian's workflow, with the kinds of check read from the registry."""
+    kinds, procedures = the_kinds_of_check()
+    fig, ax = plt.subplots(figsize=(8.6, 9))
+    ax.set_xlim(0, 11.5)
+    ax.set_ylim(2.6, 13.8)
     ax.axis('off')
 
     def draw_box(x, y, w, h, text, color='#E3F2FD', edge='#1565C0', fontsize=9):
@@ -306,57 +292,45 @@ def fig2_guardian_flowchart():
         ax.text(x, y, text, ha='center', va='center', fontsize=fontsize, fontweight='bold')
 
     def draw_diamond(x, y, text, color='#FFF9C4', edge='#F9A825'):
-        diamond = plt.Polygon([(x, y+0.6), (x+1.2, y), (x, y-0.6), (x-1.2, y)],
+        diamond = plt.Polygon([(x, y+0.7), (x+1.4, y), (x, y-0.7), (x-1.4, y)],
                               facecolor=color, edgecolor=edge, linewidth=1.5)
         ax.add_patch(diamond)
         ax.text(x, y, text, ha='center', va='center', fontsize=8, fontweight='bold')
 
-    def arrow(x1, y1, x2, y2, text='', color='#333'):
+    def arrow(x1, y1, x2, y2, text='', aside=0.2, color='#333'):
         ax.annotate('', xy=(x2, y2), xytext=(x1, y1),
                     arrowprops=dict(arrowstyle='->', color=color, lw=1.5))
         if text:
             mx, my = (x1+x2)/2, (y1+y2)/2
-            ax.text(mx + 0.15, my, text, fontsize=8, color=color)
+            ax.text(mx + aside, my + 0.12, text, fontsize=8, color=color, ha='left' if aside > 0 else 'right')
 
-    # Boxes
-    draw_box(5, 13, 3.5, 0.8, 'User Request\n(Data + Test Type)', '#BBDEFB')
-    draw_box(5, 11.5, 3.5, 0.8, '1. Identify Test\nRequirements', '#E3F2FD')
-    draw_box(5, 10, 3.5, 0.8, '2. Run Required\nValidators', '#E3F2FD')
-    draw_box(5, 8.5, 3.5, 0.8, '3. Report Confidence\nScore (not a gate)', '#E3F2FD')
-    draw_diamond(5, 7, 'Any critical\nviolation?')
-    draw_box(2.5, 5.5, 2.8, 0.8, 'Execute Test\n+ Guardian Report', '#C8E6C9', '#388E3C')
-    draw_box(7.5, 5.5, 2.8, 0.8, 'Recommend\nAlternative', '#FFECB3', '#FF8F00')
-    draw_box(5, 4, 3.5, 0.8, 'Return Results\nto User', '#BBDEFB')
+    draw_box(4.4, 13, 3.6, 0.9, FIG2['request'], '#BBDEFB')
+    draw_box(4.4, 11.4, 3.6, 0.8, FIG2['assumptions'])
+    draw_box(4.4, 9.9, 3.6, 0.8, FIG2['checks'])
+    draw_diamond(4.4, 8.3, FIG2['question'])
+    draw_box(2.1, 6.1, 3.0, 1.5, FIG2['runs'], '#C8E6C9', '#388E3C', fontsize=8)
+    draw_box(6.7, 6.1, 3.0, 1.5, FIG2['stops'], '#FFECB3', '#FF8F00', fontsize=8)
+    draw_box(4.4, 3.6, 3.6, 0.8, FIG2['answer'], '#BBDEFB')
 
-    # Arrows
-    arrow(5, 12.6, 5, 11.9)
-    arrow(5, 11.1, 5, 10.4)
-    arrow(5, 9.6, 5, 8.9)
-    arrow(5, 8.1, 5, 7.6)
-    arrow(3.8, 7, 2.5, 5.9, 'No')
-    arrow(6.2, 7, 7.5, 5.9, 'Yes')
-    arrow(2.5, 5.1, 5, 4.4)
-    arrow(7.5, 5.1, 5, 4.4)
+    arrow(4.4, 12.4, 4.4, 11.95)
+    arrow(4.4, 10.85, 4.4, 10.45)
+    arrow(4.4, 9.35, 4.4, 9.05)
+    arrow(3.3, 7.9, 2.1, 7.0, 'No', aside=-0.2)
+    arrow(5.5, 7.9, 6.7, 7.0, 'Yes')
+    arrow(2.1, 5.2, 4.0, 4.15)
+    arrow(6.7, 5.2, 4.8, 4.15)
 
-    # Validator labels on side, read from the live registry rather than typed
-    # here. The list and the count used to be hardcoded, so registering a ninth
-    # validator (similar_shapes) left the figure showing eight and asserting
-    # "8 Validators" -- a figure disagreeing with the code it documents, in the
-    # direction that understates what the software does.
-    validators = _live_validator_labels()
-    for i, v in enumerate(validators):
-        y_v = 10.3 - (i * 0.22)
-        ax.text(8.8, y_v, f'• {v}', fontsize=7, color='#555')
+    # The kinds of check at the side, read from the registry.
+    ax.text(8.5, 10.55, f'{len(kinds)} kinds of check\nfor {procedures} tests:', fontsize=8, fontweight='bold', color='#1565C0', va='bottom')
+    for i, kind in enumerate(kinds):
+        ax.text(8.5, 10.3 - (i * 0.27), f'• {kind}', fontsize=7, color='#555')
 
-    ax.text(8.8, 10.55, f'{len(validators)} Validators:', fontsize=8,
-            fontweight='bold', color='#1565C0')
-
-    ax.set_title('Guardian Validation Workflow', fontsize=14, fontweight='bold', pad=10)
-
-    plt.savefig(os.path.join(BASE, 'fig2_guardian_flowchart.png'))
-    plt.savefig(os.path.join(BASE, 'fig2_guardian_flowchart.pdf'))
-    print("Saved fig2_guardian_flowchart.png/pdf")
+    folder = folder or BMC_FIGURES
+    plt.savefig(os.path.join(folder, 'fig2_guardian_flowchart.png'))
+    plt.savefig(os.path.join(folder, 'fig2_guardian_flowchart.pdf'))
+    print(f"Saved fig2_guardian_flowchart.png/pdf: {len(kinds)} kinds of check for {procedures} tests")
     plt.close()
+    return {'boxes': dict(FIG2), 'kinds': kinds, 'procedures': procedures}
 
 
 # ═══════════════════════════════════════════════════════════════════
