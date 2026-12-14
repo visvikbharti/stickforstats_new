@@ -429,9 +429,20 @@ class TheInterfaceTest(SimpleTestCase):
         self.assertEqual({name for _, name in sent} - procedures_by_name, set())
         with self.assertRaises(UnknownTestTypeError):
             GuardianCore()._canonical_test_type("variance_test")
-        # One call takes its name from a helper in another file. A new call that this scan cannot read
+        # Two calls take their name from a helper in another file. A new call that this scan cannot read
         # fails here until somebody has looked at it.
-        self.assertEqual(unread, [("modules/TTestCompleteModule.jsx", "request.testType")])
+        self.assertEqual(unread, [("components/statistical-analysis/statistical-tests/CorrelationTests.jsx", "backendTestType"),
+                                  ("modules/TTestCompleteModule.jsx", "request.testType")])
+        # The correlation tab of the hub asks about the coefficient that was chosen, and takes its name from the
+        # file of its coefficients.
+        tab = (self.SOURCES / "components/statistical-analysis/statistical-tests/CorrelationTests.jsx").read_text(encoding="utf-8")
+        self.assertIn("const backendTestType = guardianTestFor(correlationType);", tab)
+        coefficients = (self.SOURCES / "components/statistical-analysis/statistical-tests/correlationCoefficients.js").read_text(encoding="utf-8")
+        self.assertIn("export const guardianTestFor = (coefficient) => COEFFICIENTS[coefficient].guardianTest;", coefficients)
+        of_the_tab = set(re.findall(r"""guardianTest:\s*['"](\w+)['"]""", coefficients))
+        self.assertEqual(of_the_tab, {"pearson", "spearman", "kendall"})
+        self.assertEqual(of_the_tab & outside, set())
+        self.assertEqual(of_the_tab - procedures_by_name, set())
         helper = (self.SOURCES / "modules/ttestGuardianRequest.js").read_text(encoding="utf-8")
         from_the_helper = set(re.findall(r"""testType:\s*(?:\w+\s*\?\s*)?['"](\w+)['"](?:\s*:\s*['"](\w+)['"])?""", helper))
         named = {name for pair in from_the_helper for name in pair if name}
