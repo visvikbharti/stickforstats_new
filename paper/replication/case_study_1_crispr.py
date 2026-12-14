@@ -25,11 +25,27 @@ ABE normality warning make ANOVA's assumptions questionable). No high-precision/
 backend import is required — the manuscript's Case Study 1 numbers are plain
 scipy.stats results, so we recompute them with scipy and check the published values.
 
+The design, and the two analyses that take it
+---------------------------------------------
+The 40 scores are not 40 independent observations: each of the 10 variants is scored under all
+four modalities, so the variant is the unit and the modalities are compared within it (a
+complete block). The one-way ANOVA and the Kruskal-Wallis test above are the analyses as they
+were first reported; both treat the 40 scores as independent. The last section computes the two
+analyses that take the design, each by two routes that must agree:
+
+  - repeated-measures ANOVA with the Greenhouse-Geisser correction, from the sums of squares of
+    the unit + condition decomposition, and again from the residuals of that model;
+  - the Friedman test, by scipy and from the rank sums.
+
+Their values are checked against those the revised manuscript gives (BMC Bioinformatics,
+paper/bmc_bioinformatics/manuscript.md, Case Study 1).
+
 Usage:
     python case_study_1_crispr.py
 """
 
 import json
+import math
 import sys
 from pathlib import Path
 
@@ -51,6 +67,16 @@ EXPECTED = {
     "confidence": (0.72, 0.02),
     "abe_W": (0.793, 0.005),              # Shapiro-Wilk W for ABE group
     "abe_W_p": (0.012, 0.005),
+    # The two analyses that take the design (paper/bmc_bioinformatics/manuscript.md, Case Study 1).
+    "rm_F": (967.61, 0.005),
+    "gg_epsilon": (0.643, 0.0005),
+    "rm_df1": (1.93, 0.005),
+    "rm_df2": (17.37, 0.005),
+    "rm_p_log10": (math.log10(1.9e-18), 0.02),
+    "friedman_chi2": (30.00, 0.005),
+    "friedman_p_log10": (math.log10(1.38e-06), 0.002),
+    "kendall_W": (1.00, 0.005),
+    "variants_in_one_order": (10, 0),
 }
 
 # Table 6 means/SDs (mean, SD) to 3 dp, tol 0.002
@@ -71,6 +97,16 @@ def _check(label, computed, expected_key, failures):
     print(f"  [{flag}] {label}: computed={computed:.4f}  expected~{expected}  (tol {tol})")
     if not ok:
         failures.append(f"{label}: {computed} vs expected {expected} (tol {tol})")
+    return ok
+
+
+def _same(label, first, second, failures):
+    """Two routes to one number must agree."""
+    ok = abs(first - second) <= 1e-9 * max(1.0, abs(first))
+    flag = "PASS" if ok else "FAIL"
+    print(f"  [{flag}] {label}: {first:.6f} and {second:.6f}")
+    if not ok:
+        failures.append(f"{label}: {first} and {second}")
     return ok
 
 
@@ -142,6 +178,51 @@ def main() -> int:
     k = len(groups)
     epsilon_sq = (H - k + 1) / (N - k)
     _check("epsilon-squared (eta^2_H)", float(epsilon_sq), "epsilon_sq", failures)
+
+    # --- The design: ten variants, each under all four modalities -------------
+    print("\nWith the design (the variant is the unit; the modalities are compared within it):")
+    variants = list(dict.fromkeys(r["variant_id"] for r in records))
+    score = {(r["variant_id"], r["modality"]): float(r["topsis_score"]) for r in records}
+    if len(score) != len(variants) * len(MOD_ORDER) or len(variants) != 10:
+        failures.append(f"not one score for each of 10 variants under each modality: {len(score)} scores, {len(variants)} variants")
+        y = None
+    else:
+        y = np.array([[score[(v, m)] for m in MOD_ORDER] for v in variants])   # units x conditions
+
+    if y is not None:
+        n, k = y.shape
+        grand = y.mean()
+        ss_conditions = n * ((y.mean(axis=0) - grand) ** 2).sum()
+        ss_units = k * ((y.mean(axis=1) - grand) ** 2).sum()
+        ss_error = ((y - grand) ** 2).sum() - ss_conditions - ss_units
+        df1, df2 = k - 1, (k - 1) * (n - 1)
+        F_rm = (ss_conditions / df1) / (ss_error / df2)
+        # Second route to the same F: the residuals of the unit + condition model.
+        residuals = y - y.mean(axis=1, keepdims=True) - y.mean(axis=0, keepdims=True) + grand
+        F_again = (ss_conditions / df1) / ((residuals ** 2).sum() / df2)
+        # Greenhouse-Geisser epsilon from the doubly centred covariance of the conditions.
+        centre = np.eye(k) - np.full((k, k), 1.0 / k)
+        cov = centre @ np.cov(y, rowvar=False) @ centre
+        epsilon = float(np.trace(cov) ** 2 / (df1 * (cov * cov).sum()))
+        epsilon = min(1.0, max(epsilon, 1.0 / df1))
+        p_rm = float(stats.f.sf(F_rm, df1 * epsilon, df2 * epsilon))
+        print("  Repeated-measures ANOVA, Greenhouse-Geisser corrected:")
+        _same("  F by two routes", float(F_rm), float(F_again), failures)
+        _check("  F", float(F_rm), "rm_F", failures)
+        _check("  epsilon", epsilon, "gg_epsilon", failures)
+        _check("  corrected df (conditions)", df1 * epsilon, "rm_df1", failures)
+        _check("  corrected df (error)", df2 * epsilon, "rm_df2", failures)
+        _check("  log10(p)", math.log10(p_rm), "rm_p_log10", failures)
+
+        friedman = stats.friedmanchisquare(*[y[:, j] for j in range(k)])
+        ranks = np.array([stats.rankdata(row) for row in y])
+        chi_from_rank_sums = 12.0 / (n * k * (k + 1)) * (ranks.sum(axis=0) ** 2).sum() - 3.0 * n * (k + 1)
+        print("  Friedman test:")
+        _same("  chi-square by two routes", float(friedman.statistic), float(chi_from_rank_sums), failures)
+        _check("  chi-square (3 df)", float(friedman.statistic), "friedman_chi2", failures)
+        _check("  log10(p)", math.log10(float(friedman.pvalue)), "friedman_p_log10", failures)
+        _check("  Kendall's W", float(friedman.statistic) / (n * (k - 1)), "kendall_W", failures)
+        _check("  variants that rank the modalities in one order", float((ranks == ranks[0]).all(axis=1).sum()), "variants_in_one_order", failures)
 
     # --- Verdict --------------------------------------------------------------
     print("\n" + "=" * 70)
