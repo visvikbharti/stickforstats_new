@@ -8,8 +8,10 @@ once for the whole matrix by Guardian's router, with Benjamini-Hochberg correcti
 Endpoints:
     POST /api/v1/genomics/differential-expression/
     POST /api/v1/genomics/volcano-plot/
+    POST /api/v1/genomics/count-models/
 
-Both read the same request (see `differential_expression`).
+The first two read the same request (see `differential_expression`). The third fits a count
+model to a table of raw counts (see `count_models`).
 """
 
 import logging
@@ -21,9 +23,13 @@ from rest_framework.response import Response
 
 from core.guardian import router
 from core.guardian.guardian_core import GuardianInputError
+from core.guardian.scope import not_assessed_view
+from core.services.genomics import count_models as count_model_service
 from core.services.genomics.differential_expression import (
     DifferentialExpressionService,
 )
+
+from .guardian_first import STATUS_OF_A_STOPPED_REQUEST
 
 logger = logging.getLogger(__name__)
 
@@ -214,3 +220,70 @@ def volcano_plot_data(request):
         }
 
     return _answered(request, build, default_log2fc_threshold=1.0)
+
+
+@not_assessed_view("count_model")
+@api_view(["POST"])
+@permission_classes([AllowAny])
+def count_models(request):
+    """
+    A count model for a table of RNA-seq counts: edgeR, DESeq2 or limma-voom, with the design that
+    follows from what the request declares about the samples.
+
+    Request body:
+    {
+        "gene_names": ["GENE_001", ...],            // one for every row of the table
+        "sample_names": ["S01", ...],               // one for every column
+        "counts": [[...], [...]],                   // genes x samples: raw counts
+        "conditions": ["primary", "metastasis", ...],   // the condition of every sample
+        "subjects": ["P01", "P01", "P02", ...],     // the patient, animal or culture of every sample
+        "declared_independent": true,               // or this: every sample is another subject
+        "batches": ["run1", ...],                   // optional: the batch of every sample
+        "contrast": {"level": "metastasis", "against": "primary"},
+        "engine": "edger_ql",                       // optional: edger_ql, deseq2 or limma_voom
+        "design": "random_block",                   // only where the answer offers two designs
+        "alpha": 0.05                               // optional
+    }
+
+    Five checks come before any model, in this order: the table holds raw counts; every condition
+    has at least two samples; the unit of analysis is declared; repeated subjects are in the
+    design; the design can be estimated. The design is chosen from what was declared, and no model
+    is chosen by a test on the data. Subjects who all gave every condition give the paired design.
+    Where subjects gave unequal sets of samples the answer offers two designs, and the request
+    names one in "design": "random_block" (all samples, the subject as a random block, limma-voom)
+    or "paired" (the samples of the subjects who gave every condition).
+
+    Returns, with status 200:
+    {
+        "status": "ran" | "not_run_here",
+        "checks": [{"check": "raw_counts", "outcome": "passed", "sentence": "..."}, ... five],
+        "caveats": ["..."],
+        "design": {"design": "paired", "engine": "edger_ql", "why": "...", "samples": 12, "subjects": 6, ...},
+        "summary": {"genes_read": ..., "genes_kept": ..., "genes_with_a_p_value": ...,
+                    "genes_without_a_p_value": ..., "genes_called": ...},
+        "results": [{"gene": "...", "log2_fold_change": ..., "statistic": ..., "p_value": ...,
+                     "adjusted_p_value": ..., "mean": ...}, ...],
+        "diagnostics": {...},
+        "versions": "R version ... and the packages",
+        "script": "...", "script_name": "count_model_analysis.R"
+    }
+    "not_run_here": R with edgeR, limma and DESeq2 is not installed on this server; the answer then
+    holds the checks, the design and the script, and no results. The script is the analysis of the
+    request: beside counts.csv and samples.csv it gives the same results outside the site.
+
+    A check that is not passed gives status 422, "status": "stopped", the check in "stopped_by" and
+    its sentence in "sentence". A request that cannot be read gives status 400.
+
+    A count model is not a procedure of the Guardian registry. The five checks are this route's
+    own, on the table and on the design, and an answer with status 200 says "not assessed by
+    Guardian" under the key "guardian".
+    """
+    try:
+        answer = count_model_service.analyse(request.data)
+    except count_model_service.Unreadable as unreadable:
+        return Response({"error": str(unreadable)}, status=status.HTTP_400_BAD_REQUEST)
+    except Exception as e:
+        logger.error(f"Error in the count models: {e}", exc_info=True)
+        return Response({"error": f"Analysis failed: {str(e)}"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+    return Response(answer, status=STATUS_OF_A_STOPPED_REQUEST if answer["status"] == "stopped" else status.HTTP_200_OK)
+

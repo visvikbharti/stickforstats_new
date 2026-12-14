@@ -159,6 +159,7 @@ MARKED = {
     'api/v1/factor/determine/': 'factor_analysis',
     'api/v1/factor/efa/': 'factor_analysis',
     'api/v1/factor/transform/': 'factor_analysis',
+    'api/v1/genomics/count-models/': 'count_model',
     'api/v1/meta-analysis/': 'meta_analysis',
     'api/v1/meta-analysis/calculate-se/': 'meta_analysis',
     'api/v1/meta-analysis/convert-effect/': 'meta_analysis',
@@ -481,8 +482,8 @@ class EveryRouteIsSortedTest(SimpleTestCase):
         files = [path for path in routes if path.startswith("media/")]
         self.assertLessEqual(len(files), 1)
         self.assertEqual((len(every_route()) - len(files), len(routes) - len(files), len(ASKS_GUARDIAN), len(NOT_YET), len(MARKED),
-                          len(NOT_ANALYSES), len(admin)), (507, 452, 18, 13, 140, 174, 107))
-        self.assertEqual(len(ASSESSED) + len(MARKED) + len(NOT_ANALYSES) + len(admin), 452)
+                          len(NOT_ANALYSES), len(admin)), (508, 453, 18, 13, 141, 174, 107))
+        self.assertEqual(len(ASSESSED) + len(MARKED) + len(NOT_ANALYSES) + len(admin), 453)
 
     def test_the_marked_routes_carry_the_marker_and_no_other_route_does(self):
         for path, callback in every_route():

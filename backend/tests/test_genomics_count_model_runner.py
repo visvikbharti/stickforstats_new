@@ -547,6 +547,7 @@ class TheEnginesAnswer(Folders):
                     if row["p_value"]:
                         self.assertTrue(0 <= float(row["p_value"]) <= float(row["adjusted_p_value"]) <= 1, row)
                 self.assertEqual(diagnostics["genes_with_a_p_value"], sum(row["p_value"] != "" for row in rows))
+                self.assertEqual(diagnostics["genes_without_a_p_value"], sum(row["p_value"] == "" for row in rows))
                 self.assertGreaterEqual(diagnostics["genes_with_a_p_value"], 270)
 
     def test_deseq2_adjusts_over_every_gene_that_was_kept(self):
@@ -679,7 +680,8 @@ class TheEnginesAnswer(Folders):
                 diagnostics = self.diagnostics[engine, design]
                 self.assertEqual(list(diagnostics), [
                     "engine", "design", "terms", "random_block", "contrast", "alpha", "samples", "subjects", "samples_of_each_condition",
-                    "genes_read", "genes_kept", "genes_with_a_p_value", "genes_called", "library_sizes", "dispersion",
+                    "genes_read", "genes_kept", "genes_with_a_p_value", "genes_without_a_p_value", "genes_called", "library_sizes",
+                    "dispersion",
                     "consensus_correlation", "statistic", "mean", "notes"])
                 self.assertEqual((diagnostics["engine"], diagnostics["design"]), (engine, design))
                 self.assertEqual(diagnostics["terms"], ["subject", "condition"] if design == "paired" else ["condition"])

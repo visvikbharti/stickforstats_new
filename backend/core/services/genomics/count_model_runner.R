@@ -41,8 +41,9 @@
 #   results.csv       gene, log2_fold_change, statistic, p_value, adjusted_p_value, mean: a line
 #                     for every gene that was kept. diagnostics.json says what the statistic and
 #                     the mean of the engine are.
-#   diagnostics.json  The genes read and kept, the library sizes, the dispersion or the
-#                     consensus correlation, and what the model held.
+#   diagnostics.json  The genes read and kept, the genes that came back without a p-value
+#                     (DESeq2 gives none to a gene with an extreme count), the library sizes,
+#                     the dispersion or the consensus correlation, and what the model held.
 #   session_info.txt  The versions of R and of the packages.
 #
 # What is refused
@@ -380,6 +381,7 @@ main <- function(arguments) {
     genes_read = nrow(counts),
     genes_kept = nrow(results),
     genes_with_a_p_value = sum(!is.na(results$p_value)),
+    genes_without_a_p_value = sum(is.na(results$p_value)),
     genes_called = sum(results$adjusted_p_value < design$alpha, na.rm = TRUE),
     library_sizes = as.list(colSums(counts)),
     dispersion = answer$dispersion,
