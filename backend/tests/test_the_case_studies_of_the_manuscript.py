@@ -44,9 +44,9 @@ class TheMainText(unittest.TestCase):
 
     def test_every_mention_of_case_study_2_is_of_the_rna_seq_study(self):
         mentions = [self.read[max(0, found.start() - 120):found.end() + 400] for found in re.finditer(r"(?<!Supplementary )Case Study 2", self.read)]
-        self.assertGreaterEqual(len(mentions), 6)
+        self.assertGreaterEqual(len(mentions), 5)
         for around in mentions:
-            self.assertRegex(around, r"RNA-seq|GSE271517|per-gene|genome-scale|55 vs 36|55 versus 36|count models|gene list")
+            self.assertRegex(around, r"RNA-seq|GSE271517|per-gene|55 vs 36|55 versus 36|count models|patient of every sample")
             self.assertNotRegex(around, r"red wines|Spearman's rho = 0\.479")
 
     def test_no_sentence_counts_four_case_studies(self):
@@ -81,7 +81,7 @@ class TheMainText(unittest.TestCase):
         table = self.text[self.text.index("**Table 6. Summary of the findings of the two case studies.**"):]
         rows = [line for line in table.split("\n\n")[1].splitlines() if line.startswith("|")]
         self.assertEqual([row.split("|")[1].strip() for row in rows], ["Dataset", "---", "CRISPR strategies", "Synovial sarcoma RNA-seq [40]"])
-        self.assertIn("see Case Study 2)", rows[3])
+        self.assertTrue(rows[3].startswith("| Synovial sarcoma RNA-seq [40] | Repeated units: 91 samples of 55 patients, 10 of them with both tissues |"), rows[3])
 
     def test_fig_5_is_case_study_1_alone(self):
         captions = re.findall(r"!\[\*\*Fig\. 5\. (.*?)\]\((figures/[^)]*)\)", self.text)
@@ -98,10 +98,10 @@ class TheMainText(unittest.TestCase):
         # the figures of the main text keep their numbers
         self.assertEqual(re.findall(r"!\[\*\*Fig\. ([0-9]+)\.", self.text), ["1", "2", "3", "4", "5", "6", "7"])
 
-    def test_it_says_that_additional_file_1_has_a_sixth_section(self):
-        self.assertIn("A single supporting document with six sections", self.text)
+    def test_it_says_that_additional_file_1_has_the_section_of_the_two_studies(self):
+        self.assertIn("A single supporting document with seven sections", self.text)
         self.assertIn("(S1.6) Supplementary case studies --- the correlation analysis of the UCI Wine Quality data and the meta-analysis "
-                      "of 16 trials of intravenous magnesium, each given in full (Supplementary Case Studies 1 and 2, Fig. S1, Table S1).", self.text)
+                      "of 16 trials of intravenous magnesium, each given in full (Supplementary Case Studies 1 and 2, Fig. S1, Table S1);", self.text)
 
 
 class AdditionalFile1(unittest.TestCase):
@@ -109,13 +109,13 @@ class AdditionalFile1(unittest.TestCase):
     def setUp(self):
         self.text = read("additional_file_1.md")
         self.assertEqual(self.text.count("## S1.6 Supplementary case studies\n"), 1)
-        self.section = self.text[self.text.index("## S1.6 Supplementary case studies\n"):self.text.index("## References cited in this Additional file")]
+        self.section = self.text[self.text.index("## S1.6 Supplementary case studies\n"):self.text.index("## S1.7 ")]
 
     def test_the_two_studies_stand_in_section_s1_6_under_their_new_numbers(self):
         self.assertEqual(re.findall(r"^### (Supplementary Case Study [0-9]): ([^\n]*)$", self.section, re.M),
                          [("Supplementary Case Study 1", "UCI Wine Quality --- Correlation assumptions"),
                           ("Supplementary Case Study 2", "IV magnesium for acute MI --- Funnel-plot asymmetry")])
-        self.assertEqual(re.findall(r"^## (S1\.[0-9]+) ", self.text, re.M), ["S1.1", "S1.2", "S1.3", "S1.4", "S1.5", "S1.6"])
+        self.assertEqual(re.findall(r"^## (S1\.[0-9]+) ", self.text, re.M), ["S1.1", "S1.2", "S1.3", "S1.4", "S1.5", "S1.6", "S1.7"])
         self.assertNotRegex(without_marks(self.section).replace("as Case Studies 2 and 3", ""), r"(?<!Supplementary )Case Stud(?:y|ies) [0-9]")
 
     def test_they_are_moved_whole(self):
