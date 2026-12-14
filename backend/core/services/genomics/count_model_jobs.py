@@ -44,7 +44,6 @@ import os
 import re
 import shutil
 import subprocess
-import time
 import uuid
 import zlib
 from datetime import datetime, timedelta, timezone

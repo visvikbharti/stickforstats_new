@@ -695,8 +695,8 @@ The script gives the results of the job for every gene.
 **What runs where.** Guardian's design check, with its five checks, and the choice of the design run in the request, on the
 server. The model runs as a job of a worker with R, on a server that runs count models; the files and the results of a job are
 removed 24 hours after it ends. A server that does not run count models answers with the design check, the design and the
-script, and says that the analysis was not run there, so that the model is run from the script. At this version the example goes
-through the API: the genomics page of the web interface does not use this route yet.
+script, and says that the analysis was not run there, so that the model is run from the script. This example goes through the API; the
+genomics page of the web interface sends the same form to the same route and asks the same address of the job.
 
 Chen et al. 2024 is reference 40 of the main text.
 

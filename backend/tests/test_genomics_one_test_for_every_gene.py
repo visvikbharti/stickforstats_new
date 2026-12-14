@@ -621,44 +621,6 @@ class TheTestAndItsPValueDoNotFollowTheDataTest(TestCase):
         self.assertEqual(genes, 3 * self.REQUESTS)
 
 
-@override_settings(SECURE_SSL_REDIRECT=False, RATE_LIMIT_ENABLED=False)
-class ThePageAndTheServerTest(TestCase):
-    """The tests of the genomics page render answers that were captured from the server
-    (frontend/src/pages/__tests__/fixtures/genomicsAnswers.json). They are the server's answers still."""
-
-    SRC = Path(genomics.__file__).resolve().parents[4] / "frontend" / "src"
-
-    def setUp(self):
-        self.captured = json.loads((self.SRC / "pages/__tests__/fixtures/genomicsAnswers.json").read_text(encoding="utf-8"))
-        self.page = (self.SRC / "pages/GenomicsAnalysisPage.jsx").read_text(encoding="utf-8")
-
-    def test_every_captured_request_gets_the_captured_answer(self):
-        cases = [name for name in self.captured if name not in ("about", "csv", "subjects")]
-        self.assertEqual(cases, ["tested", "shared_subjects", "counts", "not_declared"])
-        for name in cases:
-            with self.subTest(case=name):
-                case = self.captured[name]
-                response = self.client.post(URL, data=json.dumps(case["request"]), content_type="application/json")
-                self.assertEqual(response.status_code, 200)
-                self.assertEqual(response.json(), case["answer"])
-                self.assertEqual(case["request"]["csv_data"], self.captured["csv"])
-        # the four are the four kinds of answer
-        tests = {name: self.captured[name]["answer"]["summary"]["test"] for name in cases}
-        self.assertEqual(tests, {"tested": "welch_t", "shared_subjects": None, "counts": None, "not_declared": None})
-        self.assertEqual(self.captured["shared_subjects"]["request"]["unit_ids"], self.captured["subjects"])
-
-    def test_the_page_declares_the_unit_and_reads_nothing_of_the_old_rule(self):
-        for sent in ("declared_independent: true", "unit_ids:", "outcome_type:", "sample_groups:", "group1_name:", "group2_name:"):
-            self.assertIn(sent, self.page)
-        for name in FIELDS_OF_THE_OLD_RULE + ("genomicsConfidence", "cascade"):
-            self.assertNotIn(name, self.page)
-        self.assertFalse((self.SRC / "utils/genomicsConfidence.js").exists())
-        # the page names the test by the registry's key, and has a name for the key the server sends
-        names = (self.SRC / "utils/genomicsTestUsed.js").read_text(encoding="utf-8")
-        self.assertIn(f"{genomics.TEST}: \"Welch's t-test\"", names)
-        self.assertEqual(router.REGISTRY[genomics.TEST].label, "Welch's t-test")
-
-
 class TheModuleHasNoRuleOfItsOwnTest(SimpleTestCase):
     SOURCE = Path(genomics.__file__)
     # A test or a check of a distribution that this module must not call: the router decides.

@@ -21,7 +21,6 @@ is a stand-in, so that no R is needed. One class at the end runs a job with R it
 
 import csv
 import gzip
-import io
 import json
 import shutil
 import subprocess
@@ -40,6 +39,7 @@ from core import tasks
 from core.guardian import design_check
 from core.services.genomics import count_model_jobs, count_models
 from stickforstats.celery import app as celery_app
+from tests.test_genomics_count_models_route import STUDY, STUDY_COUNTS, STUDY_GENES, STUDY_SAMPLES
 
 ROUTE = "/api/v1/genomics/count-models/"
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "genomics_count_models"
@@ -644,6 +644,77 @@ class TheLimits(TheStatesOfAJob):
         from api.v1 import genomics_views
         for view in (genomics_views.count_models, genomics_views.count_model_job, genomics_views.differential_expression):
             self.assertEqual(view.cls.permission_classes, [AllowAny], view.cls.__name__)
+
+
+# -------------------------------------------------------------------------------------------------
+# The answers that the tests of the page render are the server's own
+# -------------------------------------------------------------------------------------------------
+
+class ThePageAndTheServer(TheStatesOfAJob):
+    """The tests of the genomics page (frontend/src/pages/__tests__/GenomicsAnalysisPage.countModels.test.jsx) render
+    answers that were taken from this route, with the stand-in for the runner. They are taken again here and compared.
+    What changes from run to run is written in one way: the name of the job, its hours, and the script.
+
+        WRITE_THE_ANSWERS_OF_THE_PAGE=1 python manage.py test tests.test_genomics_count_model_jobs.ThePageAndTheServer
+
+    writes the file again; without it the test compares."""
+
+    FILE = Path(__file__).resolve().parents[2] / "frontend" / "src" / "pages" / "__tests__" / "fixtures" / "countModelAnswers.json"
+
+    def in_one_way(self, answer):
+        answer = json.loads(json.dumps(answer))
+        if answer.get("script"):
+            answer["script"] = "# the script of the analysis\n"
+        job = answer.get("job")
+        if job:
+            if "address" in job:
+                job["address"] = job["address"].replace(job["id"], "j" * 32)
+            job["id"] = "j" * 32
+            for key, hour in (("created", "2026-12-15T00:00:00+00:00"), ("started", "2026-12-15T00:00:05+00:00"),
+                              ("ended", "2026-12-15T00:01:00+00:00"), ("removed_after", "2026-12-16T00:01:00+00:00")):
+                if job.get(key):
+                    job[key] = hour
+        return answer
+
+    def the_answers(self):
+        study_counts = "\n".join([",".join(["gene"] + STUDY_SAMPLES)] + [",".join([gene] + [str(count) for count in row])
+                                                                        for gene, row in zip(STUDY_GENES, STUDY_COUNTS)]).encode()
+        study_sheet = "\n".join(["sample,condition,subject"] + [f"{row['gsm']},{row['tumor_type']},{row['patient_id']}" for row in STUDY]).encode()
+        study = dict(counts=study_counts, samples=study_sheet, level="Metastasis", against="Primary_tumor")
+        found = {"about": "The answers of POST /api/v1/genomics/count-models/ and of the address of a job, taken by "
+                          "backend/tests/test_genomics_count_model_jobs.py (ThePageAndTheServer), which compares them with the route again.",
+                 "counts_csv": "\n".join(COUNTS_CSV.decode().splitlines()[:4]) + "\n", "samples_csv": SAMPLES_CSV.decode()}
+        found["nothing_declared"] = {"status": 422, "answer": self.in_one_way(self.form(422, subject_column=None))}
+        found["two_designs"] = {"status": 422, "answer": self.in_one_way(self.form(422, **study))}
+        with override_settings(COUNT_MODELS_RUN_HERE=False):
+            found["not_run_here"] = {"status": 200, "answer": self.in_one_way(self.form(200))}
+        made = self.waiting_job()
+        found["made"] = {"status": 202, "answer": self.in_one_way(made)}
+        found["waiting"] = {"status": 200, "answer": self.in_one_way(self.job(made))}
+        during = []
+        self.run_the_runner.side_effect = lambda *arguments: during.append(self.job(made)) or RAN
+        count_model_jobs.run(made["job"]["id"])
+        found["running"] = {"status": 200, "answer": self.in_one_way(during[0])}
+        found["done"] = {"status": 200, "answer": self.in_one_way(self.job(made))}
+        self.run_the_runner.side_effect = count_models.Stopped("runner", "No gene has enough reads to be tested.", refused="no_gene_kept")
+        found["failed"] = {"status": 200, "answer": self.in_one_way(self.job(self.form(202)))}
+        self.run_the_runner.side_effect = None
+        with override_settings(COUNT_MODEL_JOBS_WAITING_AT_MOST=0):
+            busy = self.client.post(ROUTE, data=as_a_form())
+        found["busy"] = {"status": busy.status_code, "answer": self.in_one_way(busy.json())}
+        return found
+
+    def test_the_answers_that_the_page_is_tested_with_are_those_of_the_route(self):
+        import os
+        found = self.the_answers()
+        self.assertEqual([found[name]["status"] for name in ("nothing_declared", "two_designs", "not_run_here", "made", "waiting", "running", "done", "failed", "busy")],
+                         [422, 422, 200, 202, 200, 200, 200, 200, 503])
+        self.assertEqual([found[name]["answer"]["status"] for name in ("made", "waiting", "running", "done", "failed", "busy")],
+                         ["waiting", "waiting", "running", "done", "failed", "busy"])
+        if os.environ.get("WRITE_THE_ANSWERS_OF_THE_PAGE"):
+            self.FILE.parent.mkdir(parents=True, exist_ok=True)
+            self.FILE.write_text(json.dumps(found, indent=1) + "\n", encoding="utf-8")
+        self.assertEqual(json.loads(self.FILE.read_text(encoding="utf-8")), found)
 
 
 RUN_THE_RUNNER = count_models.run_the_runner

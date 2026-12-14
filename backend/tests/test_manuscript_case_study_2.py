@@ -252,7 +252,10 @@ class TheWorkedExample(SimpleTestCase):
                       "the request has become a job. The files and the results of a job are removed 24 hours after it ends.\n"
                       "the address of the job: status 200; done\n", body)
         self.assertIn(f"{A['genes_kept']} genes in results.csv\nThe script gives the results of the job for every gene.", body)
-        self.assertIn("the genomics page of the web interface does not use this route yet.", body)
+        self.assertIn("genomics page of the web interface sends the same form to the same route and asks the same address of the job.", body)
+        page = (ROOT / "frontend" / "src" / "pages" / "GenomicsAnalysisPage.jsx").read_text(encoding="utf-8")
+        self.assertIn("`${API_BASE}/genomics/count-models/`", page)
+        self.assertNotIn("differential-expression", page)
         self.assertIn("no model is fitted inside a request", body)
 
     def test_the_example_script_goes_through_its_steps_against_the_route(self):
