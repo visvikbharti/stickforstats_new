@@ -1,0 +1,13 @@
+sample,condition,subject
+P1_control,control,P1
+P1_treated,treated,P1
+P2_control,control,P2
+P2_treated,treated,P2
+P3_control,control,P3
+P3_treated,treated,P3
+P4_control,control,P4
+P4_treated,treated,P4
+P5_control,control,P5
+P5_treated,treated,P5
+P6_control,control,P6
+P6_treated,treated,P6
