@@ -28,7 +28,9 @@ describe('useGuardianReport Hook', () => {
       expect(result.current.guardianProps).toBeNull();
       expect(result.current.hasGuardianContext).toBe(false);
       expect(result.current.isBlocked).toBe(false);
-      expect(result.current.confidenceScore).toBe(0);
+      // no answer holds no score: it used to be 0
+      expect(result.current.confidenceScore).toBeNull();
+      expect(result.current.assumptionsSatisfied).toBeNull();
       expect(result.current.violations).toEqual([]);
       // no answer is no verdict: it used to be true
       expect(result.current.canProceed).toBeNull();
@@ -116,10 +118,27 @@ describe('useGuardianReport Hook', () => {
         assumptionsChecked: ['normality', 'homogeneity'],
         violations: [{ severity: 'warning', assumption: 'normality' }],
         confidenceScore: 75.5,
+        assumptionsSatisfied: null,
         canProceed: true,
         alternativeTests: ['welch_t_test'],
         expertModeOverride: false,
       });
+    });
+
+    it('hands on what the answer says of its assumptions and of its score, and makes up neither', () => {
+      // the three kinds of answer of the server: every assumption holds; one was not assessed; the test does not run
+      for (const [answer, satisfied, score] of [
+        [{ status: 'clear', can_proceed: true, assumptions_satisfied: true, confidence_score: 1.0 }, true, 1.0],
+        [{ status: 'unverified', can_proceed: true, assumptions_satisfied: null, confidence_score: null }, null, null],
+        [{ status: 'blocked', can_proceed: false, assumptions_satisfied: false, confidence_score: null }, false, null],
+      ]) {
+        const { result } = renderHook(() => useGuardianReport({ guardian_report: { test_type: 't_test' }, ...answer }));
+
+        expect(result.current.assumptionsSatisfied).toBe(satisfied);
+        expect(result.current.confidenceScore).toBe(score);
+        expect(result.current.guardianProps.assumptionsSatisfied).toBe(satisfied);
+        expect(result.current.guardianProps.confidenceScore).toBe(score);
+      }
     });
 
     it('should handle missing optional fields with defaults', () => {
@@ -133,7 +152,9 @@ describe('useGuardianReport Hook', () => {
       expect(result.current.guardianProps.guardianReport).toBeNull();
       expect(result.current.guardianProps.assumptionsChecked).toEqual([]);
       expect(result.current.guardianProps.violations).toEqual([]);
-      expect(result.current.guardianProps.confidenceScore).toBe(0);
+      // a missing score is no score: it used to be 0
+      expect(result.current.guardianProps.confidenceScore).toBeNull();
+      expect(result.current.guardianProps.assumptionsSatisfied).toBeNull();
       // a missing verdict is no verdict: it used to be true
       expect(result.current.guardianProps.canProceed).toBeNull();
       expect(result.current.guardianProps.alternativeTests).toEqual([]);
@@ -348,23 +369,42 @@ describe('getGuardianStatusMessage Helper', () => {
   it('should return success for high confidence with no issues', () => {
     const status = getGuardianStatusMessage({
       canProceed: true,
+      assumptionsSatisfied: true,
       violations: [],
       confidenceScore: 85,
     });
 
     expect(status.severity).toBe('success');
-    expect(status.message).toContain('85%');
+    expect(status.message).toBe('All assumptions validated. Confidence: 85%');
   });
 
   it('should return info for moderate confidence', () => {
     const status = getGuardianStatusMessage({
       canProceed: true,
+      assumptionsSatisfied: true,
       violations: [],
       confidenceScore: 70,
     });
 
     expect(status.severity).toBe('info');
-    expect(status.message).toContain('70%');
+    expect(status.message).toBe('Assumptions checked. Confidence: 70%');
+  });
+
+  it('calls nothing validated that the answer does not call satisfied, whatever the score', () => {
+    for (const satisfied of [null, false, undefined]) {
+      const status = getGuardianStatusMessage({ canProceed: true, assumptionsSatisfied: satisfied, violations: [], confidenceScore: 95 });
+
+      expect(status.severity).toBe('warning');
+      expect(status.message).toBe('The assumptions are not verified. Confidence: 95%');
+    }
+  });
+
+  it('prints no score that the answer does not give', () => {
+    const unverified = getGuardianStatusMessage({ canProceed: true, assumptionsSatisfied: null, violations: [], confidenceScore: null });
+    expect(unverified.message).toBe('The assumptions are not verified. No confidence score is given.');
+
+    const satisfied = getGuardianStatusMessage({ canProceed: true, assumptionsSatisfied: true, violations: [], confidenceScore: null });
+    expect(satisfied).toEqual({ message: 'Assumptions checked. No confidence score is given.', severity: 'info' });
   });
 });
 

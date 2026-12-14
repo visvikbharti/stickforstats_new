@@ -30,6 +30,9 @@ import { formatPValue } from '../../utils/formatStats';
 // Golden Ratio for confidence calculations
 const PHI = 1.618033988749;
 
+// The levels of an answer, and the colour of the panel for each.
+const LEVEL_COLOURS = { success: 'success', info: 'info', warning: 'warning', danger: 'error' };
+
 const GuardianWarning = ({
   guardianReport,
   onProceed,
@@ -56,10 +59,15 @@ const GuardianWarning = ({
     violations = [],
     can_proceed,
     alternative_tests = [],
-    confidence_score = 0,
+    // null where the answer gives no score: a test whose assumptions were not all assessed has
+    // none, and neither has a test that does not run. It used to default to 0 here, and a null
+    // was multiplied by 100, so both read "Confidence Score: 0.0%".
+    confidence_score = null,
+    assumptions_satisfied = null,
     visual_evidence = {},
     guardian_status = {}
   } = guardianReport;
+  const hasScore = typeof confidence_score === 'number' && Number.isFinite(confidence_score);
 
   // Debug data available in component state
 
@@ -113,12 +121,18 @@ const GuardianWarning = ({
     }
   };
 
-  // Determine severity level
+  // The colour of the panel is the level that the answer gives itself ("success", "info",
+  // "warning", "danger"). It used to be worked out here from `can_proceed` and the violations
+  // alone, so an answer whose assumptions were not all assessed, with no violation among those
+  // that were, was shown in the green of a test whose assumptions all hold. An answer without a
+  // level is still read as before. Green is for an answer that says every assumption holds.
   const getSeverityColor = () => {
-    if (!can_proceed) return 'error';
-    if (violations.some(v => v.severity === 'warning')) return 'warning';
-    if (violations.length === 0) return 'success';
-    return 'info';
+    const fromTheAnswer = LEVEL_COLOURS[guardian_status.level] || (
+      !can_proceed ? 'error'
+        : violations.some(v => v.severity === 'warning') ? 'warning'
+          : violations.length === 0 ? 'success' : 'info'
+    );
+    return fromTheAnswer === 'success' && assumptions_satisfied !== true ? 'info' : fromTheAnswer;
   };
 
   const getSeverityIcon = () => {
@@ -138,7 +152,7 @@ const GuardianWarning = ({
     return { percentage, phiRatio };
   };
 
-  const confidence = formatConfidence(confidence_score);
+  const confidence = hasScore ? formatConfidence(confidence_score) : null;
 
   return (
     <AnimatePresence>
@@ -187,6 +201,15 @@ const GuardianWarning = ({
           </Typography>
 
           {/* Confidence Score Display */}
+          {!hasScore && (
+            <Typography variant="body2" sx={{ mb: 2 }} data-testid="no-confidence-score">
+              Confidence Score: none.{' '}
+              {can_proceed === false
+                ? 'The test does not run.'
+                : 'A score is given only when every assumption of the test was assessed.'}
+            </Typography>
+          )}
+          {hasScore && (
           <Box sx={{ mb: 2 }}>
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
               <Typography variant="body2">
@@ -227,6 +250,7 @@ const GuardianWarning = ({
               </Tooltip>
             </Box>
           </Box>
+          )}
 
           {/* Quick Action Buttons */}
           <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>

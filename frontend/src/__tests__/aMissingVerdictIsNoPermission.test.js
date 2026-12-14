@@ -18,6 +18,9 @@ const FORMS = [
   [/can_?[pP]roceed\s*!==?\s*false/, 'everything but false is taken for a permission'],
   [/canProceed\s*=\s*true\s*[,)]/, 'the verdict defaults to true'],
   [/canProceed:\s*true\b/, 'a verdict of true is written by the client itself'],
+  // and a score that the answer does not give is not replaced by a number
+  [/confidence_?[sS]core\s*(\?\?|\|\|)\s*\(?\d/, 'a missing score is replaced by a number'],
+  [/confidence_?[sS]core\s*=\s*\d+(\.\d+)?\s*[,)}]/, 'the score defaults to a number'],
 ];
 
 function stripComments(src) {
@@ -47,18 +50,21 @@ describe('a missing Guardian verdict is no permission', () => {
     expect(files.length).toBeGreaterThan(300);
     const names = files.map((file) => path.relative(SRC_DIR, file));
     for (const known of ['hooks/useGuardianReport.js', 'components/Guardian/GuardianBadge.jsx', 'components/Guardian/GuardianReportDisplay.jsx',
-      'modules/ANOVACompleteModule.jsx', 'services/StatisticalTestService.js']) {
+      'components/Guardian/GuardianWarning.jsx', 'modules/ANOVACompleteModule.jsx', 'services/StatisticalTestService.js']) {
       expect(names).toContain(known);
     }
   });
 
   it('finds the forms where they are written', () => {
     for (const written of ['canProceed: response.can_proceed ?? true,', 'canProceed={report.can_proceed || true}',
-      'canProceed: response.data.can_proceed !== false,', '  canProceed = true,', 'return { canProceed: true };']) {
+      'canProceed: response.data.can_proceed !== false,', '  canProceed = true,', 'return { canProceed: true };',
+      'confidenceScore: response.confidence_score ?? 0,', '  confidenceScore = 0,', '    confidence_score = 0,',
+      'confidenceScore={(guardianReport.confidence_score ?? 0) * 100}', 'const score = report.confidence_score || 1.0;']) {
       expect(FORMS.some(([form]) => form.test(written))).toBe(true);
     }
     for (const allowed of ['canProceed: response.can_proceed ?? null,', 'canProceed: response.data.can_proceed === true,', '  canProceed = null,',
-      'if (canProceed !== true) {', 'if (guardianProps.canProceed === false) {']) {
+      'if (canProceed !== true) {', 'if (guardianProps.canProceed === false) {', 'confidenceScore: response.confidence_score ?? null,',
+      '  confidenceScore = null,', "typeof guardianReport.confidence_score === 'number' ? guardianReport.confidence_score * 100 : null"]) {
       expect(FORMS.some(([form]) => form.test(allowed))).toBe(false);
     }
   });

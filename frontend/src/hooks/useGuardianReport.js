@@ -44,7 +44,8 @@ const useGuardianReport = (response) => {
         guardianProps: null,
         hasGuardianContext: false,
         isBlocked: false,
-        confidenceScore: 0,
+        confidenceScore: null,
+        assumptionsSatisfied: null,
         violations: [],
         canProceed: null,
       };
@@ -66,7 +67,10 @@ const useGuardianReport = (response) => {
           guardianReport: response.guardian_report || null,
           assumptionsChecked: response.assumptions_checked || [],
           violations: response.violations || [],
-          confidenceScore: response.confidence_score ?? 0,
+          // null where the answer gives no score: it used to be 0, and was shown as "0%"
+          confidenceScore: response.confidence_score ?? null,
+          // whether every assumption was assessed and none is violated, in the answer's own word
+          assumptionsSatisfied: response.assumptions_satisfied ?? null,
           canProceed: response.can_proceed ?? null,
           alternativeTests: response.alternative_tests || [],
           expertModeOverride: response.expert_mode_override ?? false,
@@ -77,7 +81,8 @@ const useGuardianReport = (response) => {
       guardianProps,
       hasGuardianContext,
       isBlocked,
-      confidenceScore: response.confidence_score ?? 0,
+      confidenceScore: response.confidence_score ?? null,
+      assumptionsSatisfied: response.assumptions_satisfied ?? null,
       violations: response.violations || [],
       canProceed: response.can_proceed ?? null,
     };
@@ -146,7 +151,8 @@ export const getGuardianStatusMessage = (guardianProps) => {
     };
   }
 
-  const { violations, confidenceScore, canProceed, expertModeOverride } = guardianProps;
+  const { violations, confidenceScore, canProceed, expertModeOverride, assumptionsSatisfied } = guardianProps;
+  const score = typeof confidenceScore === 'number' ? ` Confidence: ${confidenceScore.toFixed(0)}%` : ' No confidence score is given.';
   const summary = getViolationSummary(violations);
 
   if (expertModeOverride) {
@@ -184,15 +190,24 @@ export const getGuardianStatusMessage = (guardianProps) => {
     };
   }
 
-  if (confidenceScore >= 80) {
+  // "validated" is the answer's word, not a threshold of the score: an answer that does not say
+  // that every assumption holds is not called validated, whatever its score.
+  if (assumptionsSatisfied !== true) {
     return {
-      message: `All assumptions validated. Confidence: ${confidenceScore.toFixed(0)}%`,
+      message: `The assumptions are not verified.${score}`,
+      severity: 'warning',
+    };
+  }
+
+  if (typeof confidenceScore === 'number' && confidenceScore >= 80) {
+    return {
+      message: `All assumptions validated.${score}`,
       severity: 'success',
     };
   }
 
   return {
-    message: `Assumptions checked. Confidence: ${confidenceScore.toFixed(0)}%`,
+    message: `Assumptions checked.${score}`,
     severity: 'info',
   };
 };

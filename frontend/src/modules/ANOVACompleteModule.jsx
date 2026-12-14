@@ -630,7 +630,8 @@ MS = Mean Square`}
             guardianReport={guardianReport}
             assumptionsChecked={guardianReport.assumptions_checked || []}
             violations={guardianReport.violations || []}
-            confidenceScore={(guardianReport.confidence_score ?? 0) * 100}
+            confidenceScore={typeof guardianReport.confidence_score === 'number' ? guardianReport.confidence_score * 100 : null}
+            assumptionsSatisfied={guardianReport.assumptions_satisfied ?? null}
             canProceed={guardianReport.can_proceed ?? null}
             alternativeTests={guardianReport.alternative_tests || []}
           />

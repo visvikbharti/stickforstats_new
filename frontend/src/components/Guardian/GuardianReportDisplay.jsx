@@ -56,7 +56,10 @@ const GuardianReportDisplay = ({
   guardianReport,
   assumptionsChecked = [],
   violations = [],
-  confidenceScore = 0,
+  // null where no score is given. It used to default to 0 and was printed as "0%".
+  confidenceScore = null,
+  // whether the answer says that every assumption was assessed and none is violated
+  assumptionsSatisfied = null,
   // null: the caller holds no verdict. It used to default to true, and a report that was given
   // none read "All Assumptions Validated".
   canProceed = null,
@@ -89,6 +92,7 @@ const GuardianReportDisplay = ({
 
   const hasCritical = violationCounts.critical > 0;
   const hasWarning = violationCounts.warning > 0;
+  const hasScore = typeof confidenceScore === 'number' && Number.isFinite(confidenceScore);
 
   // Determine overall status
   const getOverallStatus = () => {
@@ -120,7 +124,7 @@ const GuardianReportDisplay = ({
         icon: WarningIcon,
       };
     }
-    if (canProceed !== true) {
+    if (canProceed !== true || assumptionsSatisfied !== true) {
       return {
         severity: 'warning',
         message: 'Assumptions Not Verified',
@@ -213,6 +217,8 @@ const GuardianReportDisplay = ({
           )}
 
           {/* Confidence Score */}
+          {!hasScore && <Chip size="small" variant="outlined" label="No score" />}
+          {hasScore && (
           <Tooltip title={`Confidence Score: ${confidenceScore.toFixed(1)}%`}>
             <Chip
               size="small"
@@ -235,6 +241,7 @@ const GuardianReportDisplay = ({
               }}
             />
           </Tooltip>
+          )}
 
           <IconButton size="small">
             {expanded ? <ExpandLessIcon /> : <ExpandMoreIcon />}
@@ -264,7 +271,16 @@ const GuardianReportDisplay = ({
             <Typography variant="subtitle2" gutterBottom>
               Result Confidence
             </Typography>
-            <ConfidenceGauge score={confidenceScore} />
+            {hasScore ? (
+              <ConfidenceGauge score={confidenceScore} />
+            ) : (
+              <Typography variant="body2" data-testid="no-confidence-score">
+                No confidence score.{' '}
+                {canProceed === false
+                  ? 'The test does not run.'
+                  : 'A score is given only when every assumption of the test was assessed.'}
+              </Typography>
+            )}
           </Box>
 
           {/* Assumptions Checked */}

@@ -54,8 +54,10 @@ const report = (confidence, violations = []) => ({
   alternative_tests: [],
 });
 
-const runWith = async (confidence, violations) => {
-  guardianService.checkAssumptions.mockResolvedValue(report(confidence, violations));
+const runWith = async (confidence, violations) => runWithReport(report(confidence, violations));
+
+const runWithReport = async (answer) => {
+  guardianService.checkAssumptions.mockResolvedValue(answer);
   axios.post.mockRejectedValue(new Error('ANOVA call not under test'));
   render(
     <MemoryRouter>
@@ -88,4 +90,36 @@ test('a clean report (1.0) is shown as 100%, not as 1% and "Critical"', async ()
   expectShownAs('100%', '100.0%');
   expect(screen.getByLabelText('Excellent - All assumptions well supported')).toBeInTheDocument();
   expect(screen.queryByLabelText('Critical - Results may be unreliable')).not.toBeInTheDocument();
+});
+
+// The module replaced a score that the answer does not give by 0, and the report it shows called
+// every answer that lets the test run "validated". An answer whose assumptions were not all
+// assessed then read "All Assumptions Validated" over a gauge at 0%.
+test('an answer whose assumptions were not all assessed is shown as not verified, and without a score', async () => {
+  // what the server answers for three groups about which nothing is declared: the test runs, no score, nothing "satisfied"
+  await runWithReport({ ...report(null), status: 'unverified', assumptions_satisfied: null });
+
+  expect(screen.getByText('Assumptions Not Verified')).toBeInTheDocument();
+  expect(screen.queryByText('All Assumptions Validated')).not.toBeInTheDocument();
+  expect(screen.getByText('No score')).toBeInTheDocument();
+  expect(screen.getByTestId('no-confidence-score')).toHaveTextContent(
+    'No confidence score. A score is given only when every assumption of the test was assessed.'
+  );
+  expect(screen.queryByText('0%')).not.toBeInTheDocument();
+  expect(screen.queryByLabelText('Critical - Results may be unreliable')).not.toBeInTheDocument();
+});
+
+test('an answer that says every assumption holds is shown as validated, with its score', async () => {
+  await runWithReport({ ...report(1), status: 'clear', assumptions_satisfied: true });
+
+  expect(screen.getByText('All Assumptions Validated')).toBeInTheDocument();
+  expectShownAs('100%', '100.0%');
+  expect(screen.queryByTestId('no-confidence-score')).not.toBeInTheDocument();
+});
+
+test('an answer that does not say whether the assumptions hold is not shown as validated, whatever its score', async () => {
+  await runWithReport(report(1));
+
+  expect(screen.getByText('Assumptions Not Verified')).toBeInTheDocument();
+  expectShownAs('100%', '100.0%');
 });

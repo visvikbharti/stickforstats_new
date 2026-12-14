@@ -181,11 +181,30 @@ describe('A badge and a report that were given no verdict', () => {
     expect(screen.queryByText('Valid')).toBeNull();
   });
 
-  it('the badge reads "Valid" only for a verdict of true', () => {
-    renderWithTheme(<GuardianBadge confidenceScore={100} violations={[]} canProceed={true} showScore={false} />);
+  it('the badge reads "Valid" only for a verdict of true on an answer that says every assumption holds', () => {
+    renderWithTheme(<GuardianBadge confidenceScore={100} violations={[]} canProceed={true} assumptionsSatisfied={true} showScore={false} />);
 
     expect(screen.getByText('Valid')).toBeInTheDocument();
     expect(screen.queryByText('Not verified')).toBeNull();
+  });
+
+  it('the badge reads "Not verified" for a test that runs while an assumption was not assessed', () => {
+    // what the server answers for a request that declares nothing about its rows: the test runs, no score, nothing "satisfied"
+    renderWithTheme(<GuardianBadge confidenceScore={null} violations={[]} canProceed={true} assumptionsSatisfied={null} />);
+
+    expect(screen.getByText('Not verified')).toBeInTheDocument();
+    expect(screen.queryByText('Valid')).toBeNull();
+    expect(screen.queryByText(/%/)).toBeNull();
+  });
+
+  it('the badge prints a score only where one is given', () => {
+    const { unmount } = renderWithTheme(<GuardianBadge confidenceScore={87} violations={[]} canProceed={true} assumptionsSatisfied={true} />);
+    expect(screen.getByText('87%')).toBeInTheDocument();
+    unmount();
+
+    renderWithTheme(<GuardianBadge violations={[]} canProceed={true} assumptionsSatisfied={true} />);
+    expect(screen.queryByText(/%/)).toBeNull();
+    expect(screen.getByText('Valid')).toBeInTheDocument();
   });
 
   it('the badge reads "Blocked" only for a verdict of false', () => {
@@ -204,13 +223,51 @@ describe('A badge and a report that were given no verdict', () => {
     expect(screen.queryByText(/Analysis Blocked/)).toBeNull();
   });
 
-  it('the report reads "All Assumptions Validated" only for a verdict of true', () => {
+  it('the report reads "All Assumptions Validated" only for a verdict of true on an answer that says every assumption holds', () => {
     renderWithTheme(
       <GuardianReportDisplay guardianReport={{ test_type: 't_test' }} assumptionsChecked={['normality']} violations={[]} confidenceScore={100}
-        canProceed={true} />
+        canProceed={true} assumptionsSatisfied={true} />
     );
 
     expect(screen.getByText('All Assumptions Validated')).toBeInTheDocument();
+    expect(screen.getAllByText('100%').length).toBeGreaterThan(0);
+    expect(screen.queryByTestId('no-confidence-score')).toBeNull();
+    expect(screen.queryByText('No score')).toBeNull();
+  });
+
+  it('the report of a test that runs while an assumption was not assessed is not validated and has no score', () => {
+    renderWithTheme(
+      <GuardianReportDisplay guardianReport={{ test_type: 't_test', status: 'unverified' }} assumptionsChecked={['normality']} violations={[]}
+        confidenceScore={null} canProceed={true} assumptionsSatisfied={null} />
+    );
+
+    expect(screen.getByText('Assumptions Not Verified')).toBeInTheDocument();
+    expect(screen.queryByText('All Assumptions Validated')).toBeNull();
+    expect(screen.getByText('No score')).toBeInTheDocument();
+    expect(screen.getByTestId('no-confidence-score')).toHaveTextContent(
+      'No confidence score. A score is given only when every assumption of the test was assessed.'
+    );
+    expect(screen.queryByText(/^\d+%$/)).toBeNull();
+  });
+
+  it('the report of a test that does not run says so where the score would stand', () => {
+    renderWithTheme(
+      <GuardianReportDisplay guardianReport={{ test_type: 't_test', status: 'blocked' }} assumptionsChecked={[]} violations={[]}
+        confidenceScore={null} canProceed={false} assumptionsSatisfied={false} />
+    );
+
+    expect(screen.getByTestId('no-confidence-score')).toHaveTextContent('No confidence score. The test does not run.');
+    expect(screen.queryByText(/^\d+%$/)).toBeNull();
+  });
+
+  it('the report without a score of its own shows none, and not 0%', () => {
+    renderWithTheme(
+      <GuardianReportDisplay guardianReport={{ test_type: 't_test' }} assumptionsChecked={['normality']} violations={[]} canProceed={true}
+        assumptionsSatisfied={true} />
+    );
+
+    expect(screen.getByText('No score')).toBeInTheDocument();
+    expect(screen.queryByText('0%')).toBeNull();
   });
 
   it('the report reads "Analysis Blocked" only for a verdict of false', () => {

@@ -27,7 +27,10 @@ import {
  * GuardianBadge Component
  */
 const GuardianBadge = ({
-  confidenceScore = 0,
+  // null where no score is given. It used to default to 0 and was printed as "0%".
+  confidenceScore = null,
+  // whether the answer says that every assumption was assessed and none is violated
+  assumptionsSatisfied = null,
   violations = [],
   // null: the caller holds no verdict. It used to default to true, and a badge that was given
   // nothing read "Valid", "All assumptions validated".
@@ -67,12 +70,12 @@ const GuardianBadge = ({
         tooltip: `Warning violations: ${warningCount}`,
       };
     }
-    if (canProceed !== true) {
+    if (canProceed !== true || assumptionsSatisfied !== true) {
       return {
         color: 'warning',
         icon: HelpOutlineIcon,
         label: 'Not verified',
-        tooltip: 'The answer does not say whether the assumptions hold',
+        tooltip: 'The answer does not say that every assumption holds',
       };
     }
     return {
@@ -85,6 +88,7 @@ const GuardianBadge = ({
 
   const status = getStatus();
   const StatusIcon = status.icon;
+  const hasScore = typeof confidenceScore === 'number' && Number.isFinite(confidenceScore);
 
   // Build tooltip content
   const tooltipContent = (
@@ -92,7 +96,7 @@ const GuardianBadge = ({
       <Box fontWeight="bold" mb={0.5}>
         Guardian Status: {status.label}
       </Box>
-      <Box>Confidence: {confidenceScore.toFixed(0)}%</Box>
+      <Box>Confidence: {hasScore ? `${confidenceScore.toFixed(0)}%` : 'no score is given'}</Box>
       {criticalCount > 0 && (
         <Box color="error.main">Critical violations: {criticalCount}</Box>
       )}
@@ -107,7 +111,7 @@ const GuardianBadge = ({
       <Chip
         size={size}
         icon={<StatusIcon fontSize="small" />}
-        label={showScore ? `${confidenceScore.toFixed(0)}%` : status.label}
+        label={showScore && hasScore ? `${confidenceScore.toFixed(0)}%` : status.label}
         color={status.color}
         variant="outlined"
         onClick={onClick}
