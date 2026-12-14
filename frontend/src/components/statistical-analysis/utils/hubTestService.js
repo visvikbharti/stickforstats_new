@@ -31,6 +31,7 @@ import { getApiUrl, endpoints } from '../../../config/apiConfig';
 const NORMALITY_URL = '/v1/stats/normality/';
 const CORRELATION_URL = '/v1/stats/correlation/';
 const CHI_SQUARE_URL = '/v1/categorical/chi-square/independence/';
+const FISHER_URL = '/v1/categorical/fishers/';
 
 const post = async (path, body) => {
   const response = await fetch(getApiUrl(path), {
@@ -222,6 +223,29 @@ export const runChiSquareIndependence = async (contingencyTable, alpha = 0.05) =
     assumptionsMet: hp.assumptions_met || null,
     recommendations: hp.recommendations || [],
     interpretation: hp.interpretation || null,
+    raw: response,
+  };
+};
+
+/**
+ * Fisher's exact test of a 2 x 2 table, from its own route. The route puts the table to Guardian
+ * before it computes; where it does not compute (a table that is not 2 x 2, a row or a column of
+ * zeros) it answers with the reason, and `post` throws that sentence.
+ */
+export const runFishersExact = async (table, alpha = 0.05) => {
+  const response = await post(FISHER_URL, { table, alpha });
+  const hp = response.results || {};
+  const interval = Array.isArray(hp.odds_ratio_ci) ? hp.odds_ratio_ci.map(num) : null;
+
+  return {
+    testName: response.test_name || hp.test_name || "Fisher's exact test",
+    pValue: num(hp.p_value),
+    oddsRatio: num(hp.odds_ratio),
+    oddsRatioLower: interval ? interval[0] : null,
+    oddsRatioUpper: interval ? interval[1] : null,
+    oddsRatioLevel: num(hp.odds_ratio_ci_level),
+    method: hp.method || null,
+    alternative: hp.alternative || null,
     raw: response,
   };
 };

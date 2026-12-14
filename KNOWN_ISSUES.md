@@ -423,7 +423,8 @@ This test is a Guardian procedure, and its route puts each request to Guardian b
 
 ### P-values below one in a million could be wrong in version 1.2.0, and some requests are refused or get no result any more
 
-- **Where:** `POST /api/v1/categorical/fishers/`. No page of the site calls that route.
+- **Where:** `POST /api/v1/categorical/fishers/`. One page of the site calls that route: the tab of
+  categorical tests of the analysis hub, for a 2 x 2 table, when the user asks for the test there.
 - **What changed:** version 1.2.0 took a table for "as unlikely as the observed one" when its
   probability was below that of the observed table plus 1e-10. A small p-value came out too
   large: for the table [[30, 2], [3, 40]] the route answered p = 1.1e-10, where the p-value is

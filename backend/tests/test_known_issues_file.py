@@ -1882,10 +1882,12 @@ class TheFishersRouteTest(TestCase):
         self.assertIn("is not statistically significant", answer["results"]["interpretation"])
         self.assertIn("guardian", answer)
         self.assertEqual(len(Decimal(answer["results"]["p_value"]).as_tuple().digits), 50)
-        self.assertIn(f"`POST {self.URL}`. No page of the site calls that route.", self.flat)
+        self.assertIn(f"`POST {self.URL}`. One page of the site calls that route: the tab of categorical tests of the analysis hub, "
+                      "for a 2 x 2 table, when the user asks for the test there.", self.flat)
 
-    def test_no_page_of_the_site_calls_the_route(self):
-        """Each file of the client that names the address, and why no page of a production build sends a request to it from there."""
+    def test_one_page_of_the_site_calls_the_route(self):
+        """Each file of the client that names the address: the one from which a page of a production build sends a request
+        to it, and why none is sent from the others."""
         source = Path(settings.BASE_DIR).parent / "frontend" / "src"
         files = {str(path.relative_to(source)): path.read_text(encoding="utf-8", errors="replace")
                  for path in source.rglob("*.js*") if "__tests__" not in path.parts and ".test." not in path.name}
@@ -1894,8 +1896,19 @@ class TheFishersRouteTest(TestCase):
             return sorted(name for name, text in files.items() if word in text)
 
         self.assertEqual(naming("categorical/fishers/"),
-                         ["components/TestSelectionDashboard.jsx", "services/CategoricalAnalysisService.js", "services/StatisticalTestService.js",
-                          "services/backendService.js"])
+                         ["components/TestSelectionDashboard.jsx", "components/statistical-analysis/utils/hubTestService.js",
+                          "services/CategoricalAnalysisService.js", "services/StatisticalTestService.js", "services/backendService.js"])
+        # 0. the one page: the hub's tab of categorical tests takes the function of the hub's service that sends the request,
+        #    and calls it from two places, the sentence that names the test and Guardian's panel
+        hub, tab = "components/statistical-analysis/utils/hubTestService.js", "components/statistical-analysis/statistical-tests/CategoricalTests.jsx"
+        self.assertIn("const FISHER_URL = '/v1/categorical/fishers/';", files[hub])
+        self.assertEqual(files[hub].count("FISHER_URL"), 2)
+        self.assertIn("export const runFishersExact = async (table, alpha = 0.05) => {\n  const response = await post(FISHER_URL, { table, alpha });", files[hub])
+        self.assertEqual(naming("runFishersExact"), [tab, hub])
+        self.assertIn("import { runChiSquareIndependence, runFishersExact } from '../utils/hubTestService';", files[tab])
+        self.assertEqual(files[tab].count("runFishersExact("), 1)
+        self.assertEqual(files[tab].count("runFisher(contingencyMatrix)"), 2)
+        self.assertEqual(files[tab].count("isTwoByTwo ? ("), 1)
         routes = files["routes/routeConfig.js"]
         block = routes[routes.index("if (process.env.NODE_ENV !== 'production') {\n  DEV_ONLY_ROUTES.push("):]
         development_only = block[:block.index("\n  );\n}")]
