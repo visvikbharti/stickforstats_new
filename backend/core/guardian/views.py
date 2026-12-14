@@ -426,7 +426,13 @@ class GuardianHealthCheckView(APIView):
                     "status": "operational",
                     "message": "Guardian system is protecting your statistics",
                     "golden_ratio": "1.618033988749895",
-                    "validators_available": list(guardian.validators.keys()),
+                    # The checks that at least one procedure has, by the names they have in reports.
+                    # Until v1.3.0 this listed nine validators, two of which were run for no test.
+                    "validators_available": sorted({
+                        procedures.BOUND.get(assumption.diagnostic, assumption.name)
+                        for spec in procedures.REGISTRY.values()
+                        for assumption in spec.assumptions if assumption.diagnostic
+                    }),
                     "tests_supported": list(guardian.test_requirements.keys()),
                 },
                 status=status.HTTP_200_OK,

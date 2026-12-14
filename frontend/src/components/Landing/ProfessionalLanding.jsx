@@ -1,6 +1,25 @@
 import React, { useState, useEffect } from 'react';
+import guardianChecks from './guardianChecks.json';
 import { motion } from 'framer-motion';
 import './ProfessionalLanding.css';
+
+// What a check of guardianChecks.json is called on this page, and its method where the page names
+// one. The file is written from Guardian's registry of procedures, so the number of checks and the
+// number of tests that have each are not typed here, and a check that no test has is not listed.
+const CHECKS_IN_WORDS = {
+  independence: { words: 'Independence of the units or rows' },
+  outcome_type: { words: 'Type of the outcome' },
+  normality: { words: 'Normality', method: 'Shapiro-Wilk (Anderson-Darling above 5,000 observations); Q-Q plots in the PDF report' },
+  variance_homogeneity: { words: 'Homogeneity', method: "Levene's test for equal variances" },
+  outliers: { words: 'Outliers', method: 'IQR and Z-score detection methods' },
+  rank_resolution: { words: 'Smallest p-value a rank test can reach' },
+  similar_shapes: { words: 'Similar shapes', method: 'Kolmogorov-Smirnov on median-centred groups, for rank tests' },
+  linearity: { words: 'Linearity', method: 'Runs test on the residuals, and a linear versus quadratic fit' },
+  expected_frequencies: { words: 'Expected counts of a table' },
+  table_is_2x2: { words: 'A table of two rows and two columns' },
+  homoscedasticity: { words: 'Homoscedasticity', method: 'Breusch-Pagan test on regression residuals' },
+  serial_independence: { words: 'Serial independence', method: 'Lag-1 autocorrelation, when a request declares its data time-ordered' },
+};
 
 const ProfessionalLanding = ({ onEnter }) => {
   const [statsVisible, setStatsVisible] = useState(false);
@@ -135,7 +154,7 @@ const ProfessionalLanding = ({ onEnter }) => {
                 <div className="feature-icon guardian-icon">🛡️</div>
                 <div className="feature-content">
                   <h3>Guardian System</h3>
-                  <p>9 assumption validators; each test runs the ones that apply to it</p>
+                  <p>{guardianChecks.checks.length} assumption checks; each test runs the ones that apply to it</p>
                 </div>
               </div>
               <div className="feature-item">
@@ -176,8 +195,8 @@ const ProfessionalLanding = ({ onEnter }) => {
                 <span className="trust-label">Decimal Precision</span>
               </div>
               <div className="trust-item">
-                <span className="trust-number">9</span>
-                <span className="trust-label">Guardian Validators</span>
+                <span className="trust-number">{guardianChecks.checks.length}</span>
+                <span className="trust-label">Guardian Checks</span>
               </div>
             </div>
           </motion.div>
@@ -235,10 +254,6 @@ const ProfessionalLanding = ({ onEnter }) => {
               <div className="guardian-feature">
                 <h4>Outlier Detection</h4>
                 <p>IQR fences and z-scores</p>
-              </div>
-              <div className="guardian-feature">
-                <h4>Sample Size Adequacy</h4>
-                <p>Minimum group size: a warning below 20, critical below 3 (factor analysis and PCA)</p>
               </div>
               <div className="guardian-feature">
                 <h4>Similar Group Shapes</h4>
@@ -307,17 +322,15 @@ const ProfessionalLanding = ({ onEnter }) => {
                   Guardian validates statistical assumptions BEFORE running tests, guarding
                   against the Type I errors and false positives that plague published research.
                 </p>
-                <h4>9 Validators</h4>
+                <h4>{guardianChecks.checks.length} Checks</h4>
                 <ul className="doc-list">
-                  <li><strong>Normality:</strong> Shapiro-Wilk (Anderson-Darling above 5,000 observations); Q-Q plots in the PDF report</li>
-                  <li><strong>Sample Size:</strong> Minimum group size requirements (factor analysis and PCA)</li>
-                  <li><strong>Homogeneity:</strong> Levene's test for equal variances</li>
-                  <li><strong>Independence:</strong> Lag-1 autocorrelation, when a request declares its data time-ordered</li>
-                  <li><strong>Outliers:</strong> IQR and Z-score detection methods</li>
-                  <li><strong>Modality:</strong> Peaks in a kernel density estimate (implemented, but no test uses it yet)</li>
-                  <li><strong>Linearity:</strong> Runs test on the residuals, and a linear versus quadratic fit</li>
-                  <li><strong>Homoscedasticity:</strong> Breusch-Pagan test on regression residuals</li>
-                  <li><strong>Similar shapes:</strong> Kolmogorov-Smirnov on median-centred groups, for rank tests</li>
+                  {guardianChecks.checks.map((check) => (
+                    <li key={check.name}>
+                      <strong>{CHECKS_IN_WORDS[check.name].words}:</strong>{' '}
+                      {CHECKS_IN_WORDS[check.name].method ? `${CHECKS_IN_WORDS[check.name].method}; ` : ''}
+                      for {check.tests} of the {guardianChecks.tests} tests
+                    </li>
+                  ))}
                 </ul>
                 <h4>Confidence Scoring</h4>
                 <p>
