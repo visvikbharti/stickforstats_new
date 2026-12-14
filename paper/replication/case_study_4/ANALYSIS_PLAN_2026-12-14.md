@@ -1,0 +1,54 @@
+# The RNA-seq study (GSE271517) by four count-model analyses: the analysis plan
+
+This plan was fixed on 14 December 2026 at 15:10 IST, before any of its four analyses was run, and
+this file was committed before the first of them was run. Nothing of it is changed after a result
+has been seen.
+
+## The plan
+
+The data are GSE271517: 91 samples from 55 patients. 10 patients gave both a primary tumour and a
+metastasis (35 samples), 39 gave a primary only, 6 a metastasis only. The contrast is metastasis
+against primary. These four analyses are fixed now, and all four are reported whatever they show:
+
+| | Samples | Engine and design | What it answers |
+|---|---|---|---|
+| A | the 35 samples of the 10 patients with both tissues | edgeR, paired (patient and tissue) | a negative binomial GLM that takes the pairing |
+| B | all 91 samples | limma-voom, patient as a random block | the same contrast with every sample |
+| C | one sample from each of the 45 patients with a single tissue (the first by accession) | edgeR, independent | the evidence between patients alone |
+| D | as A | DESeq2, paired | that the two negative binomial GLMs agree |
+
+Genes are kept by `filterByExpr` on the design of each analysis. The false discovery rate is 5%
+(Benjamini-Hochberg). Reported: the genes tested and the genes called in each analysis, the
+agreement of the log2 fold changes between the four, and how many calls of the old per-gene tests
+keep their call. The old numbers (1,006, 1,411, 553 flips) are retired.
+
+## How each word of the plan is read
+
+Written on 14 December 2026 at 18:45 IST. By then the data had been opened only to see their form
+(item 1) and the old output only to count its calls (item 7). No analysis had been run.
+
+1. **The data.** `data/GSE271517_Sample_Counts.csv.gz` (MD5 `305be1592dd5f00670aab55c6c0375c9`)
+   holds 63,677 genes by 91 samples, and every cell is a whole number of zero or more. Its columns
+   are the 91 sample titles of `data/GSE271517_sample_assignment.csv`, in the order of that file,
+   which gives each sample its accession (`gsm`), its patient (`patient_id`) and its tissue
+   (`tumor_type`: `Primary_tumor` or `Metastasis`).
+2. **A patient with both tissues** has at least one sample of each. Analyses A and D use every
+   sample of these patients.
+3. **The first by accession** is, among the samples of a patient, the one with the smallest
+   number in its GEO accession.
+4. **The engines** are run by the count-model runner of this repository
+   (`backend/core/services/genomics/count_model_runner.R`), each from the script that the genomics
+   service writes for the request (`backend/core/services/genomics/count_models.py`). The
+   settings of each engine are the runner's, as its head describes them.
+5. **Tested** means kept by `filterByExpr`. **Called** means a Benjamini-Hochberg adjusted p-value
+   below 0.05 among the genes kept in that analysis. A gene that an engine returns without a
+   p-value counts as tested and is not called; their number is reported.
+6. **The agreement of the log2 fold changes** is Spearman's rho, for each of the six pairs of
+   analyses, over the genes kept in both.
+7. **The calls of the old per-gene tests** are the genes with an adjusted p-value below 0.05 in
+   `outputs/D_guardian_vs_naive.csv`: 1,411 by the test that was chosen for each gene (column
+   `adjusted_p_value`) and 1,006 by the t-test on every gene (column `naive_adjusted_p`). An old
+   call **keeps its call** in A or in B if the gene is called there and its log2 fold change has
+   the sign that it has in that file (column `log2_fold_change`). Reported beside it: how many of
+   the old calls were tested there, and how many were called there whatever the sign.
+8. **The versions** of R and of the packages are reported as the runner writes them.
