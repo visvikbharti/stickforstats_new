@@ -64,6 +64,17 @@ class HighPrecisionCorrelationView(APIView):
 
     The route does not choose among the three. It used to, on request ("auto_select"), from normality
     tests and an outlier rule applied to the two columns; such a request is refused now.
+
+    The interval of a coefficient c ("confidence_interval_lower", "confidence_interval_upper") is
+    computed on Fisher's scale, tanh(atanh(c) - z * se) to tanh(atanh(c) + z * se), where z is the
+    normal quantile of the confidence level and n the number of pairs:
+    - Pearson's r: se = sqrt(1 / (n - 3)), for n > 3
+    - Spearman's rho: se = sqrt((1 + rho^2 / 2) / (n - 3)), for n > 3 (Bonett and Wright,
+      Psychometrika 2000)
+    - Kendall's tau: se = sqrt(0.437 / (n - 4)), for n > 4 (Fieller, Hartley and Pearson,
+      Biometrika 1957)
+    The two limits are null for fewer pairs and for a coefficient of 1 or -1. For a rank
+    correlation c is the coefficient that the answer shows.
     """
 
     permission_classes = [AllowAny]

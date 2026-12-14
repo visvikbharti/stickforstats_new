@@ -246,7 +246,7 @@ class HighPrecisionCorrelation:
         x_ranks = self._calculate_ranks(router.as_ranked(x_arr)[0])
         y_ranks = self._calculate_ranks(router.as_ranked(y_arr)[0])
 
-        # Pearson's correlation of the ranks gives the interval and the test statistic
+        # Pearson's correlation of the ranks gives the test statistic
         result = self.pearson_correlation(x_ranks, y_ranks, confidence_level)
 
         # Update the correlation type
@@ -258,6 +258,17 @@ class HighPrecisionCorrelation:
         result.p_value_method = how["method"]
         result.tied_values = bool(how["tied_values"])
         result.interpretation = self._interpret_correlation(result.correlation_coefficient, result.p_value)
+
+        # The interval is computed from the coefficient that the answer shows, on Fisher's scale, with
+        # the variance of Bonett and Wright (Psychometrika 2000, 65: 23-28): (1 + rho^2 / 2) / (n - 3).
+        # The variance of Pearson's r on that scale, 1 / (n - 3), is too small for a coefficient of
+        # ranks, and the more so the stronger the correlation. For more than 3 pairs and a rho that
+        # is neither 1 nor -1; no interval otherwise.
+        rho_shown = result.correlation_coefficient
+        result.confidence_interval_lower, result.confidence_interval_upper = self._interval_on_fishers_scale(
+            rho_shown, 1 + rho_shown ** 2 / 2, len(x_ranks) - 3, confidence_level,
+            self._in_perfect_order(x_ranks, y_ranks),
+        )
 
         return result
 
@@ -314,10 +325,14 @@ class HighPrecisionCorrelation:
         # Z-statistic for reporting
         z_stat = tau / se if se > 0 else Decimal(0)
 
-        # Confidence interval
-        z_critical = Decimal(str(stats.norm.ppf((1 + confidence_level) / 2)))
-        ci_lower = tau - z_critical * se
-        ci_upper = tau + z_critical * se
+        # The interval is computed from tau on Fisher's scale, with the variance of Fieller, Hartley
+        # and Pearson (Biometrika 1957, 44: 470-481): 0.437 / (n - 4). For more than 4 pairs and a
+        # tau that is neither 1 nor -1; no interval otherwise. The standard error above is the one
+        # under no association. It belongs to the test statistic: an interval of tau plus and minus
+        # a multiple of it is as wide at tau = 0.95 as at tau = 0, and its upper limit lay above 1.
+        ci_lower, ci_upper = self._interval_on_fishers_scale(
+            tau, Decimal("0.437"), n - 4, confidence_level, self._in_perfect_order(x_arr, y_arr)
+        )
 
         result = CorrelationResult(
             correlation_coefficient=tau,
@@ -335,6 +350,41 @@ class HighPrecisionCorrelation:
         )
 
         return result
+
+    def _interval_on_fishers_scale(
+        self, coefficient: Decimal, numerator, denominator, confidence_level: float, in_perfect_order: bool
+    ):
+        """The limits tanh(atanh(c) - z * se) and tanh(atanh(c) + z * se) of a rank correlation c.
+
+        se is the square root of numerator / denominator, the variance of atanh(c), and z is the
+        normal quantile of the confidence level. There is no interval, and (None, None) is returned,
+        when the denominator is not positive (too few pairs for this variance) or when the rows are
+        in perfect order, where c is 1 or -1 and atanh has no value. A limit computed so cannot
+        leave -1 to 1, and the two hold c between them."""
+        if in_perfect_order or denominator <= 0:
+            return None, None
+        z = self._fisher_z_transform(coefficient)
+        z_critical = Decimal(str(stats.norm.ppf((1 + confidence_level) / 2)))
+        half_width = z_critical * (Decimal(numerator) / Decimal(denominator)).sqrt()
+        return self._back_from_fishers_scale(z - half_width), self._back_from_fishers_scale(z + half_width)
+
+    @staticmethod
+    def _back_from_fishers_scale(z: Decimal) -> Decimal:
+        """tanh(z) to the precision of this module, without a step: (exp(2z) - 1) / (exp(2z) + 1)."""
+        doubled = (2 * z).exp()
+        return (doubled - 1) / (doubled + 1)
+
+    @staticmethod
+    def _in_perfect_order(x: np.ndarray, y: np.ndarray) -> bool:
+        """Whether a rank correlation of x and y is 1 or -1, read from the values and not from the coefficient.
+
+        It is 1 when every row has the same place among the distinct values of x as among those of y,
+        and -1 when it has the opposite place. Kendall's tau is a quotient of two square roots, and
+        for rows in perfect order the division returns 0.9999999999999999 at some sizes (5 and 6
+        pairs among them), so the coefficient does not say it."""
+        place_x = np.unique(np.asarray(x), return_inverse=True)[1]
+        place_y = np.unique(np.asarray(y), return_inverse=True)[1]
+        return bool(np.array_equal(place_x, place_y) or np.array_equal(place_x, place_y.max() - place_y))
 
     def _calculate_ranks(self, data: np.ndarray) -> np.ndarray:
         """Calculate ranks for Spearman correlation, handling ties"""

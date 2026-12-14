@@ -211,6 +211,12 @@ either rank correlation with tied values up to 49 pairs, and of Kendall's tau wi
 from 34 to 49 pairs differ from version 1.2.0. Kendall's tau itself differs where pairs are tied in
 both variables. Compute such results again.
 
+Fixed: the confidence interval of Kendall's tau could leave the range of a correlation (0.637 to
+1.363 for 16 pairs in perfect order). The intervals of Kendall's tau and of Spearman's rho are
+computed on Fisher's scale now, each from the coefficient that the answer shows, with the variance
+of Fieller, Hartley and Pearson (1957) for tau and of Bonett and Wright (2000) for rho; both differ
+from version 1.2.0.
+
 ### What changed
 
 - **Every ordering is counted up to 9 pairs.** Under the null hypothesis every ordering of one

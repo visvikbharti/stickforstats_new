@@ -629,6 +629,14 @@ def _build_paths() -> dict:  # noqa: C901  (intentionally large for completeness
             "tags": [_tag],
             "operationId": "runCorrelation",
             "summary": "Pearson / Spearman / Kendall correlation with CI",
+            "description": (
+                "The interval of a coefficient c is computed on Fisher's scale, tanh(atanh(c) - z * se) to "
+                "tanh(atanh(c) + z * se), with n pairs. Pearson's r: se = sqrt(1 / (n - 3)), for n > 3. "
+                "Spearman's rho: se = sqrt((1 + rho^2 / 2) / (n - 3)), for n > 3 (Bonett and Wright, "
+                "Psychometrika 2000). Kendall's tau: se = sqrt(0.437 / (n - 4)), for n > 4 (Fieller, Hartley "
+                "and Pearson, Biometrika 1957). The two limits are null for fewer pairs and for a "
+                "coefficient of 1 or -1."
+            ),
             "requestBody": _json_body(_ref("CorrelationRequest")),
             "responses": {
                 "200": _json_response(
