@@ -61,6 +61,8 @@ class TestTaskRegistry(TestCase):
         "core.tasks.sync_usage_aggregates",
         "core.tasks.cleanup_expired_sessions",
         "core.tasks.check_subscription_expirations",
+        "core.tasks.run_count_model_job",
+        "core.tasks.remove_expired_count_model_jobs",
     ]
 
     def test_task_registry_all_registered(self):
@@ -78,11 +80,16 @@ class TestTaskRegistry(TestCase):
         self.assertEqual(core_tasks, sorted(self.EXPECTED_TASKS))
 
     def test_no_task_runs_a_statistical_test_or_a_guardian_check(self):
-        """Every analysis is answered in the request that asks for it.
+        """A statistical test and a Guardian check are answered in the request that asks for them.
 
         Two tasks did otherwise on paper: nothing called them, one called a method of Guardian
         that does not exist, the other read the engine's result as a dictionary. Their tests
         replaced Guardian and the engine with mocks, so they passed.
+
+        One analysis does run as a task: a count model for RNA-seq counts, which takes a minute
+        or more (core/services/genomics/count_model_jobs.py). Guardian's design check of its
+        request is made in the request all the same, before the job is made, and the task
+        imports nothing of Guardian.
         """
         import ast
         from pathlib import Path
@@ -108,7 +115,8 @@ class TestTaskRegistry(TestCase):
         registered = set(app.tasks.keys())
         self.assertEqual(sorted(set(app.conf.task_routes) - registered), [])
         scheduled = {entry["task"] for entry in app.conf.beat_schedule.values()}
-        self.assertEqual(len(scheduled), 4)
+        self.assertEqual(len(scheduled), 5)
+        self.assertIn("core.tasks.remove_expired_count_model_jobs", scheduled)
         self.assertEqual(sorted(scheduled - registered), [])
 
     def test_queue_routing(self):
@@ -125,6 +133,8 @@ class TestTaskRegistry(TestCase):
             "core.tasks.send_webhook_delivery": "webhooks",
             "core.tasks.sync_usage_aggregates": "default",
             "core.tasks.cleanup_expired_sessions": "default",
+            "core.tasks.run_count_model_job": "count_models",
+            "core.tasks.remove_expired_count_model_jobs": "default",
         }
 
         routes = app.conf.task_routes
