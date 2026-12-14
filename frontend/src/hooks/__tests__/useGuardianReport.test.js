@@ -30,7 +30,27 @@ describe('useGuardianReport Hook', () => {
       expect(result.current.isBlocked).toBe(false);
       expect(result.current.confidenceScore).toBe(0);
       expect(result.current.violations).toEqual([]);
-      expect(result.current.canProceed).toBe(true);
+      // no answer is no verdict: it used to be true
+      expect(result.current.canProceed).toBeNull();
+    });
+
+    it('gives no verdict for an answer that holds none', () => {
+      const response = { guardian_report: { test_type: 't_test' }, assumptions_checked: [], violations: [] };
+      const { result } = renderHook(() => useGuardianReport(response));
+
+      expect(result.current.hasGuardianContext).toBe(true);
+      expect(result.current.canProceed).toBeNull();
+      expect(result.current.guardianProps.canProceed).toBeNull();
+    });
+
+    it('hands on a verdict of true and a verdict of false as they came', () => {
+      for (const verdict of [true, false]) {
+        const response = { guardian_report: { test_type: 't_test' }, can_proceed: verdict };
+        const { result } = renderHook(() => useGuardianReport(response));
+
+        expect(result.current.canProceed).toBe(verdict);
+        expect(result.current.guardianProps.canProceed).toBe(verdict);
+      }
     });
 
     it('should return default values for undefined response', () => {
@@ -114,7 +134,8 @@ describe('useGuardianReport Hook', () => {
       expect(result.current.guardianProps.assumptionsChecked).toEqual([]);
       expect(result.current.guardianProps.violations).toEqual([]);
       expect(result.current.guardianProps.confidenceScore).toBe(0);
-      expect(result.current.guardianProps.canProceed).toBe(true);
+      // a missing verdict is no verdict: it used to be true
+      expect(result.current.guardianProps.canProceed).toBeNull();
       expect(result.current.guardianProps.alternativeTests).toEqual([]);
       expect(result.current.guardianProps.expertModeOverride).toBe(false);
     });
@@ -237,6 +258,11 @@ describe('shouldSuggestExpertMode Helper', () => {
     ).toBe(false);
   });
 
+  it('should return false when the answer holds no verdict', () => {
+    expect(shouldSuggestExpertMode({ canProceed: null, confidenceScore: 80 })).toBe(false);
+    expect(shouldSuggestExpertMode({ confidenceScore: 80 })).toBe(false);
+  });
+
   it('should return true when blocked but confidence >= 50', () => {
     expect(
       shouldSuggestExpertMode({ canProceed: false, confidenceScore: 50 })
@@ -251,6 +277,22 @@ describe('shouldSuggestExpertMode Helper', () => {
 });
 
 describe('getGuardianStatusMessage Helper', () => {
+  it('says "not verified" for an answer without a verdict and without violations', () => {
+    for (const props of [{ violations: [], confidenceScore: 0, canProceed: null }, { violations: [], confidenceScore: 0 }]) {
+      const status = getGuardianStatusMessage(props);
+
+      expect(status.severity).toBe('warning');
+      expect(status.message).toBe('The answer does not say whether the assumptions hold. They are not verified.');
+    }
+  });
+
+  it('does not call an answer without a verdict blocked', () => {
+    const status = getGuardianStatusMessage({ violations: [{ severity: 'warning' }], confidenceScore: 60, canProceed: null });
+
+    expect(status.message).not.toMatch(/blocked/i);
+    expect(status.message).toContain('1 assumption warning(s)');
+  });
+
   it('should return warning for null props', () => {
     const status = getGuardianStatusMessage(null);
 

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 
 # ---------------------------------------------------------------------------
 # Guardian models
@@ -27,13 +27,25 @@ class GuardianViolation(BaseModel):
 
 
 class GuardianReport(BaseModel):
-    """Summary produced by the Guardian Statistical Protection System."""
+    """Summary produced by the Guardian Statistical Protection System.
+
+    A field that the answer does not hold is ``None``. ``confidence`` and ``passed`` used to
+    default to 1.0 and ``True``, so an answer without a score, and an answer whose checks could
+    not be made, read as a test whose assumptions had all passed.
+
+    ``confidence`` is the server's ``confidence_score``: it is ``None`` where a check was not
+    made. ``passed`` is the server's ``assumptions_satisfied``: ``True`` or ``False`` where
+    every assumption was assessed, ``None`` where one was not. ``status`` is "clear",
+    "caveats", "unverified" or "blocked", and ``can_proceed`` says whether the test runs.
+    """
 
     model_config = ConfigDict(extra="allow")
 
-    confidence: float = 1.0
+    confidence: float | None = Field(default=None, validation_alias=AliasChoices("confidence", "confidence_score"))
     violations: list[GuardianViolation] = Field(default_factory=list)
-    passed: bool = True
+    passed: bool | None = Field(default=None, validation_alias=AliasChoices("passed", "assumptions_satisfied"))
+    status: str | None = None
+    can_proceed: bool | None = None
     recommendation: str | None = None
 
 

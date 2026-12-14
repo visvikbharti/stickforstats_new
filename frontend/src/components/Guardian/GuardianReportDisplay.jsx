@@ -57,7 +57,9 @@ const GuardianReportDisplay = ({
   assumptionsChecked = [],
   violations = [],
   confidenceScore = 0,
-  canProceed = true,
+  // null: the caller holds no verdict. It used to default to true, and a report that was given
+  // none read "All Assumptions Validated".
+  canProceed = null,
   alternativeTests = [],
   expertModeOverride = false,
   compact = false,
@@ -97,7 +99,7 @@ const GuardianReportDisplay = ({
         icon: ShieldIcon,
       };
     }
-    if (!canProceed) {
+    if (canProceed === false) {
       return {
         severity: 'error',
         message: 'Analysis Blocked - Critical Violations',
@@ -115,6 +117,13 @@ const GuardianReportDisplay = ({
       return {
         severity: 'warning',
         message: 'Assumption Warnings Present',
+        icon: WarningIcon,
+      };
+    }
+    if (canProceed !== true) {
+      return {
+        severity: 'warning',
+        message: 'Assumptions Not Verified',
         icon: WarningIcon,
       };
     }

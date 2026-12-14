@@ -631,7 +631,7 @@ MS = Mean Square`}
             assumptionsChecked={guardianReport.assumptions_checked || []}
             violations={guardianReport.violations || []}
             confidenceScore={(guardianReport.confidence_score ?? 0) * 100}
-            canProceed={guardianReport.can_proceed ?? true}
+            canProceed={guardianReport.can_proceed ?? null}
             alternativeTests={guardianReport.alternative_tests || []}
           />
         </Grid>

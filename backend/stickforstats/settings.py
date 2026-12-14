@@ -349,13 +349,11 @@ LOGGING = {
 # - STRICT_MODE: Block non-compliant responses (default: False for development)
 # - LOG_LEVEL: Logging severity for violations (WARNING, ERROR, INFO)
 # - STATISTICAL_ENDPOINTS: URL patterns to monitor
-# - INJECT_CONTEXT: Enable legacy context injection (default: False)
 
 GUARDIAN_MIDDLEWARE = {
     "ENABLED": True,
     "STRICT_MODE": False,  # Set to True in production to enforce compliance
     "LOG_LEVEL": "WARNING",
-    "INJECT_CONTEXT": False,  # Don't inject - require proper integration
     "STATISTICAL_ENDPOINTS": [
         "/api/core/test/execute/",
         "/api/core/bayesian/",

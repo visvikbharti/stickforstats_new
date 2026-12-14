@@ -37,7 +37,8 @@ import { useMemo } from 'react';
  */
 const useGuardianReport = (response) => {
   return useMemo(() => {
-    // Handle null/undefined response
+    // No answer is no verdict. `canProceed` is null wherever the answer does not say: it used to
+    // be true here, so a result without any Guardian answer read as one Guardian had let through.
     if (!response) {
       return {
         guardianProps: null,
@@ -45,7 +46,7 @@ const useGuardianReport = (response) => {
         isBlocked: false,
         confidenceScore: 0,
         violations: [],
-        canProceed: true,
+        canProceed: null,
       };
     }
 
@@ -66,7 +67,7 @@ const useGuardianReport = (response) => {
           assumptionsChecked: response.assumptions_checked || [],
           violations: response.violations || [],
           confidenceScore: response.confidence_score ?? 0,
-          canProceed: response.can_proceed ?? true,
+          canProceed: response.can_proceed ?? null,
           alternativeTests: response.alternative_tests || [],
           expertModeOverride: response.expert_mode_override ?? false,
         }
@@ -78,7 +79,7 @@ const useGuardianReport = (response) => {
       isBlocked,
       confidenceScore: response.confidence_score ?? 0,
       violations: response.violations || [],
-      canProceed: response.can_proceed ?? true,
+      canProceed: response.can_proceed ?? null,
     };
   }, [response]);
 };
@@ -123,10 +124,12 @@ export const getViolationSummary = (violations = []) => {
  */
 export const shouldSuggestExpertMode = (guardianProps) => {
   if (!guardianProps) return false;
-  if (guardianProps.canProceed) return false;
-
-  // Suggest expert mode if blocked but confidence is reasonable
-  return guardianProps.confidenceScore >= 50;
+  // only an answer that says "no" is a stop; an answer without a verdict is not
+  if (guardianProps.canProceed === false) {
+    // Suggest expert mode if blocked but confidence is reasonable
+    return guardianProps.confidenceScore >= 50;
+  }
+  return false;
 };
 
 /**
@@ -153,10 +156,17 @@ export const getGuardianStatusMessage = (guardianProps) => {
     };
   }
 
-  if (!canProceed) {
+  if (canProceed === false) {
     return {
       message: `Analysis blocked due to ${summary.critical} critical violation(s). Enable expert mode to proceed.`,
       severity: 'error',
+    };
+  }
+
+  if (canProceed !== true && summary.critical === 0 && summary.warning === 0) {
+    return {
+      message: 'The answer does not say whether the assumptions hold. They are not verified.',
+      severity: 'warning',
     };
   }
 

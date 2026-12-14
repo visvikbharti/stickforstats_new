@@ -20,6 +20,7 @@ import {
   CheckCircle as CheckCircleIcon,
   Warning as WarningIcon,
   Error as ErrorIcon,
+  HelpOutline as HelpOutlineIcon,
 } from '@mui/icons-material';
 
 /**
@@ -28,7 +29,9 @@ import {
 const GuardianBadge = ({
   confidenceScore = 0,
   violations = [],
-  canProceed = true,
+  // null: the caller holds no verdict. It used to default to true, and a badge that was given
+  // nothing read "Valid", "All assumptions validated".
+  canProceed = null,
   expertModeOverride = false,
   size = 'small',
   showScore = true,
@@ -48,7 +51,7 @@ const GuardianBadge = ({
         tooltip: 'Expert mode override active',
       };
     }
-    if (!canProceed || criticalCount > 0) {
+    if (canProceed === false || criticalCount > 0) {
       return {
         color: 'error',
         icon: ErrorIcon,
@@ -62,6 +65,14 @@ const GuardianBadge = ({
         icon: WarningIcon,
         label: `${warningCount} Warning`,
         tooltip: `Warning violations: ${warningCount}`,
+      };
+    }
+    if (canProceed !== true) {
+      return {
+        color: 'warning',
+        icon: HelpOutlineIcon,
+        label: 'Not verified',
+        tooltip: 'The answer does not say whether the assumptions hold',
       };
     }
     return {

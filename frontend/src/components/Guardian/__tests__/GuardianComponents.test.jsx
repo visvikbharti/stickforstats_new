@@ -171,6 +171,58 @@ describe('GuardianReportDisplay Component', () => {
   });
 });
 
+describe('A badge and a report that were given no verdict', () => {
+  // `canProceed` defaulted to true in both components. Given nothing, the badge read "Valid"
+  // and the report "All Assumptions Validated": a check that was never made, shown as passed.
+  it('the badge reads "Not verified", and not "Valid"', () => {
+    renderWithTheme(<GuardianBadge confidenceScore={0} violations={[]} showScore={false} />);
+
+    expect(screen.getByText('Not verified')).toBeInTheDocument();
+    expect(screen.queryByText('Valid')).toBeNull();
+  });
+
+  it('the badge reads "Valid" only for a verdict of true', () => {
+    renderWithTheme(<GuardianBadge confidenceScore={100} violations={[]} canProceed={true} showScore={false} />);
+
+    expect(screen.getByText('Valid')).toBeInTheDocument();
+    expect(screen.queryByText('Not verified')).toBeNull();
+  });
+
+  it('the badge reads "Blocked" only for a verdict of false', () => {
+    renderWithTheme(<GuardianBadge confidenceScore={0} violations={[]} canProceed={false} showScore={false} />);
+
+    expect(screen.getByText('Blocked')).toBeInTheDocument();
+  });
+
+  it('the report reads "Assumptions Not Verified", and neither validated nor blocked', () => {
+    renderWithTheme(
+      <GuardianReportDisplay guardianReport={{ test_type: 't_test' }} assumptionsChecked={['normality']} violations={[]} confidenceScore={0} />
+    );
+
+    expect(screen.getByText('Assumptions Not Verified')).toBeInTheDocument();
+    expect(screen.queryByText('All Assumptions Validated')).toBeNull();
+    expect(screen.queryByText(/Analysis Blocked/)).toBeNull();
+  });
+
+  it('the report reads "All Assumptions Validated" only for a verdict of true', () => {
+    renderWithTheme(
+      <GuardianReportDisplay guardianReport={{ test_type: 't_test' }} assumptionsChecked={['normality']} violations={[]} confidenceScore={100}
+        canProceed={true} />
+    );
+
+    expect(screen.getByText('All Assumptions Validated')).toBeInTheDocument();
+  });
+
+  it('the report reads "Analysis Blocked" only for a verdict of false', () => {
+    renderWithTheme(
+      <GuardianReportDisplay guardianReport={{ test_type: 't_test' }} assumptionsChecked={['normality']} violations={[]} confidenceScore={0}
+        canProceed={false} />
+    );
+
+    expect(screen.getByText(/Analysis Blocked/)).toBeInTheDocument();
+  });
+});
+
 describe('GuardianBadge Component', () => {
   describe('Status Display', () => {
     it('should show success status for no violations', () => {

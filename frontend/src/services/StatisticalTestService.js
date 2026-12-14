@@ -376,15 +376,20 @@ class StatisticalTestService {
         warnings: response.data.warnings || [],
         suggestions: response.data.suggestions || [],
         assumptions: response.data.assumptions || {},
-        canProceed: response.data.can_proceed !== false,
+        // Only an answer that says so lets the test run. An answer without the field used to.
+        canProceed: response.data.can_proceed === true,
+        checked: true,
         alternativeTests: response.data.alternative_tests || []
       };
     } catch (error) {
-      console.warn('Guardian check failed, proceeding with caution:', error);
+      // A request that failed is no verdict. It used to be answered here with a verdict of true
+      // ("proceeding with caution"), and the test then ran as one Guardian had let through.
+      console.warn('Guardian could not be asked:', error);
       return {
         passed: false,
-        warnings: ['Guardian validation unavailable, results may be less reliable'],
-        canProceed: true
+        checked: false,
+        warnings: ['Guardian could not be asked, so the test was not run.'],
+        canProceed: false
       };
     }
   }
@@ -406,7 +411,7 @@ class StatisticalTestService {
       if (!guardianReport.canProceed) {
         return {
           success: false,
-          error: 'Guardian validation failed',
+          error: guardianReport.checked === false ? 'Guardian could not be asked' : 'Guardian validation failed',
           guardianReport: guardianReport,
           suggestions: guardianReport.alternativeTests
         };
