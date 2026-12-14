@@ -12,8 +12,11 @@ import csv
 import gzip
 import importlib.util
 import json
+import os
 import re
 import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -227,6 +230,46 @@ class TheScriptAsksForTheAnalysesOfThePlan(unittest.TestCase):
         self.assertEqual(sorted(script.samples_of("C", backwards)), sorted(samples_in("C")))
         more_than_one = {row["patient_id"] for row in SHEET if sum(other["patient_id"] == row["patient_id"] for other in SHEET) > 1}
         self.assertTrue(any(SHEET[[row["sample_title"] for row in SHEET].index(title)]["patient_id"] in more_than_one for title in samples_in("C")))
+
+
+class TheScriptsAreWrittenAgainWithoutTheSite(unittest.TestCase):
+    """The replication script runs without the site's settings. Guardian's design check and the service, asked again
+    for each analysis of the plan (no model is run), write the script that is stored with its results."""
+
+    CODE = """
+import importlib.util, json, sys
+spec = importlib.util.spec_from_file_location("case_study_4_genomics", sys.argv[1])
+study = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(study)
+service, guardian = study.the_service()
+genes, titles, table = study.the_counts()
+sheet = study.the_sheet()
+found = {}
+for letter in study.ANALYSES:
+    answer = study.the_answer(letter, service, guardian, genes, titles, table, sheet)
+    found[letter] = {key: answer[key] for key in ("status", "guardian", "design", "script", "script_name")}
+json.dump(found, sys.stdout)
+"""
+
+    def test_the_design_check_and_the_service_write_the_four_stored_scripts(self):
+        without_the_site = {key: value for key, value in os.environ.items() if key != "DJANGO_SETTINGS_MODULE"}
+        done = subprocess.run([sys.executable, "-c", self.CODE, str(REPLICATION / "case_study_4_genomics.py")], capture_output=True, text=True,
+                              env=without_the_site)
+        self.assertEqual(done.returncode, 0, done.stderr[-800:])
+        found = json.loads(done.stdout)
+        self.assertEqual(sorted(found), sorted(PLAN))
+        for letter, (engine, design, samples, patients) in PLAN.items():
+            with self.subTest(analysis=letter):
+                answer = found[letter]
+                self.assertEqual(answer["script"], (OUTPUTS / FOLDERS[letter] / "count_model_analysis.R").read_text(encoding="utf-8"))
+                self.assertEqual(answer["script_name"], "count_model_analysis.R")
+                said = answer["guardian"]
+                self.assertEqual(list(said), ["design_check", "count_model"])
+                self.assertEqual((said["design_check"]["status"], said["design_check"]["outcome"], said["count_model"]["status"]),
+                                 ("design checked by Guardian", "passed", "not assessed by Guardian"))
+                self.assertEqual([check["outcome"] for check in said["design_check"]["checks"]], ["passed"] * 5)
+                self.assertEqual((answer["design"]["engine"], answer["design"]["design"], answer["design"]["samples"], answer["design"]["subjects"]),
+                                 (engine, design, samples, patients))
 
 
 class TheStoredScriptsAreTheServicesOwn(unittest.TestCase):

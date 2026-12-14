@@ -19,10 +19,10 @@ tumour.
         (the first by accession)
     D   as A                                                DESeq2, paired
 
-With --run (it needs R with edgeR, limma, DESeq2 and jsonlite): for each analysis the genomics
-service of the site (backend/core/services/genomics/count_models.py) makes its five checks on the
-request, chooses the design from the patients of the sample sheet and writes the script of the
-analysis. That script is run by Rscript beside the two files of the study, counts.csv and
+With --run (it needs R with edgeR, limma, DESeq2 and jsonlite): for each analysis Guardian's design
+check (backend/core/guardian/design_check.py) makes its five checks on the request and chooses the
+design from the patients of the sample sheet, and the genomics service of the site
+(backend/core/services/genomics/count_models.py) writes the script of the analysis. That script is run by Rscript beside the two files of the study, counts.csv and
 samples.csv, as a user of the site would run it. Its results, its diagnostics, the versions and
 the script itself are stored in case_study_4/outputs/count_models/.
 
@@ -53,7 +53,8 @@ from scipy import stats
 REPLICATION = Path(__file__).resolve().parent
 STUDY = REPLICATION / "case_study_4"
 OUTPUTS = STUDY / "outputs" / "count_models"
-SERVICE = REPLICATION.parent.parent / "backend" / "core" / "services" / "genomics" / "count_models.py"
+BACKEND = REPLICATION.parent.parent / "backend"
+SERVICE = BACKEND / "core" / "services" / "genomics" / "count_models.py"
 
 COUNTS_URL = "https://ftp.ncbi.nlm.nih.gov/geo/series/GSE271nnn/GSE271517/suppl/GSE271517_Sample_Counts.csv.gz"
 COUNTS = STUDY / "data" / "GSE271517_Sample_Counts.csv.gz"
@@ -126,21 +127,46 @@ def samples_of(letter, sheet):
 # -------------------------------------------------------------------------------------------------
 
 def the_service():
+    """The genomics service of the site, and Guardian's design check, which comes before it.
+
+    The service is loaded by its file: the package around it belongs to the site and needs the
+    site's settings, and this script runs without them.
+    """
+    if str(BACKEND) not in sys.path:
+        sys.path.insert(0, str(BACKEND))
+    from core.guardian import design_check
     spec = importlib.util.spec_from_file_location("count_models_of_the_site", SERVICE)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    return module
+    return module, design_check
+
+
+def the_answer(letter, service, guardian, genes, titles, table, sheet):
+    """What Guardian's design check and the service answer for one analysis of the plan: the checks,
+    the design and the script. No model is run."""
+    by_title = {row["sample_title"]: row for row in sheet}
+    asked = samples_of(letter, sheet)
+    columns = [titles.index(title) for title in asked]
+    request = {"gene_names": genes, "sample_names": asked, "counts": [[row[column] for column in columns] for row in table],
+               "conditions": [by_title[title]["tumor_type"] for title in asked],
+               "subjects": [by_title[title]["patient_id"] for title in asked],
+               "contrast": {"level": LEVEL, "against": AGAINST}, "engine": ANALYSES[letter]["engine"], "alpha": ALPHA}
+    if ANALYSES[letter]["design"]:
+        request["design"] = ANALYSES[letter]["design"]
+    read = service.read(request)
+    del request
+    answer, _analysis = service.prepare(read, guardian.check_the_design(read))
+    return answer
 
 
 def run_the_four():
-    service = the_service()
+    service, guardian = the_service()
     if not service.r_is_here():
         raise SystemExit("R with the packages edgeR, limma, DESeq2 and jsonlite is needed to run the analyses.")
     genes, titles, table = the_counts()
     sheet = the_sheet()
     if titles != [row["sample_title"] for row in sheet]:
         raise SystemExit("The samples of the count file are not those of the sample sheet, in its order.")
-    by_title = {row["sample_title"]: row for row in sheet}
     with tempfile.TemporaryDirectory(prefix="case_study_4_") as work:
         work = Path(work)
         # The two files of the study, as a user of the site would hold them: every sample.
@@ -153,19 +179,10 @@ def run_the_four():
             writer.writerow(["sample", "condition", "subject"])
             writer.writerows([row["sample_title"], row["tumor_type"], row["patient_id"]] for row in sheet)
         for letter, analysis in ANALYSES.items():
-            asked = samples_of(letter, sheet)
-            columns = [titles.index(title) for title in asked]
-            request = {"gene_names": genes, "sample_names": asked, "counts": [[row[column] for column in columns] for row in table],
-                       "conditions": [by_title[title]["tumor_type"] for title in asked],
-                       "subjects": [by_title[title]["patient_id"] for title in asked],
-                       "contrast": {"level": LEVEL, "against": AGAINST}, "engine": analysis["engine"], "alpha": ALPHA}
-            if analysis["design"]:
-                request["design"] = analysis["design"]
-            answer, _analysis, _request = service.prepare(request)
-            del request
+            answer = the_answer(letter, service, guardian, genes, titles, table, sheet)
             if answer["status"] == "stopped":
                 raise SystemExit(f"Analysis {letter} was stopped by the check {answer['stopped_by']}: {answer['sentence']}")
-            print(f"{letter}: the five checks passed. {answer['design']['why']}")
+            print(f"{letter}: Guardian's design check is passed in its five checks. {answer['design']['why']}")
             for caveat in answer["caveats"]:
                 print(f"   caveat: {caveat}")
             folder = work / letter

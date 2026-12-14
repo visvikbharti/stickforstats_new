@@ -122,10 +122,10 @@ python case_study_4_genomics.py --run    # runs the four analyses again; needs R
 Without `--run` the script computes every reported number from the stored
 results of each gene (`case_study_4/outputs/count_models/`) and holds it to
 `summary.json` there. With `--run` it first runs the four analyses again:
-the genomics service of the site makes its five checks on each request,
-chooses the design from the patients of the sample sheet and writes the
-script of the analysis, and that script is run by `Rscript` beside the two
-files of the study. It then says whether the results of every gene are those
+Guardian's design check makes its five checks on each request and chooses
+the design from the patients of the sample sheet, the genomics service of the
+site writes the script of the analysis, and that script is run by `Rscript`
+beside the two files of the study. It then says whether the results of every gene are those
 that were stored. The versions of R and of the packages of the stored run are
 in `session_info.txt` beside each analysis.
 

@@ -32,22 +32,24 @@ so a server behind a proxy has to allow a request of that size. Sent without the
 status 422; stopped by the check unit_of_analysis: The unit of analysis is not declared, so no model is fitted. Send "subjects": the patient, animal or culture that each sample comes from, one for every sample, in the order of the samples. If every sample comes from another one, send "declared_independent": true instead.
 ```
 
-**4. The checks.** With the patient of every sample the first three checks pass. The fourth stops the request, because the
+**4. Guardian's design check.** With the patient of every sample the first three of its five checks pass. The fourth stops the request, because the
 patients gave unequal sets of samples, and the answer offers the two designs that take that into account:
 
 ```
 status 422; stopped by the check design: Subjects gave unequal sets of samples, so the request names the design in "design". "random_block": all samples, with the subject as a random block (91 samples of 55 subjects). "paired": the samples of the subjects who gave every condition, with the subject and the condition in the model (35 samples of 10 subjects).
 ```
 
-**5. The analysis.** The request names the paired design. The five checks pass, edgeR is run on the samples of the patients who
+**5. The analysis.** The request names the paired design. Guardian's design check is passed in its five checks, edgeR is run on the samples of the patients who
 gave both tissues, and the answer holds the results of every gene, the diagnostics and the versions:
 
 ```
+design checked by Guardian: passed
 raw_counts: passed. The table holds raw counts: 63677 genes by 91 samples, whole numbers of zero or more.
 replicates: passed. Every condition has at least two samples: Metastasis 36, Primary_tumor 55.
 unit_of_analysis: passed. The subject of every sample is given: 55 subjects for 91 samples.
 design: passed. Subjects gave unequal sets of samples. The request names the design: the samples of the subjects who gave every condition, with the subject and the condition in the model (35 samples of 10 subjects).
 estimable: passed. The design can be estimated: 11 coefficients for 35 samples.
+the count model itself: not assessed by Guardian
 status 200; ran; the engine edger_ql, the design paired, 35 samples of 10 patients
 {'genes_read': 63677, 'genes_kept': 28141, 'genes_with_a_p_value': 28141, 'genes_without_a_p_value': 0, 'genes_called': 111}
 R version 4.4.1 (2024-06-14); edgeR 4.2.2; limma 3.60.6
@@ -62,7 +64,7 @@ Rscript --vanilla count_model_analysis.R: 28141 genes in results.csv
 The script gives the results of the answer for every gene.
 ```
 
-**What runs where.** The five checks and the choice of the design run on the server. The model runs on the server where R is
-installed there; on a server without R the answer says that the analysis was not run, and holds the checks, the design and the
+**What runs where.** Guardian's design check, with its five checks, and the choice of the design run on the server. The model runs on the server where R is
+installed there; on a server without R the answer says that the analysis was not run, and holds the design check, the design and the
 script, so that the model is run from the script. At this version the example goes through the API: the genomics page of the web
 interface does not use this route yet.

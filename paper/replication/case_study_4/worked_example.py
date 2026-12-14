@@ -16,14 +16,15 @@ The steps, each against a running StickForStats server (the address is the first
   4. The request with the patient of every sample, and no design named. The patients gave unequal
      sets of samples, so the answer offers two designs and says how many samples and patients
      each uses.
-  5. The request that names the paired design. The five checks pass, edgeR is run, and the answer
-     holds the results of every gene, the diagnostics, the versions and the script.
+  5. The request that names the paired design. Guardian's design check is passed in its five
+     checks, edgeR is run, and the answer holds the results of every gene, the diagnostics, the
+     versions and the script.
   6. The export. The script of the answer is saved beside the two files and run by Rscript, outside
      the site. Its results are compared with those of the answer, gene by gene.
 
 Steps 5 and 6 need R with edgeR, limma, DESeq2 and jsonlite: step 5 on the server, step 6 here. On
 a server without R the answer of step 5 says that the analysis was not run there, and still holds
-the checks, the design and the script.
+the design check, the design and the script.
 """
 
 import csv
@@ -100,13 +101,16 @@ def main(server):
         request["design"] = "paired"
         print("5. The request that names the paired design")
         status, answer = ask(server, request)
-        for check in answer["checks"]:
+        said = answer["guardian"]
+        print(f"   {said['design_check']['status']}: {said['design_check']['outcome']}")
+        for check in said["design_check"]["checks"]:
             print(f"   {check['check']}: {check['outcome']}. {check['sentence']}")
+        print(f"   the count model itself: {said['count_model']['status']}")
         print(f"   status {status}; {answer['status']}; the engine {answer['design']['engine']}, the design {answer['design']['design']}, "
               f"{answer['design']['samples']} samples of {answer['design']['subjects']} patients")
         if answer["status"] != "ran":
             print(f"   {answer['sentence']}")
-            print("   The checks, the design and the script are in the answer. Steps 5 and 6 need R on the server and here.")
+            print("   The design check, the design and the script are in the answer. Steps 5 and 6 need R on the server and here.")
             return 0
         print(f"   {answer['summary']}")
         print("   " + "; ".join(answer["versions"].splitlines()[1:4]))

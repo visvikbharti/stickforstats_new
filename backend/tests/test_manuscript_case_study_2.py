@@ -19,6 +19,7 @@ from unittest import mock
 
 from django.test import SimpleTestCase, override_settings
 
+from core.guardian import design_check
 from core.services.genomics import count_models
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -67,7 +68,7 @@ class ThePassage(unittest.TestCase):
         self.assertEqual([whole(number) for number in found], [B["samples"], B["patients"], A["samples"], A["patients"]])
         self.assertIn("Sent without the patients, the request for this study is stopped at the third check, the declaration of the unit of "
                       "analysis, and nothing is run.", self.passage)
-        self.assertEqual(count_models.CHECKS[2:4], ("unit_of_analysis", "design"))
+        self.assertEqual(design_check.CHECKS[2:4], ("unit_of_analysis", "design"))
         self.assertIn("The independent design is not fitted to repeated patients, and no model is chosen by a test on the data.", self.passage)
 
     def test_the_four_analyses(self):
@@ -201,7 +202,7 @@ class TheWorkedExample(SimpleTestCase):
         self.assertTrue(document.startswith("# A worked genomics example: from a GEO accession to the exported script\n\n"))
         self.assertEqual(supplement.count("## S1.7 A worked genomics example: from a GEO accession to the exported script\n"), 1)
         self.assertEqual(supplement.count(body), 1)
-        for step in ("**1. The accession.**", "**2. The sample sheet, with the patient.**", "**3. The upload.**", "**4. The checks.**",
+        for step in ("**1. The accession.**", "**2. The sample sheet, with the patient.**", "**3. The upload.**", "**4. Guardian's design check.**",
                      "**5. The analysis.**", "**6. The export.**", "**What runs where.**"):
             self.assertEqual(body.count(step), 1, step)
         # the output that it shows holds the numbers of analysis A
@@ -235,10 +236,16 @@ class TheWorkedExample(SimpleTestCase):
         self.assertIn("status 422; stopped by the check unit_of_analysis: The unit of analysis is not declared", said)
         self.assertIn("status 422; stopped by the check design: Subjects gave unequal sets of samples", said)
         self.assertIn("estimable: passed. The design can be estimated: 11 coefficients for 35 samples.", said)
+        # what Guardian says of the request that runs, in its two parts and in their order, as the document shows it
+        document = (ROOT / "docs" / "WORKED_EXAMPLE_RNA_SEQ.md").read_text(encoding="utf-8")
+        for first, then in (("design checked by Guardian: passed", "raw_counts: passed."),
+                            ("estimable: passed. The design can be estimated: 11 coefficients for 35 samples.", "the count model itself: not assessed by Guardian")):
+            self.assertIn(f"   {first}\n   {then}", said)
+            self.assertIn(f"\n{first}\n{then}", document)
         if count_models.r_is_here():
             self.assertIn(f"'genes_kept': {A['genes_kept']}", said)
             self.assertIn(f"'genes_called': {A['genes_called']}", said)
             self.assertIn("The script gives the results of the answer for every gene.\nDONE", said)
         else:
             self.assertIn("The analysis was not run here", said)
-            self.assertIn("The checks, the design and the script are in the answer.", said)
+            self.assertIn("The design check, the design and the script are in the answer.", said)

@@ -302,22 +302,6 @@ class TheCorrelationRouteAsksGuardianFirstTest(Posts, TestCase):
             self.post(CORRELATION, {"x": OTHER[::-1], "y": OTHER, "method": "pearson", "declared_independent": True, "unit_ids": [subjects, subjects]})
         self.assertEqual(asked.call_args.args, ("pearson", [OTHER[::-1], OTHER], {}))
 
-    def test_the_rule_is_asked_of_the_rows_the_procedure_analyses(self):
-        # the last row has no value of the second variable; in the rows that are left the first takes a single value
-        for method, label in (("pearson", "Pearson correlation"), ("spearman", "Spearman rank correlation")):
-            with self.subTest(method=method):
-                asked = guardian_first.ask(method, [[5.0, 5.0, 5.0, 5.0, 9.0], [1.0, 2.0, 3.0, 4.0, None]], {})
-                self.assertFalse(asked.runs)
-                self.assertEqual(asked.not_defined,
-                                 f"{label} does not run: variable 1 takes a single value in the rows analysed, so the correlation is not defined.")
-                # the first sentence of this decision is about the row that was left out, and the route gives the rule's
-                self.assertEqual(asked.reason, "1 row(s) with a missing value in any variable were removed")
-                body, status = guardian_first.stopped(asked, reason=asked.not_defined)
-                self.assertEqual((status, body["error"]), (422, asked.not_defined))
-                self.assertEqual(guardian_first.stopped(asked)[0]["error"], asked.reason)
-        # all five rows of the first variable hold two values: asked of the columns as they were sent, the rule finds nothing
-        self.assertIsNone(router._undefined_correlation(router.CheckContext(groups=(np.array([5.0, 5.0, 5.0, 5.0, 9.0]), np.array([1.0, 2.0, 3.0, 4.0, 6.0])))))
-
     def test_values_that_a_rank_test_reads_as_one_stop_the_two_rank_correlations(self):
         for method in ("spearman", "kendall"):
             for x, y in ((ONE_AS_RANKED, OTHER), (OTHER, ONE_AS_RANKED)):
@@ -431,7 +415,6 @@ class TheCorrelationRouteAsksGuardianFirstTest(Posts, TestCase):
                 with self.subTest(stop=what, method=method):
                     asked = guardian_first.ask(method, [x, y], declared)
                     self.assertFalse(asked.runs)                         # the decision stops this request
-                    self.assertIsNone(asked.not_defined)                 # and not by the rule of the procedure
                     self.assertIn(said, asked.reason)
                     status, answer = self.post(CORRELATION, {"x": x, "y": y, "method": method, **declared})
                     self.assertEqual(status, 200, answer)
@@ -454,7 +437,6 @@ class TheCorrelationRouteAsksGuardianFirstTest(Posts, TestCase):
                 with self.subTest(method=method, declared=declared):
                     asked = guardian_first.ask(method, [x, y], declared)
                     self.assertTrue(asked.runs)
-                    self.assertIsNone(asked.not_defined)
                     self.assertEqual(asked.report["not_evaluable"][0]["assumption"], "independence")
                     status, answer = self.post(CORRELATION, {"x": x, "y": y, "method": method, **declared})
                     self.assertEqual(status, 200, answer)
@@ -483,25 +465,6 @@ class TheCorrelationRouteAsksGuardianFirstTest(Posts, TestCase):
                 status, answer = self.post(CORRELATION, {**body, "method": method})
                 self.assertEqual(status, 200, answer)
                 self.assertIsNotNone(answer["primary_result"]["correlation_coefficient"])
-
-    def test_the_stop_is_known_by_its_check_and_not_by_its_words(self):
-        one_value, varies = [5.0, 5.0, 5.0, 5.0], [1.0, 2.0, 3.0, 4.0]
-        asked = guardian_first.ask("pearson", [one_value, varies], {})
-        self.assertFalse(asked.runs)
-        self.assertEqual(asked.not_defined, asked.reason)
-        self.assertEqual(asked.not_defined, "Pearson correlation does not run: " + router._undefined_correlation(router.CheckContext(groups=(np.array(one_value), np.array(varies)))))
-        # two rows: the decision stops the request for its rows, although a variable takes one value as well
-        asked = guardian_first.ask("pearson", [[5.0, 5.0], [1.0, 2.0]], {})
-        self.assertFalse(asked.runs)
-        self.assertIsNone(asked.not_defined)
-        # a request that runs
-        asked = guardian_first.ask("pearson", [varies, varies[::-1]], {})
-        self.assertTrue(asked.runs)
-        self.assertIsNone(asked.not_defined)
-        # a procedure whose registry entry names no rule
-        asked = guardian_first.ask("welch_t", [varies, [2.0, 4.0, 5.0, 9.0]], {"matched": True})
-        self.assertFalse(asked.runs)
-        self.assertIsNone(asked.not_defined)
 
     def test_a_refusal_of_a_rank_correlation_is_answered_400_for_both(self):
         """Never status 200 with no coefficient: what the test function refuses is refused in its sentence."""

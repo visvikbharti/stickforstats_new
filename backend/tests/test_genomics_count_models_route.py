@@ -1,16 +1,18 @@
 """
-POST /api/v1/genomics/count-models/: five checks, the design, the script.
+POST /api/v1/genomics/count-models/: Guardian's design check, the design, the script.
 
-Before any model the service checks, in this order: the table holds raw counts; every condition
+Before any model Guardian's design check is made (core/guardian/design_check.py), which the route
+asks through the bridge. It checks, in this order: the table holds raw counts; every condition
 has at least two samples; the unit of analysis is declared; repeated subjects are in the design;
 the design can be estimated. The design is chosen from what the request declares about its
 samples. Where R and the packages are installed the count-model runner is run; where they are
 not, the answer says so. In both cases the answer carries the script of the analysis, which
 gives the route's own results outside the site, beside counts.csv and samples.csv.
 
-A count model is not a procedure of the Guardian registry: an answer with status 200 says "not
-assessed by Guardian" under the key "guardian", and the five checks stand beside it as the
-route's own.
+A count model is not a procedure of the Guardian registry. Under the key "guardian" an answer
+with status 200 or 422 says two things, in this order: the design was checked by Guardian, with
+the outcome of each of the five checks; the count model itself is not assessed. It never says
+"clear".
 
 Three sample sheets are used: every sample another subject; six subjects who each give both
 conditions (the fixture of the runner); and the sheet of the RNA-seq study of the paper, in
@@ -29,7 +31,8 @@ from unittest import mock
 import numpy
 from django.test import SimpleTestCase, override_settings
 
-from core.guardian import scope
+from api.v1 import guardian_first
+from core.guardian import design_check, procedures, scope
 from core.services.genomics import count_models
 
 ROUTE = "/api/v1/genomics/count-models/"
@@ -54,7 +57,7 @@ STUDY_GENES = [f"gene{number:03d}" for number in range(1, 151)]
 BY_RUN = ["run1"] * 4 + ["run2"] * 4 + ["run3"] * 4
 # The function itself: the tests below put a stand-in in its place.
 ASK_FOR_R = count_models.r_is_here.__wrapped__
-NOT_ASSESSED = scope.not_assessed("count_model")["guardian"]
+THE_MODEL = {"assessed": False, "status": "not assessed by Guardian", "message": design_check.THE_MODEL_IS_NOT_ASSESSED}
 
 
 def pairs(**changed):
@@ -88,18 +91,34 @@ class Asked(SimpleTestCase):
         answer = self.client.post(ROUTE, data=json.dumps(body), content_type="application/json")
         self.assertEqual(answer.status_code, status, answer.content[:400])
         answer = answer.json()
-        # an answer with status 200 is marked, and an answer that holds no analysis is not
-        self.assertEqual(answer.get("guardian"), NOT_ASSESSED if status == 200 else None)
+        if status == 400:           # a request that could not be read was put to no check
+            self.assertNotIn("guardian", answer)
+            return answer
+        # the two things that Guardian says, in their order: the design was checked; the model is not assessed
+        said = answer["guardian"]
+        self.assertEqual(list(said), ["design_check", "count_model"])
+        self.assertEqual(list(said["design_check"]), ["status", "outcome", "stopped_by", "checks"])
+        self.assertEqual(said["design_check"]["status"], "design checked by Guardian")
+        self.assertEqual([entry["check"] for entry in said["design_check"]["checks"]], CHECKS)
+        self.assertEqual(said["count_model"], THE_MODEL)
+        self.assertNotIn("clear", json.dumps(said).lower())
+        self.assertEqual(list(answer)[:2], ["status", "guardian"])
+        self.assertNotIn("checks", answer)                    # the five outcomes stand in one place
         return answer
+
+    @staticmethod
+    def checks(answer):
+        return answer["guardian"]["design_check"]["checks"]
 
     def assertStopped(self, body, check, *said):
         answer = self.ask(body, 422)
         self.assertEqual((answer["status"], answer["stopped_by"]), ("stopped", check), answer["sentence"])
         position = CHECKS.index(check)
-        self.assertEqual([entry["check"] for entry in answer["checks"]], CHECKS)
-        self.assertEqual([entry["outcome"] for entry in answer["checks"]],
+        self.assertEqual([entry["outcome"] for entry in self.checks(answer)],
                          ["passed"] * position + ["failed"] + ["not_reached"] * (4 - position))
-        self.assertEqual(answer["checks"][position]["sentence"], answer["sentence"])
+        self.assertEqual(self.checks(answer)[position]["sentence"], answer["sentence"])
+        self.assertEqual([entry["sentence"] is None for entry in self.checks(answer)], [False] * (position + 1) + [True] * (4 - position))
+        self.assertEqual((answer["guardian"]["design_check"]["outcome"], answer["guardian"]["design_check"]["stopped_by"]), ("stopped", check))
         for words in said:
             self.assertIn(words, answer["sentence"])
         self.assertEqual((answer["results"], answer["diagnostics"], answer["versions"], answer["script"], answer["summary"]),
@@ -138,7 +157,7 @@ class EachCheckStopsARequestThatFailsIt(Asked):
     def test_1_whole_numbers_written_as_decimals_are_counts(self):
         with mock.patch.object(count_models, "r_is_here", return_value=False):
             answer = self.ask(pairs(counts=[[float(value) for value in row] for row in COUNTS]))
-        self.assertEqual(answer["checks"][0], {"check": "raw_counts", "outcome": "passed",
+        self.assertEqual(self.checks(answer)[0], {"check": "raw_counts", "outcome": "passed",
                                                "sentence": "The table holds raw counts: 300 genes by 12 samples, whole numbers of zero or more."})
 
     def test_1_a_sample_without_reads(self):
@@ -175,7 +194,7 @@ class EachCheckStopsARequestThatFailsIt(Asked):
             with self.subTest(declared=declared):
                 answer = self.assertStopped(pairs(subjects=None, declared_independent=declared), "unit_of_analysis",
                                             "The unit of analysis is not declared, so no model is fitted.", '"subjects"', '"declared_independent": true')
-                self.assertEqual(answer.get("how_to_declare"), count_models.HOW_TO_DECLARE)
+                self.assertEqual(answer.get("how_to_declare"), design_check.HOW_TO_DECLARE)
 
     def test_3_a_request_that_declares_both(self):
         self.assertStopped(pairs(declared_independent=True), "unit_of_analysis", 'Send "subjects" or "declared_independent": true, not both.')
@@ -297,9 +316,10 @@ class TheDesignFollowsFromWhatWasDeclared(Asked):
 
     def design(self, body, estimated=None):
         answer = self.ask(body)
-        self.assertEqual([entry["outcome"] for entry in answer["checks"]], ["passed"] * 5)
+        self.assertEqual([entry["outcome"] for entry in self.checks(answer)], ["passed"] * 5)
+        self.assertEqual((answer["guardian"]["design_check"]["outcome"], answer["guardian"]["design_check"]["stopped_by"]), ("passed", None))
         if estimated:
-            self.assertEqual(answer["checks"][4]["sentence"], f"The design can be estimated: {estimated}.")
+            self.assertEqual(self.checks(answer)[4]["sentence"], f"The design can be estimated: {estimated}.")
         return answer["design"]
 
     def test_every_sample_another_subject_gives_the_independent_design(self):
@@ -328,7 +348,7 @@ class TheDesignFollowsFromWhatWasDeclared(Asked):
         self.assertEqual((paired["design"], paired["engine"], paired["terms"], paired["samples"], paired["subjects"]),
                          ("paired", "edger_ql", ["subject", "condition"], 35, 10))
         for design in (block, paired):
-            self.assertEqual([(offer["design"], offer["samples"], offer["subjects"]) for offer in design["offered"]],
+            self.assertEqual([(offer["design"], offer["samples"], offer["subjects"]) for offer in design["offered"] or []],
                              [("random_block", 91, 55), ("paired", 35, 10)])
         self.assertIn("The request names the design: the samples of the subjects who gave every condition", paired["why"])
         self.assertIn("(35 samples of 10 subjects)", paired["why"])
@@ -536,7 +556,8 @@ class TheAnalysisIsRunAndTheScriptGivesTheSameResults(Asked):
         answer = self.ask(pairs(gene_names=GENES[:20], counts=[[1] * 12 for _ in range(20)]), 422)
         self.assertEqual((answer["status"], answer["stopped_by"], answer.get("refused_by_the_runner")), ("stopped", "runner", "no_gene_kept"))
         self.assertEqual(answer["sentence"], "No gene has enough reads to be tested: filterByExpr of edgeR kept none of the 20 genes.")
-        self.assertEqual([entry["outcome"] for entry in answer["checks"]], ["passed"] * 5)
+        self.assertEqual([entry["outcome"] for entry in self.checks(answer)], ["passed"] * 5)
+        self.assertEqual(answer["guardian"]["design_check"]["outcome"], "passed")      # the runner stopped it, and no check of the design
         self.assertEqual((answer["results"], answer["diagnostics"], answer["versions"], answer["script"], answer["summary"]), (None,) * 5)
         self.assertEqual(answer["design"]["design"], "paired")
 
@@ -547,3 +568,63 @@ class TheAnalysisIsRunAndTheScriptGivesTheSameResults(Asked):
         paired = self.ask(pairs(batches=[by_subject[subject] for subject in SUBJECTS], engine="limma_voom"))
         self.assertEqual(paired["design"]["terms"], ["subject", "condition"])
         self.assertEqual(paired["caveats"], ["samples.csv names a batch, and the paired design does not hold it: its terms are the subject and the condition."])
+
+
+class TheRouteAsksGuardiansDesignCheckThroughTheBridge(Asked):
+    """The five checks are one function of Guardian, and the route asks it through the bridge."""
+
+    def setUp(self):
+        patcher = mock.patch.object(count_models, "r_is_here", return_value=False)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_every_request_that_can_be_read_is_put_to_the_design_check_once(self):
+        with mock.patch("api.v1.genomics_views.ask_about_a_design", wraps=guardian_first.ask_about_a_design) as asked:
+            answer = self.ask(pairs())
+        self.assertEqual(asked.call_count, 1)
+        (read,), named = asked.call_args
+        self.assertEqual((named, read), ({}, count_models.read(pairs())))
+        self.assertEqual(answer["guardian"], design_check.check_the_design(count_models.read(pairs())).report())
+        with mock.patch.object(design_check, "check_the_design", wraps=design_check.check_the_design) as checked:
+            self.ask(pairs())
+        self.assertEqual(checked.call_count, 1)                # the bridge leads to Guardian's function
+
+    def test_a_request_that_cannot_be_read_is_put_to_no_check(self):
+        with mock.patch("api.v1.genomics_views.ask_about_a_design", wraps=guardian_first.ask_about_a_design) as asked:
+            self.ask(pairs(contrast=None), 400)
+        self.assertEqual(asked.call_count, 0)
+
+    def test_the_answer_is_what_guardian_found_and_the_service_checks_nothing_itself(self):
+        found = design_check.DesignChecked(
+            passed=False, stopped_by="replicates", sentence="Guardian said so.", checks=[
+                {"check": "raw_counts", "outcome": "passed", "sentence": "It holds counts."},
+                {"check": "replicates", "outcome": "failed", "sentence": "Guardian said so."},
+                *({"check": check, "outcome": "not_reached", "sentence": None} for check in CHECKS[2:])])
+        with mock.patch("api.v1.genomics_views.ask_about_a_design", return_value=found):
+            answer = self.ask(pairs(), 422)                     # a request that passes every check, were it asked
+        self.assertEqual((answer["status"], answer["stopped_by"], answer["sentence"], answer["script"]), ("stopped", "replicates", "Guardian said so.", None))
+        self.assertEqual(self.checks(answer), found.checks)
+        for name in ("check_raw_counts", "check_replicates", "check_unit_of_analysis", "check_design", "check_estimable", "CHECKS"):
+            self.assertFalse(hasattr(count_models, name), name)
+            self.assertTrue(hasattr(design_check, name), name)
+
+    def test_the_function_gives_five_outcomes_in_their_order_and_stops_at_the_first_that_fails(self):
+        passed = design_check.check_the_design(count_models.read(pairs()))
+        self.assertEqual((passed.passed, passed.stopped_by, passed.sentence, passed.more), (True, None, None, {}))
+        self.assertEqual([entry["check"] for entry in passed.checks], list(design_check.CHECKS))
+        self.assertEqual(design_check.CHECKS, tuple(CHECKS))
+        self.assertEqual((passed.design, passed.use, passed.every_sample_is_another_subject), ("paired", list(range(12)), False))
+        stopped = design_check.check_the_design(count_models.read(pairs(subjects=None)))
+        self.assertEqual((stopped.passed, stopped.stopped_by, stopped.design, stopped.use, stopped.sheet), (False, "unit_of_analysis", None, None, None))
+        self.assertEqual([entry["outcome"] for entry in stopped.checks], ["passed", "passed", "failed", "not_reached", "not_reached"])
+        self.assertEqual(set(entry["outcome"] for entry in passed.checks + stopped.checks), set(design_check.OUTCOMES))
+        self.assertEqual(stopped.report()["design_check"], {"status": "design checked by Guardian", "outcome": "stopped",
+                                                             "stopped_by": "unit_of_analysis", "checks": stopped.checks})
+        self.assertIsNot(stopped.report()["design_check"]["checks"][0], stopped.checks[0])     # a report is a copy
+
+    def test_the_registry_is_as_it_was(self):
+        """A count model is no procedure of the registry: the design check stands beside it."""
+        assumptions = sum(len(spec.assumptions) for spec in procedures.REGISTRY.values())
+        self.assertEqual((len(procedures.REGISTRY), assumptions), (18, 59))
+        self.assertFalse(scope.is_procedure("count_model"))
+        self.assertEqual(design_check.NOT_ASSESSED, scope.NOT_ASSESSED)

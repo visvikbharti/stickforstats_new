@@ -23,13 +23,12 @@ from rest_framework.response import Response
 
 from core.guardian import router
 from core.guardian.guardian_core import GuardianInputError
-from core.guardian.scope import not_assessed_view
 from core.services.genomics import count_models as count_model_service
 from core.services.genomics.differential_expression import (
     DifferentialExpressionService,
 )
 
-from .guardian_first import STATUS_OF_A_STOPPED_REQUEST
+from .guardian_first import STATUS_OF_A_STOPPED_REQUEST, ask_about_a_design
 
 logger = logging.getLogger(__name__)
 
@@ -222,7 +221,6 @@ def volcano_plot_data(request):
     return _answered(request, build, default_log2fc_threshold=1.0)
 
 
-@not_assessed_view("count_model")
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def count_models(request):
@@ -245,9 +243,11 @@ def count_models(request):
         "alpha": 0.05                               // optional
     }
 
-    Five checks come before any model, in this order: the table holds raw counts; every condition
-    has at least two samples; the unit of analysis is declared; repeated subjects are in the
-    design; the design can be estimated. The design is chosen from what was declared, and no model
+    Guardian's design check comes before any model. It makes five checks, in this order: the
+    table holds raw counts; every condition has at least two samples; the unit of analysis is
+    declared; repeated subjects are in the design; the design can be estimated. The route asks it
+    through the bridge (`guardian_first.ask_about_a_design`), as the routes of the registry's
+    procedures ask Guardian. The design is chosen from what was declared, and no model
     is chosen by a test on the data. Subjects who all gave every condition give the paired design.
     Where subjects gave unequal sets of samples the answer offers two designs, and the request
     names one in "design": "random_block" (all samples, the subject as a random block, limma-voom)
@@ -256,7 +256,11 @@ def count_models(request):
     Returns, with status 200:
     {
         "status": "ran" | "not_run_here",
-        "checks": [{"check": "raw_counts", "outcome": "passed", "sentence": "..."}, ... five],
+        "guardian": {
+            "design_check": {"status": "design checked by Guardian", "outcome": "passed", "stopped_by": null,
+                             "checks": [{"check": "raw_counts", "outcome": "passed", "sentence": "..."}, ... five]},
+            "count_model": {"assessed": false, "status": "not assessed by Guardian", "message": "..."}
+        },
         "caveats": ["..."],
         "design": {"design": "paired", "engine": "edger_ql", "why": "...", "samples": 12, "subjects": 6, ...},
         "summary": {"genes_read": ..., "genes_kept": ..., "genes_with_a_p_value": ...,
@@ -268,18 +272,22 @@ def count_models(request):
         "script": "...", "script_name": "count_model_analysis.R"
     }
     "not_run_here": R with edgeR, limma and DESeq2 is not installed on this server; the answer then
-    holds the checks, the design and the script, and no results. The script is the analysis of the
+    holds the design check, the design and the script, and no results. The script is the analysis of the
     request: beside counts.csv and samples.csv it gives the same results outside the site.
 
     A check that is not passed gives status 422, "status": "stopped", the check in "stopped_by" and
-    its sentence in "sentence". A request that cannot be read gives status 400.
+    its sentence in "sentence"; under "guardian" the outcome of the design check is then "stopped",
+    the check has the outcome "failed" and the checks after it "not_reached". A request that cannot
+    be read gives status 400.
 
-    A count model is not a procedure of the Guardian registry. The five checks are this route's
-    own, on the table and on the design, and an answer with status 200 says "not assessed by
-    Guardian" under the key "guardian".
+    A count model is not a procedure of the Guardian registry. Under "guardian" every answer with
+    status 200 or 422 says two things, in this order: the design was checked by Guardian, with the
+    outcome of each of the five checks; the assumptions of the count model itself are not assessed.
+    It never says "clear".
     """
     try:
-        answer = count_model_service.analyse(request.data)
+        read = count_model_service.read(request.data)
+        answer = count_model_service.analyse(read, ask_about_a_design(read))
     except count_model_service.Unreadable as unreadable:
         return Response({"error": str(unreadable)}, status=status.HTTP_400_BAD_REQUEST)
     except Exception as e:

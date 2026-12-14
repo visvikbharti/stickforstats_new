@@ -14,7 +14,7 @@ An assumption without a diagnostic is in no column: Guardian cannot check it, an
 under "No diagnostic". The last row counts, for every kind of check, the procedures that have it.
 
 Nothing in the table is typed. The manuscript holds it between two marker lines, and a test of the
-backend (``backend/tests/test_manuscript_table_1.py``) fails when the manuscript's table is not the
+backend (``backend/tests/test_manuscript_table_1_and_fig_2.py``) fails when the manuscript's table is not the
 one this script writes.
 """
 import sys
@@ -44,10 +44,19 @@ HEAD = {
 }
 
 
+IN_WORDS = ("no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve")
+
+
 def the_guardian():
     sys.path.insert(0, str(ROOT / "backend"))
     from core.guardian import procedures
     return procedures
+
+
+def the_checks_of_the_design_check():
+    sys.path.insert(0, str(ROOT / "backend"))
+    from core.guardian import design_check
+    return design_check.CHECKS
 
 
 def kinds_of_check(registry, bound):
@@ -60,12 +69,13 @@ def kinds_of_check(registry, bound):
     return {name: list(dict.fromkeys(keys)) for name, keys in kinds.items()}
 
 
-def render(registry=None, bound=None):
+def render(registry=None, bound=None, design_checks=None):
     """The table with its heading and its note, between the two marker lines."""
     if registry is None or bound is None:
         procedures = the_guardian()
         registry = procedures.REGISTRY if registry is None else registry
         bound = procedures.BOUND if bound is None else bound
+    design_checks = the_checks_of_the_design_check() if design_checks is None else design_checks
     kinds = kinds_of_check(registry, bound)
     unnamed = [name for name in kinds if name not in HEAD]
     if unnamed:
@@ -85,7 +95,9 @@ def render(registry=None, bound=None):
         "",
         "The columns: " + "; ".join(f"{HEAD[name][0]}, {HEAD[name][1]}" for name in kinds) + ". "
         "A column says that the check is made for the test. What follows from a finding (the test stops, an exact computation takes its "
-        "place, or the finding is reported with the result) is in Table 2, and so are the assumptions that have no check.",
+        "place, or the finding is reported with the result) is in Table 2, and so are the assumptions that have no check. "
+        "Guardian's design check for count models is no procedure of the registry and has no row here: its "
+        f"{IN_WORDS[len(design_checks)]} checks are given under *Count models for RNA-seq counts*.",
         ENDS,
     ]
     return "\n".join(lines)

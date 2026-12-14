@@ -1233,13 +1233,8 @@ class TheAnswersThatGainedTheStatementTest(SimpleTestCase):
     def test_it_leaves_out_no_family_that_gained_the_statement(self):
         before = ("api/bayesian/", "api/pcurve/", "api/mixed/", "api/causal/", "api/v1/core/", "api/v1/survival/", "api/v1/meta-analysis/",
                   "api/v1/missing-data/", "api/v1/stats/normality/", "api/v1/stats/comparison/", "api/v1/confidence-intervals/calculate/")
-        # A route that version 1.2.0 did not have gained nothing: it says so from its first answer, and no caller of
-        # version 1.2.0 is told of a change. The route of the count models is the one such route.
-        new_in_this_version = ("api/v1/genomics/count-models/",)
-        self.assertEqual([self.marked[path] for path in new_in_this_version], ["count_model"])
-        gained = sorted(path for path in self.marked if not path.startswith(before) and path not in new_in_this_version)
+        gained = sorted(path for path in self.marked if not path.startswith(before))
         named = set(re.findall(r"`POST /(api/[^`]+)`", self.section))
-        self.assertEqual(named & set(new_in_this_version), set())
         by_words = ("api/v1/power/", "api/v1/pca-analysis/projects/", "api/v1/pca-analysis/results/", "api/v1/confidence-intervals/results/")
         left_out = [path for path in gained if path not in named and not path.startswith(by_words)]
         self.assertEqual(left_out, [])

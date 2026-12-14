@@ -1,4 +1,4 @@
-"""Every route of the URL configuration is in one of three lists.
+"""Every route of the URL configuration is in one of four lists.
 
 THE RULE BY WHICH A ROUTE IS SORTED. An analysis is a result that a reader could report in a paper,
 as a finding or as a planning number, and that rests on assumptions about data.
@@ -11,11 +11,18 @@ as a finding or as a planning number, and that rests on assumptions about data.
    (``POST /api/guardian/check/``). Version 1.3.0 is not tagged while NOT_YET holds a route, unless
    KNOWN_ISSUES.md names every route in it; the fourth test below holds the second half of that.
 
-2. MARKED. The routes that answer with an analysis that is not a procedure of the registry: a
+2. THE DESIGN IS CHECKED BY GUARDIAN. ASKS_THE_DESIGN_CHECK holds the routes that fit a model
+   which is not a procedure of the registry, and put the request to Guardian's design check before
+   they fit it (``core.guardian.design_check``, asked through the bridge,
+   ``api.v1.guardian_first.ask_about_a_design``). Under the key "guardian" their answers say two
+   things, in this order: the design was checked by Guardian, with the outcome of each check; the
+   model itself is not assessed. Today that is one route, the count models for RNA-seq counts.
+
+3. MARKED. The routes that answer with an analysis that is not a procedure of the registry: a
    power calculation, a factor analysis, a control chart, a ridge regression. Every result they
    return says "not assessed by Guardian" under the key "guardian" (``core.guardian.scope``).
 
-3. NOT AN ANALYSIS. Everything else, each under the reason why it is not one: an account, an
+4. NOT AN ANALYSIS. Everything else, each under the reason why it is not one: an account, an
    upload, advice in words, a probability read from a distribution, a random sample, a simulation,
    a lesson.
 
@@ -26,7 +33,7 @@ Eleven routes lead to two views that compute both kinds, by what the request nam
 (a one-way and a repeated-measures ANOVA are procedures; a two-way design and a MANOVA are not) and
 the regression view (ordinary least squares is a procedure; the seven other kinds are not). They
 stand in the first list, and they mark the answers of the other kind themselves. The route that is
-named after MANOVA computes nothing else and stands in the second list.
+named after MANOVA computes nothing else and stands in the third list.
 
 A route of a DRF router exists a second time, with a format suffix; ``base`` sets the suffix aside,
 so the lists hold each route once. The patterns of Django's administration are sorted by their
@@ -45,8 +52,9 @@ from django.test import SimpleTestCase, override_settings
 from django.urls import get_resolver
 from rest_framework.test import APITestCase
 
+from api.v1 import guardian_first
 from core import api_views
-from core.guardian import procedures, scope
+from core.guardian import design_check, procedures, scope
 
 RULE = ("An analysis is a result that a reader could report in a paper,\nas a finding or as a planning number, "
         "and that rests on assumptions about data.")
@@ -85,6 +93,9 @@ NOT_YET = {
     'api/v1/stats/correlation/',
     'api/v1/stats/regression/',
     'api/v1/stats/ttest/',
+}
+ASKS_THE_DESIGN_CHECK = {
+    'api/v1/genomics/count-models/',
 }
 MARKED = {
     'api/bayesian/anova/': '(writes it itself)',
@@ -159,7 +170,6 @@ MARKED = {
     'api/v1/factor/determine/': 'factor_analysis',
     'api/v1/factor/efa/': 'factor_analysis',
     'api/v1/factor/transform/': 'factor_analysis',
-    'api/v1/genomics/count-models/': 'count_model',
     'api/v1/meta-analysis/': 'meta_analysis',
     'api/v1/meta-analysis/calculate-se/': 'meta_analysis',
     'api/v1/meta-analysis/convert-effect/': 'meta_analysis',
@@ -468,22 +478,53 @@ def not_an_analysis(path):
 class EveryRouteIsSortedTest(SimpleTestCase):
     def test_every_route_is_in_exactly_one_list(self):
         routes = sorted({base(path) for path, _ in every_route()})
-        nowhere = [path for path in routes if path not in ASSESSED and path not in MARKED and not not_an_analysis(path)]
+        nowhere = [path for path in routes if path not in ASSESSED and path not in ASKS_THE_DESIGN_CHECK and path not in MARKED
+                   and not not_an_analysis(path)]
         self.assertEqual(nowhere, [], "sort these routes by the rule at the top of this file")
-        twice = [path for path in routes if (path in ASSESSED) + (path in MARKED) + not_an_analysis(path) > 1]
+        twice = [path for path in routes
+                 if (path in ASSESSED) + (path in ASKS_THE_DESIGN_CHECK) + (path in MARKED) + not_an_analysis(path) > 1]
         self.assertEqual(twice, [])
         self.assertEqual(ASKS_GUARDIAN & NOT_YET, set())
         # no list names a route that does not exist
-        listed = ASSESSED | set(MARKED) | NOT_ANALYSES
+        listed = ASSESSED | ASKS_THE_DESIGN_CHECK | set(MARKED) | NOT_ANALYSES
         self.assertEqual(sorted(listed - set(routes)), [])
         # a reason holds no route twice, and no route stands under two reasons
         self.assertEqual(sum(len(paths) for paths in NOT_AN_ANALYSIS.values()), len(NOT_ANALYSES))
         admin = [path for path in routes if path.startswith("admin/")]
         files = [path for path in routes if path.startswith("media/")]
         self.assertLessEqual(len(files), 1)
-        self.assertEqual((len(every_route()) - len(files), len(routes) - len(files), len(ASKS_GUARDIAN), len(NOT_YET), len(MARKED),
-                          len(NOT_ANALYSES), len(admin)), (508, 453, 18, 13, 141, 174, 107))
-        self.assertEqual(len(ASSESSED) + len(MARKED) + len(NOT_ANALYSES) + len(admin), 453)
+        self.assertEqual((len(every_route()) - len(files), len(routes) - len(files), len(ASKS_GUARDIAN), len(NOT_YET),
+                          len(ASKS_THE_DESIGN_CHECK), len(MARKED), len(NOT_ANALYSES), len(admin)), (508, 453, 18, 13, 1, 140, 174, 107))
+        self.assertEqual(len(ASSESSED) + len(ASKS_THE_DESIGN_CHECK) + len(MARKED) + len(NOT_ANALYSES) + len(admin), 453)
+
+    def test_the_routes_of_the_design_check_ask_it_through_the_bridge_and_carry_no_marker(self):
+        found = {base(path): callback for path, callback in every_route() if base(path) in ASKS_THE_DESIGN_CHECK}
+        self.assertEqual(set(found), ASKS_THE_DESIGN_CHECK)
+        asking = {}
+        for path, callback in found.items():
+            module = inspect.getmodule(callback.cls)           # a function view: the module that defines the function
+            self.assertIs(module.ask_about_a_design, guardian_first.ask_about_a_design, path)
+            source = inspect.getsource(module)
+            view = source[source.index(f"def {callback.cls.__name__}(request"):]
+            view = view[:view.index("\n\n\n")] if "\n\n\n" in view else view
+            self.assertEqual(view.count("ask_about_a_design(read)"), 1, path)
+            asking[str(Path(module.__file__).relative_to(settings.BASE_DIR))] = 1
+            # what such a route fits is no procedure of the registry, and its answers are not those of a marked route
+            self.assertIsNone(scope.marked_analysis(callback), path)
+            self.assertNotIn("not_assessed_view", source[max(0, source.index(view) - 200):source.index(view)])
+        # no other code of the server asks it: a route that does is sorted into this list
+        calls = {}
+        for file in sorted(Path(settings.BASE_DIR).rglob("*.py")):
+            relative = file.relative_to(settings.BASE_DIR)
+            if relative.parts[0] in ("tests", "staticfiles", "media") or "tests" in relative.parts:
+                continue
+            count = file.read_text(encoding="utf-8").count("ask_about_a_design(")
+            if count:
+                calls[str(relative)] = count
+        self.assertEqual(calls, {"api/v1/guardian_first.py": 1, **asking})     # the bridge defines it, and each such route calls it once
+        # the bridge leads to Guardian's one function, and the registry holds no count model
+        self.assertIn("return design_check.check_the_design(request)", inspect.getsource(guardian_first.ask_about_a_design))
+        self.assertFalse(scope.is_procedure("count_model"))
 
     def test_the_marked_routes_carry_the_marker_and_no_other_route_does(self):
         for path, callback in every_route():
@@ -540,7 +581,7 @@ class EveryRouteIsSortedTest(SimpleTestCase):
 
     def test_the_rule_stands_at_the_top_of_this_file(self):
         self.assertIn(RULE, __doc__)
-        for name in ("ASKS_GUARDIAN", "NOT_YET", "MARKED", "NOT AN ANALYSIS"):
+        for name in ("ASKS_GUARDIAN", "NOT_YET", "ASKS_THE_DESIGN_CHECK", "MARKED", "NOT AN ANALYSIS"):
             self.assertIn(name, __doc__)
 
 

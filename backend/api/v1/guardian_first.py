@@ -5,12 +5,16 @@ of the API who went to the route directly met no Guardian. A route that calls `a
 request to Guardian itself: the procedure it computes, its data as one column per group (or, with
 `ask_about_a_table`, its table of counts), and what the request declares of the unit of analysis. It answers with the decision in the form the check
 gives it (POST /api/guardian/check/), and it computes on the data the engine would run the test on.
+
+A route that fits a count model computes no procedure of the registry. It puts its request to
+Guardian's design check (`ask_about_a_design`): five checks on the table and on the design, before
+any model.
 """
 
 from dataclasses import dataclass
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
-from core.guardian import procedures, router
+from core.guardian import design_check, procedures, router
 from core.guardian.guardian_core import GuardianCore, read_yes_or_no_fields
 from core.guardian.views import report_as_json
 
@@ -36,11 +40,6 @@ class Asked:
     groups: List[Any]
     #: for a test on a table of counts, the table as Guardian read it: rows of whole numbers
     table: Optional[List[List[int]]] = None
-    #: where the decision stops the request because the statistic of the test is not defined on the rows it
-    #: analyses (a variable or a group that takes a single value, differences that are all zero, an empty row
-    #: of a table): the sentence of the decision that says so. None for every other decision. It is known by
-    #: the check, the rule of the registry for this procedure asked again of the same rows, and not by its words.
-    not_defined: Optional[str] = None
 
 
 def ask(procedure: str, columns: Any, body: Mapping[str, Any], *, design: Optional[str] = None) -> Asked:
@@ -69,25 +68,7 @@ def ask(procedure: str, columns: Any, body: Mapping[str, Any], *, design: Option
     reason = None if runs else (report.notes[0] if report.notes else f"{label} does not run.")
     table = None if context.table is None else [[int(count) for count in row] for row in context.table.tolist()]
     return Asked(procedure=key, test_name=label, runs=runs, reason=reason, report=report_as_json(report),
-                 groups=list(context.groups), table=table,
-                 not_defined=None if runs else _stopped_by_the_rule_of_the_procedure(key, label, context, report))
-
-
-def _stopped_by_the_rule_of_the_procedure(key: str, label: str, context: Any, report: Any) -> Optional[str]:
-    """The sentence of a decision that stops a request by the procedure's own rule, or None.
-
-    The registry names for each procedure the rule by which its statistic is not defined (a variable
-    that takes a single value for a correlation, as its values are counted or as a rank test reads
-    them). The router asks that rule of the rows the procedure analyses, after the design is settled.
-    Here the same rule is asked of the same rows, and the stop is that rule's when the decision says
-    its sentence: so a caller knows which check stopped the request without reading words.
-    """
-    rule = procedures.REGISTRY[key].undefined
-    if rule is None:
-        return None
-    said = router.NOT_DEFINED_WHEN[rule](router._prepare(procedures.REGISTRY[key], context))
-    sentence = None if said is None else f"{label} does not run: {said}"
-    return sentence if sentence is not None and sentence in list(report.notes or ()) else None
+                 groups=list(context.groups), table=table)
 
 
 def columns_as_ranked(asked: Asked) -> List[Any]:
@@ -116,15 +97,27 @@ def ask_about_a_table(procedure: str, table: Any, body: Mapping[str, Any]) -> As
     return ask(procedure, {"observed": table}, body)
 
 
-def stopped(asked: Asked, reason: Optional[str] = None, **named: Any) -> Tuple[Dict[str, Any], int]:
+def stopped(asked: Asked, **named: Any) -> Tuple[Dict[str, Any], int]:
     """The answer of a route to a request that Guardian's decision stops, and its status.
 
     Every route answers such a request in this one way: "error" holds the sentence of the decision,
     which says why the test does not run and, where one fits, which test to request; "results" is
     null; "guardian" holds the decision. `named` is what the route adds of its own (its "method").
-    `reason` is the sentence to give where the caller knows which one stops the request.
     """
-    body = {"success": False, "error": reason or asked.reason, "results": None, **named,
+    body = {"success": False, "error": asked.reason, "results": None, **named,
             "procedure": asked.procedure, "test_name": asked.test_name, "guardian": asked.report}
     return body, STATUS_OF_A_STOPPED_REQUEST
+
+
+def ask_about_a_design(request: Mapping[str, Any]) -> design_check.DesignChecked:
+    """Put the request of a route that fits a count model to Guardian's design check.
+
+    `request` is the request as the route read it: the names of the genes and of the samples, the
+    table of counts, the sheet of the samples (condition, subject, batch), what was declared of the
+    unit of analysis, and the design and the engine where the request names them. Guardian makes
+    its five checks in their order (`core.guardian.design_check.check_the_design`) and stops at the
+    first that is not passed. What it found says two things under "guardian" in the route's answer:
+    the design was checked, with the five outcomes, and the count model itself is not assessed.
+    """
+    return design_check.check_the_design(request)
 

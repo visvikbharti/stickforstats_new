@@ -100,6 +100,30 @@ def cells(spec, registry):
     return [spec.label] + ["; ".join(column) for column in (stops, exact, reported, information, no_diagnostic)]
 
 
+# The line under the table on the type of the outcome: the tests that the line names as not asked for it.
+NOT_ASKED_FOR_THE_OUTCOME = {"one_sample_t": "the one-sample t-test", "pearson": "Pearson's correlation", "linear_regression": "the linear regression"}
+IN_WORDS = ("no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve")
+
+
+def the_outcome_type(registry):
+    """The line on the tests that ask for the type of the outcome. They are the comparisons of means between
+    groups or conditions, and the line is written only for a registry of which it is true."""
+    asked = [spec for spec in registry.values() if any(assumption.name == "outcome_type" for assumption in spec.assumptions)]
+    if not asked or any(spec.compares != "means" for spec in asked) or len(asked) >= len(IN_WORDS):
+        raise ValueError("the tests that ask for the type of the outcome are no longer the comparisons of means: write the line again")
+    if any(registry[key] in asked for key in NOT_ASKED_FOR_THE_OUTCOME if key in registry):
+        raise ValueError("a test that the line names as not asked for the type of the outcome is asked for it")
+    others = [spec.key for spec in registry.values() if spec.compares == "means" and spec not in asked]
+    if any(key not in NOT_ASKED_FOR_THE_OUTCOME for key in others):
+        raise ValueError(f"comparisons of means are not asked for the type of the outcome, and the line does not name them: {others}")
+    not_asked = [words for key, words in NOT_ASKED_FOR_THE_OUTCOME.items() if key in registry]
+    line = (f"The type of the outcome is asked for in the {IN_WORDS[len(asked)]} comparison{'' if len(asked) == 1 else 's'} of means between "
+            "groups or conditions (" + "; ".join(spec.label for spec in asked) + ")")
+    if not_asked:
+        line += ", and not for " + ", ".join(not_asked[:-1]) + (" or " if len(not_asked) > 1 else "") + "".join(not_asked[-1:])
+    return line + "."
+
+
 def render(registry=None):
     """The table with its heading and its note, between the two marker lines."""
     registry = the_registry() if registry is None else registry
@@ -120,6 +144,8 @@ def render(registry=None):
         "and it is not run in place of the requested test. Only under \"Computed exactly instead\" does the test in "
         "parentheses run: it is an exact computation of the hypothesis that the requested test approximates. An assumption "
         "under \"No diagnostic\" is one that Guardian cannot check; it is reported as not assessed on every result.",
+        "",
+        the_outcome_type(registry),
         ENDS,
     ]
     return "\n".join(lines)
