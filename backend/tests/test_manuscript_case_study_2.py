@@ -4,11 +4,12 @@ Case Study 2 of the manuscript, the RNA-seq study: every number of the passage i
 The four analyses of the study were fixed before any was run, and their results are stored in
 paper/replication/case_study_4/outputs/count_models/ (tests/test_the_rna_seq_study_by_four_count_models.py
 holds summary.json to the results of every gene). These tests hold the manuscript to summary.json: the
-passage, the abstract, Table 6, the conclusions and Fig. 6. The numbers of the per-gene analysis of the
-first version are gone. The worked example of Additional file 1 and of docs/ is run against the route.
+passage, the abstract, Table 6 (the six pairs), Table 7 and the conclusions. The numbers of the per-gene
+analysis of version 1.2.0 are gone. The worked example of Additional file 1 and of docs/ is run against the route.
 """
 
 import contextlib
+import csv
 import importlib.util
 import io
 import json
@@ -38,6 +39,14 @@ N = r"([0-9][0-9,]*)"
 RHO = r"(-?[0-9]\.[0-9]{3})"
 
 
+def the_table_script():
+    """paper/replication/table_of_the_six_pairs.py, which writes Table 6 from the summary."""
+    spec = importlib.util.spec_from_file_location("table_of_the_six_pairs", ROOT / "paper" / "replication" / "table_of_the_six_pairs.py")
+    script = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(script)
+    return script
+
+
 def whole(text):
     return int(text.replace(",", ""))
 
@@ -46,7 +55,7 @@ class ThePassage(unittest.TestCase):
 
     def setUp(self):
         self.text = MARK.sub("", (PAPER / "manuscript.md").read_text(encoding="utf-8"))
-        self.assertEqual(self.text.count("### Case Study 2: Synovial sarcoma RNA-seq --- count models with the patient in the design\n"), 1)
+        self.assertEqual(self.text.count("### Case Study 2: Synovial sarcoma RNA-seq, with the patient in the design of a count model\n"), 1)
         self.passage = self.text[self.text.index("### Case Study 2: Synovial sarcoma RNA-seq"):self.text.index("### Case study summary")]
 
     def numbers(self, pattern, text=None):
@@ -57,13 +66,27 @@ class ThePassage(unittest.TestCase):
     def test_the_samples_and_the_patients(self):
         data = SUMMARY["data"]
         found = self.numbers(r"raw RNA-seq counts of " + N + r" synovial-sarcoma tumours from " + N + r" patients \(Chen et al\., \*Adv Sci\* 2024\): "
-                             + N + r" primary tumours and " + N + r" metastases\. The " + N + r" samples are not " + N + r" independent observations: " + N
-                             + r" patients gave both a primary tumour and a metastasis \(" + N + r" samples\), " + N + r" gave a primary tumour only and "
+                             + N + r" primary tumours, given by " + N + r" of the patients, and " + N + r" metastases, given by " + N + r"\. The " + N
+                             + r" samples are not " + N + r" independent observations: " + N + r" patients gave both a primary tumour and a metastasis \("
+                             + N + r" samples: " + N + r" primary tumours and " + N + r" metastases\), " + N + r" gave a primary tumour only and "
                              + N + r" a metastasis only\.")
+        # the sample sheet itself: who gave what
+        with open(STUDY / "data" / "GSE271517_sample_assignment.csv", newline="", encoding="utf-8") as handle:
+            sheet = list(csv.DictReader(handle))
+        gave = {}
+        for row in sheet:
+            gave.setdefault(row["patient_id"], []).append(row["tumor_type"])
+        primary, metastasis = (sum(tissue in tissues for tissues in gave.values()) for tissue in ("Primary_tumor", "Metastasis"))
+        of_both = [tissue for tissues in gave.values() if len(set(tissues)) == 2 for tissue in tissues]
+        self.assertEqual((len(sheet), len(gave), primary, metastasis, len(of_both)), (91, 55, 49, 16, 35))
         self.assertEqual([whole(number) for number in found], [
-            data["samples"], data["patients"], B["samples_of_each_tissue"]["Primary_tumor"], B["samples_of_each_tissue"]["Metastasis"],
-            data["samples"], data["samples"], data["patients_with_both_tissues"], A["samples"], data["patients_with_a_primary_only"],
-            data["patients_with_a_metastasis_only"]])
+            data["samples"], data["patients"], B["samples_of_each_tissue"]["Primary_tumor"], primary, B["samples_of_each_tissue"]["Metastasis"], metastasis,
+            data["samples"], data["samples"], data["patients_with_both_tissues"], A["samples"], of_both.count("Primary_tumor"), of_both.count("Metastasis"),
+            data["patients_with_a_primary_only"], data["patients_with_a_metastasis_only"]])
+        # the two counts of 55 are two counts: the primary tumours of the sheet, and its patients
+        self.assertEqual((sum(row["tumor_type"] == "Primary_tumor" for row in sheet), len(gave)), (55, 55))
+        self.assertEqual(A["samples_of_each_tissue"], {"Metastasis": of_both.count("Metastasis"), "Primary_tumor": of_both.count("Primary_tumor")})
+        self.assertEqual(primary + metastasis - data["patients_with_both_tissues"], data["patients"])
 
     def test_what_the_two_stopped_requests_are_told(self):
         found = self.numbers(r"all " + N + r" samples of the " + N + r" patients with the patient as a random block, or the paired design on the " + N
@@ -102,7 +125,7 @@ class ThePassage(unittest.TestCase):
     def test_how_far_the_four_agree(self):
         found = self.numbers(r"is " + RHO + r" between the two paired analyses \(A and D, " + N + r" genes\), " + RHO + r" between A and B and " + RHO
                              + r" between B and D \(" + N + r" genes each\), " + RHO + r" between B and C \(" + N + r" genes\), and " + RHO
-                             + r" between A and C and " + RHO + r" between C and D \(" + N + r" genes each\) \(Fig\. 6\)\.")
+                             + r" between A and C and " + RHO + r" between C and D \(" + N + r" genes each\) \(Table 6\)\.")
         def rho(pair):
             return f"{AGREEMENT[pair]['spearman_rho']:.3f}"
         def genes(pair):
@@ -110,32 +133,54 @@ class ThePassage(unittest.TestCase):
         self.assertEqual(list(found), [rho("A and D"), genes("A and D"), rho("A and B"), rho("B and D"), genes("A and B"), rho("B and C"), genes("B and C"),
                                        rho("A and C"), rho("C and D"), genes("A and C")])
         self.assertEqual((genes("B and D"), genes("C and D")), (genes("A and B"), genes("A and C")))
-        called = self.numbers(r"differ in how many genes they call: " + N + r" \(A\) and " + N + r" \(D\), and " + N + r" genes are called by both\.")
-        self.assertEqual([whole(number) for number in called], [A["genes_called"], D["genes_called"], BOTH["A and D"]["called_in_both"]])
+        called = self.numbers(r"the two negative binomial models rank the changes much alike \(rho = " + RHO + r"\) and differ in how many genes they "
+                              r"call: " + N + r" \(A\) and " + N + r" \(D\), and " + N + r" genes are called by both\.")
+        self.assertEqual(called[0], rho("A and D"))
+        self.assertEqual([whole(number) for number in called[1:]], [A["genes_called"], D["genes_called"], BOTH["A and D"]["called_in_both"]])
+        self.assertNotIn("agree on the size", self.passage)            # Spearman's rho says nothing of size
         # "by both": each of the two calls them, so they are no more than either calls
         self.assertLessEqual(BOTH["A and D"]["called_in_both"], min(A["genes_called"], D["genes_called"]))
-        self.assertIn("The fold changes of C are nearly unrelated to those of A and D; C holds other patients, so this does not show what the pairing "
-                      "changes (Limitations).", self.passage)
+        # of C the text says what the table shows, in one sentence, and draws nothing from it
+        of_c = self.numbers(r"Of C, which holds other patients than A and D, the table shows a rho of " + RHO + r" with A and of " + RHO + r" with D, and "
+                            + N + r" and " + N + r" genes called by both, where two unrelated lists would give ([0-9.]+) and ([0-9.]+)\.")
+        self.assertEqual(list(of_c), [rho("A and C"), rho("C and D"), str(BOTH["A and C"]["called_in_both"]), str(BOTH["C and D"]["called_in_both"]),
+                                      f"{BOTH['A and C']['expected_in_both_if_unrelated']:.1f}", f"{BOTH['C and D']['expected_in_both_if_unrelated']:.1f}"])
+        paragraph = self.passage[self.passage.index("**How far the four agree.**"):]
+        paragraph = paragraph[:paragraph.index("\n\n")]
+        self.assertTrue(paragraph.endswith("where two unrelated lists would give 2.2 and 9.5."))
+        for drawn in ("nearly unrelated", "does not show", "so this", "because", "therefore", "which shows"):
+            self.assertNotIn(drawn, paragraph)
 
     def test_what_the_case_study_shows_and_what_it_does_not(self):
         start = self.passage.index("**What this case study shows, and what it does not.**")
         paragraph = self.passage[start:self.passage.index("\n\n", start)]
-        found = self.numbers(r"the per-gene analysis of the first version is stopped: " + N + r" observations come from " + N + r" units\. Of its " + N
-                             + r" calls, " + N + r" keep their call in A and " + N + r" in B; of the " + N + r" calls of the t-test on every gene, " + N
-                             + r" and " + N + r"\.", paragraph)
+        found = self.numbers(r"A per-gene test on these samples, put to Guardian with the patient of every sample, is stopped: " + N
+                             + r" observations come from " + N + r" units\. Of the " + N + r" calls of version 1\.2\.0, " + N + r" keep their call in A and "
+                             + N + r" in B; of the " + N + r" calls of the t-test on every gene, " + N + r" and " + N + r"\. A uses " + N + r" of the " + N
+                             + r" samples and B all " + N + r", so that A keeps and calls fewer genes comes from the smaller sample as well as from the "
+                             r"design\.", paragraph)
         self.assertEqual([whole(number) for number in found], [
             SUMMARY["data"]["samples"], SUMMARY["data"]["patients"], CHOSEN["calls"], CHOSEN["A"]["keep_their_call"], CHOSEN["B"]["keep_their_call"],
-            T_TEST["calls"], T_TEST["A"]["keep_their_call"], T_TEST["B"]["keep_their_call"]])
+            T_TEST["calls"], T_TEST["A"]["keep_their_call"], T_TEST["B"]["keep_their_call"], A["samples"], SUMMARY["data"]["samples"], B["samples"]])
+        self.assertLess(A["genes_called"], B["genes_called"])
+        self.assertLess(CHOSEN["A"]["keep_their_call"], CHOSEN["B"]["keep_their_call"])
         self.assertIn("The answer depends on the design and on the engine, and both are named in the answer and in the exported script.", paragraph)
         self.assertTrue(paragraph.endswith("We draw no conclusion on the biology of metastasis from these lists of genes, and none on which engine is right."))
-        # the passage ends in that paragraph and the figure, and says of no engine that it is the right one
-        self.assertEqual(self.passage[start + len(paragraph):].strip().count("\n\n"), 0)
+        # the passage ends in that paragraph and the table of the six pairs, and says of no engine that it is the right one
+        try:
+            table = the_table_script().render()
+        except SystemExit as refused:
+            self.fail(f"the script does not write the table from the stored summary: {refused}")
+        self.assertEqual(self.passage[start + len(paragraph):].strip(), table)
         for claimed in ("is the right", "is correct", "more reliable", "should be preferred", "biologically"):
             self.assertNotIn(claimed, self.passage)
 
-    def test_the_three_limits_of_the_case_study(self):
+    def test_the_four_limits_of_the_case_study(self):
         limitations = self.text[self.text.index("### Limitations"):self.text.index("## Conclusions")]
-        found = self.numbers(r"Three further limits are those of the RNA-seq study of Case Study 2 itself\. On the same samples and the same design the two engines call "
+        fourth = self.numbers(r"Analysis A uses " + N + r" of the " + N + r" samples and analysis B all " + N + r", so that A calls fewer genes, and keeps fewer "
+                              r"of the calls of version 1\.2\.0, comes from the smaller sample as well as from the design\.", limitations)
+        self.assertEqual([whole(number) for number in fourth], [A["samples"], SUMMARY["data"]["samples"], B["samples"]])
+        found = self.numbers(r"Four further limits are those of the RNA-seq study of Case Study 2 itself\. On the same samples and the same design the two engines call "
                              r"different numbers of genes, " + N + r" and " + N + r", and we do not say which is right\. One patient gives " + N + r" of the "
                              + N + r" samples of the paired analyses, and the samples of one patient and tissue are treated as replicates of each other\. "
                              r"Analysis C compares other patients, the " + N + r" who gave a primary tumour only with the " + N + r" who gave a metastasis "
@@ -152,8 +197,8 @@ class ThePassage(unittest.TestCase):
 
     def test_what_became_of_the_calls_of_version_1_2_0(self):
         found = self.numbers(r"The per-gene analysis of version 1\.2\.0 called " + N + r" genes, and the t-test on every gene called " + N + r"\. Both lists "
-                             r"are those of that version, which is archived \(DOI 10\.5281/zenodo\.21797621\); they are kept with the replication package, "
-                             r"and the script that made them is in the archive\. Of the " + N
+                             r"are those of that version; they are kept with the replication package, and the script that made them is in the archive of "
+                             r"that version\. Of the " + N
                              + r", " + N + r" were tested in A and " + N + r" were called there; " + N + r" were tested in B and " + N
                              + r" were called there\. Of the " + N + r", " + N + r" of " + N + r" were called in A and " + N + r" of " + N + r" in B\. "
                              + r"Every one of these calls has the direction that it had\.")
@@ -165,40 +210,43 @@ class ThePassage(unittest.TestCase):
             for letter in "AB":
                 self.assertEqual(calls[letter]["keep_their_call"], calls[letter]["called"])
 
-    def test_the_abstract_table_6_and_the_conclusions(self):
+    def test_the_abstract_table_7_and_the_conclusions(self):
         abstract = self.text[self.text.index("## Abstract"):self.text.index("## Keywords")]
-        found = self.numbers(r"For a synovial-sarcoma RNA-seq study of " + N + r" samples from " + N + r" patients \(GSE271517\).*?with edgeR and the paired "
-                             r"design on the " + N + r" patients who gave both tissues, " + N + r" of " + N + r" genes are called at a false discovery rate of "
-                             r"5%, and of the " + N + r" genes that the per-gene tests of the first version of this article called, " + N + r" keep their call\.",
+        both_numbers = (r"f the " + N + r" genes that the per-gene analysis of version 1\.2\.0 called(?: in one study)?, " + N + r" keep their call in the "
+                        r"paired analysis of " + N + r" samples and " + N + r" in the analysis of all " + N + r" samples with the patient as a random block\.")
+        found = self.numbers(r"For a synovial-sarcoma RNA-seq study of " + N + r" samples from " + N + r" patients \(GSE271517\), Guardian's design check lets "
+                             r"no count model be fitted until the unit of analysis is declared, and then offers the two designs that hold the patient\. Four "
+                             r"count-model analyses were fixed before any was run, and all are reported: with edgeR and the paired design on the " + N
+                             + r" patients who gave both tissues, " + N + r" of " + N + r" genes are called at a false discovery rate of 5%\. O" + both_numbers,
                              abstract)
+        the_calls = [CHOSEN["calls"], CHOSEN["A"]["keep_their_call"], A["samples"], CHOSEN["B"]["keep_their_call"], B["samples"]]
         self.assertEqual([whole(number) for number in found], [SUMMARY["data"]["samples"], SUMMARY["data"]["patients"], A["patients"], A["genes_called"],
-                                                               A["genes_kept"], CHOSEN["calls"], CHOSEN["A"]["keep_their_call"]])
+                                                               A["genes_kept"]] + the_calls)
+        # the paragraph under the summary table and the conclusions give both numbers as the abstract does
+        three = re.findall(both_numbers, self.text)
+        self.assertEqual([[whole(number) for number in each] for each in three], [the_calls] * 3)
+        # the cell under "Impact" of the summary table
+        impact = self.numbers(r"\| Of " + N + r" genes called gene by gene as if the samples were independent, " + N + r" keep their call with the patient "
+                              r"as a random block \(" + N + r" samples\) and " + N + r" in the paired analysis \(" + N + r" samples\) \|", self.text)
+        self.assertEqual([whole(number) for number in impact], [CHOSEN["calls"], CHOSEN["B"]["keep_their_call"], B["samples"], CHOSEN["A"]["keep_their_call"],
+                                                                A["samples"]])
+        self.assertEqual((B["design"], A["design"]), ("random_block", "paired"))
         row = self.numbers(r"\| Synovial sarcoma RNA-seq \[40\] \| Repeated units: " + N + r" samples of " + N + r" patients, " + N + r" of them with both tissues \|", self.text)
         self.assertEqual([whole(number) for number in row], [SUMMARY["data"]["samples"], SUMMARY["data"]["patients"], SUMMARY["data"]["patients_with_both_tissues"]])
-        twice = re.findall(r"of the " + N + r" genes that the per-gene tests of the first version called(?: in one study)?, " + N
-                           + r" keep their call in the paired analysis\.", self.text)
-        self.assertEqual([[whole(number) for number in pair] for pair in twice], [[CHOSEN["calls"], CHOSEN["A"]["keep_their_call"]]] * 2)
         limitation = self.numbers(r"GSE271517 comprises " + N + r" tumour samples from " + N + r" patients, " + N + r" of whom gave both tissues", self.text)
         self.assertEqual([whole(number) for number in limitation], [SUMMARY["data"]["samples"], SUMMARY["data"]["patients"], SUMMARY["data"]["patients_with_both_tissues"]])
 
-    def test_the_numbers_of_the_per_gene_analysis_of_the_first_version_are_gone(self):
+    def test_the_numbers_of_the_per_gene_analysis_of_version_1_2_0_are_gone(self):
         for gone in ("27,221", "90.5", "89.6", "24,648", "24,391", "2,394", "553 genes", "for 553", "MKI67", "TOP2A", "Group A", "Group B",
                      "verdict-flipped", "479 rescued", "n = 479", "rerouted **", "Guardian-augmented vs naive", "per-gene assumption checking at scale",
                      "cascade rate"):
             self.assertNotIn(gone, self.text)
         self.assertIn("That analysis is withdrawn.", self.passage)
 
-    def test_fig_6_and_the_four_references(self):
-        captions = re.findall(r"!\[\*\*Fig\. 6\. (.*?)\]\((figures/[^)]*)\)", self.text)
-        self.assertEqual(len(captions), 1)
-        caption, file = captions[0]
-        self.assertTrue(caption.startswith("Case Study 2: how far the four analyses agree.** Spearman's rho of the log2 fold changes of metastasis against primary tumour"))
-        self.assertIn(f"A: edgeR, paired, the {A['samples']} samples of the {A['patients']} patients with both tissues. B: limma-voom with the patient as a "
-                      f"random block, all {B['samples']} samples. C: edgeR, independent, one sample of each of the {C['patients']} patients with one tissue. "
-                      "D: DESeq2, paired, the samples of A.", caption)
-        self.assertEqual(file, "figures/fig6_case_study_2.png")
-        self.assertTrue((PAPER / file).is_file())
-        self.assertFalse((PAPER / "figures" / "fig6_genomics_case_study.png").exists())
+    def test_fig_6_is_gone_and_the_four_references_stand(self):
+        self.assertEqual(re.findall(r"!\[\*\*Fig\. ([0-9]+)\.", self.text), ["1", "2", "3", "4", "5"])
+        self.assertNotIn("Fig. 6", self.text)
+        self.assertEqual(sorted(path.name for path in (PAPER / "figures").iterdir() if "fig6" in path.name), [])
         body = self.text[:self.text.index("## References")]
         for number, begins in ((52, "Robinson MD, McCarthy DJ, Smyth GK. edgeR:"), (53, "Love MI, Huber W, Anders S. Moderated estimation"),
                                (54, "Law CW, Chen Y, Shi W, Smyth GK. voom:"), (55, "Smyth GK, Michaud J, Scott HS. Use of within-array replicate spots")):
@@ -207,34 +255,129 @@ class ThePassage(unittest.TestCase):
         self.assertEqual(re.findall(r"(?m)^([0-9]+)\. ", self.text[self.text.index("## References"):])[-4:], ["52", "53", "54", "55"])
 
 
-try:
-    import matplotlib  # noqa: F401  (the figure script needs it; the server does not)
-    HAS_MATPLOTLIB = True
-except ImportError:
-    HAS_MATPLOTLIB = False
+class TheTableOfTheSixPairs(unittest.TestCase):
+    """Table 6 took the place of Fig. 6. It is written from the summary by a script, and nothing in it is typed."""
 
+    def setUp(self):
+        self.marked = (PAPER / "manuscript.md").read_text(encoding="utf-8")
+        self.script = the_table_script()
 
-@unittest.skipUnless(HAS_MATPLOTLIB, "matplotlib is not installed here")
-class Fig6(unittest.TestCase):
+    def rendered(self):
+        try:
+            return self.script.render()
+        except SystemExit as refused:
+            self.fail(f"the script does not write the table from the stored summary: {refused}")
 
-    def test_it_draws_the_six_correlations_of_the_summary(self):
-        import tempfile
-        spec = importlib.util.spec_from_file_location("generate_figures", ROOT / "paper" / "plos_compbio" / "figures" / "generate_figures.py")
-        script = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(script)
-        with tempfile.TemporaryDirectory() as folder:
-            drawn = script.fig6_case_study_2(folder)
-            self.assertEqual(sorted(path.name for path in Path(folder).iterdir()), ["fig6_case_study_2.pdf", "fig6_case_study_2.png"])
-        self.assertEqual(drawn, [(pair.replace(" and ", " – "), row["spearman_rho"]) for pair, row in AGREEMENT.items()])
-        self.assertEqual(len(drawn), 6)
+    def test_the_manuscript_holds_the_table_that_the_script_writes(self):
+        table = self.rendered()
+        self.assertEqual(self.marked.count(table), 1)
+        self.assertEqual(self.script.replace_in(self.marked, table), self.marked)
+        self.assertEqual((self.marked.count(self.script.BEGINS), self.marked.count(self.script.ENDS)), (1, 1))
+        self.assertTrue(table.splitlines()[1].startswith("**Table 6. Case Study 2: how far the four analyses agree, pair by pair.**"))
+        # it stands in the passage of Case Study 2, before the summary of the two case studies, which is Table 7
+        self.assertLess(self.marked.index("### Case Study 2: Synovial sarcoma RNA-seq"), self.marked.index(self.script.BEGINS))
+        self.assertLess(self.marked.index(self.script.ENDS), self.marked.index("**Table 7. Summary of the findings of the two case studies.**"))
+        self.assertEqual(re.findall(r"(?m)^\*\*Table ([0-9]+)\.", self.marked), [str(number) for number in range(1, 10)])
+
+    def test_every_number_of_the_table_is_that_of_the_summary(self):
+        lines = [line for line in self.rendered().splitlines() if line.startswith("| ") and not line.startswith("| Pair")]
+        self.assertEqual(len(lines), 6)
+        for line in lines:
+            pair, kept, rho, first, second, both, same, unrelated = (cell.strip() for cell in line.strip("|").split("|"))
+            with self.subTest(pair=pair):
+                row = BOTH[pair]
+                self.assertEqual((whole(kept), rho), (AGREEMENT[pair]["genes_kept_in_both"], f"{AGREEMENT[pair]['spearman_rho']:.3f}"))
+                self.assertEqual([whole(cell) for cell in (first, second, both, same)],
+                                 [row["called_by_the_first"], row["called_by_the_second"], row["called_in_both"], row["in_the_same_direction"]])
+                # the last column: the two counts, multiplied, and divided by the genes kept in both
+                self.assertEqual(unrelated, f"{row['called_by_the_first'] * row['called_by_the_second'] / AGREEMENT[pair]['genes_kept_in_both']:.1f}")
+                self.assertLessEqual(row["in_the_same_direction"], row["called_in_both"])
+                self.assertLessEqual(row["called_in_both"], min(row["called_by_the_first"], row["called_by_the_second"]))
+        self.assertEqual([line.split("|")[1].strip() for line in lines], list(AGREEMENT))
+        # where both analyses kept the same genes, what each calls among them is all that it calls
+        self.assertEqual((BOTH["A and D"]["called_by_the_first"], BOTH["A and D"]["called_by_the_second"]), (A["genes_called"], D["genes_called"]))
+        self.assertEqual(AGREEMENT["A and D"]["genes_kept_in_both"], A["genes_kept"])
+        self.assertLess(BOTH["A and B"]["called_by_the_first"], A["genes_called"])          # B kept fewer genes than A
+
+    def test_the_caption_describes_the_four_analyses_and_says_that_the_last_column_was_not_named_in_the_plan(self):
+        caption = self.rendered().splitlines()[1]
+        self.assertIn(f"A: edgeR, paired, the {A['samples']} samples of the {A['patients']} patients with both tissues. B: limma-voom with the patient as "
+                      f"a random block, all {B['samples']} samples. C: edgeR, independent, one sample of each of the {C['patients']} patients with one "
+                      "tissue. D: DESeq2, paired, the samples of A.", caption)
+        self.assertTrue(caption.endswith("divided by the genes kept in both. It was not named in the plan before the results were seen."))
+        plan = (STUDY / "ANALYSIS_PLAN_2026-12-14.md").read_text(encoding="utf-8")
+        note = plan[plan.index("## A note added after the results were seen (14 December 2026, 23:56 IST)"):]
+        self.assertEqual(note.count("**Added on 15 December 2026.**"), 1)
+        added = note[note.index("**Added on 15 December 2026.**"):]
+        for says in ("One more number is reported that the plan did not name.", "chosen after the results had been seen",
+                     "if their two lists were unrelated", "`expected_in_both_if_unrelated`", "`called_by_the_first`", "`called_by_the_second`",
+                     "No analysis was run for it."):
+            self.assertIn(says, " ".join(added.split()))
+
+    def test_a_summary_with_another_number_gives_another_table_and_a_wrong_product_is_refused(self):
+        changed = json.loads(json.dumps(SUMMARY))
+        changed["genes_called_by_both_analyses_of_a_pair"]["A and D"]["called_in_both"] = 92
+        self.assertNotEqual(self.script.render(changed), self.rendered())
+        self.assertIn("| A and D | 28,141 | 0.888 | 111 | 476 | 92 | 91 | 1.9 |", self.script.render(changed))
+        changed["genes_called_by_both_analyses_of_a_pair"]["A and D"]["expected_in_both_if_unrelated"] = 3.0
+        with self.assertRaises(SystemExit):
+            self.script.render(changed)
+
+    def test_the_figure_is_gone_from_the_script_of_the_figures(self):
         source = (ROOT / "paper" / "plos_compbio" / "figures" / "generate_figures.py").read_text(encoding="utf-8")
-        function = source[source.index("def fig6_case_study_2"):source.index("if __name__ == '__main__':")]
-        for gone in ("annotate(", "set_title(", "fig6_genomics_case_study"):
-            self.assertNotIn(gone, function)
-        self.assertNotIn("def fig6_genomics_case_study", source)
+        for gone in ("def fig6_case_study_2", "fig6_case_study_2.png", "def agreement_of_the_four_analyses", "def fig6_genomics_case_study"):
+            self.assertNotIn(gone, source)
+        self.assertIn("paper/replication/table_of_the_six_pairs.py", source)
 
 
-@override_settings(SECURE_SSL_REDIRECT=False, RATE_LIMIT_ENABLED=False, CACHES={"default": {"BACKEND": "django.core.cache.backends.dummy.DummyCache"}})
+class TheWordsOfTheRevision(unittest.TestCase):
+    """The paper names version 1.2.0 and does not speak of a first version of itself; the passages drafted in this revision
+    carry no em dash."""
+
+    def setUp(self):
+        self.manuscript = (PAPER / "manuscript.md").read_text(encoding="utf-8")
+        self.supplement = (PAPER / "additional_file_1.md").read_text(encoding="utf-8")
+
+    def test_the_first_version_stands_nowhere(self):
+        for name, text in (("the manuscript", self.manuscript), ("Additional file 1", self.supplement)):
+            self.assertEqual(re.findall(r"(?i)first\s+version", text), [], name)
+        for gone in ("of this article called", "The first version of this article", "the first version of the article"):
+            self.assertNotIn(gone, self.manuscript + self.supplement)
+
+    def test_the_archive_of_version_1_2_0_is_named_with_its_doi_at_its_first_place_in_the_passage(self):
+        text = MARK.sub("", self.manuscript)
+        passage = text[text.index("### Case Study 2: Synovial sarcoma RNA-seq"):text.index("### Case study summary")]
+        first = passage.index("version 1.2.0")
+        self.assertTrue(passage[first - len("The per-gene analysis of "):].startswith(
+            "The per-gene analysis of version 1.2.0 of the platform (archived, DOI 10.5281/zenodo.21797621) compared the 55 primary tumours"))
+        self.assertEqual(passage.count("10.5281/zenodo.21797621"), 1)
+        citation = (ROOT / "CITATION.cff").read_text(encoding="utf-8")
+        self.assertIn('value: 10.5281/zenodo.21797621\n    description: "Archived snapshot of v1.2.0 (this release)"', citation)
+        abstract = text[text.index("## Abstract"):text.index("## Keywords")]
+        self.assertIn("the per-gene analysis of version 1.2.0 called", abstract)
+
+    def test_the_passages_drafted_in_this_revision_carry_no_em_dash(self):
+        text = MARK.sub("", self.manuscript)
+        dash = re.compile(r"(?<!-)---(?!-)|\u2014")
+        passage = text[text.index("### Case Study 2: Synovial sarcoma RNA-seq"):text.index("### Case study summary")]
+        self.assertEqual(dash.findall(re.sub(r"(?m)^\|[-|]+$", "", passage)), [])
+        self.assertIn("### Case Study 2: Synovial sarcoma RNA-seq, with the patient in the design of a count model\n", text)
+        with_the_design = [paragraph for paragraph in text.split("\n\n") if paragraph.startswith("**Analysis with the design.**")]
+        self.assertEqual(len(with_the_design), 1)
+        self.assertEqual(dash.findall(with_the_design[0]), [])
+        described = [line for line in text.splitlines() if line.startswith("**Additional file 1")]
+        self.assertEqual(len(described), 1)
+        self.assertEqual(dash.findall(described[0].split("(PDF).**")[1]), [])
+        self.assertEqual(len(re.findall(r"\(S1\.[1-7]\) [^:;]+: ", described[0])), 7)
+        supplement = MARK.sub("", self.supplement)
+        rules = supplement[supplement.index("### S1.1.2 "):supplement.index("## S1.2 Programmatic access")]
+        self.assertEqual(dash.findall(re.sub(r"(?m)^(\|[-|]+|---)$", "", rules)), [])
+        for section in ("## S1.7 A worked genomics example",):
+            start = supplement.index(section)
+            end = supplement.find("\n## ", start + 5)
+            self.assertEqual(dash.findall(re.sub(r"(?m)^(\|[-|]+|---)$", "", supplement[start:end if end > 0 else None])), [], section)
+
+
 class TheWorkedExample(SimpleTestCase):
 
     def test_the_document_and_the_section_of_additional_file_1_hold_the_same_text(self):

@@ -138,27 +138,45 @@
   "genes_called_by_both_analyses_of_a_pair": {
     "A and B": {
       "called_in_both": 39,
-      "in_the_same_direction": 39
+      "in_the_same_direction": 39,
+      "called_by_the_first": 90,
+      "called_by_the_second": 530,
+      "expected_in_both_if_unrelated": 2.8
     },
     "A and C": {
       "called_in_both": 2,
-      "in_the_same_direction": 1
+      "in_the_same_direction": 1,
+      "called_by_the_first": 104,
+      "called_by_the_second": 439,
+      "expected_in_both_if_unrelated": 2.2
     },
     "A and D": {
       "called_in_both": 91,
-      "in_the_same_direction": 91
+      "in_the_same_direction": 91,
+      "called_by_the_first": 111,
+      "called_by_the_second": 476,
+      "expected_in_both_if_unrelated": 1.9
     },
     "B and C": {
       "called_in_both": 13,
-      "in_the_same_direction": 11
+      "in_the_same_direction": 11,
+      "called_by_the_first": 530,
+      "called_by_the_second": 358,
+      "expected_in_both_if_unrelated": 11.0
     },
     "B and D": {
       "called_in_both": 131,
-      "in_the_same_direction": 131
+      "in_the_same_direction": 131,
+      "called_by_the_first": 530,
+      "called_by_the_second": 410,
+      "expected_in_both_if_unrelated": 12.6
     },
     "C and D": {
       "called_in_both": 11,
-      "in_the_same_direction": 5
+      "in_the_same_direction": 5,
+      "called_by_the_first": 439,
+      "called_by_the_second": 446,
+      "expected_in_both_if_unrelated": 9.5
     }
   },
   "calls_of_the_old_per_gene_tests": {

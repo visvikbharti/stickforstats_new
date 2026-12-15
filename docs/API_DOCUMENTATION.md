@@ -2196,6 +2196,75 @@ Compares current period with the equivalent previous period, including percentag
 
 ## 13. Specialized Modules
 
+### Count models for RNA-seq counts
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| POST | `/api/v1/genomics/count-models/` | Guardian's design check for a table of raw counts and, where the site runs count models, a job that fits edgeR, DESeq2 or limma-voom |
+| GET | `/api/v1/genomics/count-models/jobs/<job>/` | The state of a job and, when it is done, its results |
+
+No model is fitted inside a request. The request is checked and answered at once. Where the site runs count models, a request that passes the check becomes a job, and the address of the job gives its state and, when it is done, its results.
+
+**The request** is a form (`multipart/form-data`) with two files and the declared design:
+
+| Field of the form | What it holds | Needed |
+|---|---|---|
+| `counts` | the count table, as a file: a line of sample names, then a line for every gene with its name and its raw count in every sample; commas or tabs; plain or gzipped | yes |
+| `samples` | the sample sheet, as a file: a line of column names, then a line for every sample | yes |
+| `level` | the condition that is compared | yes |
+| `against` | the condition that it is compared with | yes |
+| `sample_column` | the column of the sheet with the name of the sample | no (default `sample`) |
+| `condition_column` | the column with the condition of the sample | no (default `condition`) |
+| `subject_column` | the column with the patient, animal or culture of the sample | this or `declared_independent` |
+| `declared_independent` | `true`: every sample is another subject | this or `subject_column` |
+| `batch_column` | the column with the batch of the sample | no |
+| `engine` | `edger_ql`, `deseq2` or `limma_voom` | no |
+| `design` | `independent`, `paired` or `random_block` | only where the answer offers two designs |
+| `alpha` | the false discovery rate at which a gene is called | no (default 0.05) |
+
+A column of the sheet is used only when the form names it: the subject and the batch are declared, and no column is guessed. The same request can be sent as JSON with the table in it: `gene_names`, `sample_names`, `counts`, `conditions`, `subjects` or `declared_independent`, `batches`, `contrast` (`level` and `against`), `engine`, `design`, `alpha`.
+
+**Guardian's design check** comes before any model. It makes five checks, in this order: `raw_counts`, `replicates`, `unit_of_analysis`, `design`, `estimable`. A count model is not a procedure of Guardian's registry: the answer says that the design was checked, with the outcome of each of the five checks, and that the count model itself is not assessed.
+
+**What the request is answered:**
+
+| Status | `status` | What it means |
+|---|---|---|
+| 202 | `waiting`, or what the job has become by then | the request passed the design check and has become a job; `job.address` is the address to ask |
+| 200 | `not_run_here` | the request passed the design check, and the site does not run it: it runs no count models, R is not installed on it, or the table is above the limits; `sentence` says which |
+| 422 | `stopped` | one of the five checks was not passed; `stopped_by` names it and `sentence` says what to declare |
+| 400 | (none) | the request cannot be read; `error` says why |
+| 413 | (none) | the request is larger than the upload that the site reads |
+| 503 | `busy` | as many jobs are waiting as the site lets wait; the header `Retry-After` gives the seconds to wait |
+
+| Part of the answer | What it holds |
+|---|---|
+| `status`, `sentence` | as in the table above |
+| `guardian` | `design_check` (its `status`, its `outcome`, `stopped_by`, and `checks`: the five checks, each with its `outcome`, which is `passed`, `failed` or `not_reached`, and its `sentence`) and `count_model` (`assessed`, which is false, `status` and `message`) |
+| `stopped_by` | the check that stopped the request, or null |
+| `caveats` | what the design check says of a request that passes, for example that a condition has only two samples |
+| `design` | the design that follows from what was declared: `design`, `engine`, `why`, `samples`, `subjects`, `terms`, `random_block`, and `offered`, which holds the two designs where two fit |
+| `contrast`, `alpha` | as they were read |
+| `script`, `script_name` | the R script of the analysis, which runs it outside the site beside `counts.csv` and `samples.csv` |
+| `sample_sheet`, `sample_sheet_name` | that `samples.csv`: the sample sheet as the script reads it, made from the columns that the request named |
+| `job` | with status 202: `id`, `state`, `address` and `kept_for` |
+| `summary`, `results`, `diagnostics`, `versions` | null in the answer of the request: the address of the job gives them |
+
+**The address of a job** is answered with status 200. `status` and `job.state` give the state of the job: `waiting`, `running`, `done`, `failed` or `expired`. The answer holds what the request was answered and, for a job that is done, `summary` (`genes_read`, `genes_kept`, `genes_with_a_p_value`, `genes_without_a_p_value`, `genes_called`), `results` (for every gene kept: `gene`, `log2_fold_change`, `statistic`, `p_value`, `adjusted_p_value`, `mean`), `diagnostics` and `versions` (R and the packages). For a job that failed, `sentence` says why. The files and the results of a job are removed after the hours of the table below; from then on its state is `expired`. A job is known by its name alone, 32 hexadecimal digits drawn at random, so whoever holds the address can read the results. A name that is not that of a job is answered with status 404.
+
+**The limits** are settings of the site, with these defaults:
+
+| Limit | Default | Setting |
+|---|---|---|
+| Count models are run on the site | no | `COUNT_MODELS_RUN_HERE` |
+| Jobs that run at a time | 1 | `COUNT_MODEL_JOBS_AT_A_TIME` |
+| Jobs that wait | 5 | `COUNT_MODEL_JOBS_WAITING_AT_MOST` |
+| Seconds for a job | 600 | `COUNT_MODEL_JOB_SECONDS` |
+| The upload, and the count table unpacked | 50 MB | `COUNT_MODEL_UPLOAD_MB` |
+| Genes of a table that is run | 100,000 | `COUNT_MODEL_GENES_AT_MOST` |
+| Samples of a table that is run | 200 | `COUNT_MODEL_SAMPLES_AT_MOST` |
+| Hours after its end for which the files and the results of a job are kept | 24 | `COUNT_MODEL_JOB_KEPT_HOURS` |
+
 ### Missing Data Analysis
 
 | Method | Endpoint | Description |

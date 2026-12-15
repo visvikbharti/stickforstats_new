@@ -70,8 +70,8 @@ class TheManuscriptOnTheGenomicsPage(SimpleTestCase):
                        "Download the versions (session_info.txt)"):
             self.assertIn(button, page)
         self.assertEqual(len(re.findall(r">\s*Download the ", page)), 4)
-        # the per-gene test of the first version
-        self.assertIn("The per-gene test of the first version is no part of the platform any more: it chose a test for each gene from that "
+        # the per-gene test of version 1.2.0
+        self.assertIn("The per-gene test of version 1.2.0 is no part of the platform any more: it chose a test for each gene from that "
                       "gene's own Shapiro-Wilk and Levene tests, and took no information about which samples came from the same subject. What "
                       "became of its calls for the RNA-seq study is reported in Case Study 2.", paragraph)
         self.assertIn("**What became of the calls of version 1.2.0.**", self.text)
@@ -115,7 +115,8 @@ class TheManuscriptOnTheGenomicsPage(SimpleTestCase):
         self.assertNotIn("Reported honestly", conclusions)
         # where the passage gives the calls of version 1.2.0 it names their source
         self.assertIn("**What became of the calls of version 1.2.0.** The per-gene analysis of version 1.2.0 called 1,411 genes, and the t-test on "
-                      "every gene called 1,006. Both lists are those of that version, which is archived (DOI 10.5281/zenodo.21797621); they are "
-                      "kept with the replication package, and the script that made them is in the archive.", self.text)
+                      "every gene called 1,006. Both lists are those of that version; they are kept with the replication package, and the script "
+                      "that made them is in the archive of that version.", self.text)
+        self.assertIn("The per-gene analysis of version 1.2.0 of the platform (archived, DOI 10.5281/zenodo.21797621) compared", self.text)
         citation = (ROOT / "CITATION.cff").read_text(encoding="utf-8")
         self.assertIn('value: 10.5281/zenodo.21797621\n    description: "Archived snapshot of v1.2.0 (this release)"', citation)

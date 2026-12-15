@@ -591,49 +591,11 @@ def fig4_manuscript_review():
 
 
 # ═══════════════════════════════════════════════════════════════════
-# Fig. 6 of the BMC Bioinformatics manuscript: Case Study 2, the RNA-seq
-# study by its four count-model analyses. One plot: for each pair of
-# analyses, Spearman's rho of the log2 fold changes over the genes kept in
-# both. The six numbers are read from the summary that the replication
-# script holds to the stored results of every gene
-# (paper/replication/case_study_4/outputs/count_models/summary.json).
-# The two-panel figure of the per-gene analysis is gone with that analysis.
+# Case Study 2 of the BMC Bioinformatics manuscript (the RNA-seq study by its
+# four count-model analyses) has no figure: the agreement of the four
+# analyses, pair by pair, is Table 6 of the manuscript, which
+# paper/replication/table_of_the_six_pairs.py writes from the stored summary.
 # ═══════════════════════════════════════════════════════════════════
-
-CASE_STUDY_2_SUMMARY = os.path.join(BASE, '..', '..', 'replication', 'case_study_4', 'outputs', 'count_models', 'summary.json')
-
-
-def agreement_of_the_four_analyses():
-    """For each pair of the four analyses, in the order of the summary: its name and Spearman's rho."""
-    with open(CASE_STUDY_2_SUMMARY) as f:
-        summary = json.load(f)
-    return [(pair.replace(' and ', ' – '), row['spearman_rho']) for pair, row in summary['agreement_of_the_log2_fold_changes'].items()]
-
-
-def fig6_case_study_2(folder=None):
-    """Case Study 2: the agreement of the log2 fold changes between the four analyses."""
-    pairs = agreement_of_the_four_analyses()
-    fig, ax = plt.subplots(figsize=(5.5, 3.6))
-    y = list(range(len(pairs), 0, -1))
-    for position, (_name, rho) in zip(y, pairs):
-        ax.plot([0, rho], [position, position], color='#7f8c8d', linewidth=1.2, zorder=1)
-    ax.scatter([rho for _name, rho in pairs], y, s=55, color='#2c3e50', zorder=2)
-    ax.axvline(x=0, color='gray', linewidth=0.8)
-    ax.set_yticks(y)
-    ax.set_yticklabels([name for name, _rho in pairs])
-    ax.set_xlim(-0.1, 1.0)
-    ax.set_ylim(0.4, len(pairs) + 0.6)
-    ax.set_xlabel("Spearman's rho of the log2 fold changes", fontsize=11)
-    ax.tick_params(axis='y', length=0)
-    for side in ('top', 'right', 'left'):
-        ax.spines[side].set_visible(False)
-    plt.tight_layout()
-    folder = folder or BMC_FIGURES
-    plt.savefig(os.path.join(folder, 'fig6_case_study_2.png'))
-    plt.savefig(os.path.join(folder, 'fig6_case_study_2.pdf'))
-    print("Saved fig6_case_study_2.png/pdf: " + ", ".join(f"{name} {rho:.3f}" for name, rho in pairs))
-    plt.close()
-    return pairs
 
 
 if __name__ == '__main__':
@@ -644,5 +606,4 @@ if __name__ == '__main__':
     figS1_iv_magnesium_forest()
     fig4_manuscript_review()
     fig5_validation()
-    fig6_case_study_2()
     print("\nAll figures generated successfully!")

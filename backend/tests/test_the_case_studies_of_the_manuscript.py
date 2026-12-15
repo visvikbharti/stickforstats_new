@@ -53,7 +53,7 @@ class TheMainText(unittest.TestCase):
         for gone in ("all four cases", "four published biomedical datasets", "The first three cases", "the fourth case",
                      "generalizes across domains: a CRISPR"):
             self.assertNotIn(gone, self.read)
-        self.assertIn("In both case studies of the main text (Table 6), and in the two of Additional file 1 (Table S1), Guardian flagged "
+        self.assertIn("In both case studies of the main text (Table 7), and in the two of Additional file 1 (Table S1), Guardian flagged "
                       "a methodological issue.", self.read)
         self.assertIn("In the two case studies of the main text and the two of Additional file 1 the Guardian pipeline flagged a "
                       "methodological issue in every case", self.read)
@@ -77,8 +77,8 @@ class TheMainText(unittest.TestCase):
             self.assertRegex(body, rf"\[(?:[0-9]+,)*{number}(?:,[0-9]+)*\]", number)
 
     def test_table_6_holds_the_two_case_studies_of_the_main_text(self):
-        self.assertIn("**Table 6. Summary of the findings of the two case studies.**", self.text)
-        table = self.text[self.text.index("**Table 6. Summary of the findings of the two case studies.**"):]
+        self.assertIn("**Table 7. Summary of the findings of the two case studies.**", self.text)
+        table = self.text[self.text.index("**Table 7. Summary of the findings of the two case studies.**"):]
         rows = [line for line in table.split("\n\n")[1].splitlines() if line.startswith("|")]
         self.assertEqual([row.split("|")[1].strip() for row in rows], ["Dataset", "---", "CRISPR strategies", "Synovial sarcoma RNA-seq [40]"])
         self.assertTrue(rows[3].startswith("| Synovial sarcoma RNA-seq [40] | Repeated units: 91 samples of 55 patients, 10 of them with both tissues |"), rows[3])
@@ -96,11 +96,11 @@ class TheMainText(unittest.TestCase):
         self.assertTrue((PAPER / file).is_file())
         self.assertFalse((PAPER / "figures" / "fig5_case_studies.png").exists())
         # the figures of the main text keep their numbers
-        self.assertEqual(re.findall(r"!\[\*\*Fig\. ([0-9]+)\.", self.text), ["1", "2", "3", "4", "5", "6"])
+        self.assertEqual(re.findall(r"!\[\*\*Fig\. ([0-9]+)\.", self.text), ["1", "2", "3", "4", "5"])
 
     def test_it_says_that_additional_file_1_has_the_section_of_the_two_studies(self):
         self.assertIn("A single supporting document with seven sections", self.text)
-        self.assertIn("(S1.6) Supplementary case studies --- the correlation analysis of the UCI Wine Quality data and the meta-analysis "
+        self.assertIn("(S1.6) Supplementary case studies: the correlation analysis of the UCI Wine Quality data and the meta-analysis "
                       "of 16 trials of intravenous magnesium, each given in full (Supplementary Case Studies 1 and 2, Fig. S1, Table S1);", self.text)
 
 

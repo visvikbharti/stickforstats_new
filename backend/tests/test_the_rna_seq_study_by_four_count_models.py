@@ -201,9 +201,16 @@ class TheReportedNumbersAreThoseOfTheStoredResults(unittest.TestCase):
             with self.subTest(pair=pair):
                 first, second = pair.split(" and ")
                 both = set(calls[first]) & set(calls[second])
+                # what each of the two calls among the genes that both kept, and what both would call if the two lists were unrelated
+                kept = {line["gene"] for line in RESULTS[first]} & {line["gene"] for line in RESULTS[second]}
+                by_first, by_second = len(set(calls[first]) & kept), len(set(calls[second]) & kept)
                 self.assertEqual(row, {"called_in_both": len(both),
-                                       "in_the_same_direction": sum(calls[first][gene] * calls[second][gene] > 0 for gene in both)})
-                self.assertLessEqual(len(both), min(len(calls[first]), len(calls[second])))
+                                       "in_the_same_direction": sum(calls[first][gene] * calls[second][gene] > 0 for gene in both),
+                                       "called_by_the_first": by_first, "called_by_the_second": by_second,
+                                       "expected_in_both_if_unrelated": round(by_first * by_second / len(kept), 1)})
+                self.assertEqual(len(kept), SUMMARY["agreement_of_the_log2_fold_changes"][pair]["genes_kept_in_both"])
+                self.assertLessEqual(len(both), min(by_first, by_second))
+                self.assertLessEqual(by_first, len(calls[first]))
         # the pairs differ, so a number that stood for the wrong pair would be seen
         self.assertEqual(len({row["called_in_both"] for row in reported.values()}), 6)
         self.assertTrue(any(row["in_the_same_direction"] < row["called_in_both"] for row in reported.values()))

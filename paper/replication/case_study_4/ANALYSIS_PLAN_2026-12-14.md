@@ -69,3 +69,11 @@ Both are computed from the stored results of the four analyses, and from the sam
 stored scripts name, by `paper/replication/case_study_4_genomics.py`. They stand in
 `outputs/count_models/summary.json` under `genes_called_by_both_analyses_of_a_pair` and, for
 each analysis, `most_samples_of_one_patient`. No analysis was run for them.
+
+**Added on 15 December 2026.** One more number is reported that the plan did not name. It was
+chosen after the results had been seen: for each of the six pairs, the number of genes that both
+analyses would call if their two lists were unrelated. It is the number of genes that the first
+calls, multiplied by the number that the second calls, both counted among the genes kept in both,
+and divided by the number of genes kept in both. It stands in `outputs/count_models/summary.json`
+under `expected_in_both_if_unrelated`, with the two counts beside it (`called_by_the_first`,
+`called_by_the_second`). No analysis was run for it.

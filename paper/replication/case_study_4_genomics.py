@@ -29,14 +29,16 @@ the script itself are stored in case_study_4/outputs/count_models/.
 In both cases the numbers that the paper reports are then computed from the stored results of
 each gene and held to case_study_4/outputs/count_models/summary.json: the genes read, kept and
 called in each analysis; Spearman's rho of the log2 fold changes for each pair of analyses, over
-the genes kept in both; the genes that both analyses of a pair call; the most samples that one
-patient gives to an analysis; and how many calls of the old per-gene tests
+the genes kept in both; the genes that both analyses of a pair call, with what each of the two
+calls among the genes kept in both and what both would call if the two lists were unrelated; the
+most samples that one patient gives to an analysis; and how many calls of the old per-gene tests
 (outputs/D_guardian_vs_naive.csv) keep their call in A and in B. The script ends with status 0 if
 all of them agree.
 
 With --write-summary no analysis is run: summary.json is written again from the stored results.
 It is for a number that is added to the summary after the analyses were run, as the genes called
-by both analyses of a pair were (the note of 14 December 2026 under the plan says so).
+by both analyses of a pair were (the note of 14 December 2026 under the plan says so, and its
+line of 15 December 2026 names the number that was added then).
 """
 
 import argparse
@@ -276,10 +278,18 @@ def summary():
     # analyses of a pair call, and how many of them change in the same direction in both.
     overlap = {}
     for first, second in PAIRS:
-        both = [gene for gene in results[first] if called(results[first][gene]) and gene in results[second] and called(results[second][gene])]
+        kept = [gene for gene in results[first] if gene in results[second]]
+        by_first = [gene for gene in kept if called(results[first][gene])]
+        by_second = [gene for gene in kept if called(results[second][gene])]
+        both = [gene for gene in by_first if called(results[second][gene])]
         overlap[f"{first} and {second}"] = {
             "called_in_both": len(both),
-            "in_the_same_direction": sum(same_direction(results[first][gene][0], results[second][gene][0]) for gene in both)}
+            "in_the_same_direction": sum(same_direction(results[first][gene][0], results[second][gene][0]) for gene in both),
+            # Added on 15 December 2026 (the line of that day in the note under the plan): what each of the two calls among the
+            # genes kept in both, and the number that both would call if the two lists were unrelated: the two counts,
+            # multiplied, and divided by the number of genes kept in both.
+            "called_by_the_first": len(by_first), "called_by_the_second": len(by_second),
+            "expected_in_both_if_unrelated": round(len(by_first) * len(by_second) / len(kept), 1)}
     with open(OLD, newline="", encoding="utf-8") as handle:
         old = list(csv.DictReader(handle))
     old_calls = {}
@@ -338,6 +348,9 @@ def main():
     print("\nThe genes that both analyses of a pair call:")
     for pair, row in numbers["genes_called_by_both_analyses_of_a_pair"].items():
         print(f"   {pair}: {row['called_in_both']} ({row['in_the_same_direction']} of them in the same direction)")
+    print("\nAmong the genes kept in both, what each of the two calls, and what both would call if the two lists were unrelated:")
+    for pair, row in numbers["genes_called_by_both_analyses_of_a_pair"].items():
+        print(f"   {pair}: {row['called_by_the_first']} and {row['called_by_the_second']}; {row['expected_in_both_if_unrelated']} if unrelated")
     print("\nThe most samples that one patient gives: " + ", ".join(
         f"{letter} {row['most_samples_of_one_patient']} of {row['samples']}" for letter, row in numbers["analyses"].items()))
     print("\nThe calls of the old per-gene tests:")
