@@ -248,6 +248,46 @@ class TheParagraphOnTheControl(SimpleTestCase):
         self.assertEqual(sorted(set(asks) - set(named)), ["one_sample_t"])
         self.assertIn("Of the six requests of the page,", self.paragraph)
 
+    def test_a_paired_or_a_blocked_test_reads_the_pairs_from_the_request_itself(self):
+        for needed in ("A request for a paired or a blocked test itself says which observations belong together: row i of every column is one "
+                       "subject. Nothing more is asked about the pairs or the blocks unless identifiers are sent, which are then compared.",
+                       "So the sign test and the Friedman test, neither of which asks for the type of the outcome, can read \"clear\" with "
+                       "nothing more declared; the answer then gives the matching as \"declared, read from the requested test, not verified\"."):
+            self.assertIn(needed, self.paragraph)
+        third = [a + b / 10 for a, b in zip(self.A, self.B)]
+        post = lambda url, **body: self.client.post(url, data=json.dumps(body), content_type="application/json")   # noqa: E731
+        from_the_request = "declared, read from the requested test, not verified"
+        # the routes of the two tests, with nothing declared
+        answers = {"sign_test": post("/api/v1/nonparametric/sign/", x=self.A, y=self.B),
+                   "friedman": post("/api/v1/nonparametric/friedman/", groups=[self.A, self.B, third])}
+        for test, answer in answers.items():
+            guardian = answer.json()["guardian"]
+            self.assertEqual((answer.status_code, guardian["status"], guardian["selected"]), (200, "clear", test))
+            self.assertEqual([(entry["assumption"], entry["status"], entry["basis"]) for entry in guardian["design"]],
+                             [("matching_complete", "satisfied", from_the_request)], test)
+            # neither asks for the type of the outcome
+            self.assertNotIn("outcome_type", [assumption.name for assumption in procedures.REGISTRY[test].assumptions], test)
+        # with identifiers they are compared, and the answer says that the matching was read from them
+        ids = [f"s{number}" for number in range(len(self.A))]
+        with_ids = post("/api/v1/nonparametric/friedman/", groups=[self.A, self.B, third], unit_ids=[ids, ids, ids]).json()["guardian"]
+        self.assertEqual((with_ids["status"], with_ids["design"][0]["basis"]), ("clear", "identifiers"))
+        # subjects that are not the same in every condition are no blocks: nothing is computed
+        others = [f"t{number}" for number in range(len(self.A))]
+        apart = post("/api/v1/nonparametric/friedman/", groups=[self.A, self.B, third], unit_ids=[ids, ids, others])
+        self.assertEqual((apart.status_code, apart.json()["results"]), (422, None))
+        # the three other paired or blocked tests are not clear with nothing more declared, each for the reason the paragraph gives
+        matched = sorted(key for key, spec in procedures.REGISTRY.items() if spec.family in procedures.MATCHED_FAMILIES)
+        self.assertEqual(matched, ["friedman", "paired_t", "repeated_measures_anova", "sign_test", "wilcoxon_signed_rank"])
+        for test, data in (("paired_t", [self.A, self.B]), ("repeated_measures_anova", [self.A, self.B, third])):
+            self.assertIn("outcome_type", [assumption.name for assumption in procedures.REGISTRY[test].assumptions], test)
+            answer = post("/api/guardian/check/", test_type=test, data=data, matched=True).json()
+            not_assessed = [entry.get("assumption") if isinstance(entry, dict) else entry for entry in answer["not_evaluable"]]
+            self.assertNotEqual(answer["status"], "clear", test)
+            self.assertIn("outcome_type", not_assessed, test)
+            self.assertIsNone(answer["confidence_score"], test)
+        wilcoxon = post("/api/v1/nonparametric/wilcoxon/", x=self.A, y=self.B).json()["guardian"]
+        self.assertEqual((wilcoxon["status"], wilcoxon["design"][0]["basis"]), ("unverified", from_the_request))
+
     def test_the_three_that_are_never_reported_as_clear_are_those_with_an_assumption_without_a_diagnostic(self):
         self.assertEqual(without_a_diagnostic(), ["wilcoxon_signed_rank", "spearman", "kendall"])
         self.assertIn("The Wilcoxon signed-rank test, Spearman's rho and Kendall's tau are never reported as clear, whatever is declared: one of their "

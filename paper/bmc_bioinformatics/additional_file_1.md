@@ -48,7 +48,7 @@ number anywhere in this document, was edited by hand.
 
 ## S1.1 Guardian's registry in numbers
 
-<!-- DRAFT, to be read by V.B. (14 Dec 2026): section S1.1 up to its part S1.1.2. The table of nine validators and the mapping of 25 test types to them described version 1.2.0 and are gone; in their place stand the counts of the registry, written from it by a script, with Guardian's design check for count models beside them. With them went the table that set three of the validators against R and statsmodels; its values stand in section S1.3. The two parts that follow (the severity weights and the score; the contextual adjustment of a severity) are as they were, but for the numbers of their headings, and still describe version 1.2.0. -->
+<!-- DRAFT, to be read by V.B. (14 Dec 2026): section S1.1 up to its part S1.1.2. The table of nine validators and the mapping of 25 test types to them described version 1.2.0 and are gone; in their place stand the counts of the registry, written from it by a script, with Guardian's design check for count models beside them. With them went the table that set three of the validators against R and statsmodels; its values stand in section S1.3. The two parts that follow have a mark of their own (15 Dec 2026). -->
 *Written by: `paper/replication/s1_1_from_the_registry.py --write`*
 
 ### S1.1.1 The procedures, their assumptions and the kinds of check
@@ -78,50 +78,66 @@ What follows from a finding is fixed for each assumption in the registry (Table 
 **The design check for count models.** A count model for RNA-seq counts is not a procedure of the registry, and the numbers above do not count it. Before such a model is fitted Guardian makes its design check (`backend/core/guardian/design_check.py`): 5 checks, in this order. (1) The table holds raw counts, that is, whole numbers of zero or more. (2) Every condition has at least two samples. (3) The unit of analysis is declared, as the subject of every sample or as the statement that every sample is another subject. (4) Repeated subjects are in the design. (5) The design can be estimated. A check that is not passed stops the request, and the checks after it are not reached. The answer says two things: the design was checked by Guardian, with the outcome of each check; the assumptions of the count model itself are not assessed.
 <!-- Section S1.1 ends. -->
 
-### S1.1.2 Severity weights, the confidence score, and what it can actually take
+<!-- DRAFT, to be read by V.B. (15 Dec 2026): parts S1.1.2 and S1.1.3 are written again from the code of version 1.3.0. Version 1.3.0 has both the score and the three rules that lower a severity. What is no longer so: a critical severity does not stop a test (the registry says what a violated assumption does), and the answer does not say that a severity was lowered. -->
+### S1.1.2 Severity weights, the confidence score, and what it can take
 
-Severity weights are `SEVERITY_WEIGHTS = {critical: 3.0, warning: 2.0, minor: 1.0}` and the
-composite score is
+A finding of an assumption check carries a severity: minor, warning or critical. The severity
+does not decide what happens to the analysis. What a violated assumption does is fixed for each
+assumption in the registry (S1.1.1): the test is stopped, an exact computation takes its place,
+the finding is reported as a warning, or it is reported for information. The severity says how
+loudly a finding that warns is reported, and the answer names the assumptions with a critical
+finding apart (`critical_findings`).
 
-*C* = max(0, 1 − Σ*w*ᵢ / (*W*max × 1.2)),  where *W*max = *k* × 3.0 for *k* violations.
+Beside the findings the answer carries a score (`confidence_score`). It is a summary for
+display and no probability. It is computed from the *k* findings that warn, with the weights
+critical 3.0, warning 2.0 and minor 1.0:
 
-Because the violation count *k* appears in both numerator and denominator, it cancels: the
-score measures the **mean severity** of the violations, not how many there are. Executed
-over uniform-severity violation sets of size 1, 2, 5 and 100:
+*C* = max(0, 1 − Σ*w*ᵢ / (*k* × 3.0 × 1.2)), rounded to three decimals.
 
-| Violation set | Confidence, executed |
+Because *k* stands in the numerator and in the denominator, the score measures the **mean
+severity** of the findings and not how many there are. Executed on version 1.3.0 for findings of
+one severity, in sets of 1, 2, 5 and 100:
+
+| Findings that warn | Score, executed |
 |---|---|
-| no violations | 1.000 |
+| none | 1.0 |
 | any number of `minor` only | 0.722 |
 | any number of `warning` only | 0.444 |
 | any number of `critical` only | 0.167 |
 
-So with at least one violation the score can never exceed 0.722, and the maximum attainable
-value in the "0.6–0.8 caution" band is 0.722. Routing is **not** decided by this score: it
-is decided by severity, via `can_proceed = len(critical_violations) == 0`
-(`guardian_core.py`). The score is an internal heuristic summary, and the code's own
-docstring says so; any published threshold should be calibrated against the four realised
-values above.
+With at least one finding that warns the score is therefore at most 0.722. A finding that is
+reported for information does not enter it. The score is absent (`null`) where it would not be
+earned: when the test is stopped, and when an assumption of the test was not assessed, as for a
+t-test whose outcome type was not declared and for the Wilcoxon signed-rank test, one of whose
+assumptions has no diagnostic. The score gates nothing: in the first example of S1.1.3 it is
+0.306, and the test runs.
 
 ### S1.1.3 Contextual severity adjustment
 
-Between a validator's raw verdict and the routing decision sits
-`ContextualSeverityAdjuster`, which can only ever *downgrade* a severity, never raise it.
-Three rules are implemented (`guardian_core.py`), each with the source it is drawn from:
+Three rules lower a severity before it is reported. They are thresholds of one policy
+(`SeverityPolicy` in `core/guardian/router.py`); each lowers a severity and none raises one.
 
-1. **Central-limit downgrade** — for `t_test`, `anova` and `pearson`, if the smallest group
-   has *n* ≥ 30, a `critical` normality violation becomes `warning` and a `warning` becomes
-   `minor` (Lumley et al., 2002). This fires in S1.3.2.
-2. **Balanced-design downgrade** — for `anova`, if max/min group size ≤ 1.5, a `critical`
-   variance-homogeneity violation becomes `warning` (Box, 1954).
-3. **Borderline-*p* downgrade** — for any violation carrying a *p*-value > 0.01, a
-   `critical` severity becomes `warning`. This fires in S1.3.1.
+1. **Large samples** — a normality finding is graded one level lower when the smallest group has
+   at least 30 observations: `critical` becomes `warning`, and `warning` becomes `minor` (Lumley
+   et al., 2002).
+2. **Balanced designs** — with more than two groups, a `critical` finding on the equality of
+   variances becomes `warning` when the largest group is at most 1.5 times the smallest (Box,
+   1954).
+3. **Borderline *p*-values** — a `critical` finding whose *p*-value is above 0.01 becomes
+   `warning`.
 
-Every adjustment is written into the report's `audit_trail` rather than applied silently.
-Executed on the S1.3.2 request, `context_adjustments_applied` is `True` and the normality
-entry carries `context_adjustment = "normality warning->minor (CLT, N>=30)"` alongside the
-validator's methodological `citation`, so a reader of the report can see both that a
-downgrade happened and why.
+Before the rules, a normality finding is `critical` when its *p*-value is below α/10, for the
+level α of the request, and `warning` when it is below α; a finding on the variances is graded by the ratio of
+the largest variance to the smallest: `critical` above 4, `warning` above 2, `minor` otherwise.
+
+In version 1.3.0 the three rules are part of the grading itself. The answer gives the severity
+after them and does not say that a severity was lowered; version 1.2.0 wrote each adjustment into
+the report. What a reader sees is the size of the smallest group, in the message of a normality
+finding. Executed on version 1.3.0, on two pairs of groups of lognormal values drawn with a fixed
+seed (`backend/tests/test_additional_file_1_severity_and_score.py` draws them again): for two
+groups of 12 values, normality is rejected at *p* = 0.0028 and the finding is `critical`; for two
+groups of 40 values, normality is rejected at *p* = 5.5e-9 and the finding is `warning`. Both
+tests run: neither severity stops Welch's *t*-test.
 
 ---
 
