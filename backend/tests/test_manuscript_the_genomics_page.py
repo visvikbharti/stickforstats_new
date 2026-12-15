@@ -3,11 +3,10 @@ The manuscript on the genomics page.
 
 The paragraph on the genomics module says what the page does now: it fits count models, and no gene
 is tested by a test of its own (``tests/test_the_per_gene_test_left_the_server.py`` holds that the
-per-gene test is gone from the application). The benchmark of the per-gene cascade and Fig. 7 are as
-they were, under one mark that names the open question.
+per-gene test is gone from the application). The benchmark of the per-gene cascade of version 1.2.0
+and Fig. 7 are gone from the manuscript.
 """
 
-import hashlib
 import re
 from pathlib import Path
 
@@ -17,15 +16,11 @@ ROOT = Path(__file__).resolve().parents[2]
 CLIENT = ROOT / "frontend" / "src"
 MANUSCRIPT = ROOT / "paper" / "bmc_bioinformatics" / "manuscript.md"
 MARK = re.compile(r"<!-- DRAFT, to be read by V\.B\..*?-->\n?", re.S)
-# The paragraph of the results on the benchmark, its paragraph in Implementation, the caption of Fig. 7 and the limitation, as
-# they stood before the per-gene test left the server: the first sixteen digits of the SHA-256 of each, without its mark.
-THE_TEXTS_OF_THE_BENCHMARK = {"results": "007babc5506b5858", "implementation": "83536ba5f9b6aaad", "caption": "5917fd3d7531b033",
-                              "limitation": "af3690fa4d303d6c"}
 
 
 class TheManuscriptOnTheGenomicsPage(SimpleTestCase):
-    """The paragraph on the genomics module says what the page does now. The benchmark of the per-gene cascade and Fig. 7 are as
-    they were, under one mark that names the open question."""
+    """The paragraph on the genomics module says what the page does now. The benchmark of the per-gene cascade and Fig. 7 are
+    gone."""
 
     def setUp(self):
         self.marked = MANUSCRIPT.read_text(encoding="utf-8")
@@ -79,7 +74,7 @@ class TheManuscriptOnTheGenomicsPage(SimpleTestCase):
         self.assertIn("The per-gene test of the first version is no part of the platform any more: it chose a test for each gene from that "
                       "gene's own Shapiro-Wilk and Levene tests, and took no information about which samples came from the same subject. What "
                       "became of its calls for the RNA-seq study is reported in Case Study 2.", paragraph)
-        self.assertIn("**What became of the calls of the first version.**", self.text)
+        self.assertIn("**What became of the calls of version 1.2.0.**", self.text)
 
     def test_what_the_manuscript_no_longer_says_of_the_module(self):
         for gone in ("The genomics module performs per-gene differential expression analysis", "cascaded 98% of genes",
@@ -99,29 +94,28 @@ class TheManuscriptOnTheGenomicsPage(SimpleTestCase):
 
         self.assertEqual(count_models.ENGINES, ("edger_ql", "deseq2", "limma_voom"))
 
-    def test_the_benchmark_and_fig_7_are_as_they_were_under_one_mark_that_names_the_open_question(self):
-        marks = [mark for mark in MARK.findall(self.marked) if "AN OPEN QUESTION" in mark]
-        self.assertEqual(len(marks), 1)
-        mark = marks[0]
-        for needed in ("this paragraph and Fig. 7 are as they were", "the benchmark of the per-gene cascade of version 1.2.0, which version 1.3.0 "
-                       "no longer has", "the scripts of the benchmark need the per-gene service of version 1.2.0",
-                       'the paragraph "Calibration benchmark" in Implementation', 'the limitation "Calibration of the cascade"',
-                       "the sentence of the conclusions on the controlled benchmark", "is not decided"):
-            self.assertIn(needed, mark)
-        # the mark stands at the head of the paragraph of the results, and the texts that it names are in the manuscript
-        self.assertIn(mark.rstrip("\n") + "The case studies show that Guardian's rerouting *changes* analytical decisions", self.marked)
-        self.assertIn("\n### Calibration benchmark\n", self.text)
-        self.assertIn("*Calibration of the cascade:*", self.text)
-        self.assertIn("![**Fig. 7. Calibration of the Guardian cascade under known ground truth.**", self.text)
-        # as they were: the four texts, by their checksums at the commit before this one
-        self.assertEqual({name: hashlib.sha256(text.encode("utf-8")).hexdigest()[:16] for name, text in self.the_texts_of_the_benchmark().items()},
-                         THE_TEXTS_OF_THE_BENCHMARK)
-
-    def the_texts_of_the_benchmark(self):
-        results = self.the_paragraph("The case studies show that Guardian's rerouting *changes* analytical decisions")
-        implementation = self.the_paragraph("To test whether the assumption-driven cascade improves inferential calibration")
-        caption = self.the_paragraph("![**Fig. 7. Calibration of the Guardian cascade under known ground truth.**")
+    def test_the_benchmark_of_the_per_gene_cascade_is_gone_from_the_manuscript(self):
+        """Fig. 7, the two paragraphs of the benchmark, its limitation and its sentences in the conclusions measured the per-gene
+        cascade of version 1.2.0. This version chooses no test by a preliminary test and tests no gene by a test of its own."""
+        for gone in ("Fig. 7", "fig7_calibration", "### Calibration benchmark", "### Calibration of the assumption-driven cascade",
+                     "*Calibration of the cascade:*", "controlled benchmark", "always-Welch", "ablation of the assumption gate",
+                     "variance-aware", "calibration_partA_continuous.py", "calibration_partB_countglm.py", "AN OPEN QUESTION"):
+            self.assertNotIn(gone, self.marked, gone)
+        self.assertEqual(re.findall(r"!\[\*\*Fig\. ([0-9]+)\.", self.text)[-1], str(len(re.findall(r"!\[\*\*Fig\. ([0-9]+)\.", self.text))))
+        figures = sorted(path.name for path in (ROOT / "paper" / "bmc_bioinformatics" / "figures").iterdir())
+        self.assertEqual([name for name in figures if "fig7" in name or "calibration" in name], [])
+        # the sentence of the Background that quoted a number of the benchmark ends at its reference
+        self.assertIn("particularly when it coincides with unequal group sizes [5]. ", self.text)
+        self.assertNotIn("55-versus-36", self.text)
+        # the limitations and the conclusions end without it
         limitations = self.the_paragraph("We acknowledge several limitations.")
-        limitation = limitations[limitations.index("*Calibration of the cascade:*"):]
-        limitation = limitation[:limitation.index(" *", 5)] if " *" in limitation[5:] else limitation
-        return {"results": results, "implementation": implementation, "caption": caption, "limitation": limitation}
+        self.assertTrue(limitations.rstrip().endswith("none of the four decision-level flags is a confirmed conclusion-altering error."))
+        conclusions = self.the_paragraph("StickForStats makes statistical assumption validation a default precondition")
+        self.assertNotIn("benchmark", conclusions)
+        self.assertNotIn("Reported honestly", conclusions)
+        # where the passage gives the calls of version 1.2.0 it names their source
+        self.assertIn("**What became of the calls of version 1.2.0.** The per-gene analysis of version 1.2.0 called 1,411 genes, and the t-test on "
+                      "every gene called 1,006. Both lists are those of that version, which is archived (DOI 10.5281/zenodo.21797621); they are "
+                      "kept with the replication package, and the script that made them is in the archive.", self.text)
+        citation = (ROOT / "CITATION.cff").read_text(encoding="utf-8")
+        self.assertIn('value: 10.5281/zenodo.21797621\n    description: "Archived snapshot of v1.2.0 (this release)"', citation)

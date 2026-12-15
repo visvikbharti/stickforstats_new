@@ -17,9 +17,12 @@ Its head says what the channels held on the day it was written. On 15 December
 records the versions, and conda cannot make the environment from it as it is.
 
 Everything below this section describes the per-gene analysis of May 2026,
-which that plan retires. Its files are kept as they were. One of them is
-still read: `outputs/D_guardian_vs_naive.csv`, for the count of old calls
-that keep their call.
+which that plan retires. Its files are kept as they were, but for the script
+that made its calls (`code/phase_d_guardian_analysis.py`): it needs the
+per-gene service of version 1.2.0 and is in the archive of that version (git
+tag `v1.2.0`, DOI 10.5281/zenodo.21797621). One of the files is still read:
+`outputs/D_guardian_vs_naive.csv`, for the count of old calls that keep their
+call.
 
 ## The per-gene analysis of May 2026
 

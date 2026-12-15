@@ -96,7 +96,7 @@ class TheMainText(unittest.TestCase):
         self.assertTrue((PAPER / file).is_file())
         self.assertFalse((PAPER / "figures" / "fig5_case_studies.png").exists())
         # the figures of the main text keep their numbers
-        self.assertEqual(re.findall(r"!\[\*\*Fig\. ([0-9]+)\.", self.text), ["1", "2", "3", "4", "5", "6", "7"])
+        self.assertEqual(re.findall(r"!\[\*\*Fig\. ([0-9]+)\.", self.text), ["1", "2", "3", "4", "5", "6"])
 
     def test_it_says_that_additional_file_1_has_the_section_of_the_two_studies(self):
         self.assertIn("A single supporting document with seven sections", self.text)

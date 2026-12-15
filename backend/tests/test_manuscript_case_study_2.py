@@ -150,8 +150,10 @@ class ThePassage(unittest.TestCase):
         self.assertEqual((C["samples_of_each_tissue"]["Primary_tumor"], C["samples_of_each_tissue"]["Metastasis"], C["most_samples_of_one_patient"]),
                          (SUMMARY["data"]["patients_with_a_primary_only"], SUMMARY["data"]["patients_with_a_metastasis_only"], 1))
 
-    def test_what_became_of_the_calls_of_the_first_version(self):
-        found = self.numbers(r"The per-gene tests of the first version called " + N + r" genes, and the t-test on every gene called " + N + r"\. Of the " + N
+    def test_what_became_of_the_calls_of_version_1_2_0(self):
+        found = self.numbers(r"The per-gene analysis of version 1\.2\.0 called " + N + r" genes, and the t-test on every gene called " + N + r"\. Both lists "
+                             r"are those of that version, which is archived \(DOI 10\.5281/zenodo\.21797621\); they are kept with the replication package, "
+                             r"and the script that made them is in the archive\. Of the " + N
                              + r", " + N + r" were tested in A and " + N + r" were called there; " + N + r" were tested in B and " + N
                              + r" were called there\. Of the " + N + r", " + N + r" of " + N + r" were called in A and " + N + r" of " + N + r" in B\. "
                              + r"Every one of these calls has the direction that it had\.")

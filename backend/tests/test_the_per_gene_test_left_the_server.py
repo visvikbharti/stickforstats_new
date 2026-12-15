@@ -6,16 +6,18 @@ Until v1.3.0 the genomics page tested every gene by a test of its own, through t
 service (``core/services/genomics/differential_expression.py``). The page fits count models now,
 and the two routes and the service are gone.
 
-Four scripts of the replication package load that service by its file: the two scripts of the
+Four scripts of the replication package loaded that service by its file: the two scripts of the
 calibration benchmark, the script of the order sensitivity, and the script that made the calls
-with which the count models are compared. They are scripts of version 1.2.0. Each says so in one
-line at its head; version 1.3.0 does not run them, and no test runs them. The calls that the last
-of them made are stored, and they are the file of version 1.2.0 byte for byte.
+with which the count models are compared. They are scripts of version 1.2.0 and have left the
+tree: they are in the archive of that version, and the README of the replication package says
+so. The calls that the last of them made are stored, and they are the file of version 1.2.0 byte
+for byte.
 
 This module holds three things:
 
 - nothing in the server or in the client calls the old routes or names the service;
-- each of the four scripts has its line, and no other script of the package needs the service;
+- the four scripts are gone, the README says where they are, and no script of the package needs
+  the service;
 - the stored calls are the file of version 1.2.0.
 """
 
@@ -40,8 +42,8 @@ OF_THE_OLD_ROUTES = ("differential-expression", "volcano-plot", "genomics-de", "
 
 THE_FOUR_SCRIPTS = ("verification/calibration_partA_continuous.py", "verification/calibration_partB_countglm.py",
                     "verification/independence_permutation_sensitivity.py", "case_study_4/code/phase_d_guardian_analysis.py")
-THE_LINE = ("# A script of version 1.2.0: it needs the per-gene service of that version "
-            "(backend/core/services/genomics/differential_expression.py at the tag v1.2.0), and version 1.3.0 does not run it.")
+# The archive of version 1.2.0, as CITATION.cff gives it.
+TAG, DOI = "v1.2.0", "10.5281/zenodo.21797621"
 
 # paper/replication/case_study_4/outputs/D_guardian_vs_naive.csv as it is in version 1.2.0 (the blob
 # 906ac1279c81d97c5d46e7f815b24a90fea90ddb of the repository's history).
@@ -126,40 +128,41 @@ class NothingCallsTheOldRoute(SimpleTestCase):
 
 class TheFourScriptsOfVersion120(SimpleTestCase):
 
-    def test_each_says_in_one_line_at_its_head_that_it_is_a_script_of_version_1_2_0(self):
+    def test_they_are_gone_from_the_tree(self):
         for script in THE_FOUR_SCRIPTS:
-            with self.subTest(script=script):
-                lines = (REPLICATION / script).read_text(encoding="utf-8").splitlines()
-                head = lines[1] if lines[0].startswith("#!") else lines[0]
-                self.assertEqual(head, THE_LINE)
-                self.assertEqual(lines.count(THE_LINE), 1)
-        for needed in ("A script of version 1.2.0", "it needs the per-gene service of that version", "at the tag v1.2.0",
-                       "version 1.3.0 does not run it"):
-            self.assertIn(needed, THE_LINE)
+            self.assertFalse((REPLICATION / script).exists(), script)
 
-    def test_what_the_line_says_is_so(self):
-        # the file that each of them loads is no file of this version
-        named = re.search(r"\((backend/\S+\.py) at the tag v1\.2\.0\)", THE_LINE).group(1)
-        self.assertFalse((ROOT / named).exists())
-        parts = " / ".join(f'"{part}"' for part in named.split("/"))
+    def test_the_readme_of_the_replication_package_says_where_they_are_in_two_lines(self):
+        readme = (REPLICATION / "README.md").read_text(encoding="utf-8")
+        section = readme[readme.index("## What is not in this version\n"):readme.index("## Requirements\n")]
+        lines = [line for line in section.splitlines()[1:] if line.strip()]
+        self.assertEqual(len(lines), 2)
         for script in THE_FOUR_SCRIPTS:
-            with self.subTest(script=script):
-                source = (REPLICATION / script).read_text(encoding="utf-8")
-                self.assertEqual(source.count(parts), 1)                       # the one place where it loads the service
-                self.assertIn("DifferentialExpressionService", source)
+            self.assertEqual(lines[0].count(f"`{script}`"), 1, script)
+        self.assertIn("belong to version 1.2.0: they need its per-gene service, which this version does not have.", lines[0])
+        self.assertTrue(lines[1].startswith(f"They are in the archive of version 1.2.0: git tag `{TAG}`, DOI {DOI}."), lines[1])
+        self.assertIn("(`case_study_4/outputs/D_guardian_vs_naive.csv`), unchanged.", lines[1])
+        # the tag and the DOI are those that the repository gives for version 1.2.0
+        citation = (ROOT / "CITATION.cff").read_text(encoding="utf-8")
+        self.assertIn(f'value: {DOI}\n    description: "Archived snapshot of v1.2.0 (this release)"', citation)
+        manuscript = (ROOT / "paper" / "bmc_bioinformatics" / "manuscript.md").read_text(encoding="utf-8")
+        self.assertIn(f"git tag `{TAG}`, version DOI {DOI}", manuscript)
+        # the README of the study says the same of the script that made the calls
+        study = " ".join((REPLICATION / "case_study_4" / "README.md").read_text(encoding="utf-8").split())
+        self.assertIn(f"(`code/phase_d_guardian_analysis.py`): it needs the per-gene service of version 1.2.0 and is in the archive of that "
+                      f"version (git tag `{TAG}`, DOI {DOI}).", study)
 
-    def test_no_other_script_of_the_package_needs_the_service(self):
+    def test_no_script_of_the_package_needs_the_service(self):
         needing = [str(path.relative_to(REPLICATION)) for path in sorted(REPLICATION.rglob("*")) if path.is_file()
                    and path.suffix in (".py", ".R") and re.search(r"DifferentialExpressionService|differential_expression\.py",
                                                                     path.read_text(encoding="utf-8", errors="replace"))]
-        self.assertEqual(sorted(needing), sorted(THE_FOUR_SCRIPTS))
+        self.assertEqual(needing, [])
 
-    def test_no_test_runs_them(self):
+    def test_no_test_names_them_but_this_one(self):
         names = [Path(script).stem for script in THE_FOUR_SCRIPTS]
         naming = sorted(str(path.relative_to(BACKEND)) for path in BACKEND.rglob("test*.py")
                         if "node_modules" not in path.parts and any(name in path.read_text(encoding="utf-8", errors="replace") for name in names))
-        # this module names them, and reads their text; it loads none of them
-        self.assertEqual(naming, ["tests/test_the_per_gene_test_left_the_server.py"])
+        self.assertEqual(naming, ["tests/test_manuscript_the_genomics_page.py", "tests/test_the_per_gene_test_left_the_server.py"])
 
 
 class TheStoredCallsOfVersion120(SimpleTestCase):

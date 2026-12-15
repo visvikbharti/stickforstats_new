@@ -35,7 +35,7 @@ additional_file_1.md     supplementary information (S1.1–S1.6)
 cover_letter.md          BMC cover letter
 suggested_reviewers.md   preferred reviewers, with conflict notes
 SUBMISSION_STEPS.md      the step-by-step procedure and what is still open
-figures/                 fig1…fig7 PNGs + vector PDFs where available
+figures/                 fig1…fig6 PNGs + vector PDFs where available
 README.md                this file
 ```
 
