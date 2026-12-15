@@ -26,6 +26,7 @@ digits, dots, dashes and underscores only, and numbers.
 
 import csv
 import functools
+import io
 import json
 import re
 import shutil
@@ -36,6 +37,8 @@ from core.guardian.design_check import DESIGNS
 
 RUNNER = Path(__file__).with_name("count_model_runner.R")
 SCRIPT_NAME = "count_model_analysis.R"
+# The sample sheet of an analysis under the name by which the exported script reads it.
+SAMPLE_SHEET_NAME = "samples.csv"
 ENGINES = ("edger_ql", "deseq2", "limma_voom")
 PACKAGES = ("edgeR", "limma", "DESeq2", "jsonlite")
 A_NAME = re.compile(r"[A-Za-z0-9._-]+")
@@ -245,12 +248,24 @@ def write_the_files(folder, analysis, request):
         writer.writerow(["gene"] + analysis["samples"])
         for gene, values in zip(request["genes"], request["counts"]):
             writer.writerow([gene] + [values[column] for column in columns])
-    with open(folder / "samples.csv", "w", newline="", encoding="utf-8") as handle:
-        writer = csv.writer(handle, lineterminator="\n")
-        writer.writerow(analysis["columns"])
-        for row in analysis["sheet"]:
-            writer.writerow([row[column] for column in analysis["columns"]])
+    with open(folder / SAMPLE_SHEET_NAME, "w", newline="", encoding="utf-8") as handle:
+        handle.write(sample_sheet(analysis))
     (folder / "design.json").write_text(design_json(analysis) + "\n", encoding="utf-8")
+
+
+def sample_sheet(analysis):
+    """The sample sheet of an analysis as the runner and the exported script read it: the text of samples.csv.
+
+    It is made from the columns that the request named: whatever the columns of the uploaded sheet are called, here
+    they are `sample`, `condition` and `subject`, and `batch` where the analysis has one. It holds the samples that
+    the design uses, in the order of the analysis.
+    """
+    text = io.StringIO(newline="")
+    writer = csv.writer(text, lineterminator="\n")
+    writer.writerow(analysis["columns"])
+    for row in analysis["sheet"]:
+        writer.writerow([row[column] for column in analysis["columns"]])
+    return text.getvalue()
 
 
 def _number(text):
@@ -284,7 +299,7 @@ def run_the_runner(asked, answered, seconds):
 # -------------------------------------------------------------------------------------------------
 
 def _stopped(answer, by, sentence, more):
-    answer.update(status="stopped", stopped_by=by, sentence=sentence, script=None, script_name=None)
+    answer.update(status="stopped", stopped_by=by, sentence=sentence, script=None, script_name=None, sample_sheet=None, sample_sheet_name=None)
     if "offered" in more:
         answer["design"] = {"design": None, "offered": more["offered"]}
     if "how_to_declare" in more:
@@ -304,7 +319,7 @@ def prepare(request, checked):
     """
     answer = {"status": None, "guardian": checked.report(), "stopped_by": None, "sentence": None, "caveats": list(checked.caveats),
               "design": None, "contrast": request["contrast"], "alpha": request["alpha"], "summary": None, "results": None,
-              "diagnostics": None, "versions": None, "script": None, "script_name": None}
+              "diagnostics": None, "versions": None, "script": None, "script_name": None, "sample_sheet": None, "sample_sheet_name": None}
     if not checked.passed:
         _stopped(answer, checked.stopped_by, checked.sentence, checked.more)
         return answer, None
@@ -324,6 +339,7 @@ def prepare(request, checked):
                                   "random_block": (["batch"] if "batch" in sheet else []) + ["condition"]}[design],
                         "random_block": "subject" if design == "random_block" else None}
     answer["script"], answer["script_name"] = exported_script(analysis), SCRIPT_NAME
+    answer["sample_sheet"], answer["sample_sheet_name"] = sample_sheet(analysis), SAMPLE_SHEET_NAME
     return answer, analysis
 
 

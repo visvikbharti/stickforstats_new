@@ -195,6 +195,17 @@ test('where count models are not run the page shows the check, the design and th
   expect(screen.getByTestId('the-design')).toHaveTextContent('The design: paired, fitted by edger_ql, on 12 samples of 6 subjects. ' + taken.not_run_here.answer.design.why);
   fireEvent.click(screen.getByRole('button', { name: 'Download the script (count_model_analysis.R)' }));
   expect(downloadText).toHaveBeenCalledWith('count_model_analysis.R', taken.not_run_here.answer.script, 'text/plain');
+  // with the script, the sample sheet as the script reads it: the server made it from the columns that were named
+  fireEvent.click(screen.getByRole('button', { name: 'Download the sample sheet (samples.csv)' }));
+  expect(downloadText).toHaveBeenLastCalledWith('samples.csv', taken.not_run_here.answer.sample_sheet, 'text/csv');
+  expect(taken.not_run_here.answer.sample_sheet.split('\n')[0]).toBe('sample,condition,subject');
+  expect(screen.getByTestId('beside-the-script').textContent.replace(/\s+/g, ' ').trim()).toBe(
+    'The script runs this analysis outside the site. It reads two files that stand beside it. samples.csv is the sample sheet as the '
+    + 'script reads it: the columns that you named, under the names sample, condition and subject, for the samples of this design. '
+    + 'counts.csv is your count table, saved under that name: the script reads a table with commas between its cells, plain or gzipped, '
+    + 'and a table with tabs has to be saved with commas first.');
+  expect(within(screen.getByTestId('the-export')).getAllByRole('button').map((button) => button.textContent)).toEqual([
+    'Download the script (count_model_analysis.R)', 'Download the sample sheet (samples.csv)']);
   for (const absent of ['the-job', 'the-results', 'refusal']) expect(screen.queryByTestId(absent)).not.toBeInTheDocument();
   expect(global.fetch).toHaveBeenCalledTimes(1);          // there is no job to ask
 });
@@ -258,11 +269,14 @@ test('the results: the genes called, the table of genes, the diagnostics, the ve
   fireEvent.click(screen.getByRole('button', { name: 'Download the results (results.csv)' }));
   fireEvent.click(screen.getByRole('button', { name: 'Download the versions (session_info.txt)' }));
   fireEvent.click(screen.getByRole('button', { name: 'Download the script (count_model_analysis.R)' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Download the sample sheet (samples.csv)' }));
   expect(downloadText.mock.calls).toEqual([
     ['results.csv', 'gene,log2_fold_change,statistic,p_value,adjusted_p_value,mean\ng1,1.5,9,0.001,0.002,7\ng2,-0.1,0.2,,,3\n', 'text/csv'],
     ['session_info.txt', done.versions, 'text/plain'],
     ['count_model_analysis.R', taken.made.answer.script, 'text/plain'],
+    ['samples.csv', taken.made.answer.sample_sheet, 'text/csv'],
   ]);
+  expect(screen.getAllByRole('button', { name: /^Download/ })).toHaveLength(4);
   expect(asCsv(['a', 'b'], [{ a: 1, b: null }, { a: 0, b: 'x' }])).toBe('a,b\n1,\n0,x\n');
   expect(SHOWN_AT_MOST).toBe(200);
 });
@@ -305,6 +319,20 @@ test('a job that failed says why, and a site that is busy says so and still give
   expect(screen.queryByTestId('the-job')).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Download the script (count_model_analysis.R)' }));
   expect(downloadText).toHaveBeenCalledWith('count_model_analysis.R', taken.busy.answer.script, 'text/plain');
+  fireEvent.click(screen.getByRole('button', { name: 'Download the sample sheet (samples.csv)' }));
+  expect(downloadText).toHaveBeenLastCalledWith('samples.csv', taken.busy.answer.sample_sheet, 'text/csv');
+});
+
+test('an answer without a sample sheet offers the script alone', async () => {
+  // an answer of a server that does not send the sheet: the page offers what the answer holds, and no button for what it does not hold
+  const without = { ...taken.not_run_here, answer: { ...taken.not_run_here.answer, sample_sheet: null, sample_sheet_name: null } };
+  answersOfTheServer(without);
+  await fill();
+  run();
+  await screen.findByTestId('not-run');
+  expect(within(screen.getByTestId('the-export')).getAllByRole('button').map((button) => button.textContent)).toEqual([
+    'Download the script (count_model_analysis.R)']);
+  expect(screen.queryByTestId('beside-the-script')).not.toBeInTheDocument();
 });
 
 test('a request that cannot be read, or cannot be sent, is said in its sentence', async () => {

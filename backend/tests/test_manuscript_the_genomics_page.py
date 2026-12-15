@@ -69,9 +69,12 @@ class TheManuscriptOnTheGenomicsPage(SimpleTestCase):
         # the results and the downloads
         shown = int(re.search(r"export const SHOWN_AT_MOST = (\d+);", page).group(1))
         self.assertIn(f"the results (the {shown} genes with the smallest adjusted p-values on the page, all genes in a file)", paragraph)
-        self.assertIn("the R script of the analysis, the results and the versions can be downloaded", paragraph)
-        for button in ("Download the script (", "Download the results (results.csv)", "Download the versions (session_info.txt)"):
+        self.assertIn("the R script of the analysis, the sample sheet as the script reads it, the results and the versions can be downloaded",
+                      paragraph)
+        for button in ("Download the script (", "Download the sample sheet (", "Download the results (results.csv)",
+                       "Download the versions (session_info.txt)"):
             self.assertIn(button, page)
+        self.assertEqual(len(re.findall(r">\s*Download the ", page)), 4)
         # the per-gene test of the first version
         self.assertIn("The per-gene test of the first version is no part of the platform any more: it chose a test for each gene from that "
                       "gene's own Shapiro-Wilk and Levene tests, and took no information about which samples came from the same subject. What "

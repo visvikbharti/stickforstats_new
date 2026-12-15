@@ -27,8 +27,9 @@ The limits are settings, each with a default (``stickforstats/settings.py``):
 
 The state of a job is one small file in its folder, written whole and put in its place by a
 rename, so that a reader never meets half of it. The folder of the jobs is the only thing that
-the site and the worker share. A job is known by its name alone: 32 hexadecimal digits drawn at
-random, which is what its address holds.
+the site and the worker share. A job is known by its name alone: 32 hexadecimal digits, which is
+what its address holds. The name is drawn by the cryptographic generator of the operating system
+(``secrets.token_hex``): whoever holds the address reads the results, so the name is not to be guessed.
 
 ``read_the_form`` reads a request that is sent as a form with two files: the count table (plain
 or gzipped; commas or tabs) and the sample sheet. It gives the request as the JSON form of the
@@ -42,9 +43,9 @@ import io
 import json
 import os
 import re
+import secrets
 import shutil
 import subprocess
-import uuid
 import zlib
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -295,14 +296,15 @@ def why_no_job(request):
 def create(answer, analysis, request):
     """A job for an analysis that passed the design check: its folder, the three files that the runner reads, and its state."""
     limit = limits()
-    job_id = uuid.uuid4().hex
+    job_id = secrets.token_hex(16)
     folder = limit["folder"] / job_id
     (folder / "asked").mkdir(parents=True)
     count_models.write_the_files(folder / "asked", analysis, request)
     job = {"id": job_id, "state": "waiting", "created": _stamp(_now()), "started": None, "ended": None, "removed_after": None,
            "sentence": None, "refused_by_the_runner": None, "seconds": limit["seconds"],
            # what the request was answered, so that the address of the job gives it again
-           "answer": {key: answer[key] for key in ("guardian", "caveats", "design", "contrast", "alpha", "script", "script_name")}}
+           "answer": {key: answer[key] for key in ("guardian", "caveats", "design", "contrast", "alpha", "script", "script_name",
+                                                   "sample_sheet", "sample_sheet_name")}}
     _write(folder, STATE_FILE, job)
     return job
 
@@ -391,7 +393,7 @@ def remove_what_has_expired(now=None):
                     shutil.rmtree(entry) if entry.is_dir() else entry.unlink()
             was = job["state"]
             _set(job, state="expired", ended=_stamp(ended), removed_after=_stamp(ended + timedelta(hours=limit["kept_hours"])),
-                 answer={**job["answer"], "script": None},
+                 answer={**job["answer"], "script": None, "sample_sheet": None},
                  sentence=(f"The files and the results of this job were removed {limit['kept_hours']} hours after it ended. "
                            + ("" if was in ("done", "failed") else "It had not ended: no worker finished it. ")
                            + "Send the request again to run it again."))

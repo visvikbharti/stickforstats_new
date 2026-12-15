@@ -681,15 +681,18 @@ R version 4.4.1 (2024-06-14); edgeR 4.2.2; limma 3.60.6
 ```
 
 **6. The export.** The answer also holds the script of the analysis, `count_model_analysis.R`: the count-model runner of the
-site with the design of this request written under it. It reads two files, `counts.csv` (a line of sample names, then a line
-for every gene) and `samples.csv` (the columns `sample`, `condition` and `subject`), which the example writes from the two
-uploaded files. Saved beside them and run by `Rscript --vanilla count_model_analysis.R`, the script writes `results.csv`,
-`diagnostics.json` and `session_info.txt`, outside the site:
+site with the design of this request written under it. It reads two files that stand beside it. `samples.csv` (the columns
+`sample`, `condition` and `subject`) is in the answer as well: the sample sheet as the script reads it, made from the columns
+that the form named, for the 35 samples of the design. `counts.csv` is the count table as it was uploaded, saved under that
+name and still gzipped. Nothing is renamed or written again by hand. Run by `Rscript --vanilla count_model_analysis.R`, the
+script writes `results.csv`, `diagnostics.json` and `session_info.txt`, outside the site:
 
 ```
-counts.csv and samples.csv (sample, condition, subject), written from the two uploaded files
+counts.csv: GSE271517_Sample_Counts.csv.gz as it was uploaded, still gzipped
+samples.csv: the sample sheet of the answer, with the columns sample,condition,subject and 35 samples
 Rscript --vanilla count_model_analysis.R: 28141 genes in results.csv
 The script gives the results of the job for every gene.
+results.csv is the stored file of this analysis, byte for byte (A_edger_paired/results.csv.gz).
 ```
 
 **What runs where.** Guardian's design check, with its five checks, and the choice of the design run in the request, on the
@@ -727,9 +730,14 @@ browser, against a local server of this version that runs count models. Each ste
 6. **The results.** "111 genes called at a false discovery rate of 0.05, of 28141 genes kept (63677 read; 0 without a
    p-value)." A table of the genes, "The 200 genes with the smallest adjusted p-values, of 28141; the file holds them all.",
    the diagnostics, and the versions, which begin with R version 4.4.1.
-7. **The export.** Three buttons: "Download the results (results.csv)", "Download the script (count_model_analysis.R)" and
-   "Download the versions (session_info.txt)". The script is the one of step 6 of the example above: beside `counts.csv` and
-   `samples.csv` it gives the same results outside the site.
+7. **The export.** Under the job, two buttons: "Download the script (count_model_analysis.R)" and "Download the sample sheet
+   (samples.csv)". The script is the one of step 6 of the example above, and the sample sheet is its `samples.csv`: the 35
+   samples of the design under the names `sample`, `condition` and `subject`. Under the two buttons the page says what else
+   stands beside the script: "counts.csv is your count table, saved under that name: the script reads a table with commas
+   between its cells, plain or gzipped, and a table with tabs has to be saved with commas first." With the results, two
+   more: "Download the results (results.csv)" and "Download the versions (session_info.txt)". What the two buttons under
+   the job hand over was read in the page: beside the count table as it was uploaded, that script and that sheet give the
+   stored results of this analysis.
 
 ### Which part of the application does each step
 
@@ -741,7 +749,7 @@ browser, against a local server of this version that runs count models. Each ste
 | Design check | Five checks before any model, and the design from what was declared | Guardian's design check (`backend/core/guardian/design_check.py`), in the request |
 | Analysis | edgeR, DESeq2 or limma-voom is fitted | A job of a worker with R (`backend/core/services/genomics/count_model_jobs.py`, `count_model_runner.R`) |
 | Results | The state of the job, the genes called, the table of genes, the diagnostics, the versions | The genomics page, from the address of the job |
-| Export | The results, the script and the versions as files | The genomics page; the script then runs outside the application |
+| Export | The script, the sample sheet as the script reads it, the results and the versions as files | The genomics page; the sheet is made by the server (`backend/core/services/genomics/count_models.py`), and the script then runs outside the application |
 
 Chen et al. 2024 is reference 40 of the main text.
 

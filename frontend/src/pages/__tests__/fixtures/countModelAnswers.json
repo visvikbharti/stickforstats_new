@@ -60,6 +60,8 @@
    "versions": null,
    "script": null,
    "script_name": null,
+   "sample_sheet": null,
+   "sample_sheet_name": null,
    "how_to_declare": "Send \"subjects\": the patient, animal or culture that each sample comes from, one for every sample, in the order of the samples. If every sample comes from another one, send \"declared_independent\": true instead."
   }
  },
@@ -138,7 +140,9 @@
    "diagnostics": null,
    "versions": null,
    "script": null,
-   "script_name": null
+   "script_name": null,
+   "sample_sheet": null,
+   "sample_sheet_name": null
   }
  },
  "not_run_here": {
@@ -210,7 +214,9 @@
    "diagnostics": null,
    "versions": null,
    "script": "# the script of the analysis\n",
-   "script_name": "count_model_analysis.R"
+   "script_name": "count_model_analysis.R",
+   "sample_sheet": "sample,condition,subject\nP1_control,control,P1\nP1_treated,treated,P1\nP2_control,control,P2\nP2_treated,treated,P2\nP3_control,control,P3\nP3_treated,treated,P3\nP4_control,control,P4\nP4_treated,treated,P4\nP5_control,control,P5\nP5_treated,treated,P5\nP6_control,control,P6\nP6_treated,treated,P6\n",
+   "sample_sheet_name": "samples.csv"
   }
  },
  "made": {
@@ -283,6 +289,8 @@
    "versions": null,
    "script": "# the script of the analysis\n",
    "script_name": "count_model_analysis.R",
+   "sample_sheet": "sample,condition,subject\nP1_control,control,P1\nP1_treated,treated,P1\nP2_control,control,P2\nP2_treated,treated,P2\nP3_control,control,P3\nP3_treated,treated,P3\nP4_control,control,P4\nP4_treated,treated,P4\nP5_control,control,P5\nP5_treated,treated,P5\nP6_control,control,P6\nP6_treated,treated,P6\n",
+   "sample_sheet_name": "samples.csv",
    "job": {
     "id": "jjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjj",
     "state": "waiting",
@@ -366,6 +374,8 @@
    "alpha": 0.05,
    "script": "# the script of the analysis\n",
    "script_name": "count_model_analysis.R",
+   "sample_sheet": "sample,condition,subject\nP1_control,control,P1\nP1_treated,treated,P1\nP2_control,control,P2\nP2_treated,treated,P2\nP3_control,control,P3\nP3_treated,treated,P3\nP4_control,control,P4\nP4_treated,treated,P4\nP5_control,control,P5\nP5_treated,treated,P5\nP6_control,control,P6\nP6_treated,treated,P6\n",
+   "sample_sheet_name": "samples.csv",
    "summary": null,
    "results": null,
    "diagnostics": null,
@@ -447,6 +457,8 @@
    "alpha": 0.05,
    "script": "# the script of the analysis\n",
    "script_name": "count_model_analysis.R",
+   "sample_sheet": "sample,condition,subject\nP1_control,control,P1\nP1_treated,treated,P1\nP2_control,control,P2\nP2_treated,treated,P2\nP3_control,control,P3\nP3_treated,treated,P3\nP4_control,control,P4\nP4_treated,treated,P4\nP5_control,control,P5\nP5_treated,treated,P5\nP6_control,control,P6\nP6_treated,treated,P6\n",
+   "sample_sheet_name": "samples.csv",
    "summary": null,
    "results": null,
    "diagnostics": null,
@@ -531,6 +543,8 @@
    "alpha": 0.05,
    "script": "# the script of the analysis\n",
    "script_name": "count_model_analysis.R",
+   "sample_sheet": "sample,condition,subject\nP1_control,control,P1\nP1_treated,treated,P1\nP2_control,control,P2\nP2_treated,treated,P2\nP3_control,control,P3\nP3_treated,treated,P3\nP4_control,control,P4\nP4_treated,treated,P4\nP5_control,control,P5\nP5_treated,treated,P5\nP6_control,control,P6\nP6_treated,treated,P6\n",
+   "sample_sheet_name": "samples.csv",
    "summary": {
     "genes_read": 3,
     "genes_kept": 2,
@@ -644,6 +658,8 @@
    "alpha": 0.05,
    "script": "# the script of the analysis\n",
    "script_name": "count_model_analysis.R",
+   "sample_sheet": "sample,condition,subject\nP1_control,control,P1\nP1_treated,treated,P1\nP2_control,control,P2\nP2_treated,treated,P2\nP3_control,control,P3\nP3_treated,treated,P3\nP4_control,control,P4\nP4_treated,treated,P4\nP5_control,control,P5\nP5_treated,treated,P5\nP6_control,control,P6\nP6_treated,treated,P6\n",
+   "sample_sheet_name": "samples.csv",
    "summary": null,
    "results": null,
    "diagnostics": null,
@@ -719,7 +735,9 @@
    "diagnostics": null,
    "versions": null,
    "script": "# the script of the analysis\n",
-   "script_name": "count_model_analysis.R"
+   "script_name": "count_model_analysis.R",
+   "sample_sheet": "sample,condition,subject\nP1_control,control,P1\nP1_treated,treated,P1\nP2_control,control,P2\nP2_treated,treated,P2\nP3_control,control,P3\nP3_treated,treated,P3\nP4_control,control,P4\nP4_treated,treated,P4\nP5_control,control,P5\nP5_treated,treated,P5\nP6_control,control,P6\nP6_treated,treated,P6\n",
+   "sample_sheet_name": "samples.csv"
   }
  }
 }

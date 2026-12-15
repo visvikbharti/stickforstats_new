@@ -252,6 +252,17 @@ class TheWorkedExample(SimpleTestCase):
                       "the request has become a job. The files and the results of a job are removed 24 hours after it ends.\n"
                       "the address of the job: status 200; done\n", body)
         self.assertIn(f"{A['genes_kept']} genes in results.csv\nThe script gives the results of the job for every gene.", body)
+        # the export: the count table as it was uploaded and the sample sheet of the answer, and nothing written by hand
+        self.assertIn("counts.csv: GSE271517_Sample_Counts.csv.gz as it was uploaded, still gzipped\n"
+                      f"samples.csv: the sample sheet of the answer, with the columns sample,condition,subject and {A['samples']} samples\n", body)
+        self.assertIn("results.csv is the stored file of this analysis, byte for byte (A_edger_paired/results.csv.gz).\n", body)
+        self.assertTrue((STUDY / "outputs" / "count_models" / "A_edger_paired" / "results.csv.gz").is_file())
+        flat = " ".join(body.split())
+        self.assertIn("`samples.csv` (the columns `sample`, `condition` and `subject`) is in the answer as well: the sample sheet as the script "
+                      f"reads it, made from the columns that the form named, for the {A['samples']} samples of the design. `counts.csv` is the count "
+                      "table as it was uploaded, saved under that name and still gzipped. Nothing is renamed or written again by hand.", flat)
+        for gone in ("which the example writes from the two uploaded files", "written from the two uploaded files"):
+            self.assertNotIn(gone, flat)
         self.assertIn("genomics page of the web interface sends the same form to the same route and asks the same address of the job.", body)
         page = (ROOT / "frontend" / "src" / "pages" / "GenomicsAnalysisPage.jsx").read_text(encoding="utf-8")
         self.assertIn("`${API_BASE}/genomics/count-models/`", page)
@@ -279,6 +290,11 @@ class TheWorkedExample(SimpleTestCase):
                                ('"The count model itself: not assessed by Guardian."', "The count model itself: {guardian.count_model.status}."),
                                ('"The job is done."', "done: 'The job is done.'"),
                                ('"Download the script (count_model_analysis.R)"', "Download the script ({answer.script_name})"),
+                               ('"Download the sample sheet (samples.csv)"', "Download the sample sheet ({answer.sample_sheet_name})"),
+                               ('"counts.csv is your count table, saved under that name: the script reads a table with commas between its cells, '
+                                'plain or gzipped, and a table with tabs has to be saved with commas first."',
+                                "counts.csv is your count table, saved under that name: the script reads a table with commas between its cells, "
+                                "plain or gzipped, and a table with tabs has to be saved with commas first."),
                                ("genes called at a false discovery rate of", "genes called at a false discovery rate of {job.alpha}, of {job.summary.genes_kept} genes kept"),
                                ("genes with the smallest adjusted p-values, of", "genes with the smallest adjusted p-values, of ${results.length}; the file holds them all.")):
             self.assertIn(shown, flat, shown)
@@ -307,15 +323,18 @@ class TheWorkedExample(SimpleTestCase):
         self.assertIn("if (read.columns.includes('sample')) setSampleColumn('sample');", page)
         self.assertIn("if (read.columns.includes('condition')) setConditionColumn('condition');", page)
         self.assertEqual(page.count("read.columns.includes("), 2)
-        # every quotation of the example is accounted for: 29 of them, and nothing is quoted that was not checked above
+        # every quotation of the example is accounted for: 31 of them, and nothing is quoted that was not checked above
         quoted = re.findall(r'"([^"]+)"', flat)
-        self.assertEqual(len(quoted), 29)
+        self.assertEqual(len(quoted), 31)
         checked = " | ".join([
             "Choose the count table", "Choose the sample sheet", "The column with the name of the sample", "The column with the condition",
             "Compare the condition", "against the condition", "Check the design and run",
             "A column of the sheet holds the subject (patient, animal or culture) of every sample", "The column with the subject",
             "Run with this design", "Download the results (results.csv)", "Download the versions (session_info.txt)",
-            "Download the script (count_model_analysis.R)", "Guardian's design check: stopped", "Guardian's design check: passed",
+            "Download the script (count_model_analysis.R)", "Download the sample sheet (samples.csv)",
+            "counts.csv is your count table, saved under that name: the script reads a table with commas between its cells, plain or gzipped, "
+            "and a table with tabs has to be saved with commas first.",
+            "Guardian's design check: stopped", "Guardian's design check: passed",
             "The count model itself: not assessed by Guardian.", "The job is done.",
             "The files and the results of a job are removed 24 hours after it ends.",
             f"The table holds raw counts: {A['genes_read']} genes by {data['samples']} samples, whole numbers of zero or more.",
@@ -339,7 +358,7 @@ class TheWorkedExample(SimpleTestCase):
         self.assertEqual([row.split(" | ")[0][2:] for row in rows],
                          ["Public data", "Upload", "Sample annotation", "Design check", "Analysis", "Results", "Export"])
         named = re.findall(r"`((?:paper|frontend|backend)/[^`]+)`", table)
-        self.assertEqual(len(named), 5)
+        self.assertEqual(len(named), 6)
         for file in named:
             self.assertTrue((ROOT / file).exists(), file)
         self.assertTrue((ROOT / "backend" / "core" / "services" / "genomics" / "count_model_runner.R").is_file())
@@ -398,7 +417,9 @@ class TheWorkedExample(SimpleTestCase):
                     place = document.index(line[3:] + "\n", place)
             self.assertIn(f"'genes_kept': {A['genes_kept']}", said)
             self.assertIn(f"'genes_called': {A['genes_called']}", said)
-            self.assertIn("The script gives the results of the job for every gene.\nDONE", said)
+            self.assertIn("   The script gives the results of the job for every gene.\n"
+                          "   results.csv is the stored file of this analysis, byte for byte (A_edger_paired/results.csv.gz).\nDONE", said)
+            self.assertIn("   counts.csv: GSE271517_Sample_Counts.csv.gz as it was uploaded, still gzipped\n", said)
         else:
             self.assertIn("The analysis was not run here", said)
             self.assertIn("The design check, the design and the script are in the answer.", said)

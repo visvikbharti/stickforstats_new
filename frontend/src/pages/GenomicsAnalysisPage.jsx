@@ -13,15 +13,17 @@ import { asCsv, downloadText } from '../utils/download';
  * The page sends a form with two files, the count table and the sample sheet, and what the user
  * declares about the samples: the condition and its two levels, the column that holds the subject
  * of every sample or the statement that every sample is another subject, a batch if there is one,
- * and the engine. Nothing is declared until the user declares it, and nothing is guessed from the
- * names of the columns.
+ * and the engine. Nothing is declared until the user declares it. A column of the sheet that is
+ * named sample or condition, as the route names them, is taken as such; no other column is guessed.
  *
  * Before anything runs the page shows Guardian's design check with its five outcomes, and a
  * refusal with its sentence. No model is fitted inside the request: where the site runs count
  * models the request becomes a job, and the page asks the job's address until the job has ended.
  * Then it shows the genes called, the table of genes, the diagnostics and the versions, and
  * offers the results, the script and the versions for download. Where the site does not run
- * count models it shows the check, the design and the script, and says so.
+ * count models it shows the check, the design and the script, and says so. With the script it
+ * offers the sample sheet as the script reads it (samples.csv), made by the server from the
+ * columns that the user named.
  */
 
 const API_BASE = (process.env.REACT_APP_API_URL || 'http://localhost:8000/api') + '/v1';
@@ -326,9 +328,24 @@ const GenomicsAnalysisPage = ({ secondsBetweenTwoLooks = 5 }) => {
             </Paper>
           )}
           {script && (
-            <Button variant="outlined" sx={{ mr: 1, mb: 2 }} onClick={() => downloadText(answer.script_name, script, 'text/plain')}>
-              Download the script ({answer.script_name})
-            </Button>
+            <Box sx={{ mb: 2 }} data-testid="the-export">
+              <Button variant="outlined" sx={{ mr: 1, mb: 1 }} onClick={() => downloadText(answer.script_name, script, 'text/plain')}>
+                Download the script ({answer.script_name})
+              </Button>
+              {answer.sample_sheet && (
+                <Button variant="outlined" sx={{ mr: 1, mb: 1 }} onClick={() => downloadText(answer.sample_sheet_name, answer.sample_sheet, 'text/csv')}>
+                  Download the sample sheet ({answer.sample_sheet_name})
+                </Button>
+              )}
+              {answer.sample_sheet && (
+                <Typography variant="body2" color="text.secondary" data-testid="beside-the-script">
+                  The script runs this analysis outside the site. It reads two files that stand beside it. {answer.sample_sheet_name} is
+                  the sample sheet as the script reads it: the columns that you named, under the names sample, condition and subject,
+                  for the samples of this design. counts.csv is your count table, saved under that name: the script reads a table with
+                  commas between its cells, plain or gzipped, and a table with tabs has to be saved with commas first.
+                </Typography>
+              )}
+            </Box>
           )}
         </Box>
       )}

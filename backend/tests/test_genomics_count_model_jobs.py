@@ -22,6 +22,7 @@ is a stand-in, so that no R is needed. One class at the end runs a job with R it
 import csv
 import gzip
 import json
+import re
 import shutil
 import subprocess
 import tempfile
@@ -429,6 +430,7 @@ class TheStatesOfAJob(Asked):
         self.assertEqual((answer["status"], answer["job"]["state"]), ("expired", "expired"))
         self.assertEqual(answer["sentence"], "The files and the results of this job were removed 24 hours after it ended. Send the request again to run it again.")
         self.assertEqual((answer["results"], answer["diagnostics"], answer["versions"], answer["summary"], answer["script"]), (None,) * 5)
+        self.assertIsNone(answer["sample_sheet"])                    # the sheet names the samples and the subjects of the request: it goes too
         self.assertEqual(answer["guardian"], made["guardian"])
         self.assertEqual(datetime.fromisoformat(answer["job"]["removed_after"]), ended + timedelta(hours=24))
         # the record of what became of it stays for 30 days more, and then the address is unknown
@@ -647,6 +649,108 @@ class TheLimits(TheStatesOfAJob):
 
 
 # -------------------------------------------------------------------------------------------------
+# The sample sheet in the script's form
+# -------------------------------------------------------------------------------------------------
+
+class TheSampleSheetInTheScriptsForm(Asked):
+    """The exported script reads samples.csv with the columns sample, condition and subject. A sheet as it is uploaded has other
+    names for them. The answer holds the sheet as the script reads it, made from the columns that the request named."""
+
+    RUN_HERE = True
+    OTHER_NAMES = dict(sample_column="title", condition_column="tissue", subject_column="patient")
+
+    @staticmethod
+    def sheet(*more):
+        """The sheet of the fixture under other names, with a column that the analysis does not use and, if asked, one more."""
+        lines = SAMPLES_CSV.decode().splitlines()
+        names = ["title,tissue,patient,age"] + [f"{line},{40 + position}" for position, line in enumerate(lines[1:])]
+        for name, values in more:
+            names = [f"{line},{value}" for line, value in zip(names, [name] + values)]
+        return "\n".join(names).encode() + b"\n"
+
+    def test_the_answer_holds_the_sheet_as_the_script_reads_it(self):
+        made = self.form(202, samples=self.sheet(), **self.OTHER_NAMES)
+        self.assertEqual((made["sample_sheet_name"], made["script_name"]), ("samples.csv", "count_model_analysis.R"))
+        self.assertEqual(made["sample_sheet"].encode(), SAMPLES_CSV)        # the fixture's own sheet has the script's names
+        self.assertEqual(made["sample_sheet"].splitlines()[0], "sample,condition,subject")
+        self.assertNotIn("age", made["sample_sheet"])
+        # it is the file that the model reads, byte for byte
+        asked = self.folder / made["job"]["id"] / "asked"
+        self.assertEqual((asked / "samples.csv").read_bytes(), made["sample_sheet"].encode())
+        # and the address of the job gives it again
+        again = self.job(made)
+        self.assertEqual((again.get("sample_sheet"), again.get("sample_sheet_name")), (made["sample_sheet"], "samples.csv"))
+        self.assertEqual(count_models.SAMPLE_SHEET_NAME, "samples.csv")
+
+    def test_the_script_asks_for_the_columns_that_the_sheet_of_the_answer_has(self):
+        made = self.form(202, samples=self.sheet(), **self.OTHER_NAMES)
+        columns = re.search(r"^COLUMNS <- c\((.+)\)$", made["script"], re.M).group(1)
+        self.assertEqual([name.strip('"') for name in columns.split(", ")], made["sample_sheet"].splitlines()[0].split(","))
+        samples = re.search(r"^SAMPLES <- c\((.+)\)$", made["script"], re.M).group(1)
+        self.assertEqual([name.strip('"') for name in samples.split(", ")], [line.split(",")[0] for line in made["sample_sheet"].splitlines()[1:]])
+        self.assertIn('sheet <- read_a_table(folder, "samples.csv")', made["script"])
+
+    def test_a_batch_is_a_fourth_column_and_a_sample_that_the_design_leaves_out_is_not_in_the_sheet(self):
+        runs = [f"run{1 + position // 4}" for position in range(12)]
+        with_a_batch = self.form(202, samples=self.sheet(("lane", runs)), sample_column="title", condition_column="tissue",
+                                 subject_column=None, declared_independent="true", batch_column="lane")
+        lines = with_a_batch["sample_sheet"].splitlines()
+        self.assertEqual((lines[0], len(lines)), ("sample,condition,subject,batch", 13))
+        self.assertEqual([line.split(",")[3] for line in lines[1:]], runs)
+        # two subjects gave one condition only: the paired design uses the ten samples of the five others, and so does the sheet
+        kept = [index for index, (subject, condition) in enumerate(zip(SUBJECTS, CONDITIONS)) if subject != "P1" or condition == "control"]
+        table = [[row[0]] + [row[1 + index] for index in kept] for row in _table]
+        lines = SAMPLES_CSV.decode().splitlines()
+        sheet = "\n".join([lines[0]] + [lines[1 + index] for index in kept]).encode() + b"\n"
+        counts = "\n".join(",".join(row) for row in table).encode() + b"\n"
+        paired = self.form(202, counts=counts, samples=sheet, design="paired")
+        self.assertEqual((paired["design"]["samples"], paired["design"]["subjects"]), (10, 5))
+        self.assertEqual(len(paired["sample_sheet"].splitlines()), 11)
+        self.assertNotIn(",P1\n", paired["sample_sheet"])
+
+    def test_a_request_that_is_stopped_or_refused_has_no_sheet(self):
+        stopped = self.form(422, samples=self.sheet(), sample_column="title", condition_column="tissue", subject_column=None)
+        self.assertEqual((stopped["sample_sheet"], stopped["sample_sheet_name"], stopped["script"]), (None, None, None))
+
+    def test_where_count_models_are_not_run_the_answer_holds_the_sheet_too(self):
+        with override_settings(COUNT_MODELS_RUN_HERE=False):
+            answer = self.form(200, samples=self.sheet(), **self.OTHER_NAMES)
+        self.assertEqual((answer["status"], answer["sample_sheet"].encode(), answer["sample_sheet_name"]), ("not_run_here", SAMPLES_CSV, "samples.csv"))
+
+    def test_a_cell_with_a_comma_or_a_quote_is_written_as_csv_writes_it(self):
+        analysis = {"columns": ["sample", "condition", "subject"],
+                    "sheet": [{"sample": "s 1", "condition": "a,b", "subject": 'P"1'}, {"sample": "s2", "condition": "c", "subject": "P2"}]}
+        text = count_models.sample_sheet(analysis)
+        self.assertEqual(text, 'sample,condition,subject\ns 1,"a,b","P""1"\ns2,c,P2\n')
+        self.assertEqual(list(csv.DictReader(text.splitlines())), analysis["sheet"])
+
+
+class TheNameOfAJob(Asked):
+    """Whoever holds the address of a job reads its results, so the name is drawn by the cryptographic generator of the system."""
+
+    RUN_HERE = True
+
+    def test_the_name_is_drawn_by_the_secrets_module(self):
+        import secrets
+
+        self.assertIs(count_model_jobs.secrets, secrets)
+        with mock.patch.object(count_model_jobs.secrets, "token_hex", return_value="0123456789abcdef" * 2) as drawn:
+            made = self.form(202)
+        drawn.assert_called_once_with(16)                                # 16 bytes: 128 bits, as 32 hexadecimal digits
+        self.assertEqual(made["job"]["id"], "0123456789abcdef" * 2)
+        self.assertTrue(isinstance(secrets.SystemRandom(), __import__("random").SystemRandom))
+        source = Path(count_model_jobs.__file__).read_text(encoding="utf-8")
+        for other in ("import uuid", "uuid4", "import random", "random.random", "random.choice", "getrandbits"):
+            self.assertNotIn(other, source)
+
+    def test_two_jobs_have_two_names(self):
+        names = {self.form(202)["job"]["id"] for _ in range(5)}
+        self.assertEqual(len(names), 5)
+        for name in names:
+            self.assertRegex(name, r"^[0-9a-f]{32}$")
+
+
+# -------------------------------------------------------------------------------------------------
 # The answers that the tests of the page render are the server's own
 # -------------------------------------------------------------------------------------------------
 
@@ -748,3 +852,39 @@ class AJobWithRItself(SimpleTestCase):
                 rows = [{"gene": row["gene"], **{key: (None if row[key] == "" else float(row[key])) for key in row if key != "gene"}}
                         for row in csv.DictReader(handle)]
         self.assertEqual(rows, answer["results"])
+
+    def test_the_script_runs_beside_the_count_table_as_it_was_uploaded_and_the_sheet_of_the_answer(self):
+        """The sheet is uploaded under other names and the table gzipped. Beside the table as it was uploaded, saved as counts.csv,
+        and the sample sheet of the answer, the script gives the results of the job."""
+        sheet = TheSampleSheetInTheScriptsForm.sheet()
+        packed = gzip.compress(COUNTS_CSV)
+        with tempfile.TemporaryDirectory() as jobs, override_settings(COUNT_MODELS_RUN_HERE=True, COUNT_MODEL_JOBS_DIR=Path(jobs)):
+            made = self.client.post(ROUTE, data=as_a_form(counts=packed, counts_name="counts.csv.gz", samples=sheet,
+                                                          **TheSampleSheetInTheScriptsForm.OTHER_NAMES))
+            self.assertEqual(made.status_code, 202, made.content[:300])
+            made = made.json()
+            answer = self.client.get(made["job"]["address"]).json()
+            self.assertEqual((answer["status"], answer["design"]["design"]), ("done", "paired"))
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder)
+            (folder / "counts.csv").write_bytes(packed)                                        # still gzipped
+            (folder / made["sample_sheet_name"]).write_text(made["sample_sheet"], encoding="utf-8")
+            (folder / made["script_name"]).write_text(made["script"], encoding="utf-8")
+            done = subprocess.run([shutil.which("Rscript"), "--vanilla", made["script_name"]], cwd=folder, capture_output=True, text=True, timeout=600)
+            self.assertEqual(done.returncode, 0, done.stderr[-600:])
+            with open(folder / "results.csv", newline="") as handle:
+                rows = [{"gene": row["gene"], **{key: (None if row[key] == "" else float(row[key])) for key in row if key != "gene"}}
+                        for row in csv.DictReader(handle)]
+            self.assertEqual(rows, answer["results"])
+            # the sheet as it was uploaded has not the names that the script reads, and the script says so
+            (folder / "samples.csv").write_bytes(sheet)
+            refused = subprocess.run([shutil.which("Rscript"), "--vanilla", made["script_name"]], cwd=folder, capture_output=True, text=True, timeout=600)
+            self.assertNotEqual(refused.returncode, 0)
+            self.assertEqual(json.loads((folder / "refusal.json").read_text())["sentence"],
+                             "samples.csv must have the columns sample, condition, subject.")
+            # a count table with tabs between its cells is not read by the script
+            (folder / "samples.csv").write_text(made["sample_sheet"], encoding="utf-8")
+            (folder / "counts.csv").write_bytes(COUNTS_CSV.replace(b",", b"\t"))
+            refused = subprocess.run([shutil.which("Rscript"), "--vanilla", made["script_name"]], cwd=folder, capture_output=True, text=True, timeout=600)
+            self.assertNotEqual(refused.returncode, 0)
+            self.assertIn("counts.csv is not a table", json.loads((folder / "refusal.json").read_text())["sentence"])

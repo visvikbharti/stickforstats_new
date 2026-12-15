@@ -21,9 +21,12 @@ The steps, each against a running StickForStats server (the address is the first
      checks, and the request becomes a job. The example asks the job's address until the job has
      ended: edgeR is run by a worker of the site, and the address then holds the results of
      every gene, the diagnostics and the versions.
-  6. The export. The script of the answer is saved beside counts.csv and samples.csv, which the
-     example writes from the two uploaded files, and run by Rscript, outside the site. Its
-     results are compared with those of the job, gene by gene.
+  6. The export. The answer holds the script of the analysis and the sample sheet as the script
+     reads it (samples.csv: the columns that the form named, under the names sample, condition
+     and subject). Both are saved beside the count table as it was uploaded, under the name
+     counts.csv and still gzipped, and the script is run by Rscript, outside the site. Its
+     results are compared with those of the job, gene by gene, and with the results that are
+     stored for this analysis (outputs/count_models/A_edger_paired/results.csv.gz).
 
 Steps 5 and 6 need R with edgeR, limma, DESeq2 and jsonlite: step 5 on a server that runs count
 models (the setting COUNT_MODELS_RUN_HERE), step 6 here. On a server that does not run them the
@@ -49,6 +52,7 @@ DATA = Path(__file__).resolve().parent / "data"
 COUNTS = DATA / "GSE271517_Sample_Counts.csv.gz"
 COUNTS_MD5 = "305be1592dd5f00670aab55c6c0375c9"
 SHEET = DATA / "GSE271517_sample_assignment.csv"
+STORED = Path(__file__).resolve().parent / "outputs" / "count_models" / "A_edger_paired" / "results.csv.gz"
 ROUTE = "/api/v1/genomics/count-models/"
 # The columns of the sample sheet, as the form names them.
 COLUMNS = {"sample_column": "sample_title", "condition_column": "tumor_type"}
@@ -136,6 +140,7 @@ def main(server):
         raise SystemExit(f"FAILED: the request was answered with status {status}: {answer.get('sentence') or answer.get('error')}")
     print(f"   the request has become a job. {answer['job']['kept_for']}")
     script, script_name, address = answer["script"], answer["script_name"], answer["job"]["address"]
+    sample_sheet, sample_sheet_name = answer["sample_sheet"], answer["sample_sheet_name"]
     while True:
         status, answer = look(server, address)
         if status != 200 or answer.get("status") not in ("waiting", "running"):
@@ -150,12 +155,11 @@ def main(server):
     with tempfile.TemporaryDirectory(prefix="worked_example_") as folder:
         folder = Path(folder)
         print("6. The export")
-        with open(folder / "counts.csv", "w", newline="") as handle:
-            csv.writer(handle, lineterminator="\n").writerows([["gene"] + titles] + rows[1:])
-        with open(folder / "samples.csv", "w", newline="") as handle:
-            csv.writer(handle, lineterminator="\n").writerows(
-                [["sample", "condition", "subject"]] + [[row["sample_title"], row["tumor_type"], row["patient_id"]] for row in sheet])
-        print("   counts.csv and samples.csv (sample, condition, subject), written from the two uploaded files")
+        (folder / "counts.csv").write_bytes(packed)
+        (folder / sample_sheet_name).write_text(sample_sheet, encoding="utf-8")
+        lines = sample_sheet.splitlines()
+        print(f"   counts.csv: {COUNTS.name} as it was uploaded, still gzipped")
+        print(f"   {sample_sheet_name}: the sample sheet of the answer, with the columns {lines[0]} and {len(lines) - 1} samples")
         (folder / script_name).write_text(script, encoding="utf-8")
         rscript = shutil.which("Rscript")
         if rscript is None:
@@ -171,6 +175,9 @@ def main(server):
         if mine != answer["results"]:
             raise SystemExit("FAILED: the results of the script are not those of the job.")
         print("   The script gives the results of the job for every gene.")
+        if (folder / "results.csv").read_bytes() != gzip.decompress(STORED.read_bytes()):
+            raise SystemExit(f"FAILED: results.csv is not the file that is stored for this analysis ({STORED.name}).")
+        print(f"   results.csv is the stored file of this analysis, byte for byte ({STORED.parent.name}/{STORED.name}).")
     print("DONE")
     return 0
 

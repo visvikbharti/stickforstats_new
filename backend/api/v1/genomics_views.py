@@ -100,10 +100,13 @@ def count_models(request):
         },
         "caveats": ["..."],
         "design": {"design": "paired", "engine": "edger_ql", "why": "...", "samples": 12, "subjects": 6, ...},
-        "script": "...", "script_name": "count_model_analysis.R"
+        "script": "...", "script_name": "count_model_analysis.R",
+        "sample_sheet": "sample,condition,subject\n...", "sample_sheet_name": "samples.csv"
     }
     The script is the analysis of the request: beside counts.csv and samples.csv it gives the same
-    results outside the site.
+    results outside the site. "sample_sheet" is that samples.csv: the sample sheet as the script
+    reads it, made from the columns that the request named, for the samples that the design uses.
+    counts.csv is the count table of the request, with commas between its cells, plain or gzipped.
 
     A check that is not passed gives status 422, at once: "status": "stopped", the check in
     "stopped_by" and its sentence in "sentence"; under "guardian" the outcome of the design check
