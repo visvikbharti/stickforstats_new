@@ -166,10 +166,9 @@ class WhatARequestMayHoldTest(TestCase):
         self.assertEqual(len(self.rows), 9)
         named = set(re.findall(r"`POST /(api/[^`]+)`", self.flat))
         self.assertIn("and the two exports of its report", self.flat)
-        self.assertIn("the two routes under `/api/v1/genomics/` for a matrix sent as `expression_matrix`", self.flat)
+        self.assertNotIn("/api/v1/genomics/", self.flat)       # the two routes of the per-gene test are gone
         sent = {url.strip("/") for url, _body in gate.requests_with(gate.A).values()}
-        self.assertEqual(named | {"api/guardian/export/json/", "api/guardian/export/pdf/", "api/v1/genomics/differential-expression/",
-                                  "api/v1/genomics/volcano-plot/"}, {address + "/" for address in sent})
+        self.assertEqual(named | {"api/guardian/export/json/", "api/guardian/export/pdf/"}, {address + "/" for address in sent})
 
     def test_text_and_true_or_false(self):
         self.assertEqual(self.rows["One `true` among numbers"].split("|")[0].strip(), "400, the sentence about True and False")
@@ -189,8 +188,6 @@ class WhatARequestMayHoldTest(TestCase):
         self.assertEqual(self._post(*sent["the export as JSON"]).status_code, 200)
         self.assertEqual(self._post(*sent["the engine"]).json()["guardian_report"]["notes"], note)
         self.assertEqual(self._post(*sent["the normality check"]).json()["missing_removed"], 1)
-        for way in ("differential expression", "the volcano plot"):
-            self.assertEqual(self._post(*sent[way]).json()["guardian_summary"]["features_with_missing_values"], 1, way)
         self._says(self._post(*sent["the far values of a column"]), re.findall(r'"([^"]+)"', row)[0], "the outlier route")
 
     def test_a_table_that_holds_no_numbers(self):
@@ -208,7 +205,7 @@ class WhatARequestMayHoldTest(TestCase):
         with self.assertRaises(OverflowError):
             float(int("1" + "0" * 309))
         sent = gate.requests_with(gate.A)
-        for way in ("the check, groups in a list", "the export as JSON", "the export as PDF", "the engine", "differential expression", "the volcano plot"):
+        for way in ("the check, groups in a list", "the export as JSON", "the export as PDF", "the engine"):
             url, body = sent[way]
             text = json.dumps(dict(body, alpha=0.5)).replace('"alpha": 0.5', '"alpha": 1' + "0" * 309)
             self.assertEqual(self._post(url, text).status_code, 400, way)

@@ -193,94 +193,28 @@ differ from version 1.2.0 and what is not finished.
   so its result can differ from every other result of the test in this software.
 - **Until it is fixed:** use the Non-Parametric Tests tab of the analysis hub.
 
-## Differential expression (the genomics page)
+## The genomics page
 
-The test of this analysis, Welch's t-test, is a Guardian procedure. The entries of this section
-say where its results differ from version 1.2.0, and what the analysis does not do.
+The analysis of this page is a count model for raw RNA-seq counts. A count model is not a Guardian
+procedure: Guardian checks the design before the model is fitted, and the answer says that the
+model itself is not assessed.
 
-### One test for every gene, or none: results differ from version 1.2.0
+### The test for every gene is gone: results differ from version 1.2.0
 
-- **Where:** `POST /api/v1/genomics/differential-expression/`,
-  `POST /api/v1/genomics/volcano-plot/` and the page `/genomics-analysis`.
-- **What changed:** version 1.2.0 chose a test for each gene from that gene's own Shapiro-Wilk
-  and Levene tests at p < 0.05: Student's t-test, Welch's t-test or the Mann-Whitney test, and a
-  one-way ANOVA or a Kruskal-Wallis test for three or more groups. Its rule for normality was not
-  the rule of the rest of the platform, and it took no information about which samples came from
-  the same subject. Now Guardian decides once for the whole matrix, from what the request
-  declares, and Welch's t-test runs for every gene or for none.
-  - Four genes, by the code of version 1.2.0 and now. 0, 0, 0 against 4.1, 5.3, 6.0 (a gene that
-    is silent in one group): Student's t-test, p = 0.000758, with SciPy 1.11.3 and 1.17.1, and
-    the Mann-Whitney test, p = 0.0636, with SciPy 1.18.1; now p = 0.0115 with all three. 1.1,
-    1.3, 1.2, 1.4, 9.8, 1.2 against 2.9, 3.4, 3.1, 3.3, 3.0, 3.6 (one far value): the
-    Mann-Whitney test, p = 0.0651; now p = 0.716. 5.0, 5.1, 4.9, 5.0, 5.1, 4.9 against 2.0, 9.5,
-    5.5, 12.0, 1.0, 7.9 (unequal variances): Welch's t-test then and now, p = 0.487. 5.1, 4.8,
-    5.6, 5.0, 4.7, 5.3 against 6.0, 5.6, 6.3, 5.9, 6.4, 5.7: Student's t-test, p = 0.000729; now
-    p = 0.000731.
-  - The request has to say where the samples come from: `unit_ids`, one identifier of the
-    patient, animal or culture for every sample, or `declared_independent` true when every sample
-    comes from a different one. Without either the answer has status 200 and no gene is tested:
-    `summary.test`, `gene_results` and `volcano_data` are null, and `guardian_summary.reason`
-    says why. Version 1.2.0 tested every request.
-  - A group that is named has to be one of the labels of the samples. Version 1.2.0 fell back on
-    the first two labels in alphabetical order, under the names of the request: samples labelled
-    "treated" and "untreated", sent without names, were compared as "control" (the treated
-    samples) against "treatment", so every fold change had the opposite sign of the one the names
-    promised. Such a request now gets its two labels back as the names of the two groups, and a
-    name that is no label is answered 400.
-  - With three or more groups of samples, two of them are compared, and they have to be named.
-    Version 1.2.0 ran a one-way ANOVA or a Kruskal-Wallis test over all groups, whatever groups
-    the request named.
-  - A gene that cannot be tested (the same value in every sample, or fewer than two values in a
-    group) has `test_failed` true, the reason, no p-value, `significant` null, and no point on
-    the volcano plot. Version 1.2.0 answered a gene with the same value in every sample with
-    `test_failed` false and `significant` false, and drew it at p = 1.
-  - A missing value (null) in the matrix is left out of its gene and group, and every gene says
-    how many values it used (`n_group1`, `n_group2`). Version 1.2.0 answered such a request 500.
-  - Gone from the answer: `guardian_confidence`, `assumptions_passed`, `cascaded` and
-    `violations` of a gene, `n_cascaded`, and the fields `mean_confidence`, `min_confidence`,
-    `n_genes_cascaded`, `cascade_rate`, `n_normality_violations` and `n_variance_violations`.
-    `guardian_summary` holds Guardian's decision for the matrix now, with the ruleset it was
-    taken under.
-  - `summary.alpha` is the level of the request; it was 0.05 whatever was sent. A level that is
-    not between 0 and 1 is answered 400.
-  - The volcano route applies the fold-change threshold it reports, 1.0 unless another is sent.
-    Version 1.2.0 reported the threshold and marked the points by the p-value alone.
-- **What to do:** compute again any result of version 1.2.0 of this analysis. A script that
-  reads the answer has to read `summary.test` first: null means that no gene was tested.
-
-### Samples of the same subject, and counts, are not analysed
-
-- **Where:** the same two routes and the page.
-- **What happens:** when the identifiers show that a subject gave more than one sample, no gene
-  is tested: the samples are not independent, and the test would take them for independent. The
-  platform has no analysis of a matrix of genes with the subject as a random or blocking factor.
-  When one sample of every subject stands in each group, the answer names the paired t-test;
-  this analysis does not run it. A matrix declared as counts is not tested either: a test of
-  means does not apply to counts, and the platform has no count model for sequencing counts.
-- **Until it is fixed:** analyse such data with software made for it: sequencing counts with a
-  negative binomial model (edgeR, DESeq2), and samples that share subjects with a model that
-  blocks on the subject (for example limma with duplicateCorrelation).
-
-### A t-test for each gene by itself
-
-- **Where:** the same two routes and the page.
-- **What happens:** every gene is tested by itself, on the values as they were sent. The analysis
-  does not normalise the values, does not model counts, and does not share information on the
-  variance between genes, as limma, edgeR and DESeq2 do. Guardian's part is that of a t-test:
-  the unit of analysis and the outcome type can stop it, and the normality of each gene is graded
-  and counted for information.
-- **What to do:** do not take this analysis for one of those packages.
-
-### A matrix in which no gene can be tested is refused
-
-- **Where:** the two routes.
-- **What happens:** a gene is not tested when a single test of it would be refused: fewer than two
-  usable values in a group, no variation in either group, or values beyond double precision. Such
-  a gene is in the answer with its fold change and the reason, and `summary.not_tested` counts
-  these genes by the reason. When this holds for every gene of the matrix, the request is
-  answered with status 400 and one sentence, and with no fold change.
-- **What to do:** to get the fold changes of such a matrix, compute them outside the platform, or
-  send the genes with at least one gene that can be tested.
+- **Where:** the page `/genomics-analysis`. The two routes of version 1.2.0,
+  `POST /api/v1/genomics/differential-expression/` and `POST /api/v1/genomics/volcano-plot/`,
+  are gone: a request to either is answered with status 404.
+- **What changed:** version 1.2.0 tested every gene by itself. It chose a test for each gene from
+  that gene's own Shapiro-Wilk and Levene tests at p < 0.05: Student's t-test, Welch's t-test or
+  the Mann-Whitney test, and a one-way ANOVA or a Kruskal-Wallis test for three or more groups.
+  It took no information about which samples came from the same subject. The page now sends a
+  table of raw counts and a sample sheet to `POST /api/v1/genomics/count-models/`, which fits
+  edgeR, DESeq2 or limma-voom with the design that follows from what the user declares about the
+  samples.
+- **What to do:** compute again any result of version 1.2.0 of this analysis, from the raw
+  counts. A table that does not hold raw counts (normalised or log-transformed values) is
+  stopped and not analysed. A script that calls one of the two old routes has to be written
+  again for the new one.
 
 ## Repeated-measures ANOVA
 
@@ -751,8 +685,7 @@ The tests of this section are Guardian procedures.
 ### Identifiers are compared as written
 
 - **Where:** `unit_ids`, in a request to `POST /api/guardian/check/`, to `POST
-  /api/v1/autonomous/cascade/`, to `POST /api/v1/nonparametric/friedman/` and to the two genomics
-  routes.
+  /api/v1/autonomous/cascade/` and to `POST /api/v1/nonparametric/friedman/`.
 - **What happens:** two observations belong to one subject when their identifiers are equal as
   they were written. "s1" and "S1" are two subjects, and so are "01" and "1". A request in which
   one subject is written in two such ways is read as an independent design, and a test that

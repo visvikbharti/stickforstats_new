@@ -642,7 +642,7 @@ class TheLimits(TheStatesOfAJob):
     def test_the_route_keeps_the_permission_of_the_old_route(self):
         from rest_framework.permissions import AllowAny
         from api.v1 import genomics_views
-        for view in (genomics_views.count_models, genomics_views.count_model_job, genomics_views.differential_expression):
+        for view in (genomics_views.count_models, genomics_views.count_model_job):
             self.assertEqual(view.cls.permission_classes, [AllowAny], view.cls.__name__)
 
 

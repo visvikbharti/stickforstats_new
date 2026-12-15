@@ -7,12 +7,17 @@ variants. Case Study 4 holds 91 tumour samples of 55 patients: ten patients gave
 tumour and a metastasis, and seventeen gave more than one sample. It was analysed with a test
 for two independent groups, gene by gene.
 
-With the variant or the patient given as the unit of every observation, each of the three entry
-points that read it stops such a test and runs nothing in its place: Guardian's check, the
-engine's route, and the genomics route. For the complete blocks of Case Study 1 the message
+With the variant or the patient given as the unit of every observation, each of the two entry
+points that run such a test stops it and runs nothing in its place: Guardian's check and the
+engine's route. For the complete blocks of Case Study 1 the message
 names the blocked test of the same kind (repeated-measures ANOVA for an ANOVA, the Friedman test
 for the Kruskal-Wallis test). For Case Study 4 no test of the registry fits, and the message
 says that the patient must enter the model.
+
+The route of the genomics page reads the same sheet. Until v1.3.0 it ran a test for every gene
+and was the third entry point; it fits a count model now. It fits none until the request says
+where the samples come from, and with the patients given it offers the two designs that hold
+the patient.
 
 The scores are those of the replication folder. The patients and tissues are the sample sheet of
 the replication folder; the values sent for them are drawn here with a seed, because only the
@@ -33,7 +38,7 @@ from core.guardian import procedures
 REPLICATION = Path(__file__).resolve().parents[2] / "paper" / "replication"
 CHECK = "/api/guardian/check/"
 ENGINE = "/api/v1/autonomous/cascade/"
-GENOMICS = "/api/v1/genomics/differential-expression/"
+COUNT_MODELS = "/api/v1/genomics/count-models/"
 
 with open(REPLICATION / "data" / "crispr_topsis_scores.json", encoding="utf-8") as handle:
     SCORES = json.load(handle)
@@ -47,7 +52,7 @@ TISSUES = ("Primary_tumor", "Metastasis")
 _drawn = random.Random(20261214)
 CS4 = {tissue: [round(_drawn.gauss(10, 2), 3) for row in SHEET if row["tumor_type"] == tissue] for tissue in TISSUES}
 CS4_UNITS = {tissue: [row["patient_id"] for row in SHEET if row["tumor_type"] == tissue] for tissue in TISSUES}
-CS4_MATRIX = [[round(_drawn.gauss(8, 1.5), 3) for _ in SHEET] for _ in range(5)]
+CS4_COUNTS = [[_drawn.randrange(0, 400) for _ in SHEET] for _ in range(5)]       # raw counts of five genes in the 91 samples
 
 
 @override_settings(SECURE_SSL_REDIRECT=False, RATE_LIMIT_ENABLED=False,
@@ -181,32 +186,44 @@ class TheShapeOfCaseStudy4(Asked):
                 report = answer["guardian_report"]
                 self.assertEqual((report["status"], report["can_proceed"], report["alternative_tests"]), ("blocked", False, []))
 
-    def genomics(self, **declared):
-        return self.ask(GENOMICS, expression_matrix=CS4_MATRIX, gene_names=[f"gene{number}" for number in range(1, 6)],
-                        sample_groups=[row["tumor_type"] for row in SHEET], group1_name="Primary_tumor", group2_name="Metastasis",
-                        input_scale="log2", **declared)
+    def count_models(self, **declared):
+        """The route of the genomics page: a table of raw counts for the 91 samples of the sheet, and what the request declares."""
+        body = dict(gene_names=[f"gene{number}" for number in range(1, 6)], sample_names=[row["gsm"] for row in SHEET], counts=CS4_COUNTS,
+                    conditions=[row["tumor_type"] for row in SHEET], contrast={"level": "Metastasis", "against": "Primary_tumor"}, **declared)
+        answer = self.client.post(COUNT_MODELS, data=json.dumps(body), content_type="application/json")
+        design_check = answer.json()["guardian"]["design_check"]
+        self.assertEqual(design_check["status"], "design checked by Guardian")
+        return answer.status_code, answer.json(), [(check["check"], check["outcome"]) for check in design_check["checks"]]
 
-    def test_the_genomics_route_tests_no_gene_when_the_patients_are_given(self):
-        answer = self.genomics(unit_ids=[row["patient_id"] for row in SHEET])
-        self.assertEqual((answer["summary"]["n_genes"], answer["summary"]["n_samples"]), (5, 91))
-        self.assertEqual((answer["summary"]["test"], answer["summary"]["n_tested"], answer["summary"]["n_significant"]), (None, None, None))
-        self.assertIsNone(answer["gene_results"])
-        self.assertIsNone(answer["volcano_data"])
-        summary = answer["guardian_summary"]
-        self.assertEqual((summary["independence"], summary["independence_basis"]), ("violated", "identifiers"))
-        design = summary["design"]
-        self.assertEqual((design["n_observations"], design["n_units"], design["n_units_with_several_observations"],
-                          design["max_observations_per_unit"], design["n_units_in_several_groups"], design["complete_blocks"]),
-                         (91, 55, 17, 9, 10, False))
-
-    def test_the_genomics_route_tests_no_gene_when_nothing_is_declared(self):
-        answer = self.genomics()
-        self.assertEqual((answer["summary"]["test"], answer["summary"]["n_tested"]), (None, None))
-        self.assertIsNone(answer["gene_results"])
-        self.assertIn('"unit_ids"', answer["how_to_declare"])
+    def test_the_route_of_the_genomics_page_fits_no_model_when_nothing_is_declared(self):
+        status, answer, checks = self.count_models()
+        self.assertEqual((status, answer["status"], answer["stopped_by"]), (422, "stopped", "unit_of_analysis"))
+        self.assertEqual(checks, [("raw_counts", "passed"), ("replicates", "passed"), ("unit_of_analysis", "failed"),
+                                  ("design", "not_reached"), ("estimable", "not_reached")])
+        self.assertEqual((answer["design"], answer["results"], answer["script_name"]), (None, None, None))
+        self.assertIn('"subjects"', answer["how_to_declare"])
         self.assertIn('"declared_independent": true', answer["how_to_declare"])
 
-    def test_the_genomics_route_tests_every_gene_only_for_samples_declared_to_be_of_different_patients(self):
-        answer = self.genomics(declared_independent=True)
-        self.assertEqual((answer["summary"]["test"], answer["summary"]["n_tested"]), ("welch_t", 5))
-        self.assertEqual(len(answer["gene_results"]), 5)
+    def test_the_route_of_the_genomics_page_offers_the_two_designs_that_hold_the_patient_when_the_patients_are_given(self):
+        status, answer, checks = self.count_models(subjects=[row["patient_id"] for row in SHEET])
+        self.assertEqual((status, answer["status"], answer["stopped_by"]), (422, "stopped", "design"))
+        self.assertEqual(checks, [("raw_counts", "passed"), ("replicates", "passed"), ("unit_of_analysis", "passed"),
+                                  ("design", "failed"), ("estimable", "not_reached")])
+        self.assertIsNone(answer["design"]["design"])
+        self.assertEqual([(offer["design"], offer["samples"], offer["subjects"]) for offer in answer["design"]["offered"]],
+                         [("random_block", 91, 55), ("paired", 35, 10)])
+        self.assertEqual((answer["results"], answer["script_name"]), (None, None))
+        # named in the request, each of the two passes the design check
+        for design, samples, subjects in (("random_block", 91, 55), ("paired", 35, 10)):
+            status, answer, checks = self.count_models(subjects=[row["patient_id"] for row in SHEET], design=design)
+            self.assertEqual((status, answer["stopped_by"], {outcome for _check, outcome in checks}), (200, None, {"passed"}), design)
+            self.assertEqual((answer["design"]["design"], answer["design"]["samples"], answer["design"]["subjects"]), (design, samples, subjects))
+
+    def test_the_route_of_the_genomics_page_takes_the_independent_design_only_for_samples_declared_to_be_of_different_patients(self):
+        status, answer, checks = self.count_models(declared_independent=True)
+        self.assertEqual((status, answer["stopped_by"], {outcome for _check, outcome in checks}), (200, None, {"passed"}))
+        self.assertEqual((answer["design"]["design"], answer["design"]["samples"], answer["design"]["subjects"]), ("independent", 91, 91))
+        # the count model itself is not assessed, and no answer reads "clear"
+        self.assertEqual((answer["guardian"]["count_model"]["assessed"], answer["guardian"]["count_model"]["status"]),
+                         (False, "not assessed by Guardian"))
+        self.assertNotIn("clear", json.dumps(answer["guardian"]).lower())

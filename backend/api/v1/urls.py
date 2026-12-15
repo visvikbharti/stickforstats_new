@@ -217,7 +217,7 @@ from . import lms_views
 from . import certification_views
 from . import sso_views
 from . import site_license_views, plugin_runtime_views
-from .genomics_views import count_model_job, count_models, differential_expression, volcano_plot_data
+from .genomics_views import count_model_job, count_models
 
 app_name = "api-v1"
 
@@ -526,8 +526,6 @@ urlpatterns = [
         name="plugin-config",
     ),
     # Genomics analysis
-    path("genomics/differential-expression/", differential_expression, name="genomics-de"),
-    path("genomics/volcano-plot/", volcano_plot_data, name="genomics-volcano"),
     path("genomics/count-models/", count_models, name="genomics-count-models"),
     path("genomics/count-models/jobs/<str:job_id>/", count_model_job, name="genomics-count-model-job"),
     # OpenAPI Schema & Documentation

@@ -5,8 +5,8 @@ it. A number written as text was parsed ("1.5", and also "1_000" as a thousand a
 missing value), and True and False were read as 1 and 0, so that a mask sent in the place of the
 measurements was tested as measurements. The gate reads numbers and missing values and refuses
 everything else in a sentence that says what to send. The routes that ask Guardian hand it the
-values as they were sent: the groups of a test, a table of counts, the matrix of the genomics
-routes, the conditions of a test whose route asks Guardian before it computes. A number of the request that is too large for double precision is refused as well, where
+values as they were sent: the groups of a test, a table of counts, the conditions of a test whose
+route asks Guardian before it computes. A number of the request that is too large for double precision is refused as well, where
 it ended in a server error.
 """
 import json
@@ -22,7 +22,6 @@ SETTINGS = dict(SECURE_SSL_REDIRECT=False, RATE_LIMIT_ENABLED=False,
 A = [9.1, 10.4, 8.7, 11.2, 9.9, 10.8]
 B = [10.9, 12.3, 9.5, 13.1, 11.0, 12.6]
 C = [9.6, 11.8, 9.9, 12.7, 10.2, 11.5]          # a third condition, for a test of three
-SAMPLES = ["x"] * 6 + ["y"] * 6
 TEXT = "the data hold text, not numbers; send every value as a number"
 TRUE_OR_FALSE = "the data hold True and False, not numbers; for a binary outcome send the table of counts"
 NOT_NUMBERS = {
@@ -53,11 +52,9 @@ NOT_A_LEVEL = "alpha must be a number strictly between 0 and 1"
 
 
 def requests_with(column):
-    """Every way in which a request hands the values of a test or of a matrix to a route that asks
-    Guardian: the address, and the body with `column` as the first group, as the one column, or as
-    the first half of the first row."""
+    """Every way in which a request hands the values of a test to a route that asks Guardian: the
+    address, and the body with `column` as the first group or as the one column."""
     check = {"test_type": "welch_t", "data": [column, B], "declared_independent": True, "outcome_type": "continuous"}
-    matrix = {"expression_matrix": [column + B, A + B], "sample_groups": SAMPLES, "declared_independent": True, "input_scale": "linear"}
     return {
         "the check, groups in a list": ("/api/guardian/check/", check),
         "the check, groups by name": ("/api/guardian/check/", dict(check, data={"a": column, "b": B})),
@@ -67,8 +64,6 @@ def requests_with(column):
                                                         "outcome_type": "continuous"}),
         "the normality check": ("/api/guardian/validate/normality/", {"data": column}),
         "the far values of a column": ("/api/guardian/detect/outliers/", {"data": column}),
-        "differential expression": ("/api/v1/genomics/differential-expression/", matrix),
-        "the volcano plot": ("/api/v1/genomics/volcano-plot/", matrix),
         # a route of a test that puts its request to Guardian before it computes
         "the Friedman test, one list per condition": ("/api/v1/nonparametric/friedman/", {"groups": [column, B, C]}),
         "the Friedman test, one row per subject": ("/api/v1/nonparametric/friedman/", {"measurements": [list(row) for row in zip(column, B, C)]}),
@@ -133,11 +128,6 @@ class TheValuesOfARequestTest(Posts, TestCase):
         self.assertAlmostEqual(engine["result"]["p_value"], welch, places=12)
         normality = self.post(*sent["the normality check"]).json()
         self.assertEqual((normality["n"], normality["missing_removed"]), (5, 1))
-        for way in ("differential expression", "the volcano plot"):
-            answer = self.post(*sent[way])
-            self.assertEqual((answer.status_code, answer.json()["summary"]["n_tested"]), (200, 2), way)
-        gene = self.post(*sent["differential expression"]).json()["gene_results"][0]
-        self.assertAlmostEqual(gene["raw_p_value"], welch, places=12)
         # The far values of a column are found by its quartiles and by a z-score. Both are undefined
         # when a value is missing, so the column is refused and not reported as without far values.
         self.refused(self.post(*sent["the far values of a column"]), "the data hold a missing or an infinite value; remove it first",
@@ -173,36 +163,6 @@ class TheValuesOfARequestTest(Posts, TestCase):
             self.assertEqual((answer.json()["read"]["subjects"], answer.json()["guardian"]["notes"]),
                              (5, ["1 unit(s) with a missing value were removed"]), way)
             self.assertAlmostEqual(float(answer.json()["results"]["p_value"]), stats.friedmanchisquare(left, B[:1] + B[2:], C[:1] + C[2:]).pvalue, places=12)
-
-    def test_the_service_of_the_matrix_reads_by_the_gate_when_it_is_called_without_the_route(self):
-        from core.guardian.guardian_core import GuardianInputError
-        from core.services.genomics.differential_expression import DifferentialExpressionService
-
-        for kind, (column, sentence) in NOT_NUMBERS.items():
-            with self.subTest(kind=kind):
-                with self.assertRaisesRegex(GuardianInputError, sentence):
-                    DifferentialExpressionService(input_scale="linear").analyze(
-                        [column + B, A + B], ["first", "second"], SAMPLES, declared_independent=True)
-        result = DifferentialExpressionService(input_scale="linear").analyze(
-            [A + B, B + A], ["first", "second"], SAMPLES, declared_independent=True)
-        self.assertEqual(result.to_dict()["summary"]["n_tested"], 2)
-
-    def test_a_matrix_with_rows_of_unequal_length_gets_the_sentence_of_the_route(self):
-        for way in ("differential expression", "the volcano plot"):
-            url, body = requests_with(A)[way]
-            self.says(self.post(url, dict(body, expression_matrix=[A + B, A])),
-                      "expression_matrix must be rows of numbers of equal length", way)
-
-    def test_what_is_no_table_gets_the_sentence_of_the_route(self):
-        """The gate has a sentence of its own for rows of unequal length, for a mapping and for a
-        row that is no list. The route answers each with its one sentence, which names the field."""
-        no_table = {"a mapping": {"g1": A + B, "g2": A + B}, "a row that is a number": [A + B, 3],
-                    "a row that is a text": [A + B, "abc"], "a value that is a list": [A + B, [[1.0]] + (A + B)[1:]]}
-        for way in ("differential expression", "the volcano plot"):
-            url, body = requests_with(A)[way]
-            for name, matrix in no_table.items():
-                self.says(self.post(url, dict(body, expression_matrix=matrix)),
-                          "expression_matrix must be rows of numbers of equal length", (way, name))
 
     def test_every_route_that_asks_guardian_is_sent_such_values_here(self):
         sent = {resolve(url).route for url, _body in requests_with(A).values()}
@@ -370,8 +330,7 @@ class TheLevelOfARequestTest(Posts, TestCase):
         of_a_test = {resolve(url).route for url, _body in self._sent().values()}
         others = {
             "api/guardian/detect/outliers/", "api/guardian/validate/normality/", "api/guardian/export/json/", "api/guardian/export/pdf/",
-            "api/v1/autonomous/cascade/", "api/v1/autonomous/query/", "api/v1/genomics/differential-expression/",
-            "api/v1/genomics/volcano-plot/",
+            "api/v1/autonomous/cascade/", "api/v1/autonomous/query/",
         }
         self.assertEqual(of_a_test | others | set(READ_FROM_A_FILE), ASKS_GUARDIAN)
         self.assertFalse(of_a_test & others)
@@ -393,16 +352,11 @@ class ANumberBeyondDoublePrecisionTest(Posts, TestCase):
             "the check, groups in a list": "alpha must be a number strictly between 0 and 1",
             "the export as JSON": "alpha must be a number strictly between 0 and 1",
             "the engine": '"alpha" must be a number between 0 and 1',
-            "differential expression": '"alpha" must be a number',
-            "the volcano plot": '"alpha" must be a number',
         }
         for way, sentence in expected.items():
             url, body = sent[way]
             self.says(self.post(url, self._with(body, "alpha")), sentence, way)
 
-    def test_the_null_value_and_the_threshold_of_the_fold_change(self):
+    def test_the_null_value(self):
         check = {"test_type": "one_sample_t", "data": [A], "outcome_type": "continuous"}
         self.says(self.post("/api/guardian/check/", self._with(check, "mu0")), "the null value (mu0) must be a finite number", "the check")
-        for way in ("differential expression", "the volcano plot"):
-            url, body = requests_with(A)[way]
-            self.says(self.post(url, self._with(body, "log2fc_threshold")), '"log2fc_threshold" must be a number', way)

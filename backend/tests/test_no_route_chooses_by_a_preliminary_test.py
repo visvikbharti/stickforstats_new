@@ -25,10 +25,8 @@ the reason, and nothing is computed in its place.
 
 THE ROUTES. The nineteen that compute a test themselves (the t-tests, the two ANOVA routes, the
 correlations, the eight routes of the regression view, five rank tests, two tests on tables), the
-engine's route with all 18 procedures, Guardian's check with its JSON export, the question route,
-the route of the volcano plot and the three routes of the manuscript check. The
-differential-expression route has its 500 requests in
-``tests/test_genomics_one_test_for_every_gene.py``. ``EveryRouteOfTheTwoListsHasItsRequestsTest``
+engine's route with all 18 procedures, Guardian's check with its JSON export, the question route
+and the three routes of the manuscript check. ``EveryRouteOfTheTwoListsHasItsRequestsTest``
 reads the two lists of ``tests/test_every_route_is_sorted.py`` and fails for a route that is in
 neither table of this module.
 
@@ -374,18 +372,6 @@ def fisher_exact(table):
     probability = [math.comb(first_column, i) * math.comb(n - first_column, first_row - i) / math.comb(n, first_row)
                    if 0 <= first_row - i <= n - first_column else 0.0 for i in range(first_column + 1)]
     return min(1.0, sum(p for p in probability if p <= probability[a] * (1 + 1e-7)))
-
-
-def benjamini_hochberg(p_values):
-    """The adjusted p-values of Benjamini and Hochberg's rule, in the order given."""
-    m = len(p_values)
-    order = sorted(range(m), key=lambda i: p_values[i])
-    adjusted, smallest = [0.0] * m, 1.0
-    for rank in range(m, 0, -1):
-        i = order[rank - 1]
-        smallest = min(smallest, p_values[i] * m / rank)
-        adjusted[i] = smallest
-    return adjusted
 
 
 def close(reported, expected):
@@ -935,55 +921,6 @@ class TheQuestionRouteTest(Posts, TestCase):
 
 
 @override_settings(**SETTINGS)
-class TheVolcanoRouteTest(Posts, TestCase):
-    """The route of the volcano plot reports the adjusted p-value of every gene on a logarithmic
-    scale, to four decimals. It is the p-value of Welch's t-test, adjusted over the genes of the
-    request by Benjamini and Hochberg's rule, whatever the values of a gene look like."""
-
-    URL = "/api/v1/genomics/volcano-plot/"
-    GENES = 3
-
-    @staticmethod
-    def _gene(rng, kind, n1, n2):
-        if kind == "satisfying":
-            return rng.normal(10, 2, n1), rng.normal(10 + rng.normal(0, 1), 2, n2)
-        how = int(rng.integers(3))
-        if how == 0:       # skewed
-            return rng.lognormal(1, 1.5, n1), rng.lognormal(1.4, 1.5, n2)
-        if how == 1:       # unequal variances
-            return rng.normal(10, 0.1, n1), rng.normal(10, 3, n2)
-        a, b = rng.normal(10, 1, n1), rng.normal(10, 1, n2)   # a far value
-        a[0] = 500.0
-        return a, b
-
-    def test_five_hundred_random_requests(self):
-        rng = np.random.default_rng(3961)
-        halves = Halves()
-        for request in range(REQUESTS):
-            kind = kind_of(request)
-            n1, n2 = (int(n) for n in rng.integers(6, 16, 2))
-            genes = [self._gene(rng, kind, n1, n2) for _ in range(self.GENES)]
-            body = {"expression_matrix": [np.r_[a, b].tolist() for a, b in genes], "sample_groups": ["a"] * n1 + ["b"] * n2,
-                    "declared_independent": True, "input_scale": "linear"}
-            answer = self.post(self.URL, body)
-            self.assertEqual((answer["summary"]["test"], answer["guardian_summary"]["procedure_for_all_features"]), ("welch_t", "welch_t"))
-            self.assertEqual((answer["summary"]["n_tested"], len(answer["volcano_data"])), (self.GENES, self.GENES))
-            reported = [point["neg_log10_padj"] for point in answer["volcano_data"]]
-
-            def on_the_scale_of_the_plot(test):
-                return [-math.log10(p) for p in benjamini_hochberg([test(a, b) for a, b in genes])]
-
-            for got, expected in zip(reported, on_the_scale_of_the_plot(lambda a, b: welch_t(a, b)[2])):
-                self.assertAlmostEqual(got, expected, delta=6e-5, msg=kind)     # four decimals
-            rivals = (on_the_scale_of_the_plot(lambda a, b: student_t(a, b)[2]),
-                      on_the_scale_of_the_plot(lambda a, b: stats.mannwhitneyu(a, b).pvalue))
-            a, b = genes[0]
-            halves.add(kind, normality_rejected(a, b) or variances_rejected([a, b]),
-                       all(any(abs(got - other) > 2e-4 for got, other in zip(reported, rival)) for rival in rivals))
-        halves.check(self)
-
-
-@override_settings(**SETTINGS)
 class TheVerifierRoutesTest(Posts, TestCase):
     """The manuscript check recomputes a reported test on the table that came with the manuscript.
     Which test it recomputes follows from the sentence: r is Pearson's correlation and rho
@@ -1122,8 +1059,6 @@ class EveryRouteOfTheTwoListsHasItsRequestsTest(SimpleTestCase):
 
     @staticmethod
     def _tables():
-        from tests import test_genomics_one_test_for_every_gene as genomics
-
         regression = [(TheRegressionRoutesTest, name) for name in (
             "test_the_first_route", "test_the_second_route", "test_the_route_named_linear", "test_the_route_named_multiple",
             "test_the_route_named_polynomial", "test_the_route_named_logistic", "test_the_route_named_ridge", "test_the_route_named_lasso")]
@@ -1144,8 +1079,6 @@ class EveryRouteOfTheTwoListsHasItsRequestsTest(SimpleTestCase):
             "/api/guardian/check/": (GuardiansCheckTest, "test_five_hundred_random_requests_to_the_check"),
             "/api/guardian/export/json/": (GuardiansCheckTest, "test_five_hundred_random_requests_to_the_json_export"),
             "/api/v1/autonomous/query/": (TheQuestionRouteTest, "test_five_hundred_random_requests"),
-            "/api/v1/genomics/volcano-plot/": (TheVolcanoRouteTest, "test_five_hundred_random_requests"),
-            "/api/v1/genomics/differential-expression/": (genomics.TheTestAndItsPValueDoNotFollowTheDataTest, "test_the_route"),
             "/api/v1/verify/analyze/": (TheVerifierRoutesTest, "test_five_hundred_random_requests_to_the_route_of_one_manuscript_and_to_the_stored_report"),
             "/api/v1/verify/report/": (TheVerifierRoutesTest, "test_five_hundred_random_requests_to_the_route_of_one_manuscript_and_to_the_stored_report"),
             "/api/v1/verify/bundle/": (TheVerifierRoutesTest, "test_five_hundred_random_requests_to_the_route_of_a_bundle"),

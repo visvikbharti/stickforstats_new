@@ -41,7 +41,6 @@ SETTINGS = dict(SECURE_SSL_REDIRECT=False, RATE_LIMIT_ENABLED=False,
 
 A = [9.1, 10.4, 8.7, 11.2, 9.9, 10.8, 9.4, 10.1]
 B = [10.9, 12.3, 9.5, 13.1, 11.0, 12.6, 11.8, 10.2]
-SAMPLES = ["x"] * 8 + ["y"] * 8
 
 # The four declarations of the engine, and the option of Guardian's check.
 DECLARATIONS = ("matched", "declared_independent", "sequential", "check_assumptions")
@@ -187,8 +186,6 @@ class AnErrorIsAnAnswer(Client):
 
 CHECK = {"test_type": "welch_t", "data": [A, B], "outcome_type": "continuous"}
 ENGINE = {"test": "welch_t", "data": {"a": A, "b": B}, "outcome_type": "continuous"}
-MATRIX = {"expression_matrix": [A + B, [2 * value + 0.1 * i for i, value in enumerate(A + B)]], "sample_groups": SAMPLES,
-          "input_scale": "linear"}
 # Every route that hands a request to the engine, with a request that it answers and the yes/no
 # fields it reads.
 ROUTES = {
@@ -196,8 +193,6 @@ ROUTES = {
     "/api/guardian/export/json/": (CHECK, YES_NO_FIELDS),
     "/api/guardian/export/pdf/": (CHECK, YES_NO_FIELDS),
     "/api/v1/autonomous/cascade/": (ENGINE, ("matched", "declared_independent", "check_assumptions")),
-    "/api/v1/genomics/differential-expression/": (MATRIX, ("declared_independent",)),
-    "/api/v1/genomics/volcano-plot/": (MATRIX, ("declared_independent",)),
 }
 
 
@@ -222,7 +217,7 @@ class TheRoutesTest(TestCase):
                         self.assertEqual(response.status_code, 400, response.content[:200])
                         self.assertEqual(response.json()["error"], sentence_of_a_route(name))
                         asked += 1
-        self.assertEqual(asked, (3 * 4 + 3 + 1 + 1) * len(NEITHER_IN_JSON))
+        self.assertEqual(asked, (3 * 4 + 3) * len(NEITHER_IN_JSON))
 
     def test_true_and_false_are_read(self):
         check = "/api/guardian/check/"
@@ -323,7 +318,7 @@ class NoRouteAsksPythonTest(SimpleTestCase):
 
         backend = Path(settings.BASE_DIR)
         modules = ("core/guardian/views.py", "api/v1/autonomous_views.py", "api/v1/genomics_views.py",
-                   "core/services/cascade_engine.py", "core/services/genomics/differential_expression.py",
+                   "core/services/cascade_engine.py",
                    "core/manuscript/reanalysis_engine.py", "core/services/autonomous_query_handler.py")
         import re
 

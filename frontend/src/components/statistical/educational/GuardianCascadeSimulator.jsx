@@ -535,7 +535,7 @@ function fmt3(x) {
 
 /* Map the production Guardian report -> the same cascade routing decision the
  * in-browser sim makes (normality first, then variance). This mirrors the
- * DifferentialExpressionService cascade (Shapiro -> Levene -> t/Welch/MWU). */
+ * cascade of the per-gene test of version 1.2.0 (Shapiro -> Levene -> t/Welch/MWU). */
 function deriveRouteFromGuardian(report) {
   const violated = new Set((report && report.violations ? report.violations : []).map((v) => v.assumption));
   let normalityP = null;

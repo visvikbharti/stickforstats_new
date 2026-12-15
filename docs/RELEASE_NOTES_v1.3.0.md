@@ -408,8 +408,8 @@ Two columns of six values, and what Guardian decides for two tests:
 
 Version 1.3.0 adds fields with which a request says a yes or a no about its data: `matched`,
 `declared_independent` and `check_assumptions` on `POST /api/guardian/check/`, on the two exports
-of its report and on `POST /api/v1/autonomous/cascade/`; `welch` on the check and its exports;
-`declared_independent` on the two routes under `/api/v1/genomics/`. Each holds `true` or `false`.
+of its report and on `POST /api/v1/autonomous/cascade/`; `welch` on the check and its exports.
+Each holds `true` or `false`.
 Anything else is answered with status 400 and names the field, for example
 `"declared_independent" must be true or false.`: `null`, a number, a list, and a text, "true" and
 "no" included. To Python every text with a character in it is true, so a route that asked Python
@@ -432,9 +432,8 @@ the entry.
 
 The routes that ask Guardian read the values of a request in one place, and they read numbers:
 `POST /api/guardian/check/` and the two exports of its report, `POST
-/api/guardian/validate/normality/`, `POST /api/guardian/detect/outliers/`, `POST
-/api/v1/autonomous/cascade/`, and the two routes under `/api/v1/genomics/` for a matrix sent as
-`expression_matrix`. `POST /api/v1/nonparametric/friedman/`, `POST
+/api/guardian/validate/normality/`, `POST /api/guardian/detect/outliers/` and `POST
+/api/v1/autonomous/cascade/`. `POST /api/v1/nonparametric/friedman/`, `POST
 /api/v1/nonparametric/mann-whitney/`, `POST /api/v1/nonparametric/kruskal-wallis/`, `POST
 /api/v1/nonparametric/wilcoxon/` and `POST /api/v1/nonparametric/sign/` ask Guardian before they
 compute and read their values there as well; their own sections say what they answered before. A

@@ -71,8 +71,6 @@ ASKS_GUARDIAN = {
     'api/v1/autonomous/cascade/',
     'api/v1/autonomous/query/',
     'api/v1/categorical/fishers/',
-    'api/v1/genomics/differential-expression/',
-    'api/v1/genomics/volcano-plot/',
     'api/v1/nonparametric/friedman/',
     'api/v1/nonparametric/kruskal-wallis/',
     'api/v1/nonparametric/mann-whitney/',
@@ -502,8 +500,8 @@ class EveryRouteIsSortedTest(SimpleTestCase):
         files = [path for path in routes if path.startswith("media/")]
         self.assertLessEqual(len(files), 1)
         self.assertEqual((len(every_route()) - len(files), len(routes) - len(files), len(ASKS_GUARDIAN), len(NOT_YET),
-                          len(ASKS_THE_DESIGN_CHECK), len(MARKED), len(NOT_ANALYSES), len(admin)), (509, 454, 18, 13, 2, 140, 174, 107))
-        self.assertEqual(len(ASSESSED) + len(ASKS_THE_DESIGN_CHECK) + len(MARKED) + len(NOT_ANALYSES) + len(admin), 454)
+                          len(ASKS_THE_DESIGN_CHECK), len(MARKED), len(NOT_ANALYSES), len(admin)), (507, 452, 16, 13, 2, 140, 174, 107))
+        self.assertEqual(len(ASSESSED) + len(ASKS_THE_DESIGN_CHECK) + len(MARKED) + len(NOT_ANALYSES) + len(admin), 452)
 
     def test_the_routes_of_the_design_check_ask_it_through_the_bridge_and_carry_no_marker(self):
         found = {base(path): callback for path, callback in every_route() if base(path) in ASKS_THE_DESIGN_CHECK}

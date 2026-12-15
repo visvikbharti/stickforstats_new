@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# A script of version 1.2.0: it needs the per-gene service of that version (backend/core/services/genomics/differential_expression.py at the tag v1.2.0), and version 1.3.0 does not run it.
 """
 Independence permutation-sensitivity analysis
 =============================================

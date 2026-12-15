@@ -1,3 +1,4 @@
+# A script of version 1.2.0: it needs the per-gene service of that version (backend/core/services/genomics/differential_expression.py at the tag v1.2.0), and version 1.3.0 does not run it.
 """
 Phase D — Guardian-augmented analysis on GSE271517 (Primary vs Metastasis).
 

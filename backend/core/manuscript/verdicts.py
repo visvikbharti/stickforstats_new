@@ -14,8 +14,8 @@ Design notes:
 - Pure module: stdlib only (dataclasses, enum, typing). NO scipy / numpy / Django
   imports, so it loads anywhere (the local scipy build is ABI-broken) and is unit-
   testable in isolation.
-- The per-claim record is modelled on the genomics ``GeneResult``
-  (backend/core/services/genomics/differential_expression.py), including its
+- The per-claim record is modelled on the ``GeneResult`` of the per-gene genomics module of
+  version 1.2.0 (the module has left the application since), including its
   conservative ``test_failed`` / ``test_failure_reason`` discipline: a failed
   re-analysis must surface explicitly, never silently pass as "not significant".
 - ``calibrated_confidence`` is RESERVED and must stay ``None`` until the B3 manual
