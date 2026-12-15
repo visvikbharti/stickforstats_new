@@ -77,3 +77,26 @@ calls, multiplied by the number that the second calls, both counted among the ge
 and divided by the number of genes kept in both. It stands in `outputs/count_models/summary.json`
 under `expected_in_both_if_unrelated`, with the two counts beside it (`called_by_the_first`,
 `called_by_the_second`). No analysis was run for it.
+
+## A note added before the analyses were run again (15 December 2026, 16:28 IST)
+
+The first run of the four analyses, of which the note above speaks, used R 4.4.1, edgeR 4.2.2,
+limma 3.60.6 and DESeq2 1.44.0. They were the packages of the machine on which it was run.
+
+The conda channels (conda-forge and bioconda) hold no build of these versions of the three
+packages. So a reader could not make that environment from one file, and the site could not
+install it without compiling the packages.
+
+The four analyses are therefore run again, unchanged in every other respect: the same samples,
+the same designs, the same filter and the same false discovery rate. They are run in the
+environment of `environment.yml`, with the builds for R 4.4 that the channels hold:
+
+    R 4.4.1, edgeR 4.4.0, limma 3.62.0, DESeq2 1.46.0
+
+The numbers of the article are those of that run, whatever they show. The results of the first
+run stay in the repository, and they are reported beside the new ones in Additional file 1.
+
+This was decided on 15 December 2026 at 13:27 IST, before the new environment was made and
+before any analysis was run in it. This note was committed before either. If the solver of the
+environment gives another version than the note names, a dated line under this one says so
+before any analysis is run.

@@ -400,3 +400,22 @@ class ThePlan(unittest.TestCase):
             self.assertIn(f"`{key}`", note)
         self.assertIn("genes_called_by_both_analyses_of_a_pair", SUMMARY)
         self.assertNotIn("called by both", before)
+
+    def test_a_second_note_says_before_the_new_run_why_the_analyses_are_run_again_and_in_which_versions(self):
+        plan = (STUDY / "ANALYSIS_PLAN_2026-12-14.md").read_text(encoding="utf-8")
+        headings = re.findall(r"(?m)^## A note added before the analyses were run again \(15 December 2026, (\d\d:\d\d) IST\)$", plan)
+        self.assertEqual(len(headings), 1)
+        self.assertLess(plan.index("## A note added after the results were seen"), plan.index("## A note added before the analyses were run again"))
+        note = plan[plan.index("## A note added before the analyses were run again"):]
+        # the versions of the first run are those that its stored results name
+        self.assertIn("used R 4.4.1, edgeR 4.2.2,\nlimma 3.60.6 and DESeq2 1.44.0.", note)
+        # the versions of the run of the article, named exactly, on a line of their own
+        self.assertEqual(re.findall(r"(?m)^    R (\S+), edgeR (\S+), limma (\S+), DESeq2 (\S+)$", note), [("4.4.1", "4.4.0", "3.62.0", "1.46.0")])
+        for says in ("The conda channels (conda-forge and bioconda) hold no build of these versions of the three\npackages.",
+                     "unchanged in every other respect: the same samples,\nthe same designs, the same filter and the same false discovery rate.",
+                     "The numbers of the article are those of that run, whatever they show.",
+                     "The results of the first\nrun stay in the repository, and they are reported beside the new ones in Additional file 1.",
+                     "This was decided on 15 December 2026 at 13:27 IST, before the new environment was made and\nbefore any analysis was run in it."):
+            self.assertIn(says, note)
+        # the hour of the note is after the hour of the decision
+        self.assertGreater(headings[0], "13:27")
