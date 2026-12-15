@@ -32,24 +32,6 @@ plt.rcParams.update({
 BASE = os.path.dirname(os.path.abspath(__file__))
 
 
-def the_kinds_of_check():
-    """The kinds of check of Guardian's registry, as Table 1 of the manuscript names them, and the number of procedures.
-
-    Read from the code, by the script that writes Table 1 (paper/replication/table_1_from_the_registry.py): the figure and the
-    table cannot name the checks differently, and a kind of check that has no name there stops both.
-    """
-    import importlib.util
-    os.environ.setdefault("DJANGO_SETTINGS_MODULE", "stickforstats.settings")
-    os.environ.setdefault("DJANGO_SECRET_KEY", "figure-generation-only")
-    spec = importlib.util.spec_from_file_location(
-        "table_1_from_the_registry", os.path.join(BASE, '..', '..', 'replication', 'table_1_from_the_registry.py'))
-    table = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(table)
-    procedures = table.the_guardian()
-    kinds = table.kinds_of_check(procedures.REGISTRY, procedures.BOUND)
-    return [table.HEAD[name][1] for name in kinds], len(procedures.REGISTRY)
-
-
 DATA = os.path.join(BASE, '..', '..', '..', 'examples', 'biological_datasets')
 
 
@@ -264,24 +246,25 @@ def fig5_validation():
 # Figure 2: Guardian Decision Flowchart (programmatic)
 # ═══════════════════════════════════════════════════════════════════
 
-# What Fig. 2 says, box by box. A finding either stops the test or is reported with its result; the one computation
-# that is put in the place of a requested one is the exact test for a sparse table of two rows and two columns.
+# What Fig. 2 says, box by box. A finding either stops the test or is reported with its result. The figure carries
+# no list of the kinds of check (the caption points to Table 1, which is written from the registry) and no word on
+# the one computation that is put in the place of a requested one, the exact test for a sparse table of two rows
+# and two columns (the caption says it).
 FIG2 = {
     'request': 'Request\n(the data, the test,\nwhat is declared)',
     'assumptions': '1. The assumptions of the test,\nfrom the registry',
     'checks': '2. The check of every\nassumption that has one',
     'question': 'Does a finding\nstop the test?',
-    'runs': 'The test is run\n(a sparse 2 x 2 table:\nby the exact test).\nThe findings are reported\nwith the result.',
+    'runs': 'The test is run.\nThe findings are reported\nwith the result.',
     'stops': 'The test is not run.\nThe answer says why and,\nwhere the rule names one,\nnames the test that fits.',
     'answer': "The answer,\nwith Guardian's report",
 }
 
 
 def fig2_guardian_flowchart(folder=None):
-    """Guardian's workflow, with the kinds of check read from the registry."""
-    kinds, procedures = the_kinds_of_check()
-    fig, ax = plt.subplots(figsize=(8.6, 9))
-    ax.set_xlim(0, 11.5)
+    """Guardian's workflow: the request, the assumptions, the checks, and a stop or the test with its findings."""
+    fig, ax = plt.subplots(figsize=(6.6, 9))
+    ax.set_xlim(0, 8.8)
     ax.set_ylim(2.6, 13.8)
     ax.axis('off')
 
@@ -320,17 +303,13 @@ def fig2_guardian_flowchart(folder=None):
     arrow(2.1, 5.2, 4.0, 4.15)
     arrow(6.7, 5.2, 4.8, 4.15)
 
-    # The kinds of check at the side, read from the registry.
-    ax.text(8.5, 10.55, f'{len(kinds)} kinds of check\nfor {procedures} tests:', fontsize=8, fontweight='bold', color='#1565C0', va='bottom')
-    for i, kind in enumerate(kinds):
-        ax.text(8.5, 10.3 - (i * 0.27), f'• {kind}', fontsize=7, color='#555')
-
     folder = folder or BMC_FIGURES
     plt.savefig(os.path.join(folder, 'fig2_guardian_flowchart.png'))
     plt.savefig(os.path.join(folder, 'fig2_guardian_flowchart.pdf'))
-    print(f"Saved fig2_guardian_flowchart.png/pdf: {len(kinds)} kinds of check for {procedures} tests")
+    texts = [text.get_text() for text in ax.texts]
+    print("Saved fig2_guardian_flowchart.png/pdf")
     plt.close()
-    return {'boxes': dict(FIG2), 'kinds': kinds, 'procedures': procedures}
+    return {'boxes': dict(FIG2), 'texts': texts}
 
 
 # ═══════════════════════════════════════════════════════════════════

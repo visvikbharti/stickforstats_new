@@ -173,26 +173,41 @@ class Fig2IsDrawnFromTheRegistry(unittest.TestCase):
         self.figures = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(self.figures)
 
-    def test_it_lists_the_kinds_of_check_of_table_1_under_their_names(self):
+    def test_it_holds_its_seven_boxes_and_no_list_of_the_kinds_of_check(self):
         with tempfile.TemporaryDirectory() as folder:
             drawn = self.figures.fig2_guardian_flowchart(folder)
             self.assertEqual(sorted(path.name for path in Path(folder).iterdir()), ["fig2_guardian_flowchart.pdf", "fig2_guardian_flowchart.png"])
-        kinds = script.kinds_of_check(procedures.REGISTRY, procedures.BOUND)
-        self.assertEqual(drawn["kinds"], [script.HEAD[name][1] for name in kinds])
-        self.assertEqual((len(drawn["kinds"]), drawn["procedures"]), (12, len(procedures.REGISTRY)))
-        note = script.render(procedures.REGISTRY, procedures.BOUND)
-        for name in drawn["kinds"]:
-            self.assertIn(f", {name}", note)
+        # every text of the figure: the seven boxes and the two words at the arrows of the question
+        written = [text for text in drawn["texts"] if text]
+        self.assertEqual(written, list(self.figures.FIG2.values()) + ["No", "Yes"])
+        # the kinds of check are in Table 1, to which the caption points, and none of them is named in the figure
+        kinds = [script.HEAD[name][1] for name in script.kinds_of_check(procedures.REGISTRY, procedures.BOUND)]
+        self.assertEqual(len(kinds), 12)
+        in_the_figure = " ".join(written).lower()
+        for kind in kinds:
+            self.assertNotIn(kind.lower(), in_the_figure, kind)
+        for gone in ("kinds of check", "2 x 2", "exact test", "sparse"):
+            self.assertNotIn(gone, in_the_figure)
+        caption = re.findall(r"!\[\*\*Fig\. 2\. (.*?)\]\(figures/", MANUSCRIPT.read_text(encoding="utf-8"))[0]
+        self.assertIn(f"{len(kinds)} kinds of assumption check for the {len(procedures.REGISTRY)} procedures (Table 1)", caption)
+        self.assertIn("The one computation that takes the place of a requested one is the exact test for a sparse 2 x 2 table (Table 2).", caption)
+        # the files of the manuscript are those that the script draws today: the stored picture has the size of a new one
+        stored = (PAPER / "figures" / "fig2_guardian_flowchart.png").read_bytes()
+        with tempfile.TemporaryDirectory() as folder:
+            self.figures.fig2_guardian_flowchart(folder)
+            again = (Path(folder) / "fig2_guardian_flowchart.png").read_bytes()
+        self.assertEqual(stored[16:24], again[16:24])                 # the width and the height of the picture, in pixels
 
     def test_it_ends_in_a_stop_or_in_the_test_with_its_findings_and_recommends_nothing(self):
         boxes = self.figures.FIG2
         self.assertEqual(list(boxes), ["request", "assumptions", "checks", "question", "runs", "stops", "answer"])
         self.assertEqual(boxes["question"], "Does a finding\nstop the test?")
         self.assertEqual(boxes["stops"], "The test is not run.\nThe answer says why and,\nwhere the rule names one,\nnames the test that fits.")
-        self.assertEqual(boxes["runs"], "The test is run\n(a sparse 2 x 2 table:\nby the exact test).\nThe findings are reported\nwith the result.")
+        self.assertEqual(boxes["runs"], "The test is run.\nThe findings are reported\nwith the result.")
         source = FIGURES.read_text(encoding="utf-8")
-        function = (source[source.index("def the_kinds_of_check"):source.index("DATA = os.path.join(BASE")]
-                    + source[source.index("FIG2 = {"):source.index("# Figure 1: Architecture Diagram")])
+        self.assertNotIn("def the_kinds_of_check", source)             # the figure reads nothing from the registry any more
+        function = source[source.index("FIG2 = {"):source.index("# Figure 1: Architecture Diagram")]
+        self.assertNotIn("kinds", function)
         for gone in ("Recommend", "Validators", "critical", "Confidence", "_live_validator_labels", "_VALIDATOR_LABELS", "set_title("):
             self.assertNotIn(gone, function + "\n".join(boxes.values()))
         self.assertNotIn("_VALIDATOR_LABELS", source)
