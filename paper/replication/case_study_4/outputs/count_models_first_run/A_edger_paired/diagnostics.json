@@ -1,0 +1,70 @@
+{
+  "engine": "edger_ql",
+  "design": "paired",
+  "terms": [
+    "subject",
+    "condition"
+  ],
+  "random_block": null,
+  "contrast": {
+    "level": "Metastasis",
+    "against": "Primary_tumor"
+  },
+  "alpha": 0.05,
+  "samples": 35,
+  "subjects": 10,
+  "samples_of_each_condition": {
+    "Metastasis": 24,
+    "Primary_tumor": 11
+  },
+  "genes_read": 63677,
+  "genes_kept": 28141,
+  "genes_with_a_p_value": 28141,
+  "genes_without_a_p_value": 0,
+  "genes_called": 111,
+  "library_sizes": {
+    "T31": 4044064,
+    "T10": 12514260,
+    "T11": 3625678,
+    "T15": 2294208,
+    "T29": 6201703,
+    "T30": 5800207,
+    "T26": 7191715,
+    "T16": 1175309,
+    "T28": 5748996,
+    "T24": 4096444,
+    "T34": 5212313,
+    "T35": 6346543,
+    "T36": 7846503,
+    "T52": 6570819,
+    "T45": 10397608,
+    "T73": 4866902,
+    "T39": 7945870,
+    "T57": 7626255,
+    "T48": 5276958,
+    "T74": 5965937,
+    "T75": 1977984,
+    "T53": 3369382,
+    "T66": 1556919,
+    "T55": 3579651,
+    "T67": 7953307,
+    "T110": 4152803,
+    "T103": 5980302,
+    "T70": 9879621,
+    "T60": 8713067,
+    "T61": 11260723,
+    "T88": 5962870,
+    "T114": 14405913,
+    "T104": 6584466,
+    "T105": 4984180,
+    "T108": 3936462
+  },
+  "dispersion": {
+    "what": "the common dispersion of edgeR",
+    "value": 0.510210234438374
+  },
+  "consensus_correlation": null,
+  "statistic": "the quasi-likelihood F statistic of edgeR",
+  "mean": "the average log2 counts per million of edgeR",
+  "notes": []
+}

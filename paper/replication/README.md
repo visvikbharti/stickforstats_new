@@ -24,7 +24,7 @@ replication/
 ## What is not in this version
 
 The three scripts of the benchmark of the per-gene cascade (`verification/calibration_partA_continuous.py`, `verification/calibration_partB_countglm.py`, `verification/independence_permutation_sensitivity.py`) and the script that made the per-gene calls of the RNA-seq study (`case_study_4/code/phase_d_guardian_analysis.py`) belong to version 1.2.0: they need its per-gene service, which this version does not have.
-They are in the archive of version 1.2.0: git tag `v1.2.0`, DOI 10.5281/zenodo.21797621. The calls that the last of them made are kept here (`case_study_4/outputs/D_guardian_vs_naive.csv`), unchanged.
+They are in the archive of version 1.2.0: git tag `v1.2.0`, DOI 10.5281/zenodo.21797621. The calls that the last of them made are kept here (`case_study_4/outputs/D_guardian_vs_naive.csv`), unchanged. Run on 15 December 2026 with the per-gene service of that tag, NumPy 2.4.6 and SciPy 1.17.1, that script wrote the file again byte for byte.
 
 ## Requirements
 
@@ -122,7 +122,18 @@ one tissue, and DESeq2 with the paired design.
 ```bash
 python case_study_4_genomics.py          # a few seconds; needs numpy and scipy
 python case_study_4_genomics.py --run    # runs the four analyses again; needs R with edgeR, limma, DESeq2 and jsonlite
+python case_study_4_genomics.py --run --in-the-image IMAGE    # the same, with the R of a Docker image
 ```
+
+The four analyses were run twice. `case_study_4/outputs/count_models/` holds
+the run of the article, made in the image of the site with the environment of
+`case_study_4/environment.yml` (R 4.4.1, edgeR 4.4.0, limma 3.62.0, DESeq2
+1.46.0), and `case_study_4/outputs/count_models_first_run/` the first run (R
+4.4.1, edgeR 4.2.2, limma 3.60.6, DESeq2 1.44.0), kept as it was. The note of 15
+December 2026 under the plan says why, and `table_of_the_two_runs.py` writes
+the table of Additional file 1 that sets them side by side. With `--run` and
+another R than that of the environment, the results may differ from the
+stored ones, and the script says so.
 
 Without `--run` the script computes every reported number from the stored
 results of each gene (`case_study_4/outputs/count_models/`) and holds it to

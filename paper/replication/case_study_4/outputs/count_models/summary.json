@@ -25,17 +25,17 @@
         "Primary_tumor": 11
       },
       "genes_read": 63677,
-      "genes_kept": 28141,
-      "genes_with_a_p_value": 28141,
+      "genes_kept": 28136,
+      "genes_with_a_p_value": 28136,
       "genes_without_a_p_value": 0,
-      "genes_called": 111,
+      "genes_called": 107,
       "consensus_correlation": null,
       "most_samples_of_one_patient": 9,
       "versions": [
         "The engine edger_ql, run by count_model_runner.R.",
         "R version 4.4.1 (2024-06-14)",
-        "edgeR 4.2.2",
-        "limma 3.60.6"
+        "edgeR 4.4.0",
+        "limma 3.62.0"
       ]
     },
     "B": {
@@ -57,8 +57,8 @@
       "versions": [
         "The engine limma_voom, run by count_model_runner.R.",
         "R version 4.4.1 (2024-06-14)",
-        "edgeR 4.2.2",
-        "limma 3.60.6"
+        "edgeR 4.4.0",
+        "limma 3.62.0"
       ]
     },
     "C": {
@@ -74,14 +74,14 @@
       "genes_kept": 20627,
       "genes_with_a_p_value": 20627,
       "genes_without_a_p_value": 0,
-      "genes_called": 443,
+      "genes_called": 450,
       "consensus_correlation": null,
       "most_samples_of_one_patient": 1,
       "versions": [
         "The engine edger_ql, run by count_model_runner.R.",
         "R version 4.4.1 (2024-06-14)",
-        "edgeR 4.2.2",
-        "limma 3.60.6"
+        "edgeR 4.4.0",
+        "limma 3.62.0"
       ]
     },
     "D": {
@@ -94,8 +94,8 @@
         "Primary_tumor": 11
       },
       "genes_read": 63677,
-      "genes_kept": 28141,
-      "genes_with_a_p_value": 28114,
+      "genes_kept": 28136,
+      "genes_with_a_p_value": 28109,
       "genes_without_a_p_value": 27,
       "genes_called": 476,
       "consensus_correlation": null,
@@ -103,28 +103,28 @@
       "versions": [
         "The engine deseq2, run by count_model_runner.R.",
         "R version 4.4.1 (2024-06-14)",
-        "edgeR 4.2.2",
-        "limma 3.60.6",
-        "DESeq2 1.44.0"
+        "edgeR 4.4.0",
+        "limma 3.62.0",
+        "DESeq2 1.46.0"
       ]
     }
   },
   "agreement_of_the_log2_fold_changes": {
     "A and B": {
       "genes_kept_in_both": 17303,
-      "spearman_rho": 0.637193
+      "spearman_rho": 0.637166
     },
     "A and C": {
       "genes_kept_in_both": 20536,
-      "spearman_rho": 0.044868
+      "spearman_rho": 0.04533
     },
     "A and D": {
-      "genes_kept_in_both": 28141,
-      "spearman_rho": 0.888478
+      "genes_kept_in_both": 28136,
+      "spearman_rho": 0.888514
     },
     "B and C": {
       "genes_kept_in_both": 17303,
-      "spearman_rho": 0.352605
+      "spearman_rho": 0.353529
     },
     "B and D": {
       "genes_kept_in_both": 17303,
@@ -132,37 +132,37 @@
     },
     "C and D": {
       "genes_kept_in_both": 20536,
-      "spearman_rho": 0.017574
+      "spearman_rho": 0.018124
     }
   },
   "genes_called_by_both_analyses_of_a_pair": {
     "A and B": {
-      "called_in_both": 39,
-      "in_the_same_direction": 39,
-      "called_by_the_first": 90,
+      "called_in_both": 36,
+      "in_the_same_direction": 36,
+      "called_by_the_first": 84,
       "called_by_the_second": 530,
-      "expected_in_both_if_unrelated": 2.8
+      "expected_in_both_if_unrelated": 2.6
     },
     "A and C": {
       "called_in_both": 2,
       "in_the_same_direction": 1,
-      "called_by_the_first": 104,
-      "called_by_the_second": 439,
-      "expected_in_both_if_unrelated": 2.2
+      "called_by_the_first": 98,
+      "called_by_the_second": 446,
+      "expected_in_both_if_unrelated": 2.1
     },
     "A and D": {
-      "called_in_both": 91,
-      "in_the_same_direction": 91,
-      "called_by_the_first": 111,
+      "called_in_both": 85,
+      "in_the_same_direction": 85,
+      "called_by_the_first": 107,
       "called_by_the_second": 476,
-      "expected_in_both_if_unrelated": 1.9
+      "expected_in_both_if_unrelated": 1.8
     },
     "B and C": {
-      "called_in_both": 13,
-      "in_the_same_direction": 11,
+      "called_in_both": 14,
+      "in_the_same_direction": 12,
       "called_by_the_first": 530,
-      "called_by_the_second": 358,
-      "expected_in_both_if_unrelated": 11.0
+      "called_by_the_second": 364,
+      "expected_in_both_if_unrelated": 11.1
     },
     "B and D": {
       "called_in_both": 131,
@@ -174,9 +174,9 @@
     "C and D": {
       "called_in_both": 11,
       "in_the_same_direction": 5,
-      "called_by_the_first": 439,
+      "called_by_the_first": 446,
       "called_by_the_second": 446,
-      "expected_in_both_if_unrelated": 9.5
+      "expected_in_both_if_unrelated": 9.7
     }
   },
   "calls_of_the_old_per_gene_tests": {
@@ -184,8 +184,8 @@
       "calls": 1411,
       "A": {
         "tested": 1396,
-        "called": 29,
-        "keep_their_call": 29
+        "called": 27,
+        "keep_their_call": 27
       },
       "B": {
         "tested": 1247,
@@ -197,8 +197,8 @@
       "calls": 1006,
       "A": {
         "tested": 996,
-        "called": 27,
-        "keep_their_call": 27
+        "called": 24,
+        "keep_their_call": 24
       },
       "B": {
         "tested": 882,

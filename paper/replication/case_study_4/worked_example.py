@@ -26,7 +26,12 @@ The steps, each against a running StickForStats server (the address is the first
      and subject). Both are saved beside the count table as it was uploaded, under the name
      counts.csv and still gzipped, and the script is run by Rscript, outside the site. Its
      results are compared with those of the job, gene by gene, and with the results that are
-     stored for this analysis (outputs/count_models/A_edger_paired/results.csv.gz).
+     stored for this analysis. Two runs of it are stored, and the note of 15 December 2026 under
+     the plan says why: the run of the article (outputs/count_models/A_edger_paired/), made with
+     the environment of environment.yml, and the first run (outputs/count_models_first_run/
+     A_edger_paired/), made with other versions of the packages. The results are compared with
+     the run whose versions the site names; with other versions than both, the example says so
+     and compares with neither.
 
 Steps 5 and 6 need R with edgeR, limma, DESeq2 and jsonlite: step 5 on a server that runs count
 models (the setting COUNT_MODELS_RUN_HERE), step 6 here. On a server that does not run them the
@@ -52,7 +57,17 @@ DATA = Path(__file__).resolve().parent / "data"
 COUNTS = DATA / "GSE271517_Sample_Counts.csv.gz"
 COUNTS_MD5 = "305be1592dd5f00670aab55c6c0375c9"
 SHEET = DATA / "GSE271517_sample_assignment.csv"
-STORED = Path(__file__).resolve().parent / "outputs" / "count_models" / "A_edger_paired" / "results.csv.gz"
+OUTPUTS = Path(__file__).resolve().parent / "outputs"
+# The two stored runs of this analysis: the run of the article first, then the first run.
+STORED_RUNS = (OUTPUTS / "count_models" / "A_edger_paired", OUTPUTS / "count_models_first_run" / "A_edger_paired")
+
+
+def the_stored_run_with(versions):
+    """The stored run of this analysis that names these versions of R and of the packages (the lines of the job's answer), or None."""
+    for folder in STORED_RUNS:
+        if (folder / "session_info.txt").read_text(encoding="utf-8").splitlines()[1:4] == versions:
+            return folder / "results.csv.gz"
+    return None
 ROUTE = "/api/v1/genomics/count-models/"
 # The columns of the sample sheet, as the form names them.
 COLUMNS = {"sample_column": "sample_title", "condition_column": "tumor_type"}
@@ -175,9 +190,13 @@ def main(server):
         if mine != answer["results"]:
             raise SystemExit("FAILED: the results of the script are not those of the job.")
         print("   The script gives the results of the job for every gene.")
-        if (folder / "results.csv").read_bytes() != gzip.decompress(STORED.read_bytes()):
-            raise SystemExit(f"FAILED: results.csv is not the file that is stored for this analysis ({STORED.name}).")
-        print(f"   results.csv is the stored file of this analysis, byte for byte ({STORED.parent.name}/{STORED.name}).")
+        stored = the_stored_run_with(answer["versions"].splitlines()[1:4])
+        if stored is None:
+            print("   The site names other versions of R or of the packages than the two stored runs of this analysis: no stored file is compared.")
+        else:
+            if (folder / "results.csv").read_bytes() != gzip.decompress(stored.read_bytes()):
+                raise SystemExit(f"FAILED: results.csv is not the file that is stored for this analysis ({stored.parent.parent.name}/{stored.parent.name}).")
+            print(f"   results.csv is the stored file of this analysis, byte for byte ({stored.parent.parent.name}/{stored.parent.name}/{stored.name}).")
     print("DONE")
     return 0
 

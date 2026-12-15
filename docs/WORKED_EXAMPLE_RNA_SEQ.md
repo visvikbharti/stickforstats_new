@@ -77,8 +77,10 @@ counts.csv: GSE271517_Sample_Counts.csv.gz as it was uploaded, still gzipped
 samples.csv: the sample sheet of the answer, with the columns sample,condition,subject and 35 samples
 Rscript --vanilla count_model_analysis.R: 28141 genes in results.csv
 The script gives the results of the job for every gene.
-results.csv is the stored file of this analysis, byte for byte (A_edger_paired/results.csv.gz).
+results.csv is the stored file of this analysis, byte for byte (count_models_first_run/A_edger_paired/results.csv.gz).
 ```
+
+The output above was made on a site with the packages of the first run of the four analyses (R 4.4.1, edgeR 4.2.2, limma 3.60.6). With the environment of the article (edgeR 4.4.0, limma 3.62.0) the same request gives 28,136 genes kept and 107 called: the two runs are set side by side in Additional file 1, under the heading "The first run and the run of the article".
 
 **What runs where.** Guardian's design check, with its five checks, and the choice of the design run in the request, on the
 server. The model runs as a job of a worker with R, on a server that runs count models; the files and the results of a job are

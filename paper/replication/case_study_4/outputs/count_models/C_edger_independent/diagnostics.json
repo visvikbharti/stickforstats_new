@@ -20,7 +20,7 @@
   "genes_kept": 20627,
   "genes_with_a_p_value": 20627,
   "genes_without_a_p_value": 0,
-  "genes_called": 443,
+  "genes_called": 450,
   "library_sizes": {
     "T1": 3319883,
     "T21": 7277724,
@@ -70,7 +70,7 @@
   },
   "dispersion": {
     "what": "the common dispersion of edgeR",
-    "value": 0.587273603783143
+    "value": 0.587273603783162
   },
   "consensus_correlation": null,
   "statistic": "the quasi-likelihood F statistic of edgeR",

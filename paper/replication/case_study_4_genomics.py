@@ -8,6 +8,9 @@ any of the four analyses was run, and nothing else.
 
     python case_study_4_genomics.py          # holds every reported number to the stored results
     python case_study_4_genomics.py --run    # runs the four analyses again, then does the same
+    python case_study_4_genomics.py --run --in-the-image IMAGE
+                                             # the same, with the R of a Docker image (the image of
+                                             # the site, which holds the environment of the article)
 
 The data are GSE271517 (Chen Y et al. 2024, Adv Sci 11(41):e2404510, PMID 39257029): raw RNA-seq
 counts of 91 synovial-sarcoma samples from 55 patients. The contrast is metastasis against primary
@@ -18,6 +21,13 @@ tumour.
     C   one sample of each patient who gave one tissue      edgeR, independent
         (the first by accession)
     D   as A                                                DESeq2, paired
+
+The four analyses were run twice, and the note of 15 December 2026 under the plan says why. The
+first run used the R of the machine on which it was run (R 4.4.1, edgeR 4.2.2, limma 3.60.6,
+DESeq2 1.44.0); its results are kept, unchanged, in case_study_4/outputs/count_models_first_run/.
+The run of the article used the environment of case_study_4/environment.yml, in the image of the
+site (R 4.4.1, edgeR 4.4.0, limma 3.62.0, DESeq2 1.46.0); its results are in
+case_study_4/outputs/count_models/, and the numbers of the article are computed from them.
 
 With --run (it needs R with edgeR, limma, DESeq2 and jsonlite): for each analysis Guardian's design
 check (backend/core/guardian/design_check.py) makes its five checks on the request and chooses the
@@ -53,6 +63,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.request
 from pathlib import Path
 
@@ -60,7 +71,8 @@ from scipy import stats
 
 REPLICATION = Path(__file__).resolve().parent
 STUDY = REPLICATION / "case_study_4"
-OUTPUTS = STUDY / "outputs" / "count_models"
+OUTPUTS = STUDY / "outputs" / "count_models"                        # the run of the article
+FIRST_RUN = STUDY / "outputs" / "count_models_first_run"            # the first run, kept as it was
 BACKEND = REPLICATION.parent.parent / "backend"
 SERVICE = BACKEND / "core" / "services" / "genomics" / "count_models.py"
 
@@ -167,9 +179,11 @@ def the_answer(letter, service, guardian, genes, titles, table, sheet):
     return answer
 
 
-def run_the_four():
+def run_the_four(image=None):
+    """Run the four analyses and store their results. With `image`, each script is run by the Rscript of that Docker
+    image, in a container with the memory of the site's worker; otherwise by the Rscript of this machine."""
     service, guardian = the_service()
-    if not service.r_is_here():
+    if image is None and not service.r_is_here():
         raise SystemExit("R with the packages edgeR, limma, DESeq2 and jsonlite is needed to run the analyses.")
     genes, titles, table = the_counts()
     sheet = the_sheet()
@@ -196,9 +210,14 @@ def run_the_four():
             folder = work / letter
             folder.mkdir()
             for name in ("counts.csv", "samples.csv"):
-                os.symlink(work / name, folder / name)
+                os.symlink(Path("..") / name, folder / name)          # relative, so that it holds inside a container too
             (folder / answer["script_name"]).write_text(answer["script"], encoding="utf-8")
-            done = subprocess.run([shutil.which("Rscript"), "--vanilla", answer["script_name"]], cwd=folder, capture_output=True, text=True)
+            command = [shutil.which("Rscript"), "--vanilla", answer["script_name"]] if image is None else [
+                "docker", "run", "--rm", "--platform", "linux/amd64", "--memory", "2500m", "--volume", f"{work}:/work",
+                "--workdir", f"/work/{letter}", image, "Rscript", "--vanilla", answer["script_name"]]
+            began = time.monotonic()
+            done = subprocess.run(command, cwd=folder, capture_output=True, text=True)
+            print(f"   the script ran {time.monotonic() - began:.0f} seconds" + ("" if image is None else f" in the image {image}"))
             if done.returncode != 0:
                 raise SystemExit(f"Analysis {letter}: the script ended with status {done.returncode}.\n{done.stderr[-2000:]}")
             if done.stderr.strip():
@@ -322,13 +341,16 @@ def main():
     parser = argparse.ArgumentParser(description="The RNA-seq study (GSE271517) by four count-model analyses.")
     parser.add_argument("--run", action="store_true", help="run the four analyses again (needs R with edgeR, limma, DESeq2 and jsonlite)")
     parser.add_argument("--write-summary", action="store_true", help="write summary.json again from the stored results; no analysis is run")
+    parser.add_argument("--in-the-image", metavar="IMAGE", help="with --run: run each script by the Rscript of this Docker image")
     arguments = parser.parse_args()
     if arguments.run and arguments.write_summary:
         parser.error("--write-summary runs no analysis: give it without --run")
+    if arguments.in_the_image and not arguments.run:
+        parser.error("--in-the-image is given with --run")
     if arguments.run:
         before = {letter: results_of(letter) for letter in ANALYSES} if all(
             (OUTPUTS / analysis["folder"] / "results.csv.gz").exists() for analysis in ANALYSES.values()) else None
-        run_the_four()
+        run_the_four(arguments.in_the_image)
         if before is not None:
             same = all(before[letter] == results_of(letter) for letter in ANALYSES)
             print("The results of every gene are those that were stored before." if same else

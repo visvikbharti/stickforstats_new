@@ -18,8 +18,8 @@
     "Primary_tumor": 11
   },
   "genes_read": 63677,
-  "genes_kept": 28141,
-  "genes_with_a_p_value": 28114,
+  "genes_kept": 28136,
+  "genes_with_a_p_value": 28109,
   "genes_without_a_p_value": 27,
   "genes_called": 476,
   "library_sizes": {
@@ -61,7 +61,7 @@
   },
   "dispersion": {
     "what": "the median of the dispersions that DESeq2 gives the genes",
-    "value": 0.619402166722886
+    "value": 0.619265469747896
   },
   "consensus_correlation": null,
   "statistic": "the Wald statistic of DESeq2",

@@ -755,8 +755,10 @@ counts.csv: GSE271517_Sample_Counts.csv.gz as it was uploaded, still gzipped
 samples.csv: the sample sheet of the answer, with the columns sample,condition,subject and 35 samples
 Rscript --vanilla count_model_analysis.R: 28141 genes in results.csv
 The script gives the results of the job for every gene.
-results.csv is the stored file of this analysis, byte for byte (A_edger_paired/results.csv.gz).
+results.csv is the stored file of this analysis, byte for byte (count_models_first_run/A_edger_paired/results.csv.gz).
 ```
+
+The output above was made on a site with the packages of the first run of the four analyses (R 4.4.1, edgeR 4.2.2, limma 3.60.6). With the environment of the article (edgeR 4.4.0, limma 3.62.0) the same request gives 28,136 genes kept and 107 called: the two runs are set side by side in Additional file 1, under the heading "The first run and the run of the article".
 
 **What runs where.** Guardian's design check, with its five checks, and the choice of the design run in the request, on the
 server. The model runs as a job of a worker with R, on a server that runs count models; the files and the results of a job are
@@ -817,6 +819,22 @@ browser, against a local server of this version that runs count models. Each ste
 Chen et al. 2024 is reference 40 of the main text.
 
 ---
+
+### The first run and the run of the article
+
+<!-- DRAFT, to be read by V.B. (15 Dec 2026): this part and its table are new. The table is written by paper/replication/table_of_the_two_runs.py from the two stored summaries. -->
+<!-- The table of the two runs begins. It is written by paper/replication/table_of_the_two_runs.py from the two stored summaries of the four analyses, and a test compares the two: change the summaries, not the table. -->
+**Table S2. The first run and the run of the article.** The four analyses of Case Study 2 were run twice, with the same samples, designs, filter and false discovery rate. The first run used R 4.4.1, edgeR 4.2.2, limma 3.60.6 and DESeq2 1.44.0. The conda channels hold no build of those versions of the three packages, so the analyses were run again with the builds that the channels hold: R 4.4.1, edgeR 4.4.0, limma 3.62.0 and DESeq2 1.46.0. That was decided and written under the plan before the second run was made. The numbers of the article are those of the second run; the results of both runs are in the replication package.
+
+| Analysis | Genes kept, first run | Genes kept, run of the article | Genes called, first run | Genes called, run of the article | Of the 1,411 calls of version 1.2.0, keep their call: first run | The same: run of the article |
+|---|---|---|---|---|---|---|
+| A (edgeR, paired; 35 samples) | 28,141 | 28,136 | 111 | 107 | 29 | 27 |
+| B (limma-voom, patient as a random block; 91 samples) | 17,303 | 17,303 | 530 | 530 | 347 | 347 |
+| C (edgeR, independent; 45 samples) | 20,627 | 20,627 | 443 | 450 |  |  |
+| D (DESeq2, paired; 35 samples) | 28,141 | 28,136 | 476 | 476 |  |  |
+
+The calls of version 1.2.0 are followed in analyses A and B, as in the article; the other two cells are empty.
+<!-- The table of the two runs ends. -->
 
 ## References cited in this Additional file
 

@@ -9,10 +9,11 @@ linux-64 beside it, from which the image of the site is made.
 
 - The environment file pins the versions that the note names for the run of the article, and
   the lock holds each of them at that version.
-- The stored session information of the first run has the versions that the note names for it.
+- The stored session information of the first run has the versions that the note names for it,
+  and that of the run of the article has the versions of the environment file.
 - R itself, where it is installed, answers one of the two sets: the first run's on the machine
   that made the first run, the environment's in the image.
-- The manuscript's sentence in Case Study 2 gives the versions of the results that it reports.
+- The manuscript's sentence in Case Study 2 gives the versions of the run of the article.
 
 The file's head says what the two channels held on the day it was written. That cannot be asked
 again without a network, and no test asks it.
@@ -150,9 +151,15 @@ class TheLock(SimpleTestCase):
 class TheFirstRun(SimpleTestCase):
 
     def test_the_stored_session_information_of_the_four_analyses_has_the_versions_that_the_note_names_for_it(self):
-        versions, seen = of_the_first_run(), set()
+        self.the_stored_versions_are("count_models_first_run", of_the_first_run())
+
+    def test_the_stored_session_information_of_the_run_of_the_article_has_the_versions_of_the_environment_file(self):
+        self.the_stored_versions_are("count_models", pinned())
+
+    def the_stored_versions_are(self, folder, versions):
+        seen = set()
         for analysis in THE_FOUR_ANALYSES:
-            lines = (STUDY / "outputs" / "count_models" / analysis / "session_info.txt").read_text(encoding="utf-8").splitlines()
+            lines = (STUDY / "outputs" / folder / analysis / "session_info.txt").read_text(encoding="utf-8").splitlines()
             said = lines[1:lines.index("")]                      # the line of R and a line for each package that the engine used
             self.assertEqual(said[0].split(" (")[0], f"R version {versions['R']}", analysis)
             for line in said[1:]:
@@ -176,10 +183,9 @@ class TheFirstRun(SimpleTestCase):
 
 class TheManuscript(SimpleTestCase):
 
-    def test_the_sentence_of_case_study_2_gives_the_versions_of_the_results_that_it_reports(self):
+    def test_the_sentence_of_case_study_2_gives_the_versions_of_the_run_of_the_article(self):
         text = MANUSCRIPT.read_text(encoding="utf-8")
         said = re.findall(r"by the script that the service writes for the request, with R ([\d.]+), edgeR ([\d.]+) \[52\], DESeq2 ([\d.]+) \[53\] "
                           r"and limma ([\d.]+) \[54,55\]\.", text)
         self.assertEqual(len(said), 1)
-        # until the four analyses are run again in the environment, the article reports the first run
-        self.assertEqual(dict(zip(("R", "edgeR", "DESeq2", "limma"), said[0])), of_the_first_run())
+        self.assertEqual(dict(zip(("R", "edgeR", "DESeq2", "limma"), said[0])), pinned())

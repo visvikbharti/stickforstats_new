@@ -33,7 +33,8 @@ from core.services.genomics import count_models
 
 REPLICATION = Path(__file__).resolve().parents[2] / "paper" / "replication"
 STUDY = REPLICATION / "case_study_4"
-OUTPUTS = STUDY / "outputs" / "count_models"
+OUTPUTS = STUDY / "outputs" / "count_models"                      # the run of the article
+FIRST_RUN = STUDY / "outputs" / "count_models_first_run"          # the first run, kept as it was
 FOLDERS = {"A": "A_edger_paired", "B": "B_limma_voom_random_block", "C": "C_edger_independent", "D": "D_deseq2_paired"}
 # The plan: the engine, the design, and the samples and patients that the design uses.
 PLAN = {"A": ("edger_ql", "paired", 35, 10), "B": ("limma_voom", "random_block", 91, 55), "C": ("edger_ql", "independent", 45, 45),
@@ -362,9 +363,10 @@ json.dump(found, sys.stdout)
         for letter, (engine, design, samples, patients) in PLAN.items():
             with self.subTest(analysis=letter):
                 answer = found[letter]
-                # the stored scripts are those of the first run, when the runner read a table with commas alone
+                self.assertEqual(answer["script"], (OUTPUTS / FOLDERS[letter] / "count_model_analysis.R").read_text(encoding="utf-8"))
+                # the scripts of the first run are the same, but that the runner then read a table with commas alone
                 self.assertEqual(as_the_runner_read_a_table_at_the_first_run(answer["script"]),
-                                 (OUTPUTS / FOLDERS[letter] / "count_model_analysis.R").read_text(encoding="utf-8"))
+                                 (FIRST_RUN / FOLDERS[letter] / "count_model_analysis.R").read_text(encoding="utf-8"))
                 self.assertEqual(answer["script_name"], "count_model_analysis.R")
                 said = answer["guardian"]
                 self.assertEqual(list(said), ["design_check", "count_model"])
@@ -383,8 +385,11 @@ class TheStoredScriptsAreTheServicesOwn(unittest.TestCase):
         for letter, (engine, design, samples, _patients) in PLAN.items():
             with self.subTest(letter=letter):
                 script = (OUTPUTS / FOLDERS[letter] / "count_model_analysis.R").read_text(encoding="utf-8")
-                # the stored scripts are those of the first run, when the runner read a table with commas alone
-                self.assertIn(as_the_runner_read_a_table_at_the_first_run(runner)[:-len(call)], script)
+                # (if the runner has changed, the four analyses are to be run again: case_study_4_genomics.py --run)
+                self.assertIn(runner[:-len(call)], script)
+                first = (FIRST_RUN / FOLDERS[letter] / "count_model_analysis.R").read_text(encoding="utf-8")
+                self.assertIn(as_the_runner_read_a_table_at_the_first_run(runner)[:-len(call)], first)
+                self.assertNotIn(runner[:-len(call)], first)
                 self.assertIn(f'DESIGN <- \'{{"engine": "{engine}", "design": "{design}", "contrast": {{"level": "Metastasis", '
                               f'"against": "Primary_tumor"}}, "alpha": 0.05}}\'\n', script)
                 self.assertEqual(len(samples_in(letter)), samples)

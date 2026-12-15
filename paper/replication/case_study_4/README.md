@@ -10,6 +10,13 @@ replication script is `../case_study_4_genomics.py`; its results are in
 diagnostics, the versions, and the script that was run) with the reported
 numbers in `outputs/count_models/summary.json`.
 
+The four analyses were run twice, and the note of 15 December 2026 under the
+plan says why. `outputs/count_models/` holds the run of the article, made in
+the image of the site with the environment of `environment.yml`.
+`outputs/count_models_first_run/` holds the first run, made with the packages
+of the machine on which it was run, and kept as it was. Additional file 1 sets
+the two side by side in one table, written by `../table_of_the_two_runs.py`.
+
 `environment.yml` is the environment of the count models for conda: R 4.4.1,
 edgeR 4.4.0, limma 3.62.0 and DESeq2 1.46.0. Beside it,
 `environment.linux-64.lock` names every package of the solved environment with

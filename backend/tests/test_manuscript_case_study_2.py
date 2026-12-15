@@ -29,6 +29,9 @@ ROOT = Path(__file__).resolve().parents[2]
 PAPER = ROOT / "paper" / "bmc_bioinformatics"
 STUDY = ROOT / "paper" / "replication" / "case_study_4"
 SUMMARY = json.loads((STUDY / "outputs" / "count_models" / "summary.json").read_text(encoding="utf-8"))
+# The first run of the four analyses, kept as it was. The worked example was made on a site with its versions of the packages.
+FIRST_RUN = json.loads((STUDY / "outputs" / "count_models_first_run" / "summary.json").read_text(encoding="utf-8"))
+A_FIRST = FIRST_RUN["analyses"]["A"]
 A, B, C, D = (SUMMARY["analyses"][letter] for letter in "ABCD")
 AGREEMENT = SUMMARY["agreement_of_the_log2_fold_changes"]
 BOTH = SUMMARY["genes_called_by_both_analyses_of_a_pair"]
@@ -147,7 +150,8 @@ class ThePassage(unittest.TestCase):
                                       f"{BOTH['A and C']['expected_in_both_if_unrelated']:.1f}", f"{BOTH['C and D']['expected_in_both_if_unrelated']:.1f}"])
         paragraph = self.passage[self.passage.index("**How far the four agree.**"):]
         paragraph = paragraph[:paragraph.index("\n\n")]
-        self.assertTrue(paragraph.endswith("where two unrelated lists would give 2.2 and 9.5."))
+        self.assertTrue(paragraph.endswith(f"where two unrelated lists would give {BOTH['A and C']['expected_in_both_if_unrelated']:.1f} and "
+                                           f"{BOTH['C and D']['expected_in_both_if_unrelated']:.1f}."))
         for drawn in ("nearly unrelated", "does not show", "so this", "because", "therefore", "which shows"):
             self.assertNotIn(drawn, paragraph)
 
@@ -316,9 +320,13 @@ class TheTableOfTheSixPairs(unittest.TestCase):
 
     def test_a_summary_with_another_number_gives_another_table_and_a_wrong_product_is_refused(self):
         changed = json.loads(json.dumps(SUMMARY))
-        changed["genes_called_by_both_analyses_of_a_pair"]["A and D"]["called_in_both"] = 92
+        pair, rho = BOTH["A and D"], AGREEMENT["A and D"]
+        changed["genes_called_by_both_analyses_of_a_pair"]["A and D"]["called_in_both"] = pair["called_in_both"] + 1
         self.assertNotEqual(self.script.render(changed), self.rendered())
-        self.assertIn("| A and D | 28,141 | 0.888 | 111 | 476 | 92 | 91 | 1.9 |", self.script.render(changed))
+        self.assertIn(f"| A and D | {rho['genes_kept_in_both']:,} | {rho['spearman_rho']:.3f} | {pair['called_by_the_first']} | "
+                      f"{pair['called_by_the_second']} | {pair['called_in_both'] + 1} | {pair['in_the_same_direction']} | "
+                      f"{pair['expected_in_both_if_unrelated']:.1f} |", self.script.render(changed))
+        self.assertNotIn(f"| {pair['called_in_both'] + 1} | {pair['in_the_same_direction']} |", self.rendered())
         changed["genes_called_by_both_analyses_of_a_pair"]["A and D"]["expected_in_both_if_unrelated"] = 3.0
         with self.assertRaises(SystemExit):
             self.script.render(changed)
@@ -391,17 +399,26 @@ class TheWorkedExample(SimpleTestCase):
                      "**4. Guardian's design check.**", "**5. The analysis.**", "**6. The export.**", "**What runs where.**"):
             self.assertEqual(body.count(step), 1, step)
         # the output that it shows holds the numbers of analysis A
-        self.assertIn(f"{{'genes_read': {A['genes_read']}, 'genes_kept': {A['genes_kept']}, 'genes_with_a_p_value': {A['genes_with_a_p_value']}, "
-                      f"'genes_without_a_p_value': {A['genes_without_a_p_value']}, 'genes_called': {A['genes_called']}}}", body)
+        self.assertIn(f"{{'genes_read': {A_FIRST['genes_read']}, 'genes_kept': {A_FIRST['genes_kept']}, 'genes_with_a_p_value': {A_FIRST['genes_with_a_p_value']}, "
+                      f"'genes_without_a_p_value': {A_FIRST['genes_without_a_p_value']}, 'genes_called': {A_FIRST['genes_called']}}}", body)
         self.assertIn(f"status 202; the engine edger_ql, the design paired, {A['samples']} samples of {A['patients']} patients\n"
                       "the request has become a job. The files and the results of a job are removed 24 hours after it ends.\n"
                       "the address of the job: status 200; done\n", body)
-        self.assertIn(f"{A['genes_kept']} genes in results.csv\nThe script gives the results of the job for every gene.", body)
+        self.assertIn(f"{A_FIRST['genes_kept']} genes in results.csv\nThe script gives the results of the job for every gene.", body)
+        # the output was made with the packages of the first run, and one sentence under it says so and gives the run of the article
+        first, article = (dict(line.split()[:2] for line in run["versions"][2:]) for run in (A_FIRST, A))
+        self.assertIn("\nThe output above was made on a site with the packages of the first run of the four analyses (R "
+                      f"{A_FIRST['versions'][1].split()[2]}, edgeR {first['edgeR']}, limma {first['limma']}). With the environment of the article (edgeR "
+                      f"{article['edgeR']}, limma {article['limma']}) the same request gives {A['genes_kept']:,} genes kept and {A['genes_called']:,} "
+                      "called: the two runs are set side by side in Additional file 1, under the heading \"The first run and the run of the "
+                      "article\".\n", body)
+        self.assertNotEqual((A_FIRST["genes_kept"], A_FIRST["genes_called"]), (A["genes_kept"], A["genes_called"]))
         # the export: the count table as it was uploaded and the sample sheet of the answer, and nothing written by hand
         self.assertIn("counts.csv: GSE271517_Sample_Counts.csv.gz as it was uploaded, still gzipped\n"
                       f"samples.csv: the sample sheet of the answer, with the columns sample,condition,subject and {A['samples']} samples\n", body)
-        self.assertIn("results.csv is the stored file of this analysis, byte for byte (A_edger_paired/results.csv.gz).\n", body)
-        self.assertTrue((STUDY / "outputs" / "count_models" / "A_edger_paired" / "results.csv.gz").is_file())
+        self.assertIn("results.csv is the stored file of this analysis, byte for byte (count_models_first_run/A_edger_paired/results.csv.gz).\n", body)
+        for run in ("count_models", "count_models_first_run"):
+            self.assertTrue((STUDY / "outputs" / run / "A_edger_paired" / "results.csv.gz").is_file())
         flat = " ".join(body.split())
         self.assertIn("`samples.csv` (the columns `sample`, `condition` and `subject`) is in the answer as well: the sample sheet as the script "
                       f"reads it, made from the columns that the form named, for the {A['samples']} samples of the design. `counts.csv` is the count "
@@ -454,9 +471,10 @@ class TheWorkedExample(SimpleTestCase):
                          f"The design can be estimated: {A['patients'] + 1} coefficients for {A['samples']} samples.",
                          f"({B['samples']} samples of {B['patients']} subjects)", f"({A['samples']} samples of {A['patients']} subjects)",
                          f"on {A['samples']} samples of {A['patients']} subjects",
-                         f"{A['genes_called']} genes called at a false discovery rate of 0.05, of {A['genes_kept']} genes kept ({A['genes_read']} read; "
-                         f"{A['genes_without_a_p_value']} without a p-value).",
-                         f"The 200 genes with the smallest adjusted p-values, of {A['genes_kept']}; the file holds them all.",
+                         # what the page showed, on a site with the packages of the first run
+                         f"{A_FIRST['genes_called']} genes called at a false discovery rate of 0.05, of {A_FIRST['genes_kept']} genes kept "
+                         f"({A_FIRST['genes_read']} read; {A_FIRST['genes_without_a_p_value']} without a p-value).",
+                         f"The 200 genes with the smallest adjusted p-values, of {A_FIRST['genes_kept']}; the file holds them all.",
                          f"{data['samples']} samples, columns gsm, sample_title, patient_id, fusion_gene, histology, tumor_type, metastasis, overall_survival."):
             self.assertIn(sentence, flat, sentence)
         self.assertIn("The files and the results of a job are removed 24 hours after it ends.", flat)
@@ -489,9 +507,9 @@ class TheWorkedExample(SimpleTestCase):
             f"The subject of every sample is given: {data['patients']} subjects for {data['samples']} samples.",
             f"The design can be estimated: {A['patients'] + 1} coefficients for {A['samples']} samples.",
             f"paired, fitted by edger_ql, on {A['samples']} samples of {A['patients']} subjects",
-            f"{A['genes_called']} genes called at a false discovery rate of 0.05, of {A['genes_kept']} genes kept ({A['genes_read']} read; "
-            f"{A['genes_without_a_p_value']} without a p-value).",
-            f"The 200 genes with the smallest adjusted p-values, of {A['genes_kept']}; the file holds them all.",
+            f"{A_FIRST['genes_called']} genes called at a false discovery rate of 0.05, of {A_FIRST['genes_kept']} genes kept ({A_FIRST['genes_read']} read; "
+            f"{A_FIRST['genes_without_a_p_value']} without a p-value).",
+            f"The 200 genes with the smallest adjusted p-values, of {A_FIRST['genes_kept']}; the file holds them all.",
             f"Sample sheet: GSE271517_sample_assignment.csv, {data['samples']} samples, columns gsm, sample_title, patient_id, fusion_gene, histology, "
             "tumor_type, metastasis, overall_survival."]).split(" | ")
         self.assertEqual(sorted(set(quoted)), sorted(checked))
@@ -560,10 +578,15 @@ class TheWorkedExample(SimpleTestCase):
                 if line.startswith("   "):
                     self.assertIn(line[3:] + "\n", document[place:], line)
                     place = document.index(line[3:] + "\n", place)
-            self.assertIn(f"'genes_kept': {A['genes_kept']}", said)
-            self.assertIn(f"'genes_called': {A['genes_called']}", said)
+            # the R of this machine names the versions of one of the two stored runs, and the example compares with that run:
+            # the first run's on the machine that made it (the document shows that output), the article's in the image
+            here = example.the_stored_run_with([line for line in said.splitlines() if line.startswith("   R version ")][0].strip().split("; "))
+            self.assertIsNotNone(here)
+            run = A_FIRST if here.parent.parent.name == "count_models_first_run" else A
+            self.assertIn(f"'genes_kept': {run['genes_kept']}", said)
+            self.assertIn(f"'genes_called': {run['genes_called']}", said)
             self.assertIn("   The script gives the results of the job for every gene.\n"
-                          "   results.csv is the stored file of this analysis, byte for byte (A_edger_paired/results.csv.gz).\nDONE", said)
+                          f"   results.csv is the stored file of this analysis, byte for byte ({here.parent.parent.name}/A_edger_paired/results.csv.gz).\nDONE", said)
             self.assertIn("   counts.csv: GSE271517_Sample_Counts.csv.gz as it was uploaded, still gzipped\n", said)
         else:
             self.assertIn("The analysis was not run here", said)

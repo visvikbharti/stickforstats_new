@@ -18,10 +18,10 @@
     "Primary_tumor": 11
   },
   "genes_read": 63677,
-  "genes_kept": 28141,
-  "genes_with_a_p_value": 28141,
+  "genes_kept": 28136,
+  "genes_with_a_p_value": 28136,
   "genes_without_a_p_value": 0,
-  "genes_called": 111,
+  "genes_called": 107,
   "library_sizes": {
     "T31": 4044064,
     "T10": 12514260,
@@ -61,7 +61,7 @@
   },
   "dispersion": {
     "what": "the common dispersion of edgeR",
-    "value": 0.510210234438374
+    "value": 0.510104664506021
   },
   "consensus_correlation": null,
   "statistic": "the quasi-likelihood F statistic of edgeR",
