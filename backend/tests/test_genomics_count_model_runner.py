@@ -50,9 +50,9 @@ def rows_of(path):
         return [row for row in csv.reader(handle)]
 
 
-def write_rows(path, rows):
+def write_rows(path, rows, delimiter=","):
     with open(path, "w", newline="", encoding="utf-8") as handle:
-        csv.writer(handle, lineterminator="\n").writerows(rows)
+        csv.writer(handle, lineterminator="\n", delimiter=delimiter).writerows(rows)
 
 
 COUNTS = rows_of(FIXTURE / "counts.csv")
@@ -501,6 +501,58 @@ class TheRunnerRefuses(Folders):
 # -------------------------------------------------------------------------------------------------
 # The answers.
 # -------------------------------------------------------------------------------------------------
+
+class TheRunnerReadsATableWithTabsOrWithCommas(Folders):
+    """A count table and a sample sheet are read with tabs or with commas between their cells, as the site reads an upload."""
+
+    needs = ("jsonlite", "limma", "edgeR")
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.written = {}
+        for counts_by, samples_by in ((",", ","), ("\t", ","), (",", "\t"), ("\t", "\t")):
+            folder = cls.a_request("limma_voom", "paired")
+            write_rows(folder / "counts.csv", COUNTS, delimiter=counts_by)
+            write_rows(folder / "samples.csv", SAMPLES, delimiter=samples_by)
+            into = cls.root / f"answer_{len(cls.written)}"
+            done = run_the_runner(folder, into)
+            cls.written[counts_by, samples_by] = (done, into)
+
+    def results(self, counts_by, samples_by):
+        done, into = self.written[counts_by, samples_by]
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual({path.name for path in into.iterdir()} & WRITTEN, ANSWER)
+        return (into / "results.csv").read_bytes()
+
+    def test_a_table_with_commas_is_read(self):
+        results = self.results(",", ",")
+        rows = list(csv.DictReader(results.decode("utf-8").splitlines()))
+        self.assertEqual(list(rows[0]), COLUMNS)
+        self.assertGreater(len(rows), 100)
+        self.assertTrue(called(rows))
+        # the files of the fixture hold commas and no tab
+        self.assertNotIn("\t", (FIXTURE / "counts.csv").read_text(encoding="utf-8") + (FIXTURE / "samples.csv").read_text(encoding="utf-8"))
+
+    def test_a_count_table_with_tabs_gives_the_results_of_the_table_with_commas(self):
+        self.assertEqual(self.results("\t", ","), self.results(",", ","))
+
+    def test_a_sample_sheet_with_tabs_gives_the_results_of_the_sheet_with_commas(self):
+        self.assertEqual(self.results(",", "\t"), self.results(",", ","))
+        self.assertEqual(self.results("\t", "\t"), self.results(",", ","))
+
+    def test_the_line_of_names_says_which_it_is_and_a_table_that_is_neither_is_refused(self):
+        # tabs in the line of names and commas under it: the lines under it have one cell each, and that is no table
+        mixed = self.a_request("limma_voom", "paired")
+        lines = (FIXTURE / "counts.csv").read_text(encoding="utf-8").splitlines()
+        (mixed / "counts.csv").write_text("\n".join([lines[0].replace(",", "\t")] + lines[1:]) + "\n", encoding="utf-8")
+        self.assertRefused(mixed, "not_a_table", "counts.csv is not a table")
+        # a name that holds a comma, in a table with tabs, stays one cell: it is refused as a name and not split
+        named = self.a_request("limma_voom", "paired")
+        with_a_comma = [COUNTS[0]] + [["a,b" if index == 0 else cell for index, cell in enumerate(COUNTS[1])]] + COUNTS[2:]
+        write_rows(named / "counts.csv", with_a_comma, delimiter="\t")
+        self.assertRefused(named, "name_not_allowed", "The name of the gene in line 2 of counts.csv does not")
+
 
 class TheEnginesAnswer(Folders):
 

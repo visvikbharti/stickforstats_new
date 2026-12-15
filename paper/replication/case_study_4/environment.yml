@@ -1,22 +1,25 @@
-# The versions of R and of the three packages with which the count models of the RNA-seq study
-# (GSE271517) were fitted, written as an environment for conda with the channels conda-forge and
-# bioconda. The four analyses and their stored results are in outputs/count_models/, each beside
-# the script that made it.
+# The environment in which the count models of the RNA-seq study (GSE271517) are fitted for the
+# article, and which the site's image holds: R and the three packages, for conda with the channels
+# conda-forge and bioconda. Beside this file stands a lock for linux-64, environment.linux-64.lock,
+# which names every package of the solved environment with its build; the image is made from the
+# lock, so nothing is solved and nothing is compiled when it is built.
 #
-# As the two channels stood on 15 December 2026, conda cannot make this environment as it is
-# written. conda-forge holds R 4.4.1 for linux-64. bioconda holds no build of edgeR 4.2.2, of
-# limma 3.60.6 or of DESeq2 1.44.0, for linux-64 or for any other platform. The nearest builds
-# that it holds for linux-64 are, below them, edgeR 4.0.16, limma 3.58.1 and DESeq2 1.42.0 (built
-# for R 4.3) and, above them, edgeR 4.4.0, limma 3.62.0 and DESeq2 1.46.0 (built for R 4.4).
-# This file records the versions of the paper and takes no others in their place.
+#     micromamba create -n stickforstats-count-models --file environment.linux-64.lock     (linux-64)
+#     micromamba create -f environment.yml                                                  (elsewhere: solved anew)
+#
+# The four analyses were first run with R 4.4.1, edgeR 4.2.2, limma 3.60.6 and DESeq2 1.44.0. The
+# two channels hold no build of those versions of the three packages, so that environment cannot
+# be made from one file. The versions below are the builds for R 4.4 that the channels hold. The
+# note of 15 December 2026 under the plan (ANALYSIS_PLAN_2026-12-14.md) says so, and it was
+# committed before this environment was made.
 name: stickforstats-count-models
 channels:
   - conda-forge
   - bioconda
 dependencies:
   - r-base=4.4.1
-  - bioconductor-edger=4.2.2
-  - bioconductor-limma=3.60.6
-  - bioconductor-deseq2=1.44.0
+  - bioconductor-edger=4.4.0
+  - bioconductor-limma=3.62.0
+  - bioconductor-deseq2=1.46.0
   # The runner also loads jsonlite; its version does not enter any result.
   - r-jsonlite

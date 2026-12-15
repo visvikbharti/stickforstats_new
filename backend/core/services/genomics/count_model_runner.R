@@ -87,17 +87,27 @@ is_a_name <- function(x) grepl(A_NAME, x, useBytes = TRUE)
 # Reading. Every cell is read as text, and nothing is converted before it has been checked.
 # ---------------------------------------------------------------------------------------------
 
+# A table is read with tabs or with commas between its cells. As the site reads an upload: a tab in
+# the line of names says that the cells of the table are parted by tabs, and a table without one
+# is read with commas. So a count table that was uploaded with tabs is read by the exported
+# script as it was read by the site.
+the_separator_of <- function(path) {
+  first <- readLines(path, n = 1, warn = FALSE)
+  if (length(first) == 1 && grepl("\t", first, fixed = TRUE)) "\t" else ","
+}
+
 read_a_table <- function(folder, name) {
   path <- file.path(folder, name)
   if (!file.exists(path)) {
     refuse("missing_file", sprintf("%s is missing. The runner reads counts.csv, samples.csv and design.json.", name))
   }
-  cells <- count.fields(path, sep = ",", quote = "\"", comment.char = "")
+  separator <- the_separator_of(path)
+  cells <- count.fields(path, sep = separator, quote = "\"", comment.char = "")
   if (length(cells) < 2 || anyNA(cells) || any(cells != cells[1]) || cells[1] < 2) {
     refuse("not_a_table", sprintf(
       "%s is not a table: it needs a line of names and at least one more line, at least two cells in a line, and the same number of cells in every line.", name))
   }
-  table <- read.csv(path, header = TRUE, check.names = FALSE, colClasses = "character", na.strings = character(0),
+  table <- read.csv(path, header = TRUE, sep = separator, check.names = FALSE, colClasses = "character", na.strings = character(0),
                     quote = "\"", comment.char = "", strip.white = TRUE, stringsAsFactors = FALSE)
   # A file saved by a spreadsheet may begin with a byte order mark, which is no part of a name.
   names(table)[1] <- sub("^\xef\xbb\xbf", "", names(table)[1], useBytes = TRUE)

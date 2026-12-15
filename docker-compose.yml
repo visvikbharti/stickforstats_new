@@ -58,6 +58,11 @@ services:
       - CELERY_BROKER_URL=redis://:${REDIS_PASSWORD:?REDIS_PASSWORD must be set in .env (no insecure default)}@redis:6379/1
       - CELERY_RESULT_BACKEND=redis://:${REDIS_PASSWORD:?REDIS_PASSWORD must be set in .env (no insecure default)}@redis:6379/2
       - CELERY_TASK_ALWAYS_EAGER=False
+      # Count models for RNA-seq counts: this site runs them, as jobs of the worker
+      # celery-count-models. With CELERY_TASK_ALWAYS_EAGER=False above, a job is handed to that
+      # worker and is not run inside the request. Set COUNT_MODELS_RUN_HERE=false in .env for a
+      # site without that worker: a request then gets the design check and the script alone.
+      - COUNT_MODELS_RUN_HERE=${COUNT_MODELS_RUN_HERE:-true}
       - JWT_SECRET=${JWT_SECRET:?JWT_SECRET must be set in .env (no insecure default)}
       - JWT_EXPIRATION=${JWT_EXPIRATION:-3600}
       - MAX_UPLOAD_SIZE=${MAX_UPLOAD_SIZE:-10485760}
@@ -92,6 +97,8 @@ services:
       - backend-media:/app/media
       - backend-logs:/app/logs
       - audit-logs:/app/audit_logs
+      # The folder of the count-model jobs, shared with the worker celery-count-models.
+      - count-model-jobs:/app/count_model_jobs
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/api/health"]
       interval: 30s
@@ -191,6 +198,49 @@ services:
       interval: 30s
       timeout: 10s
       start_period: 40s
+      retries: 3
+
+  # The worker of the count models for RNA-seq counts (edgeR, DESeq2, limma-voom).
+  # It serves the queue "count_models" and no other, with ONE process, so one analysis runs at a
+  # time; the removal of the expired jobs runs on the same queue. It runs the backend's image,
+  # which holds R and the three packages at the versions of its lock
+  # (backend/core/services/genomics/environment.linux-64.lock). It shares the folder of the jobs
+  # with the backend: the backend writes the three files of a job there, and this worker writes
+  # the results. Its memory is capped at 2.5 GB.
+  celery-count-models:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    image: stickforstats/backend:${VERSION:-1.0.0}
+    container_name: stickforstats-celery-count-models
+    restart: unless-stopped
+    command: celery -A stickforstats worker -Q count_models -n count-models@%h -l ${LOG_LEVEL:-INFO} --concurrency=1
+    mem_limit: 2500m
+    environment:
+      - DATABASE_URL=postgresql://${DB_USER:-stickforstats}:${DB_PASSWORD:?DB_PASSWORD must be set in .env (no insecure default)}@postgres:5432/${DB_NAME:-stickforstats}
+      - REDIS_URL=redis://:${REDIS_PASSWORD:?REDIS_PASSWORD must be set in .env (no insecure default)}@redis:6379/0
+      - CELERY_BROKER_URL=redis://:${REDIS_PASSWORD:?REDIS_PASSWORD must be set in .env (no insecure default)}@redis:6379/1
+      - CELERY_RESULT_BACKEND=redis://:${REDIS_PASSWORD:?REDIS_PASSWORD must be set in .env (no insecure default)}@redis:6379/2
+      # A job is handed to this worker and never run inside a request.
+      - CELERY_TASK_ALWAYS_EAGER=False
+      - COUNT_MODELS_RUN_HERE=${COUNT_MODELS_RUN_HERE:-true}
+      - DJANGO_SECRET_KEY=${SECRET_KEY:?SECRET_KEY must be set in .env (no insecure default)}
+      - DJANGO_SETTINGS_MODULE=stickforstats.settings
+      - LOG_LEVEL=${LOG_LEVEL:-INFO}
+    depends_on:
+      - postgres
+      - redis
+    networks:
+      - stickforstats-network
+    volumes:
+      - celery-logs:/app/logs
+      - count-model-jobs:/app/count_model_jobs
+    healthcheck:
+      # The worker runs no web server: the image's check is replaced by a ping of this worker.
+      test: ["CMD-SHELL", "celery -A stickforstats inspect ping -d count-models@$$HOSTNAME || exit 1"]
+      interval: 30s
+      timeout: 10s
+      start_period: 60s
       retries: 3
 
   # Celery Beat for Scheduled Tasks
@@ -389,6 +439,9 @@ volumes:
   backend-logs:
     driver: local
   celery-logs:
+    driver: local
+  # The folder of the count-model jobs: the three files of a job, its state and its results.
+  count-model-jobs:
     driver: local
   nginx-logs:
     driver: local

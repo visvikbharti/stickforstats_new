@@ -10,11 +10,15 @@ replication script is `../case_study_4_genomics.py`; its results are in
 diagnostics, the versions, and the script that was run) with the reported
 numbers in `outputs/count_models/summary.json`.
 
-`environment.yml` gives the versions with which the four analyses were run as
-an environment for conda: R 4.4.1, edgeR 4.2.2, limma 3.60.6 and DESeq2 1.44.0.
-Its head says what the channels held on the day it was written. On 15 December
-2026 bioconda had no build of the three packages in these versions, so the file
-records the versions, and conda cannot make the environment from it as it is.
+`environment.yml` is the environment of the count models for conda: R 4.4.1,
+edgeR 4.4.0, limma 3.62.0 and DESeq2 1.46.0. Beside it,
+`environment.linux-64.lock` names every package of the solved environment with
+its build, and the image of the site is made from that lock. The four analyses
+were first run with R 4.4.1, edgeR 4.2.2, limma 3.60.6 and DESeq2 1.44.0. On 15
+December 2026 the conda channels had no build of the three packages in those
+versions, so the analyses are run again in this environment; the note of that
+day under the plan says so, and it was committed before the environment was
+made.
 
 Everything below this section describes the per-gene analysis of May 2026,
 which that plan retires. Its files are kept as they were, but for the script

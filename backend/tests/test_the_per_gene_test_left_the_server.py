@@ -91,7 +91,7 @@ class NothingCallsTheOldRoute(SimpleTestCase):
     def test_the_service_is_no_module_of_the_application(self):
         self.assertIsNone(importlib.util.find_spec("core.services.genomics.differential_expression"))
         self.assertEqual(sorted(path.name for path in (BACKEND / "core" / "services" / "genomics").iterdir() if path.is_file()),
-                         ["__init__.py", "count_model_jobs.py", "count_model_runner.R", "count_models.py"])
+                         ["__init__.py", "count_model_jobs.py", "count_model_runner.R", "count_models.py", "environment.linux-64.lock"])
         from api.v1 import genomics_views
 
         self.assertEqual(sorted(name for name in vars(genomics_views) if hasattr(getattr(genomics_views, name), "cls")),

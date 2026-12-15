@@ -32,7 +32,9 @@ app.conf.task_routes = {
     "core.tasks.cleanup_expired_sessions": {"queue": "default"},
     # A count model runs on a queue of its own, which a worker with R serves with one process.
     "core.tasks.run_count_model_job": {"queue": "count_models"},
-    "core.tasks.remove_expired_count_model_jobs": {"queue": "default"},
+    # The removal of the expired jobs runs on the same queue: its worker is the one that shares the
+    # folder of the jobs with the site.
+    "core.tasks.remove_expired_count_model_jobs": {"queue": "count_models"},
 }
 
 # Beat schedule — periodic tasks

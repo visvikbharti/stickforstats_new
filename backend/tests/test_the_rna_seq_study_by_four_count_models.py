@@ -310,6 +310,29 @@ class TheScriptAsksForTheAnalysesOfThePlan(unittest.TestCase):
         self.assertTrue(any(SHEET[[row["sample_title"] for row in SHEET].index(title)]["patient_id"] in more_than_one for title in samples_in("C")))
 
 
+def as_the_runner_read_a_table_at_the_first_run(script):
+    """A script that the service writes today, as it was written when the four analyses were first run.
+
+    Since then the runner reads a table with tabs or with commas; at the first run it read commas. Nothing else of it
+    has changed, and the stored scripts of the first run are held to the script of today but for these three places."""
+    for today, then in (
+        ('# A table is read with tabs or with commas between its cells. As the site reads an upload: a tab in\n'
+         '# the line of names says that the cells of the table are parted by tabs, and a table without one\n'
+         '# is read with commas. So a count table that was uploaded with tabs is read by the exported\n'
+         '# script as it was read by the site.\n'
+         'the_separator_of <- function(path) {\n'
+         '  first <- readLines(path, n = 1, warn = FALSE)\n'
+         '  if (length(first) == 1 && grepl("\\t", first, fixed = TRUE)) "\\t" else ","\n'
+         '}\n\n', ''),
+        ('  separator <- the_separator_of(path)\n  cells <- count.fields(path, sep = separator, quote', '  cells <- count.fields(path, sep = ",", quote'),
+        ('read.csv(path, header = TRUE, sep = separator, check.names = FALSE,', 'read.csv(path, header = TRUE, check.names = FALSE,'),
+    ):
+        if script.count(today) != 1:
+            raise AssertionError(f"the script of today does not hold once: {today[:60]!r}")
+        script = script.replace(today, then)
+    return script
+
+
 class TheScriptsAreWrittenAgainWithoutTheSite(unittest.TestCase):
     """The replication script runs without the site's settings. Guardian's design check and the service, asked again
     for each analysis of the plan (no model is run), write the script that is stored with its results."""
@@ -339,7 +362,9 @@ json.dump(found, sys.stdout)
         for letter, (engine, design, samples, patients) in PLAN.items():
             with self.subTest(analysis=letter):
                 answer = found[letter]
-                self.assertEqual(answer["script"], (OUTPUTS / FOLDERS[letter] / "count_model_analysis.R").read_text(encoding="utf-8"))
+                # the stored scripts are those of the first run, when the runner read a table with commas alone
+                self.assertEqual(as_the_runner_read_a_table_at_the_first_run(answer["script"]),
+                                 (OUTPUTS / FOLDERS[letter] / "count_model_analysis.R").read_text(encoding="utf-8"))
                 self.assertEqual(answer["script_name"], "count_model_analysis.R")
                 said = answer["guardian"]
                 self.assertEqual(list(said), ["design_check", "count_model"])
@@ -358,8 +383,8 @@ class TheStoredScriptsAreTheServicesOwn(unittest.TestCase):
         for letter, (engine, design, samples, _patients) in PLAN.items():
             with self.subTest(letter=letter):
                 script = (OUTPUTS / FOLDERS[letter] / "count_model_analysis.R").read_text(encoding="utf-8")
-                # (if the runner has changed, the four analyses are to be run again: case_study_4_genomics.py --run)
-                self.assertIn(runner[:-len(call)], script)
+                # the stored scripts are those of the first run, when the runner read a table with commas alone
+                self.assertIn(as_the_runner_read_a_table_at_the_first_run(runner)[:-len(call)], script)
                 self.assertIn(f'DESIGN <- \'{{"engine": "{engine}", "design": "{design}", "contrast": {{"level": "Metastasis", '
                               f'"against": "Primary_tumor"}}, "alpha": 0.05}}\'\n', script)
                 self.assertEqual(len(samples_in(letter)), samples)

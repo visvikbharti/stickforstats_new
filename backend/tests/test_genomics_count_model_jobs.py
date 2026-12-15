@@ -467,7 +467,10 @@ class TheLimits(TheStatesOfAJob):
     def test_a_queue_of_its_own_and_the_periodic_task(self):
         routes = celery_app.conf.task_routes
         self.assertEqual(routes["core.tasks.run_count_model_job"], {"queue": settings.COUNT_MODEL_QUEUE})
-        self.assertEqual([name for name, route in routes.items() if route["queue"] == "count_models"], ["core.tasks.run_count_model_job"])
+        # the removal of the expired jobs goes to the same queue: its worker is the one that shares the folder of the jobs
+        self.assertEqual(routes["core.tasks.remove_expired_count_model_jobs"], {"queue": settings.COUNT_MODEL_QUEUE})
+        self.assertEqual(sorted(name for name, route in routes.items() if route["queue"] == "count_models"),
+                         ["core.tasks.remove_expired_count_model_jobs", "core.tasks.run_count_model_job"])
         self.assertEqual(tasks.run_count_model_job.name, "core.tasks.run_count_model_job")
         self.assertIn("remove-expired-count-model-jobs-hourly", celery_app.conf.beat_schedule)
         scheduled = celery_app.conf.beat_schedule["remove-expired-count-model-jobs-hourly"]
@@ -882,9 +885,13 @@ class AJobWithRItself(SimpleTestCase):
             self.assertNotEqual(refused.returncode, 0)
             self.assertEqual(json.loads((folder / "refusal.json").read_text())["sentence"],
                              "samples.csv must have the columns sample, condition, subject.")
-            # a count table with tabs between its cells is not read by the script
+            # a count table with tabs between its cells is read by the script as the site reads it, and gives the same results
             (folder / "samples.csv").write_text(made["sample_sheet"], encoding="utf-8")
             (folder / "counts.csv").write_bytes(COUNTS_CSV.replace(b",", b"\t"))
-            refused = subprocess.run([shutil.which("Rscript"), "--vanilla", made["script_name"]], cwd=folder, capture_output=True, text=True, timeout=600)
-            self.assertNotEqual(refused.returncode, 0)
-            self.assertIn("counts.csv is not a table", json.loads((folder / "refusal.json").read_text())["sentence"])
+            with_tabs = subprocess.run([shutil.which("Rscript"), "--vanilla", made["script_name"]], cwd=folder, capture_output=True, text=True, timeout=600)
+            self.assertEqual(with_tabs.returncode, 0, with_tabs.stderr[-600:])
+            self.assertFalse((folder / "refusal.json").exists())
+            with open(folder / "results.csv", newline="") as handle:
+                again = [{"gene": row["gene"], **{key: (None if row[key] == "" else float(row[key])) for key in row if key != "gene"}}
+                         for row in csv.DictReader(handle)]
+            self.assertEqual(again, answer["results"])
