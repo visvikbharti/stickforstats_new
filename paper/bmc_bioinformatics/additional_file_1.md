@@ -139,6 +139,53 @@ groups of 12 values, normality is rejected at *p* = 0.0028 and the finding is `c
 groups of 40 values, normality is rejected at *p* = 5.5e-9 and the finding is `warning`. Both
 tests run: neither severity stops Welch's *t*-test.
 
+### S1.1.4 The routes that ask Guardian
+
+<!-- DRAFT, to be read by V.B. (15 Dec 2026, D8): this part is new. The manuscript says that Guardian checks the assumptions of a test "on the routes that ask it (Additional file 1 lists them)", and this is the list. -->
+<!-- Section S1.1.4 begins. It is written by paper/replication/routes_that_ask_guardian.py from the lists of backend/tests/test_every_route_is_sorted.py, and a test compares the two: change the lists, not the section. -->
+A request for one of the 18 procedures of the registry is assessed by Guardian on the routes that put the request to it. **16 routes** of the server do so themselves:
+
+- `api/guardian/check/`
+- `api/guardian/detect/outliers/`
+- `api/guardian/export/json/`
+- `api/guardian/export/pdf/`
+- `api/guardian/validate/normality/`
+- `api/v1/autonomous/cascade/`
+- `api/v1/autonomous/query/`
+- `api/v1/categorical/fishers/`
+- `api/v1/nonparametric/friedman/`
+- `api/v1/nonparametric/kruskal-wallis/`
+- `api/v1/nonparametric/mann-whitney/`
+- `api/v1/nonparametric/sign/`
+- `api/v1/nonparametric/wilcoxon/`
+- `api/v1/verify/analyze/`
+- `api/v1/verify/bundle/`
+- `api/v1/verify/report/<uuid:run_id>/`
+
+**13 routes** compute a procedure of the registry and do not ask Guardian themselves yet. The page that calls one of them asks Guardian in a request of its own (`POST /api/guardian/check/`), and a caller of the API who wants the assessment sends that request too. `KNOWN_ISSUES.md` names them:
+
+- `api/v1/anova/repeated-measures/`
+- `api/v1/categorical/chi-square/independence/`
+- `api/v1/regression/`
+- `api/v1/regression/lasso/`
+- `api/v1/regression/linear/`
+- `api/v1/regression/logistic/`
+- `api/v1/regression/multiple/`
+- `api/v1/regression/polynomial/`
+- `api/v1/regression/ridge/`
+- `api/v1/stats/anova/`
+- `api/v1/stats/correlation/`
+- `api/v1/stats/regression/`
+- `api/v1/stats/ttest/`
+
+**2 routes** put the request to Guardian's design check for count models before a model is fitted (the second of them is the address of a job, which answers with what Guardian said of the job's request):
+
+- `api/v1/genomics/count-models/`
+- `api/v1/genomics/count-models/jobs/<str:job_id>/`
+
+140 further routes answer with an analysis that is not a procedure of the registry. Guardian has no rules for such an analysis, and each of their answers says "not assessed by Guardian". The lists are those of `backend/tests/test_every_route_is_sorted.py`, whose tests fail when a route of the server is in none of its lists.
+<!-- Section S1.1.4 ends. -->
+
 ---
 
 ## S1.2 Programmatic access

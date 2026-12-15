@@ -70,9 +70,11 @@ class TheTexts(SimpleTestCase):
 
     def test_a_number_of_checks_is_the_registrys_and_the_design_check_stands_beside_it(self):
         abstract = self.manuscript[self.manuscript.index("**Results:**"):self.manuscript.index("**Conclusions:**")]
-        found = re.findall(r"Its Guardian system---the (\d+) kinds of assumption check of its registry, each used by at least one of the registry's "
-                           r"(\d+) procedures, and beside them a design check of (\w+) checks for count models---", abstract)
-        self.assertEqual(found, [(str(self.kinds), str(self.procedures), self.five)])
+        found = re.findall(r"Its Guardian system checks the assumptions of a test before the test is run, for the (\d+) procedures of its registry, "
+                           r"on the routes that ask it \(Additional file 1 lists them\), and reports what it found with the result; an analysis outside the registry is said to be "
+                           r"not assessed\. The registry holds (\d+) kinds of assumption check, and beside it stands a design check of (\w+) checks "
+                           r"for count models\. ", abstract)
+        self.assertEqual(found, [(str(self.procedures), str(self.kinds), self.five)])
         caption = re.findall(r"!\[\*\*Fig\. 2\. (.*?)\]\(figures/", self.manuscript)[0]
         self.assertIn(f"the registry holds {self.kinds} kinds of assumption check for the {self.procedures} procedures (Table 1).", caption)
         self.assertTrue(caption.endswith(f"Guardian's design check for count models, with its {self.five} checks, stands beside the registry and is not drawn here."))
@@ -179,7 +181,7 @@ class TheTexts(SimpleTestCase):
         whole = self.supplement[self.supplement.index("## S1.1 "):self.supplement.index("## S1.2 ")]
         whole = re.sub(r"<!-- DRAFT.*?-->", "", whole, flags=re.S)        # the note to the author says what is gone
         self.assertTrue(whole.startswith("## S1.1 Guardian's registry in numbers\n"))
-        self.assertEqual(re.findall(r"(?m)^### (S1\.1\.\d) ", whole), ["S1.1.1", "S1.1.2", "S1.1.3"])
+        self.assertEqual(re.findall(r"(?m)^### (S1\.1\.\d) ", whole), ["S1.1.1", "S1.1.2", "S1.1.3", "S1.1.4"])
         for gone in ("nine validators", "The nine validators", "GuardianCore.validators", "test_requirements", "Test-type-to-validator", "25** test-type"):
             self.assertNotIn(gone, whole)
         assumptions = [assumption for spec in procedures.REGISTRY.values() for assumption in spec.assumptions]

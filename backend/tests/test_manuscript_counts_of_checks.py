@@ -42,9 +42,9 @@ class TheManuscriptCountsTheChecksOfTheRegistry(SimpleTestCase):
                  + self.numbers_before(r"kinds of check\b")
                  + [int(number) for number in re.findall(r"reported under (\d+) names", self.text)])
         self.assertEqual(found, [len(names_in_reports())] * len(found))
-        # the abstract, the Guardian section and the test section; the note to the author on Fig. 2 and its caption; the caption of Table 1;
-        # what Additional file 1 holds in its section S1.1
-        self.assertEqual(len(found), 7)
+        # the abstract, the Guardian section and the test section; the note to the author on the list of the checks and the list's first
+        # sentence; the note to the author on Fig. 2 and its caption; the caption of Table 1; what Additional file 1 holds in its section S1.1
+        self.assertEqual(len(found), 9)
 
     def test_every_number_of_assumptions_is_the_registrys(self):
         found = self.numbers_before(r"assumptions\b")
@@ -60,7 +60,12 @@ class TheManuscriptCountsTheChecksOfTheRegistry(SimpleTestCase):
         self.assertEqual(re.findall(r"(?i)\b(?:nine|9)\s+(?:Guardian\s+)?validators?\b", self.text.replace("no longer counts nine validators", "")), [])
 
     def test_a_validator_that_no_test_type_runs_is_not_in_the_list_of_methods(self):
-        listed = re.findall(r"^\d+\. \*\*([^*]+)\*\* ---", self.text, flags=re.MULTILINE)
-        self.assertEqual(listed, ["Normality", "Variance homogeneity", "Independence", "Outlier detection", "Linearity",
-                                  "Homoscedasticity", "Shape similarity"])
+        # the list is written from the registry (tests.test_manuscript_the_overstated_sentences holds it to its script): an entry for each
+        # kind of check that a procedure has, and none for the two validators of version 1.2.0 that no procedure used
+        the_list = self.text[self.text.index("<!-- The list of the checks begins."):self.text.index("<!-- The list of the checks ends. -->")]
+        listed = re.findall(r"^\d+\. \*\*([^*]+)\.\*\* ", the_list, flags=re.MULTILINE)
+        self.assertEqual(len(listed), len(names_in_reports()))
+        self.assertEqual(listed[:5], ["Independent units or rows", "The type of the outcome", "Normality", "Equal variances", "Outliers"])
+        for gone in ("sample size", "modality", "modal"):
+            self.assertNotIn(gone, the_list.lower())
         self.assertNotIn("`modality` is implemented and callable", self.text)

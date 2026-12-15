@@ -681,6 +681,16 @@ def rows_meta():
 # --------------------------------------------------------------------------------------
 
 
+def calculations(rows) -> list:
+    """The calculations of StickForStats that the rows compare with a reference implementation.
+
+    A calculation is named by its code path, so one that is compared twice is counted once: the
+    meta-analysis is compared with R on identical inputs and again on the file as it is shipped.
+    The manuscript's validation table has a row for each calculation, and its abstract gives their
+    number."""
+    return list(dict.fromkeys(row.code_path for row in rows))
+
+
 def main() -> int:
     print("=" * 100)
     print("StickForStats -- per-test agreement against reference implementations")
@@ -798,6 +808,13 @@ def main() -> int:
         for f in failures:
             print(f"  - {f}")
         return 1
+    counted = calculations(measured)
+    own = calculations([r for r in measured if not r.delegated])
+    print(
+        f"Calculations compared with a reference implementation: {len(counted)} "
+        f"(in {len(measured)} rows; {len(own)} computed by StickForStats' own code, "
+        f"{len(counted) - len(own)} delegated to the reference library)."
+    )
     print(f"All {len(measured)} rows measured.")
     return 0
 
