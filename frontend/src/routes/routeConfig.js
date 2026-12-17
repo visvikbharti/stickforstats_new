@@ -34,7 +34,6 @@ const ANOVARealBackend = lazy(() => import('../modules/ANOVARealBackend'));
 
 // Using Real Backend-Connected Modules (50-decimal precision)
 const HypothesisTestingModuleReal = lazy(() => import('../modules/HypothesisTestingModuleReal'));
-const WhyGuardianPage = lazy(() => import('../pages/WhyGuardianPage'));
 const CorrelationRegressionModuleReal = lazy(() => import('../modules/CorrelationRegressionModuleReal'));
 const NonParametricTestsRealProfessional = lazy(() => import('../modules/NonParametricTestsRealProfessional'));
 const PowerAnalysisReal = lazy(() => import('../modules/PowerAnalysisReal'));
@@ -254,7 +253,8 @@ const ROUTE_CONFIG = [
 
   // Education hubs
   { path: '/learn', component: LearningHub, loadingMessage: 'Loading Learning Hub...' },
-  { path: '/why-guardian', component: WhyGuardianPage, loadingMessage: 'Loading the Why Guardian? demo...' },
+  // Its demonstration simulated a rule that the platform no longer follows.
+  { path: '/why-guardian', redirect: '/' },
   { path: '/pca-learn', component: PCAEducationHub, loadingMessage: 'Loading PCA Education...' },
   { path: '/ci-learn', component: CIEducationHub, loadingMessage: 'Loading CI Education...' },
   { path: '/doe-learn', component: DOEEducationHub, loadingMessage: 'Loading DOE Education...' },

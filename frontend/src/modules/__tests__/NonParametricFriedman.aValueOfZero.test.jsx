@@ -36,7 +36,6 @@ jest.mock('../../services/NonParametricTestsService', () => ({
     }
   },
 }));
-jest.mock('../../components/statistical/educational', () => ({ GuardianCascadeSimulator: () => null }));
 // The page frame needs the app's dark-mode context; it is not under test.
 jest.mock('../../components/common/ProfessionalContainer', () => ({ children }) => <div>{children}</div>);
 

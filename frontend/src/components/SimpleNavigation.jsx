@@ -147,7 +147,6 @@ const NAV_CATEGORIES = [
     icon: <SchoolIcon fontSize="small" />,
     items: [
       { name: 'Learning Hub', path: '/learn', icon: <SchoolIcon fontSize="small" /> },
-      { name: 'Why Guardian?', path: '/why-guardian', icon: <SecurityIcon fontSize="small" /> },
     ],
   },
 ];
