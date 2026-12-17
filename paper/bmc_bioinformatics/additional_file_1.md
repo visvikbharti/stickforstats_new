@@ -799,7 +799,7 @@ browser, against a local server of this version that runs count models. Each ste
    (samples.csv)". The script is the one of step 6 of the example above, and the sample sheet is its `samples.csv`: the 35
    samples of the design under the names `sample`, `condition` and `subject`. Under the two buttons the page says what else
    stands beside the script: "counts.csv is your count table, saved under that name: the script reads a table with commas
-   between its cells, plain or gzipped, and a table with tabs has to be saved with commas first." With the results, two
+   or with tabs between its cells, plain or gzipped." With the results, two
    more: "Download the results (results.csv)" and "Download the versions (session_info.txt)". What the two buttons under
    the job hand over was read in the page: beside the count table as it was uploaded, that script and that sheet give the
    stored results of this analysis.

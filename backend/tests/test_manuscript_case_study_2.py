@@ -453,10 +453,10 @@ class TheWorkedExample(SimpleTestCase):
                                ('"The job is done."', "done: 'The job is done.'"),
                                ('"Download the script (count_model_analysis.R)"', "Download the script ({answer.script_name})"),
                                ('"Download the sample sheet (samples.csv)"', "Download the sample sheet ({answer.sample_sheet_name})"),
-                               ('"counts.csv is your count table, saved under that name: the script reads a table with commas between its cells, '
-                                'plain or gzipped, and a table with tabs has to be saved with commas first."',
-                                "counts.csv is your count table, saved under that name: the script reads a table with commas between its cells, "
-                                "plain or gzipped, and a table with tabs has to be saved with commas first."),
+                               ('"counts.csv is your count table, saved under that name: the script reads a table with commas or with tabs '
+                                'between its cells, plain or gzipped."',
+                                "counts.csv is your count table, saved under that name: the script reads a table with commas or with tabs "
+                                "between its cells, plain or gzipped."),
                                ("genes called at a false discovery rate of", "genes called at a false discovery rate of {job.alpha}, of {job.summary.genes_kept} genes kept"),
                                ("genes with the smallest adjusted p-values, of", "genes with the smallest adjusted p-values, of ${results.length}; the file holds them all.")):
             self.assertIn(shown, flat, shown)
@@ -495,8 +495,8 @@ class TheWorkedExample(SimpleTestCase):
             "A column of the sheet holds the subject (patient, animal or culture) of every sample", "The column with the subject",
             "Run with this design", "Download the results (results.csv)", "Download the versions (session_info.txt)",
             "Download the script (count_model_analysis.R)", "Download the sample sheet (samples.csv)",
-            "counts.csv is your count table, saved under that name: the script reads a table with commas between its cells, plain or gzipped, "
-            "and a table with tabs has to be saved with commas first.",
+            "counts.csv is your count table, saved under that name: the script reads a table with commas or with tabs between its cells, plain or "
+            "gzipped.",
             "Guardian's design check: stopped", "Guardian's design check: passed",
             "The count model itself: not assessed by Guardian.", "The job is done.",
             "The files and the results of a job are removed 24 hours after it ends.",

@@ -202,8 +202,8 @@ test('where count models are not run the page shows the check, the design and th
   expect(screen.getByTestId('beside-the-script').textContent.replace(/\s+/g, ' ').trim()).toBe(
     'The script runs this analysis outside the site. It reads two files that stand beside it. samples.csv is the sample sheet as the '
     + 'script reads it: the columns that you named, under the names sample, condition and subject, for the samples of this design. '
-    + 'counts.csv is your count table, saved under that name: the script reads a table with commas between its cells, plain or gzipped, '
-    + 'and a table with tabs has to be saved with commas first.');
+    + 'counts.csv is your count table, saved under that name: the script reads a table with commas or with tabs between its cells, plain or '
+    + 'gzipped.');
   expect(within(screen.getByTestId('the-export')).getAllByRole('button').map((button) => button.textContent)).toEqual([
     'Download the script (count_model_analysis.R)', 'Download the sample sheet (samples.csv)']);
   for (const absent of ['the-job', 'the-results', 'refusal']) expect(screen.queryByTestId(absent)).not.toBeInTheDocument();

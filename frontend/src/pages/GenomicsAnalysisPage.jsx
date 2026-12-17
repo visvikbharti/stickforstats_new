@@ -342,7 +342,7 @@ const GenomicsAnalysisPage = ({ secondsBetweenTwoLooks = 5 }) => {
                   The script runs this analysis outside the site. It reads two files that stand beside it. {answer.sample_sheet_name} is
                   the sample sheet as the script reads it: the columns that you named, under the names sample, condition and subject,
                   for the samples of this design. counts.csv is your count table, saved under that name: the script reads a table with
-                  commas between its cells, plain or gzipped, and a table with tabs has to be saved with commas first.
+                  commas or with tabs between its cells, plain or gzipped.
                 </Typography>
               )}
             </Box>
