@@ -273,7 +273,7 @@ describe('VerificationReport rendering', () => {
     });
     wrap(<VerificationReport report={report} />);
     expect(screen.getByTestId('verification-summary')).toHaveTextContent('N/A'); // coverage null
-    expect(screen.getByText(/No verifiable statistical claims were extracted/i)).toBeInTheDocument();
+    expect(screen.getByText(/No statistical claim was found in the text/)).toBeInTheDocument();
   });
 });
 

@@ -29,6 +29,7 @@ from .consistency_adapter import evaluate_consistency
 from .reanalysis_engine import verify_claim
 from .reference_grammar import detect_references
 from .reference_resolver import best_link, resolve_in_text
+from . import why_not
 from .verdicts import STATISTIC_REPRODUCED, STATISTIC_REPRODUCED_MEANS, ClaimVerdict, ClaimVerificationRequest, Verdict
 
 _ATTEMPTED = {Verdict.VERIFIED, Verdict.DISCREPANT, Verdict.ASSUMPTION_VIOLATED}
@@ -38,8 +39,7 @@ CERTIFY_NOTE = (
     "data were available, re-runs the authors' tests and audits their assumptions. It does NOT "
     "certify the scientific validity, design, or conclusions of the study. "
     f'"{STATISTIC_REPRODUCED}": {STATISTIC_REPRODUCED_MEANS[0].lower()}{STATISTIC_REPRODUCED_MEANS[1:]} '
-    "Claims marked INSUFFICIENT_DATA were not computed again, because the underlying data were "
-    "unavailable or not linkable."
+    "A claim that was not computed again says why, and what can be done."
 )
 
 
@@ -71,6 +71,7 @@ class VerificationProfile:
             "n_references_resolved": self.n_references_resolved,
             "n_citation_conflicts": self.n_citation_conflicts,
             "certify_note": self.certify_note,
+            "not_computed": why_not.of_a_report(self.claim_verdicts),
             "claims": [v.to_dict() for v in self.claim_verdicts],
         }
 

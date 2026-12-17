@@ -23,7 +23,7 @@ from typing import Any, Dict, List, Optional
 import numpy as np
 import pandas as pd
 
-from .test_resolver import resolve_test
+from .test_resolver import SEVERAL_GROUPS_OF_A_TABLE, TWO_COLUMNS_OF_A_TABLE, TWO_GROUPS_OF_A_TABLE, resolve_test
 from .verdicts import ClaimDataSpec
 
 
@@ -126,7 +126,7 @@ def link_claim_to_table(claim, df: pd.DataFrame, context_text: Optional[str] = N
                           candidates={**candidates, "true_false": true_false})
 
     # ---- two-group / nonparametric two-group ----
-    if tr.intended_test in ("independent_t", "welch_t", "paired_t", "mann_whitney_u"):
+    if tr.intended_test in TWO_GROUPS_OF_A_TABLE:
         groups2 = _level_cols(df, 2, 2)
         val = _pick([c for c in numeric if _mentions(text, c)], numeric)
         grp = _pick([c for c in groups2 if _mentions(text, c)], groups2)
@@ -171,7 +171,7 @@ def link_claim_to_table(claim, df: pd.DataFrame, context_text: Optional[str] = N
                           candidates={"numeric": numeric, "two_level_groups": groups2})
 
     # ---- correlation ----
-    if tr.intended_test in ("pearson", "spearman", "kendall"):
+    if tr.intended_test in TWO_COLUMNS_OF_A_TABLE:
         ment = [c for c in numeric if _mentions(text, c)]
         pair = ment[:2] if len(ment) >= 2 else (numeric[:2] if len(numeric) == 2 else None)
         if true_false and len(ment) < 2:
@@ -198,7 +198,7 @@ def link_claim_to_table(claim, df: pd.DataFrame, context_text: Optional[str] = N
                           candidates={"numeric": numeric})
 
     # ---- k-group (ANOVA / Kruskal) ----
-    if tr.intended_test in ("one_way_anova", "kruskal_wallis"):
+    if tr.intended_test in SEVERAL_GROUPS_OF_A_TABLE:
         kcols = _level_cols(df, 3, 12)
         val = _pick([c for c in numeric if _mentions(text, c)], numeric)
         grp = _pick([c for c in kcols if _mentions(text, c)], kcols)

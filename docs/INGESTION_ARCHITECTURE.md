@@ -131,6 +131,17 @@ coverage, `certify_note`) + per-claim verdicts + `run_id`/`report_token`, **plus
 Each claim has `verdict`, a code, and `verdict_name`, the name that a reader sees. The code `VERIFIED` is
 named "Statistic reproduced". The reported test statistic was computed again from the uploaded data and agrees with the report, within its rounding or 2%; this does not say that the analysis was the right one, and the p-value and the effect size are not compared.
 
+What was not computed again is said in `not_computed`, a list: one entry for each case that occurred, with
+`case`, `message`, `what_to_do` and the `claims` it holds for. A claim has the code of its case under the same
+name. A request that could not be processed is answered with `error` and the last case.
+
+| `case` | What happened | What the user can do |
+|---|---|---|
+| `no_claim_found` | No statistical claim was found in the text. | Check that the file holds the full text of the results, and that a result stands there with its test statistic, as in t(38) = 2.41, p = 0.021: a p-value without one is not read as a claim. |
+| `no_data_matched` | A claim was found, and no uploaded data could be matched to it. | Upload the table that the result was computed from, with one row for each observation and with the columns named as they are in the sentence of the claim. |
+| `analysis_not_supported` | The claim is of a kind of analysis that the verifier does not support. | Compute this result again in the software that the authors used: the verifier computes t-tests of two groups, the Mann-Whitney test, one-way ANOVA, the Kruskal-Wallis test, and Pearson's, Spearman's and Kendall's correlations. |
+| `processing_failed` | The processing failed. | Correct what the reason names, and send the files again: a text is read most reliably as .docx or .txt, and a table as .csv. |
+
 Bounds: ≤ 50 files/bundle; per-file ≤ 25 MB (`MAX_FILE_UPLOAD_MB`); tables bounded to
 1,000,000 rows × 10,000 cols; `.xlsx` rejected if it decompresses past 200 MB.
 Privacy: no external egress — only the uploaded files are read.

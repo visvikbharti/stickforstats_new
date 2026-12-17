@@ -31,6 +31,14 @@ UNVERIFIABLE_FAMILIES = frozenset({"beta", "odds_ratio", "hazard_ratio", "z_stat
 T_TESTS_OF_TWO_GROUPS = ("independent_t", "welch_t", "paired_t")
 
 
+# The tests for which the linker (claim_data_linker.py) can find the data in an uploaded table, by the
+# shape of those data. A claim of any other test stays without data whatever is uploaded.
+TWO_GROUPS_OF_A_TABLE = ("independent_t", "welch_t", "paired_t", "mann_whitney_u")
+TWO_COLUMNS_OF_A_TABLE = ("pearson", "spearman", "kendall")
+SEVERAL_GROUPS_OF_A_TABLE = ("one_way_anova", "kruskal_wallis")
+COMPUTED_AGAIN = TWO_GROUPS_OF_A_TABLE + TWO_COLUMNS_OF_A_TABLE + SEVERAL_GROUPS_OF_A_TABLE
+
+
 @dataclass
 class TestResolution:
     intended_test: Optional[str]      # cascade_engine key, or None if no executor
@@ -45,6 +53,11 @@ class TestResolution:
     @property
     def resolved(self) -> bool:
         return self.intended_test is not None
+
+    @property
+    def supported(self) -> bool:
+        """Whether an uploaded table could hold the data of this test for the verifier."""
+        return self.intended_test in COMPUTED_AGAIN
 
 
 def resolve_test(claim) -> TestResolution:

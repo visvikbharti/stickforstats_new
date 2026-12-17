@@ -40,6 +40,7 @@ import {
 } from '@mui/icons-material';
 import { verifyBundle } from '../../services/ManuscriptService';
 import VerificationReport, { IngestionReport } from './VerificationReport';
+import WhyNotComputed from './WhyNotComputed';
 
 // ---------------------------------------------------------------------------
 // Constants — mirror backend api/v1/_upload_utils.classify_upload + caps
@@ -130,6 +131,7 @@ const BundleVerifier = () => {
   const [report, setReport] = useState(null);
   const [error, setError] = useState(null);
   const [errorIngestion, setErrorIngestion] = useState(null);
+  const [errorCases, setErrorCases] = useState(null);
 
   // -- file intake ----------------------------------------------------------
   // Computed synchronously against the current `files` (so the setFiles updater
@@ -212,6 +214,7 @@ const BundleVerifier = () => {
     setLoading(true);
     setError(null);
     setErrorIngestion(null);
+    setErrorCases(null);
     setReport(null);
     setUploadPct(0);
 
@@ -228,11 +231,13 @@ const BundleVerifier = () => {
         err?.response?.data?.error ||
         err?.response?.data?.detail ||
         err?.message ||
-        'Verification failed. Please try again.';
+        'The server did not answer. Send the files again.';
       setError(message);
       // the 400 "no manuscript text" path returns the per-file ingestion report
       // so the user can see how each upload was handled — surface it.
       setErrorIngestion(err?.response?.data?.ingestion || null);
+      // and, where the processing failed, what the user can do
+      setErrorCases(err?.response?.data?.not_computed || null);
     } finally {
       setLoading(false);
     }
@@ -242,6 +247,7 @@ const BundleVerifier = () => {
     setReport(null);
     setError(null);
     setErrorIngestion(null);
+    setErrorCases(null);
     setFiles([]);
     setTitle('');
     setUploadPct(0);
@@ -375,6 +381,8 @@ const BundleVerifier = () => {
           {error}
         </Alert>
       )}
+
+      {error && <WhyNotComputed cases={errorCases} />}
 
       {error && errorIngestion && (
         <Box sx={{ mb: 3 }}>

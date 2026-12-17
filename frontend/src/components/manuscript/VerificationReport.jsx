@@ -57,6 +57,7 @@ import {
 } from '@mui/icons-material';
 
 import { STATISTIC_REPRODUCED, STATISTIC_REPRODUCED_MEANS } from './names';
+import WhyNotComputed from './WhyNotComputed';
 
 // ---------------------------------------------------------------------------
 // Verdict taxonomy (mirrors backend core/manuscript/verdicts.py:Verdict)
@@ -98,7 +99,7 @@ export const VERDICT_META = {
     label: 'Insufficient data',
     color: 'default',
     description:
-      'The underlying data were unavailable or not linkable, so the claim was not computed again. This is a normal, honest outcome — not a failure.',
+      'The claim was not computed again. The report says why, and what can be done.',
   },
   UNVERIFIABLE_EXTRACTION: {
     label: 'Unverifiable extraction',
@@ -218,7 +219,7 @@ function VerdictDistribution({ distribution, total, theme }) {
   if (total === 0) {
     return (
       <Typography variant="body2" color="text.secondary">
-        No verifiable statistical claims were extracted from this bundle.
+        No statistical claim was found in the text.
       </Typography>
     );
   }
@@ -398,7 +399,7 @@ const DEFAULT_CERTIFY_NOTE =
   'available, re-runs the authors’ tests and audits their assumptions. It does NOT certify the ' +
   `scientific validity, design, or conclusions of the study. "${STATISTIC_REPRODUCED}": ` +
   `${STATISTIC_REPRODUCED_MEANS[0].toLowerCase()}${STATISTIC_REPRODUCED_MEANS.slice(1)} ` +
-  'Claims marked INSUFFICIENT_DATA were not computed again, because the underlying data were unavailable or not linkable.';
+  'A claim that was not computed again says why, and what can be done.';
 
 function CertifyNote({ note }) {
   return (
@@ -640,7 +641,8 @@ function ProvenanceCell({ claim }) {
 // Sub-component: claims table
 // ---------------------------------------------------------------------------
 
-function ClaimsTable({ claims, theme }) {
+function ClaimsTable({ claims, notComputed, theme }) {
+  const whatHappened = (claim) => (notComputed || []).find((each) => each.case === claim.not_computed)?.message;
   if (!claims || claims.length === 0) {
     return <Alert severity="info">No claims to display for the selected filter.</Alert>;
   }
@@ -693,15 +695,13 @@ function ClaimsTable({ claims, theme }) {
                   )}
                 </TableCell>
                 <TableCell sx={{ maxWidth: 360 }}>
-                  <Typography variant="body2" sx={{ mb: claim.recomputed && claim.recomputed.test ? 0.25 : 0 }}>
+                  <Typography variant="body2" sx={{ mb: 0.25 }}>
                     {claim.claim_text || '—'}
                   </Typography>
-                  {claim.recomputed && claim.recomputed.test && (
+                  {/* An answer names the test of a claim also where it was not run: it is shown as re-run only with a statistic. */}
+                  {claim.recomputed && claim.recomputed.test && claim.recomputed.statistic != null && (
                     <Typography variant="caption" color="text.secondary">
-                      re-ran: {claim.recomputed.test}
-                      {claim.recomputed.statistic != null
-                        ? `, stat ${formatStat(claim.recomputed.statistic)}`
-                        : ''}
+                      re-ran: {claim.recomputed.test}, stat {formatStat(claim.recomputed.statistic)}
                     </Typography>
                   )}
                   {/* A t statistic whose sentence does not say which t-test it is: how the test was
@@ -714,6 +714,11 @@ function ClaimsTable({ claims, theme }) {
                       data-testid={`how-the-test-was-told-${claim.claim_id}`}
                     >
                       {howTheTestWasTold(claim)}
+                    </Typography>
+                  )}
+                  {whatHappened(claim) && (
+                    <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+                      {whatHappened(claim)}
                     </Typography>
                   )}
                   {claim.test_failed && claim.test_failure_reason && (
@@ -778,10 +783,12 @@ function VerificationReport({ report }) {
     <Box data-testid="verification-report">
       <SummaryCard report={report} theme={theme} />
 
+      <WhyNotComputed cases={report.not_computed} />
+
       <CertifyNote note={report.certify_note} />
 
-      {/* Conflicts surfaced first (highest-value output) */}
-      <ConflictPanel conflicts={conflicts} />
+      {/* Conflicts surfaced first (highest-value output). Without a claim there is nothing to say of them. */}
+      {claims.length > 0 && <ConflictPanel conflicts={conflicts} />}
 
       <IngestionReport ingestion={report.ingestion} />
 
@@ -809,7 +816,7 @@ function VerificationReport({ report }) {
         </FormControl>
       </Box>
 
-      <ClaimsTable claims={filteredClaims} theme={theme} />
+      {claims.length > 0 && <ClaimsTable claims={filteredClaims} notComputed={report.not_computed} theme={theme} />}
     </Box>
   );
 }

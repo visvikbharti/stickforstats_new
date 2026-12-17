@@ -29,6 +29,8 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Dict, List, Optional, TYPE_CHECKING
 
+from .why_not import NO_DATA_MATCHED, PROCESSING_FAILED
+
 if TYPE_CHECKING:  # avoid runtime coupling to the (pure) extractor module
     from .claim_extractor import StatisticalClaim
 
@@ -219,6 +221,8 @@ class ClaimVerdict:
     # --- failure discipline (ported from genomics GeneResult) ---
     test_failed: bool = False
     test_failure_reason: str = ""
+    #: why this claim was not computed again: one of the cases of why_not.py, or None when it was
+    not_computed: Optional[str] = None
 
     # --- provenance ---
     section: Optional[str] = None
@@ -238,12 +242,12 @@ class ClaimVerdict:
     # ---- convenience constructors for the terminal (no-engine) verdicts ----
     @classmethod
     def insufficient_data(cls, claim_id: str, reason: str = "", **prov: Any) -> "ClaimVerdict":
-        return cls(claim_id=claim_id, verdict=Verdict.INSUFFICIENT_DATA,
+        return cls(claim_id=claim_id, verdict=Verdict.INSUFFICIENT_DATA, not_computed=NO_DATA_MATCHED,
                    data_available=False, notes=[reason] if reason else [], **prov)
 
     @classmethod
     def unverifiable_extraction(cls, claim_id: str, reason: str = "", **prov: Any) -> "ClaimVerdict":
-        return cls(claim_id=claim_id, verdict=Verdict.UNVERIFIABLE_EXTRACTION,
+        return cls(claim_id=claim_id, verdict=Verdict.UNVERIFIABLE_EXTRACTION, not_computed=PROCESSING_FAILED,
                    notes=[reason] if reason else [], **prov)
 
     def to_dict(self) -> Dict[str, Any]:
@@ -285,6 +289,7 @@ class ClaimVerdict:
             },
             "test_failed": self.test_failed,
             "test_failure_reason": self.test_failure_reason,
+            "not_computed": self.not_computed,
             "provenance": {
                 "section": self.section, "page": self.page, "position": self.position,
                 "source_file": self.source_file, "cited_references": self.cited_references,

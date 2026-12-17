@@ -35,6 +35,7 @@ from .extraction_quality import is_claim_extraction_reliable
 from .test_resolver import resolve_test
 from .verdict_decision import assign_verdict, statistic_matches
 from .verdicts import ClaimVerdict, ClaimVerificationRequest, Verdict
+from .why_not import ANALYSIS_NOT_SUPPORTED, NO_DATA_MATCHED, PROCESSING_FAILED
 
 # statistics whose sign depends on an arbitrary group ordering -> compare magnitude
 _SYMMETRIC_TESTS = frozenset({"independent_t", "welch_t", "paired_t", "one_sample_t",
@@ -123,6 +124,7 @@ def verify_claim(request: ClaimVerificationRequest) -> ClaimVerdict:
         # A t statistic whose sentence does not say which t-test it is has no test to name here:
         # none was recomputed, so none reproduced it.
         return ClaimVerdict(verdict=v, recomputed_test=None if tr.candidates else tr.intended_test,
+                            not_computed=NO_DATA_MATCHED if tr.supported else ANALYSIS_NOT_SUPPORTED,
                             test_determined_by=_how_the_words_tell(claim, tr), notes=[note], **base)
 
     # 2b. a t statistic whose sentence does not say which t-test it is
@@ -142,13 +144,13 @@ def verify_claim(request: ClaimVerificationRequest) -> ClaimVerdict:
                                              matched_source="reported_test",
                                              sequential=spec.rows_sequential)
     except Exception as exc:  # degenerate input must surface, never silently pass
-        return ClaimVerdict(verdict=Verdict.INSUFFICIENT_DATA, recomputed_test=intended,
+        return ClaimVerdict(verdict=Verdict.INSUFFICIENT_DATA, recomputed_test=intended, not_computed=PROCESSING_FAILED,
                             test_failed=True, test_failure_reason=f"engine error: {str(exc)[:140]}", **base)
     if res.result is None:
         # The request was stopped before the test ran; the decision says why.
         notes = (res.guardian_report or {}).get("notes") or []
         reason = f"test not run: {notes[0][:160]}" if notes else "engine returned no result"
-        return ClaimVerdict(verdict=Verdict.INSUFFICIENT_DATA, recomputed_test=intended,
+        return ClaimVerdict(verdict=Verdict.INSUFFICIENT_DATA, recomputed_test=intended, not_computed=PROCESSING_FAILED,
                             test_failed=True, test_failure_reason=reason, **base)
 
     return _judged(claim, tr, intended, res, spec, base, test_determined_by=_how_the_words_tell(claim, tr))
@@ -246,7 +248,7 @@ def _the_t_test_that_reproduces(claim, tr, spec, request, base) -> ClaimVerdict:
     """
     if not spec.groups or len(spec.groups) != 2:
         return ClaimVerdict(verdict=Verdict.INSUFFICIENT_DATA, test_failed=True, test_determined_by=NOT_DETERMINED,
-                            test_failure_reason="a t-test of two groups needs two groups of values", **base)
+                            not_computed=NO_DATA_MATCHED, test_failure_reason="a t-test of two groups needs two groups of values", **base)
     printed = getattr(claim, "df_printed", None) or (str(claim.df[0]) if getattr(claim, "df", None) else None)
     on_the_data = _degrees_of_freedom(spec)
     if printed is None:
@@ -260,7 +262,9 @@ def _the_t_test_that_reproduces(claim, tr, spec, request, base) -> ClaimVerdict:
     has = "; ".join(f"{_T_TEST_LABELS[test]} has {on_the_data[test]:.2f}" if not math.isnan(on_the_data[test])
                     else f"{_T_TEST_LABELS[test]} is not defined on them" for test in tr.candidates)
     if not allowed:
+        # the linked table is not the one that this result was computed from
         return ClaimVerdict(verdict=Verdict.INSUFFICIENT_DATA, test_failed=True, test_determined_by=NOT_DETERMINED,
+                            not_computed=NO_DATA_MATCHED,
                             test_failure_reason=(f"the printed degrees of freedom ({printed}) fit no t-test on the linked data: "
                                                  f"{has}"), **base)
 
@@ -278,6 +282,7 @@ def _the_t_test_that_reproduces(claim, tr, spec, request, base) -> ClaimVerdict:
         ran[test] = res
     if not ran:
         return ClaimVerdict(verdict=Verdict.INSUFFICIENT_DATA, test_failed=True, test_determined_by=NOT_DETERMINED,
+                            not_computed=PROCESSING_FAILED,
                             test_failure_reason=f"test not run: {'; '.join(did_not_run)[:200]}", **base)
 
     # an allowed test that could not be computed while another could: the claim says which, and why

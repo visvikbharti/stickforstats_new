@@ -39,6 +39,7 @@ from core.manuscript.verification_service import run_verification
 from core.manuscript.data_loader import load_dataframe
 from core.manuscript.bundle_ingest import ingest_bundle
 from core.manuscript.reference_linker import make_reference_aware_linker
+from core.manuscript.why_not import failed
 from ._upload_utils import file_too_large_error, manuscript_file_type, classify_upload
 
 try:
@@ -149,7 +150,7 @@ class VerifyAnalyzeView(APIView):
             except Exception:
                 logger.exception("verify: manuscript parse failed")
                 return Response(
-                    {"error": "Failed to parse the manuscript (unsupported or corrupt file)."},
+                    failed("Failed to parse the manuscript (unsupported or corrupt file)."),
                     status=status.HTTP_400_BAD_REQUEST,
                 )
         else:
@@ -185,11 +186,11 @@ class VerifyAnalyzeView(APIView):
                 ]
             except ValueError as exc:
                 # bounded/format errors from _load_dataframe are user-actionable
-                return Response({"error": f"Could not read the data file: {exc}"}, status=status.HTTP_400_BAD_REQUEST)
+                return Response(failed(f"Could not read the data file: {exc}"), status=status.HTTP_400_BAD_REQUEST)
             except Exception:
                 logger.exception("verify: data-file read failed")
                 return Response(
-                    {"error": "Could not read the data file (unsupported or corrupt format)."},
+                    failed("Could not read the data file (unsupported or corrupt format)."),
                     status=status.HTTP_400_BAD_REQUEST,
                 )
 
@@ -214,7 +215,7 @@ class VerifyAnalyzeView(APIView):
             )
         except Exception:
             logger.exception("verify: analysis failed")
-            return Response({"error": "Verification failed."}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+            return Response(failed("The verification stopped on an error of the server."), status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
         return Response(result.to_response(), status=status.HTTP_200_OK)
 
@@ -285,13 +286,13 @@ class VerifyBundleView(APIView):
             bundle = ingest_bundle(items)
         except Exception:
             logger.exception("verify-bundle: ingestion failed")
-            return Response({"error": "Failed to ingest the uploaded bundle."}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+            return Response(failed("The uploaded files could not be read."), status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
         if not bundle.manuscript_text.strip():
             return Response(
                 {
-                    "error": "No manuscript text could be extracted from the bundle "
-                    "(no readable manuscript or OCR'able figure was found).",
+                    **failed("No manuscript text could be extracted from the bundle "
+                             "(no readable manuscript or OCR'able figure was found)."),
                     "ingestion": bundle.report(),
                 },
                 status=status.HTTP_400_BAD_REQUEST,
@@ -341,7 +342,7 @@ class VerifyBundleView(APIView):
             )
         except Exception:
             logger.exception("verify-bundle: analysis failed")
-            return Response({"error": "Verification failed."}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+            return Response(failed("The verification stopped on an error of the server."), status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
         payload = result.to_response()
         payload["ingestion"] = bundle.report()
