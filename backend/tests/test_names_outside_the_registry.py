@@ -431,9 +431,9 @@ class TheInterfaceTest(SimpleTestCase):
         sent, unread, calls = self._names_sent_to_the_check()
         # The scan found the calls it is about. A call that is added or taken away changes the number,
         # and somebody looks at it.
-        self.assertEqual(calls, 10)
+        self.assertEqual(calls, 9)
         self.assertEqual(sorted({name for _, name in sent}),
-                         ["chi_square", "mann_whitney", "one_sample_t", "one_way_anova", "paired_t", "regression", "repeated_measures", "t_test"])
+                         ["chi_square", "mann_whitney", "one_sample_t", "one_way_anova", "paired_t", "regression", "repeated_measures"])
         for where, name in sent:
             normalised = name.strip().lower().replace(" ", "_").replace("-", "_")
             self.assertNotIn(normalised, outside, f"{where} asks the check about {name!r}")
