@@ -38,9 +38,6 @@ jest.mock('../../../Guardian/GuardianWarning', () => () => null);
 jest.mock('../../../VisualEvidence', () => () => <div />);
 jest.mock('../../../common', () => ({ CodeExportPanel: () => <div data-testid="code-export" /> }));
 jest.mock('../../../statistical-debugger', () => ({ DebuggerPanel: () => <div data-testid="debugger" /> }));
-jest.mock('../../../../context/SettingsContext', () => ({
-  useSettings: () => ({ expertMode: false, shouldBlockTest: () => false }),
-}));
 
 const DOSE = [1, 2, 3, 4, 5, 6, 7, 8];
 const RESPONSE = [2.1, 2.9, 4.2, 4.8, 6.1, 6.6, 8.3, 8.9];

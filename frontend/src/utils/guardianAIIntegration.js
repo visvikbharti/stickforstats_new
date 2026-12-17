@@ -157,7 +157,6 @@ export function formatGuardianReportForAI(guardianReport) {
 
     // Test context
     testType: guardianReport.test_type || guardianReport.testType || null,
-    testBlocked: guardianReport.test_blocked || violations.length > 0,
     alternativeTests: guardianReport.alternative_tests || guardianReport.alternatives || [],
 
     // Timestamps
@@ -222,7 +221,7 @@ function getRecommendedAction(violations, warnings, report) {
     if (report.alternative_tests && report.alternative_tests.length > 0) {
       return `Consider using ${report.alternative_tests[0]} or transform your data`;
     }
-    return 'Do not proceed with this test. Consider non-parametric alternatives or data transformation.';
+    return 'The test runs. Report the finding beside its result, and weigh it when you read the result.';
   }
 
   if (warnings.length > 0) {

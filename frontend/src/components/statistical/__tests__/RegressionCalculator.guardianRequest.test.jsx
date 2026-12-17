@@ -7,7 +7,6 @@ import React from 'react';
 import '@testing-library/jest-dom';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import RegressionCalculator from '../RegressionCalculator';
-import { SettingsProvider } from '../../../context/SettingsContext';
 import guardianService from '../../../services/GuardianService';
 
 jest.setTimeout(60000);
@@ -28,7 +27,7 @@ const X2 = [4.1, 5.2, 3.8, 4.9];
 
 const enter = (rows) => {
   guardianService.checkAssumptions.mockResolvedValue({ status: 'unverified', can_proceed: true, violations: [], alternative_tests: [] });
-  render(<SettingsProvider><RegressionCalculator /></SettingsProvider>);
+  render(<RegressionCalculator />);
   fireEvent.change(screen.getByLabelText(/Enter Data/), { target: { value: rows.map((row) => row.join(', ')).join('\n') } });
   fireEvent.click(screen.getByRole('button', { name: 'Parse Data' }));
 };

@@ -159,8 +159,8 @@ class PostHocResult:
 # capitals or whitespace -- must be canonicalized HERE, at the boundary with scipy,
 # rather than in each individual view. Two views (wilcoxon, sign) hand-patched it and two
 # did not, so mann_whitney_u returned HTTP 500 on every request that supplied
-# `alternative` -- including the Mann-Whitney the Guardian itself recommends when it
-# blocks an independent t-test. Normalizing at the choke point means no caller, present
+# `alternative` -- including the Mann-Whitney test that Guardian names beside a t-test of
+# two groups. Normalizing at the choke point means no caller, present
 # or future, can reintroduce that bug.
 #
 # NOTE: this is the two-sided/less/greater vocabulary only. Ordered-alternative tests

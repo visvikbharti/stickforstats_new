@@ -37,7 +37,6 @@ class GuardianEnrichedResult:
     confidence_score: Optional[float]  # None when a check could not be evaluated
     can_proceed: bool
     alternative_tests: List[str]
-    expert_mode_override: bool = False
 
     def to_dict(self) -> Dict[str, Any]:
         """Convert to dictionary for JSON serialization."""
@@ -49,7 +48,6 @@ class GuardianEnrichedResult:
             "confidence_score": self.confidence_score,
             "can_proceed": self.can_proceed,
             "alternative_tests": self.alternative_tests,
-            "expert_mode_override": self.expert_mode_override,
             # Metadata for frontend
             "_guardian_context": True,  # Flag indicating Guardian was invoked
             "_contract_compliant": True,  # Flag for design contract compliance
@@ -66,7 +64,6 @@ class GuardianServiceWrapper:
             test_type='t_test',
             data=my_data,
             compute_function=lambda d: my_service.run_test(d),
-            expert_mode=False
         )
     """
 
@@ -74,8 +71,7 @@ class GuardianServiceWrapper:
         self.guardian = GuardianCore()
 
     def execute_with_guardian(
-        self, test_type: str, data: Any, compute_function: Callable, alpha: float = 0.05, expert_mode: bool = False,
-        **declared: Any,
+        self, test_type: str, data: Any, compute_function: Callable, alpha: float = 0.05, **declared: Any,
     ) -> GuardianEnrichedResult:
         """
         Execute a statistical computation after the Guardian check.
@@ -88,8 +84,6 @@ class GuardianServiceWrapper:
             data: Data to analyze (array-like, dict, or DataFrame)
             compute_function: Function that computes the statistical result
             alpha: Significance level for assumption tests
-            expert_mode: not read. A finding of a check never stops a procedure, so there is
-                nothing to override; a request the router stopped is not run in any mode
             declared: what is declared about the design, passed to GuardianCore.check
                 (design, unit_ids, matched, declared_independent, outcome_type, mu0)
 
@@ -97,7 +91,7 @@ class GuardianServiceWrapper:
             GuardianEnrichedResult with both statistical results and Guardian context. For a
             procedure of the registry the computation runs unless the router stopped the request:
             a finding of a distributional check is reported with the result and never stops it,
-            and a stopped request is not run in any mode.
+            and nothing runs a stopped request.
         """
         # Step 1: Run Guardian check BEFORE statistical computation
         guardian_report = self.guardian.check(data, test_type, alpha, **declared)
@@ -121,7 +115,6 @@ class GuardianServiceWrapper:
                 confidence_score=guardian_report.confidence_score,
                 can_proceed=False,
                 alternative_tests=guardian_report.alternative_tests,
-                expert_mode_override=False,
             )
 
         # Step 3: Execute statistical computation
@@ -136,7 +129,6 @@ class GuardianServiceWrapper:
             confidence_score=guardian_report.confidence_score,
             can_proceed=guardian_report.can_proceed,
             alternative_tests=guardian_report.alternative_tests,
-            expert_mode_override=False,
         )
 
     def _report_to_dict(self, report: GuardianReport) -> Dict[str, Any]:
@@ -196,12 +188,13 @@ def guardian_protected(test_type: str):
     The decorated method will:
     1. Run Guardian check before computation
     2. Return GuardianEnrichedResult instead of raw results
-    3. Block on critical violations unless expert_mode=True
+    3. Hold back the result of a request that the router stopped, with the reason. A finding of a
+       check stops nothing: it is reported with the result
     """
 
     def decorator(func: Callable) -> Callable:
         @wraps(func)
-        def wrapper(self, data, *args, expert_mode: bool = False, alpha: float = 0.05, **kwargs):
+        def wrapper(self, data, *args, alpha: float = 0.05, **kwargs):
             # Get or create Guardian instance
             if not hasattr(self, "_guardian_wrapper"):
                 self._guardian_wrapper = GuardianServiceWrapper()
@@ -212,7 +205,7 @@ def guardian_protected(test_type: str):
 
             # Execute with Guardian
             return self._guardian_wrapper.execute_with_guardian(
-                test_type=test_type, data=data, compute_function=compute, alpha=alpha, expert_mode=expert_mode
+                test_type=test_type, data=data, compute_function=compute, alpha=alpha
             )
 
         return wrapper
@@ -244,8 +237,7 @@ class GuardianIntegratedService:
         self._wrapper = GuardianServiceWrapper()
 
     def execute_with_guardian(
-        self, test_type: str, data: Any, compute_function: Callable, alpha: float = 0.05, expert_mode: bool = False,
-        **declared: Any,
+        self, test_type: str, data: Any, compute_function: Callable, alpha: float = 0.05, **declared: Any,
     ) -> GuardianEnrichedResult:
         """
         Execute computation with Guardian protection.
@@ -253,8 +245,7 @@ class GuardianIntegratedService:
         See GuardianServiceWrapper.execute_with_guardian for details.
         """
         return self._wrapper.execute_with_guardian(
-            test_type=test_type, data=data, compute_function=compute_function, alpha=alpha, expert_mode=expert_mode,
-            **declared,
+            test_type=test_type, data=data, compute_function=compute_function, alpha=alpha, **declared,
         )
 
     def check_assumptions_only(self, test_type: str, data: Any, alpha: float = 0.05) -> Dict[str, Any]:

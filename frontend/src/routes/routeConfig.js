@@ -199,7 +199,7 @@ const ROUTE_CONFIG = [
     path: '/guardian-demo',
     component: GuardianWarning,
     loadingMessage: 'Loading Guardian System...',
-    props: { educationalMode: true, onProceed: () => {}, onSelectAlternative: () => {}, onViewEvidence: () => {} }
+    props: { educationalMode: true, onViewEvidence: () => {} }
   },
   { path: '/audit', component: AuditDashboard, loadingMessage: 'Loading Audit Dashboard...', skeleton: 'table' },
 

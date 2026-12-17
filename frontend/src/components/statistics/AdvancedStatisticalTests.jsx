@@ -53,6 +53,8 @@ import ScienceIcon from '@mui/icons-material/Science';
 // Guardian Integration - Step 1: Import Dependencies
 import GuardianService from '../../services/GuardianService';
 import GuardianWarning from '../Guardian/GuardianWarning';
+import TheTestDoesNotRun from '../Guardian/TheTestDoesNotRun';
+import { doesNotRun } from '../Guardian/theAnswer';
 import { RANK_TESTS_PAGE, handOverTo } from '../Guardian/whereATestRuns';
 import { formatPValue } from '../../utils/formatStats';
 import { A_P_VALUE_IS, typedPValue } from '../../utils/typedNumber';
@@ -69,7 +71,8 @@ const AdvancedStatisticalTests = () => {
   // Guardian Integration - Step 2: State Variables
   const [guardianResult, setGuardianResult] = useState(null);
   const [isCheckingAssumptions, setIsCheckingAssumptions] = useState(false);
-  const [isTestBlocked, setIsTestBlocked] = useState(false);
+  // True only when the answer says that the test does not run. A finding stops nothing.
+  const stopped = doesNotRun(guardianResult);
   
   // Multiple testing state
   // Each field of a p-value holds what was typed. An empty field is no p-value: it is not corrected as a 0.
@@ -113,7 +116,6 @@ const AdvancedStatisticalTests = () => {
       const parametricTests = ['t-test', 'anova'];
       if (!parametricTests.includes(testType)) {
         setGuardianResult(null);
-        setIsTestBlocked(false);
         return;
       }
 
@@ -123,7 +125,6 @@ const AdvancedStatisticalTests = () => {
       // Need valid data to validate
       if (arr1.length < 3 || arr2.length < 3) {
         setGuardianResult(null);
-        setIsTestBlocked(false);
         return;
       }
 
@@ -140,19 +141,11 @@ const AdvancedStatisticalTests = () => {
 
         setGuardianResult(result);
 
-        // Block test if critical violations detected. Backend returns
-        // snake_case `violations`/`can_proceed`; the old camelCase keys never
-        // existed so this never blocked.
-        setIsTestBlocked(
-          (result.violations || []).some(v => v.severity === 'critical') || result.can_proceed === false
-        );
-
         // Guardian validation result received
 
       } catch (error) {
         console.error('[AdvancedStatisticalTests] Guardian validation error:', error);
         setGuardianResult(null);
-        setIsTestBlocked(false);
       } finally {
         setIsCheckingAssumptions(false);
       }
@@ -586,7 +579,6 @@ const AdvancedStatisticalTests = () => {
                   <Box sx={{ mb: 2 }}>
                     <GuardianWarning
                       guardianReport={guardianResult}
-                      onProceed={() => setIsTestBlocked(false)}
                       onSelectAlternative={(test) => navigate(RANK_TESTS_PAGE, { state: handOver(test) })}
                       runsHere={(test) => Boolean(handOver(test))}
                       onViewEvidence={() => {
@@ -612,20 +604,16 @@ const AdvancedStatisticalTests = () => {
                   fullWidth
                   startIcon={<PlayArrowIcon />}
                   onClick={performTest}
-                  disabled={isCheckingAssumptions || isTestBlocked}
+                  disabled={isCheckingAssumptions || stopped}
                 >
                   {isCheckingAssumptions
                     ? 'Validating Assumptions...'
-                    : isTestBlocked
-                    ? '⛔ Test Blocked - Fix Violations'
+                    : stopped
+                    ? 'This test does not run'
                     : 'Perform Test'}
                 </Button>
 
-                {isTestBlocked && (
-                  <Alert severity="error" sx={{ mt: 2 }}>
-                    Critical assumption violations detected. Please fix the issues above or switch to a non-parametric test.
-                  </Alert>
-                )}
+                <TheTestDoesNotRun report={guardianResult} sx={{ mt: 2 }} />
               </CardContent>
             </Card>
           </Grid>

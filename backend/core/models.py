@@ -819,10 +819,7 @@ class Organization(models.Model):
     settings = JSONField(
         default=dict,
         blank=True,
-        help_text=(
-            '{"default_alpha": 0.05, "default_field": "general", '
-            '"require_guardian": true, "allow_expert_mode": false}'
-        ),
+        help_text='{"default_alpha": 0.05, "default_field": "general", "require_guardian": true}',
     )
 
     # Branding (Enterprise)

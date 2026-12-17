@@ -68,9 +68,9 @@ import WarningIcon from '@mui/icons-material/Warning';
 import guardianService from '../../../services/GuardianService';
 import GuardianWarning from '../../Guardian/GuardianWarning';
 import TheTestDoesNotRun from '../../Guardian/TheTestDoesNotRun';
+import { doesNotRun } from '../../Guardian/theAnswer';
 import { RANK_TESTS_PAGE, handOverTo } from '../../Guardian/whereATestRuns';
 import VisualEvidence from '../../VisualEvidence';
-import { useSettings } from '../../../context/SettingsContext';
 import { fSf, tSfTwoSided } from '../../../utils/tails';
 import { isSignificant, formatPValue, formatPClause } from '../../../utils/formatStats';
 
@@ -78,9 +78,6 @@ const RepeatedMeasuresANOVA = ({ data }) => {
   const navigate = useNavigate();
   const theme = useTheme();
   const isDarkMode = theme.palette.mode === 'dark';
-
-  // Get Expert Mode from context
-  const { expertMode } = useSettings();
 
   // UI State
   const [conditionColumns, setConditionColumns] = useState([]);
@@ -98,7 +95,8 @@ const RepeatedMeasuresANOVA = ({ data }) => {
   const [guardianReport, setGuardianReport] = useState(null);
   const [guardianLoading, setGuardianLoading] = useState(false);
   const [guardianError, setGuardianError] = useState(null);
-  const [isTestBlocked, setIsTestBlocked] = useState(false);
+  // True only when the answer says that the test does not run. A finding stops nothing.
+  const stopped = doesNotRun(guardianReport);
   const [showVisualEvidence, setShowVisualEvidence] = useState(false);
 
   /**
@@ -178,7 +176,6 @@ const RepeatedMeasuresANOVA = ({ data }) => {
     const checkGuardianAssumptions = async () => {
       setGuardianReport(null);
       setGuardianError(null);
-      setIsTestBlocked(false);
 
       if (!preparedData || conditionColumns.length < 2) return;
 
@@ -198,25 +195,23 @@ const RepeatedMeasuresANOVA = ({ data }) => {
         );
 
         setGuardianReport(report);
-        setIsTestBlocked(!expertMode && !report.can_proceed);
         setGuardianLoading(false);
 
       } catch (error) {
         console.error('Guardian check failed:', error);
         setGuardianError(error.message || 'Failed to validate assumptions');
         setGuardianLoading(false);
-        setIsTestBlocked(false);
       }
     };
 
     checkGuardianAssumptions();
-  }, [preparedData, conditionColumns, alpha, expertMode]);
+  }, [preparedData, conditionColumns, alpha]);
 
   /**
    * Run Repeated Measures ANOVA
    */
   const runRepeatedMeasuresANOVA = async () => {
-    if (!preparedData || isTestBlocked) return;
+    if (!preparedData || stopped) return;
 
     setLoading(true);
     setError(null);
@@ -661,7 +656,7 @@ const RepeatedMeasuresANOVA = ({ data }) => {
               variant="contained"
               size="large"
               onClick={runRepeatedMeasuresANOVA}
-              disabled={loading || isTestBlocked}
+              disabled={loading || stopped}
             >
               {loading ? <CircularProgress size={24} /> : 'Run Analysis'}
             </Button>
@@ -717,7 +712,7 @@ const RepeatedMeasuresANOVA = ({ data }) => {
       )}
 
       {/* Results Section */}
-      {results && !isTestBlocked && (
+      {results && !stopped && (
         <>
           {/* The in-browser fallback is LABELLED. It used to be substituted silently on any
               backend failure and rendered identically to the real thing, so the user had no

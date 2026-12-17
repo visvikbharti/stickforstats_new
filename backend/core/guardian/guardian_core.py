@@ -1882,8 +1882,7 @@ class IndependenceValidator:
                     "recommendation": (
                         "Check for time-series structure or repeated "
                         "measures; if data are cross-sectional, this "
-                        "test is not informative — use Expert Mode to "
-                        "proceed."
+                        "check is not informative."
                     ),
                 }
 

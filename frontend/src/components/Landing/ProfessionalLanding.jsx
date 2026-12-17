@@ -334,11 +334,12 @@ const ProfessionalLanding = ({ onEnter }) => {
                 </ul>
                 <h4>Confidence Scoring</h4>
                 <p>
-                  Each check reports a severity (minor, warning or critical); a critical violation
-                  stops the test unless you override it in expert mode, and alternatives are suggested
-                  according to which assumption failed. The confidence score summarises the average
-                  severity: 100% with no violations (also when a check could not run), 72% if all are
-                  minor, 44% for warnings and 17% for critical ones.
+                  Each finding has a severity (minor, warning or critical). No finding stops a test: it is
+                  reported with the result, and where the rules name another test for it, the answer names
+                  that test with the reason. The confidence score summarises the severities: 100% with no
+                  finding, 72% if all are minor, 44% if all are warnings and 17% if all are critical. A test
+                  whose assumptions were not all assessed has no score, and neither has a test that does
+                  not run.
                 </p>
               </div>
             </div>

@@ -30,9 +30,6 @@ jest.mock('../../../../services/GuardianService', () => ({
 }));
 jest.mock('../../../Guardian/TransformationWizard', () => () => null);
 jest.mock('../../../VisualEvidence', () => () => <div />);
-jest.mock('../../../../context/SettingsContext', () => ({
-  useSettings: () => ({ expertMode: false, shouldBlockTest: () => true }),
-}));
 
 jest.setTimeout(20000);
 

@@ -46,7 +46,6 @@ class TestGuardianEnrichedResult(TestCase):
             confidence_score=85.0,
             can_proceed=True,
             alternative_tests=["welch_t_test"],
-            expert_mode_override=False,
         )
 
         # Verify all required fields are present
@@ -68,7 +67,6 @@ class TestGuardianEnrichedResult(TestCase):
             confidence_score=75.0,
             can_proceed=True,
             alternative_tests=["mann_whitney"],
-            expert_mode_override=False,
         )
 
         result_dict = result.to_dict()
@@ -107,28 +105,11 @@ class TestGuardianEnrichedResult(TestCase):
             confidence_score=45.0,
             can_proceed=False,
             alternative_tests=["mann_whitney"],
-            expert_mode_override=False,
         )
 
         self.assertEqual(len(result.violations), 1)
         self.assertEqual(result.violations[0]["severity"], "critical")
         self.assertFalse(result.can_proceed)
-
-    def test_expert_mode_override(self):
-        """Verify expert mode allows proceeding despite violations."""
-        result = GuardianEnrichedResult(
-            statistical_results={},
-            guardian_report={},
-            assumptions_checked=["normality"],
-            violations=[{"severity": "critical"}],
-            confidence_score=45.0,
-            can_proceed=False,  # Would normally be blocked
-            alternative_tests=[],
-            expert_mode_override=True,  # Expert override
-        )
-
-        result_dict = result.to_dict()
-        self.assertTrue(result_dict["expert_mode_override"])
 
 
 class TestGuardianServiceWrapper(TestCase):
@@ -156,7 +137,7 @@ class TestGuardianServiceWrapper(TestCase):
             return {"t_statistic": 2.5, "p_value": 0.015}
 
         result = self.wrapper.execute_with_guardian(
-            test_type="one_sample_t", data=data, compute_function=mock_compute, expert_mode=False,
+            test_type="one_sample_t", data=data, compute_function=mock_compute,
             declared_independent=True,
         )
 
@@ -170,21 +151,18 @@ class TestGuardianServiceWrapper(TestCase):
         self.assertEqual(result.statistical_results, {"t_statistic": 2.5, "p_value": 0.015})
         self.assertEqual(result.guardian_report["status"], "clear")
 
-    def test_a_request_the_router_stopped_is_not_computed_in_any_mode(self):
-        """One column under a two-sample name. `expert_mode` used to run the computation anyway."""
-        data = np.random.normal(100, 15, 30)
+    def test_a_request_the_router_stopped_is_not_computed(self):
+        """One column under a two-sample name."""
         calls = []
-        for expert_mode in (False, True):
-            result = self.wrapper.execute_with_guardian(
-                test_type="t_test", data=data, compute_function=lambda d: calls.append(1) or {"p_value": 0.5},
-                expert_mode=expert_mode,
-            )
-            self.assertFalse(result.can_proceed)
-            self.assertFalse(result.expert_mode_override)
-            self.assertTrue(result.statistical_results["blocked"])
-            self.assertIn("needs two groups", result.statistical_results["reason"])
-            self.assertEqual(result.statistical_results["message"], "Request one_sample_t.")
-            self.assertEqual(result.guardian_report["status"], "blocked")
+        result = self.wrapper.execute_with_guardian(
+            test_type="t_test", data=np.random.normal(100, 15, 30),
+            compute_function=lambda d: calls.append(1) or {"p_value": 0.5},
+        )
+        self.assertFalse(result.can_proceed)
+        self.assertTrue(result.statistical_results["blocked"])
+        self.assertIn("needs two groups", result.statistical_results["reason"])
+        self.assertEqual(result.statistical_results["message"], "Request one_sample_t.")
+        self.assertEqual(result.guardian_report["status"], "blocked")
         self.assertEqual(calls, [])
 
     def test_a_critical_finding_does_not_stop_the_computation(self):
@@ -214,7 +192,7 @@ class TestGuardianServiceWrapper(TestCase):
             )
 
             self.wrapper.execute_with_guardian(
-                test_type="t_test", data=data, compute_function=lambda d: {"result": 1}, expert_mode=False
+                test_type="t_test", data=data, compute_function=lambda d: {"result": 1}
             )
 
             # Verify check was called
@@ -329,57 +307,6 @@ class TestGuardianAPICompliance(APITestCase):
             self.assertIn(field, mock_response)
 
 
-class TestGuardianViolationSeverity(TestCase):
-    """Test violation severity handling."""
-
-    def test_critical_violation_blocks_by_default(self):
-        """Verify critical violations block analysis by default."""
-        result = GuardianEnrichedResult(
-            statistical_results={},
-            guardian_report={},
-            assumptions_checked=["normality"],
-            violations=[{"severity": "critical", "assumption": "normality"}],
-            confidence_score=30.0,
-            can_proceed=False,  # Blocked due to critical
-            alternative_tests=["mann_whitney"],
-            expert_mode_override=False,
-        )
-
-        self.assertFalse(result.can_proceed)
-
-    def test_warning_violation_allows_proceed(self):
-        """Verify warning violations allow proceeding."""
-        result = GuardianEnrichedResult(
-            statistical_results={},
-            guardian_report={},
-            assumptions_checked=["normality"],
-            violations=[{"severity": "warning", "assumption": "normality"}],
-            confidence_score=70.0,
-            can_proceed=True,  # Allowed with warning
-            alternative_tests=[],
-            expert_mode_override=False,
-        )
-
-        self.assertTrue(result.can_proceed)
-
-    def test_expert_mode_overrides_critical(self):
-        """Verify expert mode can override critical violations."""
-        # With expert_mode, can_proceed should be True even with critical
-        result = GuardianEnrichedResult(
-            statistical_results={},
-            guardian_report={},
-            assumptions_checked=["normality"],
-            violations=[{"severity": "critical"}],
-            confidence_score=30.0,
-            can_proceed=True,  # Expert override
-            alternative_tests=[],
-            expert_mode_override=True,
-        )
-
-        self.assertTrue(result.can_proceed)
-        self.assertTrue(result.expert_mode_override)
-
-
 class TestGuardianConfidenceScore(TestCase):
     """Test confidence score calculation."""
 
@@ -396,8 +323,7 @@ class TestGuardianConfidenceScore(TestCase):
                 confidence_score=score,
                 can_proceed=True,
                 alternative_tests=[],
-                expert_mode_override=False,
-            )
+                )
 
             self.assertGreaterEqual(result.confidence_score, 0)
             self.assertLessEqual(result.confidence_score, 100)
@@ -413,7 +339,6 @@ class TestGuardianConfidenceScore(TestCase):
             confidence_score=95.0,
             can_proceed=True,
             alternative_tests=[],
-            expert_mode_override=False,
         )
 
         # With violations = lower confidence
@@ -428,7 +353,6 @@ class TestGuardianConfidenceScore(TestCase):
             confidence_score=65.0,
             can_proceed=True,
             alternative_tests=["welch_t_test"],
-            expert_mode_override=False,
         )
 
         self.assertGreater(result_clean.confidence_score, result_violations.confidence_score)
@@ -459,7 +383,6 @@ class TestDesignContractCompliance(TestCase):
             confidence_score=90.0,
             can_proceed=True,
             alternative_tests=[],
-            expert_mode_override=False,
         )
 
         result_dict = result.to_dict()
@@ -477,7 +400,6 @@ class TestDesignContractCompliance(TestCase):
             confidence_score=0,
             can_proceed=True,
             alternative_tests=[],
-            expert_mode_override=False,
         )
 
         result_dict = result.to_dict()
@@ -495,7 +417,6 @@ class TestDesignContractCompliance(TestCase):
             confidence_score=0,
             can_proceed=True,
             alternative_tests=[],
-            expert_mode_override=False,
         )
 
         result_dict = result.to_dict()

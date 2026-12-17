@@ -65,12 +65,11 @@ import guardianService from '../../../services/GuardianService';
 import { useDeclaration, declaredOptions } from '../../Guardian/declaration';
 import GuardianWarning from '../../Guardian/GuardianWarning';
 import TheTestDoesNotRun from '../../Guardian/TheTestDoesNotRun';
-import { labelOf } from '../../Guardian/theAnswer';
+import { doesNotRun, labelOf } from '../../Guardian/theAnswer';
 import { RANK_TESTS_PAGE, handOverTo } from '../../Guardian/whereATestRuns';
 import VisualEvidence from '../../VisualEvidence';
 import { CodeExportPanel } from '../../common';
 import { DebuggerPanel } from '../../statistical-debugger';
-import { useSettings } from '../../../context/SettingsContext';
 
 
 /**
@@ -88,8 +87,6 @@ const isTwoGroupTest = (testType) => testType === 'independent' || testType === 
  * Main Parametric Tests Component
  */
 const ParametricTests = ({ data }) => {
-  // Get Expert Mode setting from global context
-  const { expertMode, shouldBlockTest } = useSettings();
   const theme = useTheme();
   const isDarkMode = theme.palette.mode === 'dark';
   const navigate = useNavigate();
@@ -108,7 +105,8 @@ const ParametricTests = ({ data }) => {
   const [guardianReport, setGuardianReport] = useState(null);
   const [guardianLoading, setGuardianLoading] = useState(false);
   const [guardianError, setGuardianError] = useState(null);
-  const [isTestBlocked, setIsTestBlocked] = useState(false);
+  // True only when the answer says that the test does not run. A finding stops nothing.
+  const stopped = doesNotRun(guardianReport);
   // What the user declares about these data, for this test and these columns.
   const [declared, declare] = useDeclaration(data, [testType, selectedColumn, selectedColumn2, groupColumn].join('|'));
   const [showVisualEvidence, setShowVisualEvidence] = useState(false);
@@ -436,7 +434,6 @@ const ParametricTests = ({ data }) => {
       // Reset previous Guardian state
       setGuardianReport(null);
       setGuardianError(null);
-      setIsTestBlocked(false);
 
       // Only check if we have a test type and sufficient data
       if (!testType || !data || data.length === 0) {
@@ -498,22 +495,17 @@ const ParametricTests = ({ data }) => {
         );
 
         setGuardianReport(report);
-        // In Expert Mode, don't block - only show warnings
-        // In normal mode, block if can_proceed is false
-        setIsTestBlocked(!expertMode && !report.can_proceed);
         setGuardianLoading(false);
 
       } catch (error) {
         console.error('Guardian check failed:', error);
         setGuardianError(error.message || 'Failed to validate assumptions');
         setGuardianLoading(false);
-        // Don't block test if Guardian service fails
-        setIsTestBlocked(false);
       }
     };
 
     checkGuardianAssumptions();
-  }, [testType, columnData, columnData2, groupedData, alpha, data, expertMode, populationMean, declared]);
+  }, [testType, columnData, columnData2, groupedData, alpha, data, populationMean, declared]);
 
   /**
    * A test that Guardian's answer names. The answer says which test, and why; this screen knows only
@@ -828,7 +820,7 @@ const ParametricTests = ({ data }) => {
       {/* The test runs on the server. If it is in flight, say so; if it failed, say so.
           Silently showing nothing -- or worse, falling back to a browser approximation the
           user cannot distinguish from the real thing -- is what this page used to do. */}
-      {testLoading && !isTestBlocked && (
+      {testLoading && !stopped && (
         <Paper elevation={2} sx={{ p: 3, mb: 3, display: 'flex', alignItems: 'center', gap: 2 }}>
           <CircularProgress size={20} />
           <Typography variant="body2" color="text.secondary">
@@ -837,13 +829,13 @@ const ParametricTests = ({ data }) => {
         </Paper>
       )}
 
-      {testError && !isTestBlocked && (
+      {testError && !stopped && (
         <Alert severity="error" sx={{ mb: 3 }}>
           {testError} No result is shown rather than an approximate one.
         </Alert>
       )}
 
-      {oneSampleResult && !isTestBlocked && (
+      {oneSampleResult && !stopped && (
         <>
           <Paper elevation={2} sx={{ p: 3, mb: 3 }}>
             <Typography variant="h6" gutterBottom>
@@ -994,7 +986,7 @@ const ParametricTests = ({ data }) => {
       )}
 
       {/* Independent t-test Results */}
-      {independentResult && !isTestBlocked && (
+      {independentResult && !stopped && (
         <>
           <Paper elevation={2} sx={{ p: 3, mb: 3 }}>
             <Typography variant="h6" gutterBottom>
@@ -1142,7 +1134,7 @@ const ParametricTests = ({ data }) => {
       )}
 
       {/* Welch's t-test Results */}
-      {welchResult && !isTestBlocked && (
+      {welchResult && !stopped && (
         <>
           <Paper elevation={2} sx={{ p: 3, mb: 3 }}>
             <Typography variant="h6" gutterBottom>
@@ -1333,7 +1325,7 @@ const ParametricTests = ({ data }) => {
       )}
 
       {/* Paired t-test Results */}
-      {pairedResult && !isTestBlocked && (
+      {pairedResult && !stopped && (
         <>
           <Paper elevation={2} sx={{ p: 3, mb: 3 }}>
             <Typography variant="h6" gutterBottom>
@@ -1485,7 +1477,7 @@ const ParametricTests = ({ data }) => {
       )}
 
       {/* ANOVA Results */}
-      {anovaResult && !isTestBlocked && (
+      {anovaResult && !stopped && (
         <>
           <Paper elevation={2} sx={{ p: 3, mb: 3 }}>
             <Typography variant="h6" gutterBottom>

@@ -38,9 +38,6 @@ jest.mock('../../../Guardian/GuardianWarning', () => ({ guardianReport, onSelect
 jest.mock('../../../VisualEvidence', () => () => <div />);
 jest.mock('../../../common', () => ({ CodeExportPanel: () => <div /> }));
 jest.mock('../../../statistical-debugger', () => ({ DebuggerPanel: () => <div /> }));
-jest.mock('../../../../context/SettingsContext', () => ({
-  useSettings: () => ({ expertMode: false }),
-}));
 
 // The grids have the shape of the table that was sent, as the route's have.
 const chiSquareAnswer = (enough, table) => ({

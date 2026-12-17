@@ -144,10 +144,10 @@ const API_ENDPOINTS = [
   },
   {
     method: 'GET', path: '/api/v1/audit/summary/', name: 'Audit Summary',
-    description: 'Full audit trail of all analyses performed, including Guardian decisions, Expert Mode overrides, and statistical integrity metrics.',
+    description: 'Full audit trail of all analyses performed, including Guardian decisions and statistical integrity metrics.',
     auth: 'Token / API Key', category: 'Guardian Protection',
     request: {},
-    response: { example: { total_records: 156, expert_overrides: 3, high_confidence: 140, flagged: 13 } },
+    response: { example: { total_records: 156, high_confidence: 140, flagged: 13 } },
   },
   {
     method: 'GET', path: '/api/v1/audit/health/', name: 'Audit System Health',

@@ -34,7 +34,6 @@ GUARDIAN_FIELDS = (
     "can_proceed",
     "alternative_tests",
     "not_evaluable",
-    "expert_mode_override",
     "_guardian_context",
     "_contract_compliant",
 )

@@ -36,9 +36,6 @@ jest.mock('../../../Guardian/GuardianWarning', () => () => null);
 jest.mock('../../../VisualEvidence', () => () => <div />);
 jest.mock('../../../common', () => ({ CodeExportPanel: () => <div /> }));
 jest.mock('../../../statistical-debugger', () => ({ DebuggerPanel: () => <div /> }));
-jest.mock('../../../../context/SettingsContext', () => ({
-  useSettings: () => ({ expertMode: false, shouldBlockTest: () => false }),
-}));
 
 // As the upload of the hub makes them: a cell "0" is the number 0, an empty cell is ''.
 const ZERO = [4.1, 3.9, 4.4, 4.0, 4.3, 3.8];

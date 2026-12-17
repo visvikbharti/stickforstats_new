@@ -56,10 +56,10 @@ import guardianService from '../../../services/GuardianService';
 import { useDeclaration, declaredOptions } from '../../Guardian/declaration';
 import GuardianWarning from '../../Guardian/GuardianWarning';
 import TheTestDoesNotRun from '../../Guardian/TheTestDoesNotRun';
+import { doesNotRun } from '../../Guardian/theAnswer';
 import VisualEvidence from '../../VisualEvidence';
 import { CodeExportPanel } from '../../common';
 import { DebuggerPanel } from '../../statistical-debugger';
-import { useSettings } from '../../../context/SettingsContext';
 import { runChiSquareIndependence, runFishersExact } from '../utils/hubTestService';
 import { groupName, leftOutSentence, rowsThatTakePart } from '../utils/groupCells';
 import { formatPValue, formatNumber, formatPClause } from '../../../utils/formatStats';
@@ -76,7 +76,6 @@ import { formatPValue, formatNumber, formatPClause } from '../../../utils/format
 const CategoricalTests = ({ data }) => {
   const theme = useTheme();
   const isDarkMode = theme.palette.mode === 'dark';
-  const { expertMode } = useSettings();
 
   const [variable1, setVariable1] = useState('');
   const [variable2, setVariable2] = useState('');
@@ -86,7 +85,8 @@ const CategoricalTests = ({ data }) => {
   const [guardianReport, setGuardianReport] = useState(null);
   const [guardianLoading, setGuardianLoading] = useState(false);
   const [guardianError, setGuardianError] = useState(null);
-  const [isTestBlocked, setIsTestBlocked] = useState(false);
+  // True only when the answer says that the test does not run. A finding stops nothing.
+  const stopped = doesNotRun(guardianReport);
   const [showVisualEvidence, setShowVisualEvidence] = useState(false);
   // What the user declares about these data, for these two variables.
   const [declared, declare] = useDeclaration(data, [variable1, variable2].join('|'));
@@ -379,7 +379,6 @@ const CategoricalTests = ({ data }) => {
       // Reset previous Guardian state
       setGuardianReport(null);
       setGuardianError(null);
-      setIsTestBlocked(false);
 
       // Only check if we have both variables and contingency table
       if (!variable1 || !variable2 || !contingencyTable || !data || data.length === 0) {
@@ -413,20 +412,17 @@ const CategoricalTests = ({ data }) => {
         );
 
         setGuardianReport(report);
-        setIsTestBlocked(!expertMode && !report.can_proceed);
         setGuardianLoading(false);
 
       } catch (error) {
         console.error('Guardian check failed:', error);
         setGuardianError(error.message || 'Failed to validate assumptions');
         setGuardianLoading(false);
-        // Don't block test if Guardian service fails
-        setIsTestBlocked(false);
       }
     };
 
     checkGuardianAssumptions();
-  }, [variable1, variable2, contingencyTable, alpha, data, expertMode, declared]);
+  }, [variable1, variable2, contingencyTable, alpha, data, declared]);
 
   /**
    * Prepare visualization data
@@ -689,7 +685,7 @@ const CategoricalTests = ({ data }) => {
         </Paper>
       )}
 
-      {contingencyTable && chiSquareShown && !isTestBlocked && (
+      {contingencyTable && chiSquareShown && !stopped && (
         <>
           {/* Test Statistics */}
           <Grid container spacing={2} sx={{ mb: 3 }}>

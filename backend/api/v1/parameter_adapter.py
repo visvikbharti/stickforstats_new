@@ -135,8 +135,8 @@ class UniversalParameterAdapter:
     # i.e. the adapter CORRUPTED a perfectly valid incoming value. Two views
     # (wilcoxon, sign) hand-patched it back and worked; mann-whitney and jonckheere
     # never got the patch and returned HTTP 500 on every request that supplied
-    # `alternative` -- including the Mann-Whitney the Guardian itself recommends when it
-    # blocks an independent t-test. Do not reintroduce the underscore spelling.
+    # `alternative` -- including the Mann-Whitney test that Guardian names beside a t-test
+    # of two groups. Do not reintroduce the underscore spelling.
     ALTERNATIVE_MAPPINGS = {
         "two_sided": "two-sided",
         "two.sided": "two-sided",

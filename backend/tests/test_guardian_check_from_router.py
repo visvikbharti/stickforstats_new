@@ -657,8 +657,8 @@ class ADiagnosticOnlyRequestTest(SimpleTestCase):
 
 class OtherResponsesTest(SimpleTestCase):
     def test_the_helper_of_the_other_endpoints_takes_no_procedure_of_the_registry(self):
-        # It attached a report to a statistic that was already computed, and `expert_mode` could
-        # override that report. A procedure's check runs before its statistic; the helper now marks
-        # analyses outside the registry and refuses the others, in any mode.
+        # It attached a report to a statistic that was already computed. A procedure's check runs
+        # before its statistic; the helper now marks analyses outside the registry and refuses the
+        # others.
         with self.assertRaisesRegex(RuntimeError, "is a procedure of the Guardian registry"):
-            _result_marked_not_assessed({"statistic": 1.0}, [_scores(20)], "welch_t", expert_mode=True)
+            _result_marked_not_assessed({"statistic": 1.0}, [_scores(20)], "welch_t")

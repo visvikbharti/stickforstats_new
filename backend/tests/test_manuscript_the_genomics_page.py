@@ -113,8 +113,7 @@ class TheManuscriptOnTheGenomicsPage(SimpleTestCase):
         self.assertNotIn("55-versus-36", self.text)
         # the limitations and the conclusions end without it
         limitations = self.the_paragraph("We acknowledge several limitations.")
-        self.assertTrue(limitations.rstrip().endswith("*Expert Mode override:* Experienced statisticians can proceed despite critical violations, "
-                                                      "though warnings remain visible."))
+        self.assertTrue(limitations.rstrip().endswith("comes from the smaller sample as well as from the design."))
         self.assertNotIn("calibration gap", limitations)                   # a sentence that pointed to the limitation which left
         conclusions = self.the_paragraph("Guardian checks the assumptions of a requested test before the test is run")
         self.assertNotIn("benchmark", conclusions)

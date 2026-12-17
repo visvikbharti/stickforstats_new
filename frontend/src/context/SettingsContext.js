@@ -3,9 +3,7 @@
  * ==================
  * Global settings context for StickForStats application.
  *
- * Provides user preferences including:
- * - Expert Mode: Allows users to bypass Guardian blocking for critical violations
- * - Other future settings can be added here
+ * Provides user preferences. Whether a test runs is none of them: Guardian's answer says it, for every user alike.
  *
  * Settings are persisted to localStorage with the 'stickforstats_' prefix.
  *
@@ -17,11 +15,6 @@ import React, { createContext, useState, useContext, useEffect } from 'react';
 
 // Default settings
 const DEFAULT_SETTINGS = {
-  // Expert Mode: When enabled, allows proceeding with tests even when
-  // Guardian detects critical assumption violations. Default is OFF
-  // for maximum protection of novice users.
-  expertMode: false,
-
   // Show advanced statistical options in UI
   showAdvancedOptions: false,
 
@@ -61,8 +54,9 @@ export const SettingsProvider = ({ children }) => {
     try {
       const savedSettings = localStorage.getItem('stickforstats_settings');
       if (savedSettings) {
-        // Merge saved settings with defaults (in case new settings were added)
-        return { ...DEFAULT_SETTINGS, ...JSON.parse(savedSettings) };
+        // Merge saved settings with defaults (in case new settings were added). A setting that no longer exists is left out.
+        const saved = JSON.parse(savedSettings);
+        return Object.fromEntries(Object.entries(DEFAULT_SETTINGS).map(([key, value]) => [key, saved[key] ?? value]));
       }
     } catch (error) {
       console.warn('Failed to load settings from localStorage:', error);
@@ -78,29 +72,6 @@ export const SettingsProvider = ({ children }) => {
       console.warn('Failed to save settings to localStorage:', error);
     }
   }, [settings]);
-
-  /**
-   * Toggle Expert Mode
-   * When Expert Mode is ON, Guardian warnings for critical violations
-   * can be bypassed (though warnings are still shown).
-   */
-  const toggleExpertMode = () => {
-    setSettings(prev => ({
-      ...prev,
-      expertMode: !prev.expertMode
-    }));
-  };
-
-  /**
-   * Set Expert Mode explicitly
-   * @param {boolean} value - New expert mode value
-   */
-  const setExpertMode = (value) => {
-    setSettings(prev => ({
-      ...prev,
-      expertMode: Boolean(value)
-    }));
-  };
 
   /**
    * Update a single setting
@@ -138,33 +109,9 @@ export const SettingsProvider = ({ children }) => {
     setSettings(DEFAULT_SETTINGS);
   };
 
-  /**
-   * Check if Guardian should block tests
-   * Returns false (don't block) if Expert Mode is enabled
-   * @param {boolean} hasViolations - Whether there are violations
-   * @param {boolean} hasCriticalViolations - Whether there are critical violations
-   * @returns {boolean} Whether the test should be blocked
-   */
-  const shouldBlockTest = (hasViolations, hasCriticalViolations) => {
-    // In Expert Mode, never block (but still show warnings)
-    if (settings.expertMode) {
-      return false;
-    }
-    // In normal mode, block on critical violations
-    return hasViolations && hasCriticalViolations;
-  };
-
   const value = {
     // All settings
     settings,
-
-    // Expert Mode specific
-    expertMode: settings.expertMode,
-    toggleExpertMode,
-    setExpertMode,
-
-    // Guardian blocking logic
-    shouldBlockTest,
 
     // Generic setting updates
     updateSetting,

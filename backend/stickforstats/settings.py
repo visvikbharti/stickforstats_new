@@ -98,6 +98,8 @@ MIDDLEWARE = [
     # Guardian Design Contract Compliance Middleware
     # Ensures all statistical API responses include assumption context
     "core.middleware.GuardianComplianceMiddleware",
+    # A request that still names Expert Mode is answered as any other, with one line on it
+    "core.middleware.RetiredModeMiddleware",
     # Platform: Tenant context resolution (org from header/API key)
     "core.middleware.TenantContextMiddleware",
     # Platform: Usage metering (records API calls)

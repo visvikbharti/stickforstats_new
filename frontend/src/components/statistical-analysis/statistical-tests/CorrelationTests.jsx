@@ -62,11 +62,11 @@ import { formatPValue, formatNumber, formatPClause } from '../../../utils/format
 import guardianService from '../../../services/GuardianService';
 import GuardianWarning from '../../Guardian/GuardianWarning';
 import TheTestDoesNotRun from '../../Guardian/TheTestDoesNotRun';
+import { doesNotRun } from '../../Guardian/theAnswer';
 import { PairsOfTheMatrixNotAsked } from '../../Guardian/NotAssessedByGuardian';
 import VisualEvidence from '../../VisualEvidence';
 import { CodeExportPanel } from '../../common';
 import { DebuggerPanel } from '../../statistical-debugger';
-import { useSettings } from '../../../context/SettingsContext';
 
 /**
  * Main Correlation Tests Component
@@ -74,7 +74,6 @@ import { useSettings } from '../../../context/SettingsContext';
 const CorrelationTests = ({ data }) => {
   const theme = useTheme();
   const isDarkMode = theme.palette.mode === 'dark';
-  const { expertMode } = useSettings();
 
   const [analysisMode, setAnalysisMode] = useState('pairwise');
   const [xColumn, setXColumn] = useState('');
@@ -91,7 +90,8 @@ const CorrelationTests = ({ data }) => {
   const [guardianReport, setGuardianReport] = useState(null);
   const [guardianLoading, setGuardianLoading] = useState(false);
   const [guardianError, setGuardianError] = useState(null);
-  const [isTestBlocked, setIsTestBlocked] = useState(false);
+  // True only when the answer says that the test does not run. A finding stops nothing.
+  const stopped = doesNotRun(guardianReport);
   const [showVisualEvidence, setShowVisualEvidence] = useState(false);
   // What the user declares about these data, for this coefficient and these two columns.
   const [declared, declare] = useDeclaration(data, [correlationType, xColumn, yColumn].join('|'));
@@ -302,7 +302,6 @@ const CorrelationTests = ({ data }) => {
       // Reset previous Guardian state
       setGuardianReport(null);
       setGuardianError(null);
-      setIsTestBlocked(false);
 
       // Only check in pairwise mode with valid data
       if (analysisMode !== 'pairwise' || !xColumn || !yColumn || !data || data.length === 0) {
@@ -338,20 +337,17 @@ const CorrelationTests = ({ data }) => {
         );
 
         setGuardianReport(report);
-        setIsTestBlocked(!expertMode && !report.can_proceed);
         setGuardianLoading(false);
 
       } catch (error) {
         console.error('Guardian check failed:', error);
         setGuardianError(error.message || 'Failed to validate assumptions');
         setGuardianLoading(false);
-        // Don't block test if Guardian service fails
-        setIsTestBlocked(false);
       }
     };
 
     checkGuardianAssumptions();
-  }, [analysisMode, xColumn, yColumn, pairwiseData, alpha, data, correlationType, expertMode, declared]);
+  }, [analysisMode, xColumn, yColumn, pairwiseData, alpha, data, correlationType, declared]);
 
   /**
    * Get correlation strength label
@@ -594,7 +590,7 @@ const CorrelationTests = ({ data }) => {
         </Alert>
       )}
 
-      {analysisMode === 'pairwise' && pairwiseCorrelation && xColumn && yColumn && !isTestBlocked && (
+      {analysisMode === 'pairwise' && pairwiseCorrelation && xColumn && yColumn && !stopped && (
         <>
           {/* Correlation Statistics */}
           <Grid container spacing={2} sx={{ mb: 3 }}>

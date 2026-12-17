@@ -761,9 +761,9 @@ class GuardianReportGenerator:
         footer_text = """
         <font size=8 color='#666666'>
         <b>About Guardian System:</b><br/>
-        The Guardian system is an automatic assumption validation system that protects
-        researchers from statistical malpractice by validating assumptions before test
-        execution. It implements evidence-based blocking to ensure scientific integrity.<br/><br/>
+        Guardian checks the assumptions of a test before the test is run, and reports what it
+        found with the result. No finding stops a test. A test does not run when the request does
+        not fit it, and the report then gives the reason.<br/><br/>
 
         <b>Citation:</b> If you use this validation report in your research, please cite:<br/>
         StickForStats Platform (2025). Guardian Validation System. https://stickforstats.com<br/><br/>

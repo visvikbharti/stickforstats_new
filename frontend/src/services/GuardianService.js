@@ -2,14 +2,11 @@
  * Guardian Service
  * ================
  * Frontend service layer for the Statistical Guardian system.
- * Validates statistical assumptions before tests are performed.
+ * Sends a test's name, its data and what is declared about the design, and returns the server's answer.
  *
- * The Guardian protects users from statistical malpractice by:
- * 1. Auto-detecting data distribution type (normal, non-parametric, multimodal, etc.)
- * 2. Checking all assumptions for the chosen test
- * 3. Blocking inappropriate tests
- * 4. Recommending alternative tests
- * 5. Providing detailed educational guidance
+ * The answer says which assumptions were checked and what was found, which tests are named beside the
+ * one that was asked for and why, and whether the test runs. A finding stops no test: a test does not
+ * run when the request does not fit it, and the answer then gives the reason.
  */
 
 const API_BASE_URL = (process.env.REACT_APP_API_URL || 'http://localhost:8000/api') + '/guardian';

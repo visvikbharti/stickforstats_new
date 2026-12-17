@@ -10,7 +10,6 @@
 
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { endpoints, getApiUrl } from '../../../config/apiConfig';
-import { useSettings } from '../../../context/SettingsContext';
 import {
   Box,
   Typography,
@@ -60,6 +59,7 @@ import { useDeclaration, declaredOptions } from '../../Guardian/declaration';
 import { formatPValue, formatNumber } from '../../../utils/formatStats';
 import GuardianWarning from '../../Guardian/GuardianWarning';
 import TheTestDoesNotRun from '../../Guardian/TheTestDoesNotRun';
+import { doesNotRun } from '../../Guardian/theAnswer';
 import VisualEvidence from '../../VisualEvidence';
 import { CodeExportPanel } from '../../common';
 import { DebuggerPanel } from '../../statistical-debugger';
@@ -122,7 +122,6 @@ const num = (value) => {
 const NonParametricTests = ({ data }) => {
   const theme = useTheme();
   const isDarkMode = theme.palette.mode === 'dark';
-  const { expertMode } = useSettings();
 
   const [testType, setTestType] = useState('');
   const [selectedColumn, setSelectedColumn] = useState('');
@@ -142,7 +141,8 @@ const NonParametricTests = ({ data }) => {
   const [guardianReport, setGuardianReport] = useState(null);
   const [guardianLoading, setGuardianLoading] = useState(false);
   const [guardianError, setGuardianError] = useState(null);
-  const [isTestBlocked, setIsTestBlocked] = useState(false);
+  // True only when the answer says that the test does not run. A finding stops nothing.
+  const stopped = doesNotRun(guardianReport);
   const [showVisualEvidence, setShowVisualEvidence] = useState(false);
   // What the user declares about these data, for this test and these columns.
   const [declared, declare] = useDeclaration(data, [testType, selectedColumn, groupColumn].join('|'));
@@ -299,7 +299,6 @@ const NonParametricTests = ({ data }) => {
       // Reset previous Guardian state
       setGuardianReport(null);
       setGuardianError(null);
-      setIsTestBlocked(false);
 
       // Only check if we have a test type and sufficient data
       if (!testType || !data || data.length === 0) {
@@ -332,20 +331,17 @@ const NonParametricTests = ({ data }) => {
         );
 
         setGuardianReport(report);
-        setIsTestBlocked(!expertMode && !report.can_proceed);
         setGuardianLoading(false);
 
       } catch (error) {
         console.error('Guardian check failed:', error);
         setGuardianError(error.message || 'Failed to validate assumptions');
         setGuardianLoading(false);
-        // Don't block test if Guardian service fails
-        setIsTestBlocked(false);
       }
     };
 
     checkGuardianAssumptions();
-  }, [testType, groupedData, alpha, data, expertMode, declared]);
+  }, [testType, groupedData, alpha, data, declared]);
 
   /**
    * Every non-parametric test on this screen is computed by the backend.
@@ -846,7 +842,7 @@ const NonParametricTests = ({ data }) => {
       )}
 
       {/* Results */}
-      {result && !isTestBlocked && (
+      {result && !stopped && (
         <>
           <Paper elevation={2} sx={{ p: 3, mb: 3, border: `2px solid ${theme.palette.primary.main}` }}>
             <Box sx={{ mb: 2 }}>

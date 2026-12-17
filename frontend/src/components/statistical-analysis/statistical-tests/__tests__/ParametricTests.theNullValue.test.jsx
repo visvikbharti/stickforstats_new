@@ -52,9 +52,6 @@ jest.mock('../../../Guardian/TransformationWizard', () => () => null);
 jest.mock('../../../VisualEvidence', () => () => <div />);
 jest.mock('../../../common', () => ({ CodeExportPanel: () => <div /> }));
 jest.mock('../../../statistical-debugger', () => ({ DebuggerPanel: () => <div /> }));
-jest.mock('../../../../context/SettingsContext', () => ({
-  useSettings: () => ({ expertMode: false, shouldBlockTest: () => false }),
-}));
 
 const VALUES = [4.1, 3.9, 4.4, 4.0, 4.3, 3.8, 4.6, 4.2];
 const ROWS = VALUES.map((response, i) => ({ id: `s${i}`, response }));

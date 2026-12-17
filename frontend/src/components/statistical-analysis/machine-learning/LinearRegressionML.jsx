@@ -51,6 +51,7 @@ import PlayArrowIcon from '@mui/icons-material/PlayArrow';
 import guardianService from '../../../services/GuardianService';
 import GuardianWarning from '../../Guardian/GuardianWarning';
 import TheTestDoesNotRun from '../../Guardian/TheTestDoesNotRun';
+import { doesNotRun } from '../../Guardian/theAnswer';
 
 /**
  * Main Linear Regression Component
@@ -118,7 +119,8 @@ const LinearRegressionML = ({ data }) => {
   const [guardianReport, setGuardianReport] = useState(null);
   const [guardianLoading, setGuardianLoading] = useState(false);
   const [guardianError, setGuardianError] = useState(null);
-  const [isTestBlocked, setIsTestBlocked] = useState(false);
+  // True only when the answer says that the test does not run. A finding stops nothing.
+  const stopped = doesNotRun(guardianReport);
 
   /**
    * Detect numeric columns
@@ -326,7 +328,6 @@ const LinearRegressionML = ({ data }) => {
       // Reset previous Guardian state
       setGuardianReport(null);
       setGuardianError(null);
-      setIsTestBlocked(false);
 
       // Only check if we have target variable, features, and prepared data
       if (!targetVariable || features.length === 0 || !preparedData || !data || data.length === 0) {
@@ -362,15 +363,12 @@ const LinearRegressionML = ({ data }) => {
         );
 
         setGuardianReport(report);
-        setIsTestBlocked(!report.can_proceed);
         setGuardianLoading(false);
 
       } catch (error) {
         console.error('Guardian check failed:', error);
         setGuardianError(error.message || 'Failed to validate assumptions');
         setGuardianLoading(false);
-        // Don't block test if Guardian service fails
-        setIsTestBlocked(false);
       }
     };
 
@@ -504,7 +502,7 @@ const LinearRegressionML = ({ data }) => {
               size="large"
               startIcon={<PlayArrowIcon />}
               onClick={handleTrain}
-              disabled={modelTrained || isTestBlocked}
+              disabled={modelTrained || stopped}
             >
               {modelTrained ? 'Model Trained' : 'Train Model'}
             </Button>
@@ -541,7 +539,7 @@ const LinearRegressionML = ({ data }) => {
       <TheTestDoesNotRun report={guardianReport} />
 
       {/* Model Results */}
-      {modelResults && !modelResults.error && !isTestBlocked && (
+      {modelResults && !modelResults.error && !stopped && (
         <>
           {/* Performance Metrics */}
           <Grid container spacing={2} sx={{ mb: 3 }}>

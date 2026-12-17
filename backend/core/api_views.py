@@ -185,17 +185,15 @@ class PowerAnalysisView(guardian_scope.NotAssessedByGuardianMixin, APIView):
 # statement that Guardian did not assess it (core.guardian.scope).
 
 
-def _result_marked_not_assessed(
-    statistical_result: Dict, guardian_data: Any, test_type: str, expert_mode: bool = False
-) -> Dict[str, Any]:
+def _result_marked_not_assessed(statistical_result: Dict, guardian_data: Any, test_type: str) -> Dict[str, Any]:
     """
     The answer of an analysis endpoint that is not one of Guardian's procedures.
 
     Guardian assesses the procedures of its registry and nothing else. None of the analyses that
     call this function is one of them (Bayesian tests, mixed models, propensity scores, mediation,
     difference in differences), so the answer is the statistical result and the statement that
-    Guardian did not assess it (see core.guardian.scope). `guardian_data` and `expert_mode` are
-    not used: there is no check to run and none to override.
+    Guardian did not assess it (see core.guardian.scope). `guardian_data` is not used: there is no
+    check to run.
 
     A procedure of the registry must not come through here. Its check has to run before the
     statistic is computed (GuardianServiceWrapper.execute_with_guardian); this function is called
@@ -236,7 +234,6 @@ class BayesianTTestView(APIView):
         try:
             data = serializer.validated_data
             test_type = data["test_type"]
-            expert_mode = data.get("expert_mode", False)
 
             # Convert prior scale to float if numeric string
             prior_scale = data.get("prior_scale", "medium")
@@ -293,7 +290,6 @@ class BayesianTTestView(APIView):
                 statistical_result=result.to_dict(),
                 guardian_data=guardian_data,
                 test_type="bayesian_t_test",
-                expert_mode=expert_mode,
             )
 
             return Response(enriched_response, status=status.HTTP_200_OK)
@@ -331,7 +327,6 @@ class BayesianAnovaView(APIView):
         try:
             data = serializer.validated_data
             groups = [np.array(g) for g in data["groups"]]
-            expert_mode = data.get("expert_mode", False)
 
             # Convert prior scale
             prior_scale = data.get("prior_scale", "medium")
@@ -353,7 +348,6 @@ class BayesianAnovaView(APIView):
                 statistical_result=result.to_dict(),
                 guardian_data=groups,  # List of arrays for ANOVA
                 test_type="bayesian_anova",
-                expert_mode=expert_mode,
             )
 
             return Response(enriched_response, status=status.HTTP_200_OK)
@@ -388,7 +382,6 @@ class BayesianCorrelationView(APIView):
 
         try:
             data = serializer.validated_data
-            expert_mode = data.get("expert_mode", False)
 
             if len(data["x"]) != len(data["y"]):
                 return Response({"error": "x and y must have the same length"}, status=status.HTTP_400_BAD_REQUEST)
@@ -409,7 +402,6 @@ class BayesianCorrelationView(APIView):
                 statistical_result=result.to_dict(),
                 guardian_data=[x_array, y_array],  # Two arrays for correlation
                 test_type="bayesian_correlation",
-                expert_mode=expert_mode,
             )
 
             return Response(enriched_response, status=status.HTTP_200_OK)
@@ -880,7 +872,6 @@ class ICCCalculationView(APIView):
         data = request.data.get("data")
         icc_type = request.data.get("icc_type", "ICC(2,1)")
         confidence_level = request.data.get("confidence_level", 0.95)
-        expert_mode = request.data.get("expert_mode", False)
 
         # For long format data
         grouping_var = request.data.get("grouping_var")
@@ -902,7 +893,6 @@ class ICCCalculationView(APIView):
                         statistical_result=result_dict,
                         guardian_data=guardian_data,
                         test_type="mixed_model",
-                        expert_mode=expert_mode,
                     )
                     return Response(enriched_response, status=status.HTTP_200_OK)
                 else:
@@ -928,7 +918,6 @@ class ICCCalculationView(APIView):
                 statistical_result=response_data,
                 guardian_data=guardian_data,
                 test_type="mixed_model",
-                expert_mode=expert_mode,
             )
 
             return Response(enriched_response, status=status.HTTP_200_OK)
@@ -960,7 +949,6 @@ class LMMFitView(APIView):
         fixed_effects = request.data.get("fixed_effects", [])
         grouping_var = request.data.get("grouping_var")
         random_slope_var = request.data.get("random_slope_var")
-        expert_mode = request.data.get("expert_mode", False)
 
         if not data or not outcome or not grouping_var:
             return Response(
@@ -997,7 +985,7 @@ class LMMFitView(APIView):
             # Prepare outcome data for Guardian validation
             guardian_data = [df[outcome].dropna().values]
             enriched_response = _result_marked_not_assessed(
-                statistical_result=response_data, guardian_data=guardian_data, test_type="lmm", expert_mode=expert_mode
+                statistical_result=response_data, guardian_data=guardian_data, test_type="lmm"
             )
 
             return Response(enriched_response, status=status.HTTP_200_OK)
@@ -1023,7 +1011,6 @@ class LMMCompareView(APIView):
         data = request.data.get("data")
         outcome = request.data.get("outcome")
         grouping_var = request.data.get("grouping_var")
-        expert_mode = request.data.get("expert_mode", False)
 
         # Model specifications
         model1_fixed = request.data.get("model1_fixed_effects", [])
@@ -1068,7 +1055,6 @@ class LMMCompareView(APIView):
                 statistical_result={"model1": model1.to_dict(), "model2": model2.to_dict(), "comparison": lrt_result},
                 guardian_data=guardian_data,
                 test_type="lmm",
-                expert_mode=expert_mode,
             )
 
             return Response(enriched_response, status=status.HTTP_200_OK)
@@ -1098,7 +1084,6 @@ class LMMDiagnosticsView(APIView):
         fixed_effects = request.data.get("fixed_effects", [])
         grouping_var = request.data.get("grouping_var")
         random_slope_var = request.data.get("random_slope_var")
-        expert_mode = request.data.get("expert_mode", False)
 
         if not data or not outcome or not grouping_var:
             return Response(
@@ -1127,7 +1112,6 @@ class LMMDiagnosticsView(APIView):
                 statistical_result={"model_summary": result.to_dict(), "diagnostics": diagnostics.to_dict()},
                 guardian_data=guardian_data,
                 test_type="lmm",
-                expert_mode=expert_mode,
             )
 
             return Response(enriched_response, status=status.HTTP_200_OK)
@@ -1160,7 +1144,6 @@ class LMMRandomEffectsView(APIView):
         fixed_effects = request.data.get("fixed_effects", [])
         grouping_var = request.data.get("grouping_var")
         random_slope_var = request.data.get("random_slope_var")
-        expert_mode = request.data.get("expert_mode", False)
 
         if not data or not outcome or not grouping_var:
             return Response(
@@ -1199,7 +1182,6 @@ class LMMRandomEffectsView(APIView):
                 },
                 guardian_data=guardian_data,
                 test_type="lmm",
-                expert_mode=expert_mode,
             )
 
             return Response(enriched_response, status=status.HTTP_200_OK)
@@ -1413,7 +1395,6 @@ class PropensityScoreView(APIView):
         treatment = request.data.get("treatment")
         covariates = request.data.get("covariates", [])
         regularization = request.data.get("regularization", 0.0)
-        expert_mode = request.data.get("expert_mode", False)
 
         if not data or not treatment or not covariates:
             return Response(
@@ -1445,7 +1426,6 @@ class PropensityScoreView(APIView):
                 statistical_result=response_data,
                 guardian_data=guardian_data,
                 test_type="propensity_score",
-                expert_mode=expert_mode,
             )
 
             return Response(enriched_response, status=status.HTTP_200_OK)
@@ -1491,7 +1471,6 @@ class MatchingView(APIView):
         method = request.data.get("method", "nearest")
         ratio = request.data.get("ratio", 1)
         caliper = request.data.get("caliper")
-        expert_mode = request.data.get("expert_mode", False)
 
         if not data or not treatment or not covariates:
             return Response(
@@ -1532,7 +1511,6 @@ class MatchingView(APIView):
                 statistical_result=response,
                 guardian_data=guardian_data,
                 test_type="propensity_score",
-                expert_mode=expert_mode,
             )
 
             return Response(enriched_response, status=status.HTTP_200_OK)
@@ -1573,7 +1551,6 @@ class TreatmentEffectView(APIView):
         covariates = request.data.get("covariates", [])
         estimand = request.data.get("estimand", "ate")
         method = request.data.get("method", "doubly_robust")
-        expert_mode = request.data.get("expert_mode", False)
 
         if not data or not treatment or not outcome:
             return Response({"error": "data, treatment, and outcome are required"}, status=status.HTTP_400_BAD_REQUEST)
@@ -1594,7 +1571,6 @@ class TreatmentEffectView(APIView):
                 statistical_result=result.to_dict(),
                 guardian_data=guardian_data,
                 test_type="difference_in_differences",  # Use DiD type for treatment effects
-                expert_mode=expert_mode,
             )
 
             return Response(enriched_response, status=status.HTTP_200_OK)
@@ -1692,7 +1668,6 @@ class MediationBaronKennyView(APIView):
         if unreadable:
             return Response({"error": unreadable}, status=status.HTTP_400_BAD_REQUEST)
         n_bootstrap = request.data.get("n_bootstrap", 5000)
-        expert_mode = request.data.get("expert_mode", False)
 
         if not data or not treatment or not mediator or not outcome:
             return Response(
@@ -1718,7 +1693,6 @@ class MediationBaronKennyView(APIView):
                 statistical_result=result.to_dict(),
                 guardian_data=guardian_data,
                 test_type="mediation",
-                expert_mode=expert_mode,
             )
 
             return Response(enriched_response, status=status.HTTP_200_OK)
@@ -1927,7 +1901,6 @@ class DiDView(APIView):
         post_period = request.data.get("post_period")
         covariates = request.data.get("covariates")
         cluster_var = request.data.get("cluster_var")
-        expert_mode = request.data.get("expert_mode", False)
 
         if not data or not outcome or not treatment_group or not post_period:
             return Response(
@@ -1953,7 +1926,6 @@ class DiDView(APIView):
                 statistical_result=result.to_dict(),
                 guardian_data=guardian_data,
                 test_type="difference_in_differences",
-                expert_mode=expert_mode,
             )
 
             return Response(enriched_response, status=status.HTTP_200_OK)

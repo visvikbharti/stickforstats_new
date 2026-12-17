@@ -31,7 +31,7 @@ class TheMarkerTest(SimpleTestCase):
         for analysis in sorted(ANALYSES_OF_THE_VIEWS):
             with self.subTest(analysis=analysis):
                 answer = api_views._result_marked_not_assessed(
-                    {"estimate": 1.5, "p_value": 0.2}, [np.arange(30.0)], analysis, expert_mode=True)
+                    {"estimate": 1.5, "p_value": 0.2}, [np.arange(30.0)], analysis)
                 self.assertEqual(set(answer), {"estimate", "p_value", "guardian"})
                 self.assertEqual((answer["estimate"], answer["p_value"]), (1.5, 0.2))
                 self.assertEqual(answer["guardian"]["status"], "not assessed by Guardian")
@@ -107,8 +107,3 @@ class TheEndpointsCarryTheMarkerTest(APITestCase):
         self.assertEqual(response.status_code, 200, response.content[:300])
         self.assert_marked(response.json())
         self.assertEqual(response.json()["guardian"]["analysis"], "lmm")
-
-    def test_expert_mode_changes_nothing(self):
-        plain = self.client.post("/api/bayesian/correlation/", {"x": self.x, "y": self.y}, format="json").json()
-        expert = self.client.post("/api/bayesian/correlation/", {"x": self.x, "y": self.y, "expert_mode": True}, format="json").json()
-        self.assertEqual(plain, expert)

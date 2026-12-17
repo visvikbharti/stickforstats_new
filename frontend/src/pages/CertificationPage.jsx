@@ -959,7 +959,7 @@ function getDemoQuestions(levelId) {
       },
       {
         id: 'p003',
-        question: 'When Guardian blocks a t-test due to non-normality, what alternative does it suggest?',
+        question: 'Guardian finds that two small independent groups depart from normality. Which test does it name beside the t-test?',
         options: ['ANOVA', 'Mann-Whitney U test', 'Chi-square test', 'Linear regression'],
         topic: 'Guardian Statistical Protection System',
       },
@@ -1022,7 +1022,7 @@ function gradeLocally(levelId, answers) {
     f005: 'Spearman rank correlation handles ordinal data and monotonic non-linear relationships.',
     p001: 'StickForStats uses Levene\'s test with the median, which is robust to non-normality.',
     p002: 'Cohen\'s conventions: d = 0.2 (small), d = 0.5 (medium), d = 0.8 (large).',
-    p003: 'The Mann-Whitney U test is the non-parametric alternative to the independent t-test.',
+    p003: 'The t-test runs and its result is shown. For small groups Guardian names the Mann-Whitney U test beside it, which compares the groups by ranks, not by their means.',
     e001: 'The SQS assumption reporting rules verify that authors documented their assumption checks.',
     e002: 'The autonomous pipeline uses template-based parsing first and only calls Claude when confidence < 0.6.',
   };

@@ -37,9 +37,6 @@ jest.mock('../../../Guardian/TransformationWizard', () => () => null);
 jest.mock('../../../VisualEvidence', () => () => <div />);
 jest.mock('../../../common', () => ({ CodeExportPanel: () => <div /> }));
 jest.mock('../../../statistical-debugger', () => ({ DebuggerPanel: () => <div /> }));
-jest.mock('../../../../context/SettingsContext', () => ({
-  useSettings: () => ({ expertMode: false, shouldBlockTest: () => false }),
-}));
 
 const ROWS = 'Every row is another subject';
 const OUTCOME = 'The outcome is a continuous measurement';

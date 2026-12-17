@@ -113,7 +113,6 @@ const NormalityTests = ({ data }) => {
   const [guardianReport, setGuardianReport] = useState(null);
   const [guardianLoading, setGuardianLoading] = useState(false);
   const [guardianError, setGuardianError] = useState(null);
-  const [isTestBlocked, setIsTestBlocked] = useState(false);
 
   /**
    * Handle visual evidence viewing from Guardian
@@ -299,7 +298,6 @@ const NormalityTests = ({ data }) => {
       // Reset previous Guardian state
       setGuardianReport(null);
       setGuardianError(null);
-      setIsTestBlocked(false); // Never block normality tests
 
       // Only check if we have selected column and data
       if (!selectedColumn || !columnData || columnData.length === 0) {
@@ -318,15 +316,12 @@ const NormalityTests = ({ data }) => {
         const outcome = await guardianService.checkNormality(columnData, alpha);
 
         setGuardianReport(normalityOutcomeAsReport(outcome));
-        // IMPORTANT: Never block normality tests - this is informational only
-        setIsTestBlocked(false);
         setGuardianLoading(false);
 
       } catch (error) {
         console.error('Guardian check failed:', error);
         setGuardianError(error.message || 'Failed to validate data quality');
         setGuardianLoading(false);
-        setIsTestBlocked(false);
       }
     };
 
@@ -448,7 +443,7 @@ const NormalityTests = ({ data }) => {
       )}
 
       {/* Results */}
-      {selectedColumn && columnData.length > 0 && !isTestBlocked && (
+      {selectedColumn && columnData.length > 0 && (
         <>
           {/* Descriptive Statistics */}
           {stats && (

@@ -55,7 +55,7 @@ def pop_alternative(data: Dict[str, Any], default: str = "two-sided", ordered: b
 
     Every view must go through here. Previously two views hand-patched the underscore spelling
     back to scipy's hyphen and the other two did not, so Mann-Whitney 500'd on every request that
-    supplied `alternative` -- the very test the Guardian recommends when it blocks a t-test.
+    supplied `alternative` -- the rank test that Guardian names beside a t-test of two groups.
     """
     raw = data.get("alternative", default)
     try:

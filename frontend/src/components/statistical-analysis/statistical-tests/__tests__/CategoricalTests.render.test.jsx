@@ -40,9 +40,6 @@ jest.mock('../../../Guardian/GuardianWarning', () => () => <div data-testid="gua
 jest.mock('../../../VisualEvidence', () => () => <div />);
 jest.mock('../../../common', () => ({ CodeExportPanel: () => <div /> }));
 jest.mock('../../../statistical-debugger', () => ({ DebuggerPanel: () => <div /> }));
-jest.mock('../../../../context/SettingsContext', () => ({
-  useSettings: () => ({ expertMode: false }),
-}));
 
 // The backend. These are the real numbers scipy gives for the 2x2 table built below
 // (chi2_contingency(correction=False)), which is what the live endpoint returns.

@@ -520,6 +520,8 @@ Guardian checks the assumptions of the test you request and reports what it find
 
 **The score.** `confidence_score` is a display heuristic, not a statistic: 1 - (sum of the weights of the findings) / (3.6 x the number of findings), with the weights critical 3, warning 2 and minor 1, and 1.0 when nothing was found. It is `null` unless the test runs and every assumption of the procedure was assessed.
 
+A request could hold `"expert_mode": true` up to version 1.2.0, and a test then ran in spite of a critical finding. No finding stops a test any more, so the mode no longer exists. A request that still names it is answered as any other, and the answer says so in one line, under `expert_mode`.
+
 #### POST `/api/guardian/check/`
 
 Send the data and the name of the test. The answer says whether the test runs on these data (`status`), what each check found, and which test it names where one fits better. A finding of a check never stops the test: it is reported with its severity, and the test runs. A request is stopped (`"status": "blocked"`) for a reason of design or because the statistic is not defined on the data, and `notes` gives the reason. Guardian replaces the requested test in one case only: Fisher's exact test runs in place of the Chi-square test of independence on a 2 x 2 table whose expected counts are too small for the approximation.

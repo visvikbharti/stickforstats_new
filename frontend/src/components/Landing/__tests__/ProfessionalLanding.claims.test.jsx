@@ -116,10 +116,17 @@ test('MANOVA is not listed: its only screen computes a statistic that ignores th
   expect(pageText()).not.toMatch(/MANOVA/);
 });
 
+test('it says that a finding stops no test, and that a test with a check missing has no score', () => {
+  renderPage();
+  expect(pageText()).toMatch(/No finding stops a test: it is\s+reported with the result/);
+  expect(pageText()).toMatch(/A test\s+whose assumptions were not all assessed has no score, and neither has a test that does\s+not run\./);
+  expect(pageText()).not.toMatch(/stops the test|expert mode|override/i);
+});
+
 test('no confidence threshold or reference software the code does not have', () => {
   renderPage();
   expect(pageText()).not.toMatch(/Scores below 70% trigger warnings/);
-  expect(pageText()).toMatch(/The confidence score summarises the average\s+severity/);
+  expect(pageText()).toMatch(/The confidence score summarises the severities/);
   expect(pageText()).not.toMatch(/SPSS|SAS outputs/);
   expect(pageText()).not.toMatch(/Python 3\.9/);
 });

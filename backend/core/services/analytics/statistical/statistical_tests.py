@@ -541,13 +541,12 @@ class GuardianStatisticalTestService(GuardianIntegratedService):
             data=my_data,
             test_type='independent',
             variables={'variable': 'score', 'group': 'treatment'},
-            expert_mode=False  # Set True to override critical violations
         )
 
         # Result includes both statistical results AND Guardian report
         print(result.statistical_results)  # Test statistics
         print(result.guardian_report)       # Assumption validation
-        print(result.can_proceed)           # Whether analysis is valid
+        print(result.can_proceed)           # Whether the test ran: False for a request that does not fit it
     """
 
     def __init__(self):
@@ -560,7 +559,6 @@ class GuardianStatisticalTestService(GuardianIntegratedService):
         data: pd.DataFrame,
         test_type: str,
         variables: Dict[str, Any],
-        expert_mode: bool = False,
         alpha: float = 0.05,
         **kwargs,
     ) -> GuardianEnrichedResult:
@@ -571,7 +569,6 @@ class GuardianStatisticalTestService(GuardianIntegratedService):
             data: DataFrame containing the data
             test_type: Type of t-test ('one_sample', 'independent', 'paired')
             variables: Dictionary of variables to use
-            expert_mode: If True, proceed despite critical violations
             alpha: Significance level for assumption tests
             **kwargs: Additional test parameters
 
@@ -595,7 +592,7 @@ class GuardianStatisticalTestService(GuardianIntegratedService):
         else:
             procedure, declared = ("student_t" if kwargs.get("equal_var", True) else "welch_t"), {}
         return self.execute_with_guardian(
-            test_type=procedure, data=guardian_data, compute_function=compute, alpha=alpha, expert_mode=expert_mode,
+            test_type=procedure, data=guardian_data, compute_function=compute, alpha=alpha,
             **declared,
         )
 
@@ -604,7 +601,6 @@ class GuardianStatisticalTestService(GuardianIntegratedService):
         data: pd.DataFrame,
         test_type: str,
         variables: Dict[str, Any],
-        expert_mode: bool = False,
         alpha: float = 0.05,
         **kwargs,
     ) -> GuardianEnrichedResult:
@@ -615,7 +611,6 @@ class GuardianStatisticalTestService(GuardianIntegratedService):
             data: DataFrame containing the data
             test_type: Type of correlation ('pearson', 'spearman', 'kendall')
             variables: Dictionary with 'x' and 'y' variable names
-            expert_mode: If True, proceed despite critical violations
             alpha: Significance level for assumption tests
             **kwargs: Additional test parameters
 
@@ -644,7 +639,6 @@ class GuardianStatisticalTestService(GuardianIntegratedService):
             data=guardian_data,
             compute_function=compute,
             alpha=alpha,
-            expert_mode=expert_mode,
         )
 
     def run_chi_square_guarded(
@@ -652,7 +646,6 @@ class GuardianStatisticalTestService(GuardianIntegratedService):
         data: pd.DataFrame,
         test_type: str,
         variables: Dict[str, Any],
-        expert_mode: bool = False,
         alpha: float = 0.05,
         **kwargs,
     ) -> GuardianEnrichedResult:
@@ -663,7 +656,6 @@ class GuardianStatisticalTestService(GuardianIntegratedService):
             data: DataFrame containing the data
             test_type: Type of chi-square test ('independence', 'goodness_of_fit')
             variables: Dictionary of variables to use
-            expert_mode: If True, proceed despite critical violations
             alpha: Significance level for assumption tests
             **kwargs: Additional test parameters
 
@@ -678,7 +670,7 @@ class GuardianStatisticalTestService(GuardianIntegratedService):
             return self._legacy_service.run_chi_square_test(data, test_type, variables, **kwargs)
 
         return self.execute_with_guardian(
-            test_type="chi_square", data=guardian_data, compute_function=compute, alpha=alpha, expert_mode=expert_mode
+            test_type="chi_square", data=guardian_data, compute_function=compute, alpha=alpha
         )
 
     def run_nonparametric_guarded(
@@ -686,7 +678,6 @@ class GuardianStatisticalTestService(GuardianIntegratedService):
         data: pd.DataFrame,
         test_type: str,
         variables: Dict[str, Any],
-        expert_mode: bool = False,
         alpha: float = 0.05,
         **kwargs,
     ) -> GuardianEnrichedResult:
@@ -697,7 +688,6 @@ class GuardianStatisticalTestService(GuardianIntegratedService):
             data: DataFrame containing the data
             test_type: Type of test ('mann_whitney', 'wilcoxon', 'kruskal')
             variables: Dictionary of variables to use
-            expert_mode: If True, proceed despite critical violations
             alpha: Significance level for assumption tests
             **kwargs: Additional test parameters
 
@@ -720,7 +710,6 @@ class GuardianStatisticalTestService(GuardianIntegratedService):
             data=guardian_data,
             compute_function=compute,
             alpha=alpha,
-            expert_mode=expert_mode,
         )
 
     def _prepare_data_for_guardian(

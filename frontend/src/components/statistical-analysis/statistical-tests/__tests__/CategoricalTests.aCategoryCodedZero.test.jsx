@@ -49,9 +49,6 @@ jest.mock('../../../Guardian/GuardianWarning', () => () => <div />);
 jest.mock('../../../VisualEvidence', () => () => <div />);
 jest.mock('../../../common', () => ({ CodeExportPanel: () => <div /> }));
 jest.mock('../../../statistical-debugger', () => ({ DebuggerPanel: () => <div /> }));
-jest.mock('../../../../context/SettingsContext', () => ({
-  useSettings: () => ({ expertMode: false }),
-}));
 
 // As the upload of the hub makes them: a cell "0" is the number 0, a cell "1" the number 1, an empty cell ''.
 const rowsOf = (counts) => counts.flatMap(([smoker, outcome, n]) => Array.from({ length: n }, () => ({ smoker, outcome })));
