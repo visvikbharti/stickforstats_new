@@ -24,7 +24,11 @@ import re
 from pathlib import Path
 
 import yaml
+import numpy as np
 from django.test import SimpleTestCase
+from scipy import stats
+
+from core.guardian.guardian_core import GuardianCore
 
 ROOT = Path(__file__).resolve().parents[2]
 PAPER = ROOT / "paper" / "bmc_bioinformatics"
@@ -296,3 +300,24 @@ class TheSiteAndTheFilesAround(Narrowed):
         self.assertIn("The other files of the benchmark (its stored results, its figure and the script that drew it, its part in R and its notes) are in "
                       "that archive too, and no longer here.", readme)
         self.assertIn("git tag `v1.2.0`, DOI 10.5281/zenodo.21797621", readme)
+
+
+class OneWordForOneStatus(Narrowed):
+    """The status of a result is called by the word that the software gives it, in the article as in an answer."""
+
+    def test_the_four_words_are_those_of_the_router(self):
+        normal = [np.roll(stats.norm.ppf((np.arange(1, 21) - 0.5) / 20), roll) for roll in (0, 5)]
+        wide = [normal[0], normal[1] * 4.0]
+        said = {"declared_independent": True, "outcome_type": "continuous"}
+        statuses = [GuardianCore().check(*request, **declared).status for request, declared in (
+            ((normal, "student_t"), said), ((wide, "student_t"), said), ((normal, "student_t"), {}), ((normal[:1], "student_t"), said))]
+        paragraph = self.the_paragraph("Guardian checks the assumptions of a test before the test is run, for the 18 procedures")
+        self.assertEqual(re.findall(r'\("(\w+)"\)', paragraph), statuses)
+        self.assertEqual(statuses, ["clear", "caveats", "unverified", "blocked"])
+
+    def test_no_other_word_stands_in_the_place_of_unverified(self):
+        self.assertIn('It is reported as not assessed, the result reads "unverified", and no confidence score is shown.', self.manuscript)
+        # one quotation of an answer speaks of a declaration, not of a result
+        quoted = '"declared, read from the requested test, not verified"'
+        self.assertEqual(self.manuscript.count(quoted), 1)
+        self.assertNotIn("not verified", self.manuscript.replace(quoted, ""))
