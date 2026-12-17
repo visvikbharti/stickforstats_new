@@ -11,7 +11,6 @@ import {
   Calculate as CalculateIcon, Clear as ClearIcon,
   School as SchoolIcon, Science as ScienceIcon, MenuBook as MenuBookIcon,
   Functions as FunctionsIcon, CheckCircle as CheckCircleIcon,
-  Warning as WarningIcon,
   ExpandMore as ExpandMoreIcon, Lightbulb as LightbulbIcon,
   Timeline as TimelineIcon,
   BusinessCenter as BusinessIcon, LocalHospital as MedicalIcon,
@@ -77,7 +76,6 @@ const TTestCompleteModule = () => {
   // The α the shown results were judged at, so the table agrees with the interpretation even
   // after the slider moves.
   const [resultsAlpha, setResultsAlpha] = useState(null);
-  const [assumptions, setAssumptions] = useState(null);
   const [interpretation, setInterpretation] = useState(null);
 
   // What Guardian is asked about the submitted samples, and its answer to it.
@@ -163,74 +161,6 @@ const TTestCompleteModule = () => {
     }
   };
 
-  // Check assumptions
-  const checkAssumptions = (data1, data2) => {
-    const assumptions = {
-      normality: { passed: false, pValue: 0, message: '' },
-      independence: { passed: true, message: 'Assumed based on study design' },
-      equalVariance: { passed: false, pValue: 0, message: '' },
-      sampleSize: { passed: false, message: '' }
-    };
-
-    // Sample size check
-    assumptions.sampleSize.passed = data1.length >= 20 && (!data2 || data2.length >= 20);
-    assumptions.sampleSize.message = assumptions.sampleSize.passed
-      ? 'Sample size adequate (n ≥ 20)'
-      : 'Small sample size - consider non-parametric alternatives';
-
-    // Quick normality heuristic (proper Shapiro-Wilk requires backend)
-    // D'Agostino rule of thumb: |skewness| < 2 AND |excess kurtosis| < 7
-    const checkNormality = (data) => {
-      const n = data.length;
-      const mean = data.reduce((a, b) => a + b, 0) / n;
-      const std = Math.sqrt(data.reduce((a, b) => a + Math.pow(b - mean, 2), 0) / n);
-      if (std === 0) return true;
-      const skewness = data.reduce((a, b) => a + Math.pow((b - mean) / std, 3), 0) / n;
-      const kurtosis = data.reduce((a, b) => a + Math.pow((b - mean) / std, 4), 0) / n;
-      return Math.abs(skewness) < 2 && Math.abs(kurtosis - 3) < 7;
-    };
-
-    assumptions.normality.passed = checkNormality(data1) && (!data2 || checkNormality(data2));
-    assumptions.normality.message = assumptions.normality.passed
-      ? 'Data appears approximately normal'
-      : 'Data may violate normality - interpret with caution';
-
-    // Variance equality check (F-test with proper p-value). Equal variances are
-    // an assumption of the two-sample t-test only: the one-sample and paired
-    // tests compare a single distribution (of values, or of differences), so
-    // reporting the check there would render a failed assumption that does not
-    // apply to the test being run.
-    if (testType === 'two-sample' && data2) {
-      const var1 = data1.reduce((a, b, i, arr) => a + Math.pow(b - arr.reduce((x, y) => x + y, 0) / arr.length, 2), 0) / (data1.length - 1);
-      const var2 = data2.reduce((a, b, i, arr) => a + Math.pow(b - arr.reduce((x, y) => x + y, 0) / arr.length, 2), 0) / (data2.length - 1);
-      const fStat = Math.max(var1, var2) / Math.min(var1, var2);
-      const df1 = (var1 >= var2 ? data1.length : data2.length) - 1;
-      const df2 = (var1 >= var2 ? data2.length : data1.length) - 1;
-      const fPValue = 2 * Math.min(1 - jStat.centralF.cdf(fStat, df1, df2), jStat.centralF.cdf(fStat, df1, df2));
-      assumptions.equalVariance.passed = fPValue > 0.05;
-      assumptions.equalVariance.pValue = fPValue;
-
-      // Which test actually runs is decided by the "Assume equal variances"
-      // switch, not by this check. Say what will happen, not what ought to.
-      //
-      // Future tense, deliberately: this panel is populated before the request
-      // is sent, and it deliberately survives a failed request (see the caller),
-      // so "was used" would assert a result that may never have been computed.
-      const finding = `${assumptions.equalVariance.passed ? 'Variances appear equal' : 'Unequal variances detected'} (F=${fStat.toFixed(2)}, ${formatPClause(fPValue)})`;
-      if (assumptions.equalVariance.passed) {
-        assumptions.equalVariance.message = finding;
-      } else if (equalVariance) {
-        assumptions.equalVariance.message = `${finding} - "Assume equal variances" is on, so Student's pooled t-test will be used. Turn it off to run Welch's t-test.`;
-      } else {
-        assumptions.equalVariance.message = `${finding} - Welch's t-test will be used, which does not assume equal variances.`;
-      }
-    } else {
-      delete assumptions.equalVariance;
-    }
-
-    return assumptions;
-  };
-
   // Perform t-test calculation
   const performTTest = async (pooled = equalVariance) => {
     const data1 = parseData(sample1);
@@ -289,12 +219,7 @@ const TTestCompleteModule = () => {
         break;
     }
 
-    // Check assumptions. This runs on the submitted samples regardless of
-    // whether the analysis call itself succeeds — a violated assumption (and the
-    // non-parametric alternative it implies) is worth surfacing even when the
-    // parametric test cannot be computed.
     const data2 = testType !== 'one-sample' ? parseData(sample2) : null;
-    setAssumptions(checkAssumptions(data1, data2));
 
     // Guardian is asked about the test that is computed, whether or not its own call succeeds.
     setGuardianRequest({
@@ -402,10 +327,6 @@ const TTestCompleteModule = () => {
     } else {
       interp.recommendations.push('Consider increasing sample size for more statistical power');
       interp.recommendations.push('Check for potential confounding variables');
-    }
-
-    if (assumptions && !assumptions.normality.passed) {
-      interp.recommendations.push('Consider non-parametric alternatives (Mann-Whitney U test)');
     }
 
     setInterpretation(interp);
@@ -821,7 +742,6 @@ const TTestCompleteModule = () => {
                   setSample1('');
                   setSample2('');
                   setResults(null);
-                  setAssumptions(null);
                   setInterpretation(null);
                   setGuardianRequest(null);
                 }}
@@ -841,36 +761,6 @@ const TTestCompleteModule = () => {
             </Box>
           </CardContent>
         </Card>
-
-        {/* Assumptions Check */}
-        {assumptions && (
-          <Card sx={{ mt: 3 }}>
-            <CardContent>
-              <Typography variant="h6" gutterBottom>
-                <CheckCircleIcon sx={{ mr: 1, verticalAlign: 'middle' }} />
-                Assumptions Check
-              </Typography>
-
-              <Grid container spacing={2}>
-                {Object.entries(assumptions).map(([key, value]) => (
-                  <Grid item xs={12} md={6} key={key}>
-                    <Alert
-                      severity={value.passed ? 'success' : 'warning'}
-                      icon={value.passed ? <CheckCircleIcon /> : <WarningIcon />}
-                    >
-                      <Typography variant="subtitle2">
-                        {key.charAt(0).toUpperCase() + key.slice(1).replace(/([A-Z])/g, ' $1')}
-                      </Typography>
-                      <Typography variant="body2">
-                        {value.message}
-                      </Typography>
-                    </Alert>
-                  </Grid>
-                ))}
-              </Grid>
-            </CardContent>
-          </Card>
-        )}
 
         {/* Guardian's answer about the test that this page computes */}
         {guardianRequest && (
