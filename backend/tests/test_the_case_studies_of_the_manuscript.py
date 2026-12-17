@@ -3,7 +3,7 @@ The case studies of the manuscript: two in the main text, two in Additional file
 
 The correlation analysis of the wine data and the meta-analysis of intravenous magnesium stood in
 the main text as Case Studies 2 and 3. They are Supplementary Case Studies 1 and 2 of Additional
-file 1 now, whole, and the RNA-seq study, which was Case Study 4, is Case Study 2. Fig. 5 is Case
+file 1 now, whole, and the RNA-seq study, which was Case Study 4, is Case Study 2. Fig. 3 is Case
 Study 1 alone, and the plot of the meta-analysis stands with its study.
 """
 
@@ -43,48 +43,51 @@ class TheMainText(unittest.TestCase):
         self.assertEqual(re.findall(r"Case Stud(?:y|ies) (?:[3-9]|[1-9][0-9])", self.text), [])
 
     def test_every_mention_of_case_study_2_is_of_the_rna_seq_study(self):
-        mentions = [self.read[max(0, found.start() - 120):found.end() + 400] for found in re.finditer(r"(?<!Supplementary )Case Study 2", self.read)]
+        mentions = [self.read[max(0, found.start() - 30):found.end() + 400] for found in re.finditer(r"(?<!Supplementary )Case Study 2", self.read)]
         self.assertGreaterEqual(len(mentions), 5)
         for around in mentions:
-            self.assertRegex(around, r"RNA-seq|GSE271517|per-gene|55 vs 36|55 versus 36|count models|patient of every sample")
+            self.assertRegex(around, r"RNA-seq|GSE271517|per-gene|55 vs 36|55 versus 36|count models|patient of every sample|four analyses")
             self.assertNotRegex(around, r"red wines|Spearman's rho = 0\.479")
 
     def test_no_sentence_counts_four_case_studies(self):
         for gone in ("all four cases", "four published biomedical datasets", "The first three cases", "the fourth case",
                      "generalizes across domains: a CRISPR"):
             self.assertNotIn(gone, self.read)
-        self.assertIn("In both case studies of the main text (Table 7), and in the two of Additional file 1 (Table S1), Guardian flagged "
+        self.assertIn("In both case studies of the main text (Table 6), and in the one of Additional file 1 (Table S1), Guardian flagged "
                       "a methodological issue.", self.read)
-        self.assertIn("In the two case studies of the main text and the two of Additional file 1 the Guardian pipeline flagged a "
-                      "methodological issue in every case", self.read)
+        # since the article was narrowed to Guardian, one supplementary case study is left, and the conclusions count none
+        for gone in ("the two of Additional file 1", "and the two of Additional file 1", "four case studies"):
+            self.assertNotIn(gone, self.read)
 
-    def test_one_sentence_names_the_two_studies_that_moved_and_says_where_they_are(self):
-        sentence = ("Two further case studies are in Additional file 1 (section S1.6): Supplementary Case Study 1, the correlation of alcohol "
-                    "content with an ordinal quality rating in 1,599 red wines of the UCI Wine Quality data [35], and Supplementary Case Study "
-                    "2, a random-effects meta-analysis of 16 trials of intravenous magnesium after acute myocardial infarction, whose funnel "
-                    "plot is asymmetric [32,38,39].")
+    def test_one_sentence_names_the_study_that_moved_and_says_where_it_is(self):
+        sentence = ("One further case study is in Additional file 1 (section S1.6): the correlation of alcohol content with an ordinal quality "
+                    "rating in 1,599 red wines of the UCI Wine Quality data [31].")
         self.assertEqual(self.read.count(sentence), 1)
+        # the meta-analysis of the magnesium trials showed another part of the platform, and it left the article
+        for gone in ("magnesium", "meta-analysis of 16 trials", "funnel plot", "Supplementary Case Study 2"):
+            self.assertNotIn(gone, self.read)
         # their own text is not in the main text any more
         for moved in ("Pearson r = 0.476", "Composite confidence score = 0.444", "Random-effects pooled odds ratio = 0.483",
                       "Egger's regression test (intercept", "LIMIT-2", "### Case Study 2: UCI Wine", "IV magnesium for acute MI ---"):
             self.assertNotIn(moved, self.read)
-        self.assertIn("the 16-trial intravenous-magnesium dataset of Supplementary Case Study 2 (Additional file 1).", self.read)
 
-    def test_the_references_of_the_two_studies_are_still_cited_in_the_main_text(self):
-        for number, name in ((32, "Egger M"), (35, "Cortez P"), (38, "Sterne JAC"), (39, "Viechtbauer W")):
-            self.assertRegex(self.text, rf"(?m)^{number}\. {name}")
-            body = self.text[:self.text.index("## References")]
-            self.assertRegex(body, rf"\[(?:[0-9]+,)*{number}(?:,[0-9]+)*\]", number)
+    def test_the_reference_of_the_study_that_stays_is_cited_and_those_of_the_one_that_left_are_gone(self):
+        references = self.text[self.text.index("## References"):]
+        body = self.read[:self.read.index("## References")]
+        self.assertRegex(references, r"(?m)^31\. Cortez P")
+        self.assertRegex(body, r"\[(?:[0-9]+,)*31(?:,[0-9]+)*\]")
+        for name in ("Egger M", "Sterne JAC", "Viechtbauer W"):
+            self.assertNotRegex(references, rf"(?m)^[0-9]+\. {name}", name)
 
     def test_table_6_holds_the_two_case_studies_of_the_main_text(self):
-        self.assertIn("**Table 7. Summary of the findings of the two case studies.**", self.text)
-        table = self.text[self.text.index("**Table 7. Summary of the findings of the two case studies.**"):]
+        self.assertIn("**Table 6. Summary of the findings of the two case studies.**", self.text)
+        table = self.text[self.text.index("**Table 6. Summary of the findings of the two case studies.**"):]
         rows = [line for line in table.split("\n\n")[1].splitlines() if line.startswith("|")]
-        self.assertEqual([row.split("|")[1].strip() for row in rows], ["Dataset", "---", "CRISPR strategies", "Synovial sarcoma RNA-seq [40]"])
-        self.assertTrue(rows[3].startswith("| Synovial sarcoma RNA-seq [40] | Repeated units: 91 samples of 55 patients, 10 of them with both tissues |"), rows[3])
+        self.assertEqual([row.split("|")[1].strip() for row in rows], ["Dataset", "---", "CRISPR strategies", "Synovial sarcoma RNA-seq [33]"])
+        self.assertTrue(rows[3].startswith("| Synovial sarcoma RNA-seq [33] | Repeated units: 91 samples of 55 patients, 10 of them with both tissues |"), rows[3])
 
     def test_fig_5_is_case_study_1_alone(self):
-        captions = re.findall(r"!\[\*\*Fig\. 5\. (.*?)\]\((figures/[^)]*)\)", self.text)
+        captions = re.findall(r"!\[\*\*Fig\. 3\. (.*?)\]\((figures/[^)]*)\)", self.text)
         self.assertEqual(len(captions), 1)
         caption, file = captions[0]
         self.assertTrue(caption.startswith("Case Study 1: every variant under all four editing modalities.** TOPSIS composite scores of 10 "
@@ -95,13 +98,13 @@ class TheMainText(unittest.TestCase):
             self.assertNotIn(gone, caption)
         self.assertTrue((PAPER / file).is_file())
         self.assertFalse((PAPER / "figures" / "fig5_case_studies.png").exists())
-        # the figures of the main text keep their numbers
-        self.assertEqual(re.findall(r"!\[\*\*Fig\. ([0-9]+)\.", self.text), ["1", "2", "3", "4", "5"])
+        # the three figures of the narrowed article, in their order (the workflow, the panel, Case Study 1)
+        self.assertEqual(re.findall(r"!\[\*\*Fig\. ([0-9]+)\.", self.text), ["1", "2", "3"])
 
     def test_it_says_that_additional_file_1_has_the_section_of_the_two_studies(self):
         self.assertIn("A single supporting document with seven sections", self.text)
-        self.assertIn("(S1.6) Supplementary case studies: the correlation analysis of the UCI Wine Quality data and the meta-analysis "
-                      "of 16 trials of intravenous magnesium, each given in full (Supplementary Case Studies 1 and 2, Fig. S1, Table S1);", self.text)
+        self.assertIn("(S1.6) A supplementary case study: the correlation analysis of the UCI Wine Quality data, given in full (Supplementary "
+                      "Case Study 1, Table S1);", self.text)
 
 
 class AdditionalFile1(unittest.TestCase):
@@ -113,8 +116,7 @@ class AdditionalFile1(unittest.TestCase):
 
     def test_the_two_studies_stand_in_section_s1_6_under_their_new_numbers(self):
         self.assertEqual(re.findall(r"^### (Supplementary Case Study [0-9]): ([^\n]*)$", self.section, re.M),
-                         [("Supplementary Case Study 1", "UCI Wine Quality --- Correlation assumptions"),
-                          ("Supplementary Case Study 2", "IV magnesium for acute MI --- Funnel-plot asymmetry")])
+                         [("Supplementary Case Study 1", "UCI Wine Quality --- Correlation assumptions")])
         self.assertEqual(re.findall(r"^## (S1\.[0-9]+) ", self.text, re.M), ["S1.1", "S1.2", "S1.3", "S1.4", "S1.5", "S1.6", "S1.7"])
         self.assertNotRegex(without_marks(self.section).replace("as Case Studies 2 and 3", ""), r"(?<!Supplementary )Case Stud(?:y|ies) [0-9]")
 
@@ -126,40 +128,28 @@ class AdditionalFile1(unittest.TestCase):
                 "**Traditional approach:** Pearson r = 0.476, p = 2.83e-91.",
                 "Guardian recommended Spearman's rho for ordinal data. Spearman's rho = 0.479, p < 0.001---the correlation remains significant, "
                 "but Spearman's is the appropriate measure for ordinal data.",
-                "collated by Egger and colleagues (Egger et al. 1997; Sterne and Egger 2001; Viechtbauer 2010) --- the canonical pedagogical "
-                "example for funnel-plot asymmetry.",
-                "**Traditional approach:** Random-effects pooled odds ratio = 0.483, 95% CI [0.329, 0.710], I² = 68.1%, Q = 47.06 (df = 15, "
-                "p < 0.001)",
-                "restricting the pool to the four largest trials gives OR 0.896, 95% CI [0.646, 1.243], p = 0.51, and the largest single trial "
-                "(ISIS-4) shows essentially no effect (log OR = 0.06).",
-                "This case study illustrates Guardian's role in surfacing limit-bias issues *before* a researcher publishes a pooled estimate "
-                "that subsequent large trials may overturn."):
+                ):
             self.assertEqual(self.section.count(paragraph), 1, paragraph[:60])
-        self.assertEqual(len(re.findall(r"^\*\*(?:Traditional approach|Guardian findings):\*\*", self.section, re.M)), 4)
+        self.assertEqual(len(re.findall(r"^\*\*(?:Traditional approach|Guardian findings):\*\*", self.section, re.M)), 2)
+        # the meta-analysis of the magnesium trials showed another part of the platform: it left with the narrowing of the article
+        for gone in ("collated by Egger and colleagues", "Random-effects pooled odds ratio", "ISIS-4", "limit-bias issues", "magnesium"):
+            self.assertNotIn(gone, without_marks(self.section))
 
     def test_the_plot_and_the_two_rows_of_the_summary_went_with_them(self):
-        captions = re.findall(r"!\[\*\*Fig\. S1\. (.*?)\]\((figures/[^)]*)\)", self.section)
-        self.assertEqual(len(captions), 1)
-        caption, file = captions[0]
-        self.assertEqual(file, "figures/figS1_iv_magnesium_forest.png")
-        self.assertTrue((PAPER / file).is_file())
-        self.assertIn("the diamond shows the pooled estimate (OR = 0.483, 95% CI [0.329, 0.710])", caption)
-        self.assertIn("Egger's test finds funnel-plot asymmetry", caption)
-        self.assertNotIn("ublication bias", caption)
-        table = self.section[self.section.index("**Table S1. Summary of the findings of the two supplementary case studies.**"):]
+        # the forest plot of the magnesium trials is no figure of this file any more
+        self.assertEqual(re.findall(r"!\[\*\*Fig\. S1\. (.*?)\]\((figures/[^)]*)\)", self.text), [])
+        self.assertNotIn("Fig. S1", without_marks(self.text))
+        table = self.section[self.section.index("**Table S1. Summary of the findings of the supplementary case study.**"):]
         rows = [line for line in table.split("\n\n")[1].splitlines() if line.startswith("|")]
-        self.assertEqual(rows[2:], ["| Wine | Non-normality (ordinal) | Inappropriate r | Spearman's rho |",
-                                    "| IV magnesium meta-analysis | Funnel-plot asymmetry (Egger p < 0.001) | A pooled effect that the largest "
-                                    "trials do not show | Sensitivity analysis |"])
+        self.assertEqual(rows[2:], ["| Wine | Non-normality (ordinal) | Inappropriate r | Spearman's rho |"])
 
-    def test_it_cites_by_author_and_year_and_lists_the_three_references(self):
+    def test_it_cites_by_author_and_year_and_the_three_references_of_the_study_that_left_are_gone(self):
         self.assertNotRegex(self.section, r"\[[0-9]+(?:,[0-9]+)*\](?!\()")
         references = self.text[self.text.index("## References cited in this Additional file"):]
-        main = read("manuscript.md")
-        for number in (32, 38, 39):
-            entry = [line for line in main.splitlines() if line.startswith(f"{number}. ")][0][4:]
-            self.assertIn(" ".join(entry.split()), " ".join(references.split()))
+        for name in ("Egger M", "Sterne JAC", "Viechtbauer W"):
+            self.assertNotIn(name, references)
         first_words = [block.split()[0] for block in references.split("\n\n")[1:] if block.strip()]
+        self.assertEqual(first_words, ["Box", "Lumley", "R"])
         self.assertEqual(first_words, sorted(first_words, key=str.lower))
 
 

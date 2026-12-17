@@ -1,0 +1,289 @@
+"""
+The article is narrowed to Guardian: the checks before a test, and the design check for count models.
+
+StickForStats has other parts (teaching modules, further analysis modules, and two tools for
+manuscripts). The article names them in one paragraph of its Implementation, makes no claim about
+them and does not evaluate them. Every passage, table, figure and reference that described or
+evaluated them left the manuscript and Additional file 1 on 17 December 2026.
+
+This file holds the narrowed article to that:
+
+- the main text names the other parts in that one paragraph and nowhere else;
+- what left is gone, and the figures, the tables and the references are numbered in order, each
+  reference cited;
+- the abstract has the journal's form and length, gives no statistic of a single test, and claims
+  neither the verification of an analysis nor reproducibility;
+- the paragraph on what follows from a finding and on the score says what part S1.1.2 of
+  Additional file 1 says;
+- each sentence of the Conclusions names, in its note to the author, the result that carries it;
+- the site needs no account, the README no longer names a comparison that was never made, and
+  the files of the benchmark that left the article are gone from the replication package.
+"""
+
+import re
+from pathlib import Path
+
+import yaml
+from django.test import SimpleTestCase
+
+ROOT = Path(__file__).resolve().parents[2]
+PAPER = ROOT / "paper" / "bmc_bioinformatics"
+NOTE = re.compile(r"<!--.*?-->", re.S)
+THE_PARAGRAPH = ("Guardian is one part of StickForStats, a web platform for statistical analysis with a client in the browser, a server and a worker "
+                 "for long-running jobs. The platform has other parts: teaching modules, further analysis modules, and two tools for manuscripts, "
+                 "the Analyzer and the Verifier. This article makes no claim about them and does not evaluate them. They are named here so that a "
+                 "reader who opens the site knows what belongs to the article and what does not.")
+# The words by which the article named the other parts of the platform, their tools and what was shown with them.
+THE_OTHER_PARTS = ("teaching module", "further analysis module", "Analyzer", "Verifier", "Statistical Quality Score", "Paper Parser", "Statistical Advisor",
+                   "AI advisor", "SmartProfiler", "manuscript review", "manuscript-review", "manuscript module", "manuscript validator", "survival analysis",
+                   "causal inference", "power analysis", "power-analysis", "Bayesian", "meta-analysis", "multiple testing correction",
+                   "multiple-testing module", "browser extension", "forest plot", "volcano plot", "magnesium", "retrospective verification", "G*Power",
+                   "metafor", "command-line")
+NAMED_IN_THE_PARAGRAPH = ("teaching module", "further analysis module", "Analyzer", "Verifier")
+GONE = ("### Platform architecture", "### Biomedical analysis suite", "### Platform comparison",
+        "### Retrospective verification accuracy on published manuscripts", "### Future directions", "fig1_architecture", "fig4_", "Feature comparison",
+        "Classification of the 33 claims", "Head-to-head on the same 20-article corpus")
+BENCHMARK_FILES = ("calibration_partB_rmethods.R", "calibration_figure.py", "calibration_partA_results.json", "calibration_partB_results.json",
+                   "calibration_benchmark.png", "calibration_benchmark.pdf", "CALIBRATION_BENCHMARK_MEMO.md",
+                   "independence_permutation_sensitivity_results.json", "INDEPENDENCE_PERMUTATION_SENSITIVITY_MEMO.md", "MANUSCRIPT_EDITS_independence.md",
+                   "PI_REPLY_DRAFT_independence.md", "BGPT_REVIEW_RESPONSE.md")
+
+
+def cited_in(text):
+    found = set()
+    for group in re.findall(r"\[(\d+(?:\s*[,–-]\s*\d+)*)\]", text):
+        for piece in group.split(","):
+            ends = [int(end) for end in re.split(r"\s*[–-]\s*", piece.strip())]
+            found |= set(range(ends[0], ends[-1] + 1))
+    return found
+
+
+class Narrowed(SimpleTestCase):
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.raw = (PAPER / "manuscript.md").read_text(encoding="utf-8")
+        cls.manuscript = NOTE.sub("", cls.raw)
+        cls.main, rest = cls.manuscript.split("\n## References\n", 1)
+        cls.references = rest.split("\n## Additional files")[0]
+        cls.supplement = NOTE.sub("", (PAPER / "additional_file_1.md").read_text(encoding="utf-8"))
+
+    def the_paragraph(self, beginning, text=None):
+        found = [p for p in (self.manuscript if text is None else text).split("\n\n") if p.lstrip().startswith(beginning)]
+        self.assertEqual(len(found), 1, f"{len(found)} paragraphs begin: {beginning[:60]}")
+        return found[0].strip()
+
+
+class TheOtherPartsOfThePlatform(Narrowed):
+
+    def test_one_paragraph_of_the_implementation_names_them_and_claims_nothing(self):
+        self.assertEqual(self.main.count(THE_PARAGRAPH), 1)
+        implementation = self.main[self.main.index("## Implementation\n"):self.main.index("## Results\n")]
+        self.assertIn("### The platform around Guardian\n\n" + THE_PARAGRAPH + "\n\n### The Guardian system\n", implementation)
+        self.assertIn("This article makes no claim about them and does not evaluate them.", THE_PARAGRAPH)
+        self.assertNotRegex(THE_PARAGRAPH, r"\d")                                # no count and no number of theirs
+
+    def test_the_main_text_names_them_nowhere_else(self):
+        elsewhere = self.main.replace(THE_PARAGRAPH, "")
+        for name in THE_OTHER_PARTS:
+            self.assertNotIn(name.lower(), elsewhere.lower(), name)
+        for name in NAMED_IN_THE_PARAGRAPH:
+            self.assertEqual(self.main.lower().count(name.lower()), 1, name)
+        # the Background speaks of meta-analyses as a practice of the field, once, and of statcheck as a tool of others, once
+        self.assertEqual(elsewhere.count("Meta-analyses aggregate heterogeneous trial effects"), 1)
+        self.assertEqual(elsewhere.lower().count("meta-analys"), 1)
+        self.assertEqual(elsewhere.count("statcheck"), 1)
+
+    def test_what_described_or_evaluated_them_is_gone(self):
+        for gone in GONE:
+            self.assertNotIn(gone, self.raw, gone)
+        self.assertEqual(re.findall(r"(?m)^## (.+)$", self.main)[:5], ["Abstract", "Keywords", "Background", "Implementation", "Results"])
+        self.assertEqual(re.findall(r"(?m)^### (.+)$", self.main[self.main.index("## Results\n"):self.main.index("## Discussion\n")]),
+                         ["Validation against reference implementations", "Case Study 1: CRISPR genome editing strategy comparison",
+                          "Case Study 2: Synovial sarcoma RNA-seq, with the patient in the design of a count model", "Case study summary",
+                          "Software testing and continuous integration"])
+        self.assertEqual(re.findall(r"(?m)^### (.+)$", self.main[self.main.index("## Discussion\n"):self.main.index("## Conclusions\n")]),
+                         ["Contributions in context", "Relevance to computational biology", "Comparison with alternative approaches", "Limitations"])
+
+    def test_additional_file_1_lost_the_parts_on_them(self):
+        parts = re.findall(r"(?m)^### (S1\.2\.\d) (.+)$", self.supplement)
+        self.assertEqual(parts, [("S1.2.1", "Installation"), ("S1.2.2", "The Guardian cascade over the API"),
+                                 ("S1.2.3", "A nonparametric test, cross-checked against R"), ("S1.2.4", "Scope of the client at version 0.4.0")])
+        for gone in ("Command-line manuscript checking", "High-precision descriptive statistics", "Supplementary Case Study 2", "Fig. S1", "magnesium",
+                     "Egger", "Viechtbauer"):
+            self.assertNotIn(gone, self.supplement, gone)
+        self.assertIn("One further case study is given here in full, as Supplementary Case Study 1.", self.supplement)
+        self.assertIn("Section S1.6 holds one supplementary case study, as it was written for version 1.2.0 of the platform.", self.supplement)
+        # the description of the file at the end of the manuscript follows
+        description = self.the_paragraph("**Additional file 1")
+        for says in ("(S1.2) Programmatic access: usage examples of the Python SDK (`pip install stickforstats`);",
+                     "(S1.6) A supplementary case study: the correlation analysis of the UCI Wine Quality data, given in full (Supplementary Case Study 1, "
+                     "Table S1);", "with the table of the two runs of the four analyses of Case Study 2 (Table S2)."):
+            self.assertIn(says, description)
+        self.assertEqual(re.findall(r"\((S1\.\d)\)", description), [f"S1.{n}" for n in range(1, 8)])
+
+
+class TheNumbersInOrder(Narrowed):
+
+    def test_the_figures_and_the_tables_are_numbered_in_order_and_every_pointer_has_its_object(self):
+        figures = re.findall(r"!\[\*\*Fig\. (\d+)\. [^\]]*\]\((figures/[^)]+)\)", self.raw)
+        self.assertEqual([number for number, _file in figures], ["1", "2", "3"])
+        # the files keep the names that they had; the numbers are those of the article
+        self.assertEqual([file for _number, file in figures], ["figures/fig2_guardian_flowchart.png", "figures/fig3_guardian_report.png",
+                                                               "figures/fig5_case_study_1.png"])
+        for _number, file in figures:
+            self.assertTrue((PAPER / file).is_file(), file)
+        tables = re.findall(r"(?m)^\*\*Table (\d+)\. ", self.manuscript)
+        self.assertEqual(tables, ["1", "2", "3", "4", "5", "6"])
+        self.assertEqual({int(n) for n in re.findall(r"\bFig\. (\d+)", self.main)} - {1, 2, 3}, set())
+        self.assertEqual({int(n) for n in re.findall(r"\bTable (\d+)\b", self.main)} - {1, 2, 3, 4, 5, 6}, set())
+        for heading, number in (("Validation summary against reference implementations.", 3), ("TOPSIS composite scores by editing modality", 4),
+                                ("Case Study 2: how far the four analyses agree, pair by pair.", 5), ("Summary of the findings of the two case studies.", 6)):
+            self.assertIn(f"**Table {number}. {heading}", self.manuscript)
+
+    def test_the_references_are_numbered_in_order_and_each_is_cited(self):
+        numbers = [int(n) for n in re.findall(r"(?m)^(\d+)\. ", self.references)]
+        self.assertEqual(numbers, list(range(1, len(numbers) + 1)))
+        self.assertEqual(len(numbers), 48)
+        cited = cited_in(self.main)
+        self.assertEqual(sorted(set(numbers) - cited), [])                        # none stands without a sentence that cites it
+        self.assertEqual(sorted(cited - set(numbers)), [])                        # and no sentence cites a reference that is not there
+        entry = dict(re.findall(r"(?m)^(\d+)\. (.+)$", self.references))
+        # those of the parts that left are gone, and three that no sentence cited
+        for gone in ("Egger M", "Sterne JAC", "Viechtbauer W", "Faul F", "Wald A", "Cohen J. Statistical Power", "Tomczak M"):
+            self.assertFalse(any(text.startswith(gone) for text in entry.values()), gone)
+        for number, begins in ((3, "DerSimonian R"), (25, "Breusch TS"), (31, "Cortez P"), (33, "Chen Y"), (37, "Delacre M"), (45, "Robinson MD"), (48, "Smyth GK")):
+            self.assertTrue(entry[str(number)].startswith(begins), (number, entry[str(number)][:40]))
+
+    def test_every_abbreviation_of_the_list_is_used_in_the_text(self):
+        listed = self.the_paragraph("ABE: adenine base editing")
+        text = self.manuscript.replace(listed, "")
+        for item in listed.rstrip(".").split(";"):
+            short = item.split(":")[0].strip()
+            self.assertRegex(text, rf"(?<![A-Za-z0-9-]){re.escape(short)}(?![A-Za-z0-9])", short)
+        for gone in ("ICH-E9", "STROBE", "REML", "RCT", "APC"):
+            self.assertNotIn(f"{gone}:", listed)
+
+
+class TheAbstract(Narrowed):
+
+    def paragraphs(self):
+        abstract = self.manuscript[self.manuscript.index("## Abstract\n"):self.manuscript.index("## Keywords\n")]
+        return [p.strip() for p in abstract.split("\n\n") if p.strip() and not p.startswith("#") and p.strip() != "---"]
+
+    def test_it_has_the_journals_form_and_length(self):
+        paragraphs = self.paragraphs()
+        self.assertEqual([p.split(":**")[0] for p in paragraphs], ["**Background", "**Results", "**Conclusions"])
+        self.assertLessEqual(sum(len(p.split()) for p in paragraphs), 350)
+
+    def test_it_gives_no_statistic_of_a_single_test_and_claims_no_more_than_the_article_holds(self):
+        abstract = " ".join(self.paragraphs())
+        for statistic in ("p = ", "p < ", "chi-square", "t = ", "F = ", "Egger", "Friedman"):
+            self.assertNotIn(statistic, abstract, statistic)
+        # no claim of the verification of an analysis, and none of reproducibility: it says what Guardian does not do
+        self.assertEqual(re.findall(r"[^.]*\bverif\w*[^.]*\.", abstract), [" It does not verify an analysis: what it could not check it reports as not assessed."])
+        for word in ("reproducib", "irreproducib", "validated", "ensures", "every analysis", "manuscript", "meta-analysis"):
+            self.assertNotIn(word, abstract.lower(), word)
+        for stays in ("until the unit of analysis is declared", "No test is chosen by a preliminary test.",
+                      "Guardian stopped the tests for independent groups and named the blocked ones."):
+            self.assertIn(stays, abstract)
+
+    def test_the_title_stands_until_another_is_chosen_and_the_keywords_are_those_of_the_narrowed_article(self):
+        self.assertTrue(self.raw.startswith("# StickForStats: automated statistical assumption validation for reproducible computational biology\n"))
+        keywords = self.the_paragraph("Statistical assumptions; Assumption checking;").splitlines()[0]
+        self.assertEqual(keywords, "Statistical assumptions; Assumption checking; Unit of analysis; Paired design; RNA-seq; Differential expression; "
+                         "Count models; Open-source software")
+
+
+class WhatFollowsFromAFindingAndTheScore(Narrowed):
+
+    def test_the_paragraph_says_what_part_s1_1_2_of_additional_file_1_says(self):
+        paragraph = self.the_paragraph("**What follows from a finding, and the score.**")
+        after = self.manuscript[self.manuscript.index(paragraph) + len(paragraph):]
+        formula, closing = [p.strip() for p in after.split("\n\n")[1:3]]
+        self.assertEqual(formula, "C = max(0, 1 - sum of the weights / (k x 3.0 x 1.2))")
+        part = self.supplement[self.supplement.index("### S1.1.2 "):self.supplement.index("### S1.1.3 ")]
+        flat = " ".join(part.split())
+        # the weights, the formula and the four values are those of the part
+        self.assertIn("with the weights critical 3.0, warning 2.0 and minor 1.0", flat)
+        self.assertIn("minor, warning or critical, with the weights 1.0, 2.0 and 3.0", paragraph)
+        self.assertIn("/ (*k* × 3.0 × 1.2))", flat)
+        values = re.findall(r"(?m)^\| [^|]+ \| ([0-9.]+) \|$", part)
+        self.assertEqual(values, ["1.0", "0.722", "0.444", "0.167"])
+        self.assertIn(f"The score is {values[0]} with no such finding, and {values[1]}, {values[2]} and {values[3]} where the findings are all minor, "
+                      "all warnings or all critical", closing)
+        # what a severity decides: nothing. Both say it, and both say when no score is shown
+        self.assertIn("A finding stops a test only where the rule of the registry says so (Table 2). Every other finding is reported with the result, "
+                      "whatever its severity.", paragraph)
+        self.assertIn("The severity does not decide what happens to the analysis.", flat)
+        self.assertIn("It is a summary for display and no probability, and it decides nothing", closing)
+        self.assertIn("It is a summary for display and no probability.", flat)
+        self.assertIn("The score gates nothing", flat)
+        self.assertIn("when the test is stopped, and when an assumption of the test was not assessed (Additional file 1, part S1.1.2).", closing)
+        self.assertIn("when the test is stopped, and when an assumption of the test was not assessed", flat)
+
+    def test_the_old_paragraph_on_routing_by_severity_is_gone(self):
+        for gone in ("Routing is decided entirely by severity", "AutonomousCascadeEngine", "re-routes to a nonparametric alternative", "one of thirteen values",
+                     "W_max", "an analysis proceeds if and only if no violation is graded critical"):
+            self.assertNotIn(gone, self.manuscript, gone)
+
+
+class TheConclusions(Narrowed):
+
+    def test_each_sentence_names_in_its_note_the_result_that_carries_it(self):
+        start = self.raw.index("## Conclusions\n") + len("## Conclusions\n")
+        paragraph = self.raw[start:self.raw.index("## Availability and requirements\n")].strip()
+        pieces = re.findall(r"<!-- DRAFT, to be read by V\.B\. \(17 Dec 2026\): carried by (.*?)\. -->([^<]+)", paragraph)
+        self.assertEqual(len(pieces), 6)
+        self.assertEqual(NOTE.sub("", paragraph), "".join(sentence for _carried, sentence in pieces))   # nothing of it stands without its note
+        for carried, sentence in pieces:
+            self.assertEqual(len(re.findall(r"[.:] [A-Z]", sentence.strip())) <= 1, True, sentence[:60])   # one sentence, at most with a colon
+        named = " | ".join(carried for carried, _sentence in pieces)
+        for result in ("Table 1 and Table 2", "the paragraph \"Which test runs\"", "Case Study 1", "Case Study 2, Table 5 and Table 6",
+                       "rule (4) of \"Which test runs\"", "\"Availability and requirements\""):
+            self.assertIn(result, named)
+        # the results that the notes name stand in the article
+        for stands in ("**Which test runs.**", "### Case Study 1:", "### Case Study 2:", "**Table 5. Case Study 2:", "**Table 6. Summary",
+                       "## Availability and requirements"):
+            self.assertIn(stands, self.manuscript)
+        text = NOTE.sub("", paragraph)
+        self.assertIn("Guardian does not verify an analysis:", text)
+        for claimed in ("reproducib", "every analysis", "auditable", "flagged a methodological issue in every case"):
+            self.assertNotIn(claimed, text)
+
+
+class TheSiteAndTheFilesAround(Narrowed):
+
+    def test_the_site_needs_no_account_and_the_ci_has_no_gate_of_a_closed_test(self):
+        self.assertIn("- **Project home page:** https://github.com/visvikbharti/stickforstats_new (hosted instance: https://stickforstats.com, open to "
+                      "every visitor: it needs no account and no password)", self.manuscript)
+        self.assertNotIn("closed-beta", self.manuscript)
+        said = re.findall(r"The CI pipeline runs (\w+) jobs \(([^)]*)\)", self.manuscript)
+        self.assertEqual(said, [("eleven", "a check that no secret of the host is tracked, three lint, three test, an end-to-end suite, two Docker "
+                                           "build/push, and a staging deploy")])
+        jobs = yaml.safe_load((ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))["jobs"]
+        self.assertEqual(len(jobs), 11)
+        self.assertEqual(jobs["host-secrets"]["name"], "Host secrets not tracked")
+        self.assertEqual((sum(name.endswith("-lint") for name in jobs), sum(name.endswith("-test") for name in jobs),
+                          sum(name.startswith("docker-") for name in jobs)), (3, 3, 2))
+
+    def test_the_readme_names_no_comparison_with_gpower_in_its_table_and_its_steps_go_up_a_folder(self):
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        table = readme[readme.index("| Test | Reference | Agreement |"):]
+        table = table[:table.index("\n\n")]
+        self.assertNotIn("G*Power", table)
+        self.assertEqual([row.split("|")[1].strip() for row in table.splitlines()[2:]], ["T-test", "ANOVA", "Correlation", "Meta-analysis"])
+        lines = readme.splitlines()
+        first = lines.index("cd stickforstats_new/backend")
+        steps = [line for line in lines[first:first + 20] if line.startswith("cd ")]
+        self.assertEqual(steps, ["cd stickforstats_new/backend", "cd ../frontend"])
+
+    def test_the_files_of_the_benchmark_left_the_replication_package(self):
+        folder = ROOT / "paper" / "replication" / "verification"
+        for name in BENCHMARK_FILES:
+            self.assertFalse((folder / name).exists(), name)
+        readme = " ".join((ROOT / "paper" / "replication" / "README.md").read_text(encoding="utf-8").split())
+        self.assertIn("The other files of the benchmark (its stored results, its figure and the script that drew it, its part in R and its notes) are in "
+                      "that archive too, and no longer here.", readme)
+        self.assertIn("git tag `v1.2.0`, DOI 10.5281/zenodo.21797621", readme)

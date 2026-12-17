@@ -262,7 +262,7 @@ python manage.py runserver 0.0.0.0:8000
 ### Frontend
 
 ```bash
-cd frontend
+cd ../frontend
 npm install
 npm start
 ```
@@ -477,7 +477,6 @@ StickForStats calculations are validated against reference implementations:
 | ANOVA | SciPy | Exact (14 digits) |
 | Correlation | SciPy | Exact (16 digits) |
 | Meta-analysis | Manual calculation | Exact (10 digits) |
-| Power analysis | G*Power 3.1 | Within 1% |
 
 40+ case study statistics independently verified against SciPy. Reproducibility scripts and data are available in `paper/replication/`.
 

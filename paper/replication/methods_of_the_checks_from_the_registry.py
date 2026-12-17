@@ -55,7 +55,7 @@ CITED = {
     "Anderson-Darling": "[20]",
     "Brown-Forsythe (median-centred Levene)": "[21, 22]",
     "Largest studentized residual (Grubbs' test)": "[24]",
-    "Breusch-Pagan Test": "[27]",
+    "Breusch-Pagan Test": "[25]",
 }
 # A check that is not made for every request: the clause that says when it is.
 ONLY_WHEN = {

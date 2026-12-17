@@ -44,7 +44,11 @@ STATEMENT = ("AI assistants (Claude and Claude Code, Anthropic) were used in thi
              "coding assistant under the direction of the first author. A change was accepted when the project's automated tests passed, when the "
              "tests caught deliberate faults put into the changed files (mutation testing) and, where a reference implementation exists (SciPy, R, "
              "edgeR, DESeq2, limma), when its results agreed with it. The assistants were also used to draft and edit text; all text was read and "
-             "approved by the authors. The authors take responsibility for the code and for the text.")
+             "approved by the authors.")
+# The paragraph said two things twice. Its old first sentence went, and so did the last sentence of the statement, which the paragraph's own
+# last sentence says more fully.
+WENT_FROM_THE_PARAGRAPH = ("Generative AI (Claude, Anthropic) was used to assist both software development and the drafting of this manuscript.",
+                           "The authors take responsibility for the code and for the text.")
 # The words that went, each with the sentence that stands in its place (None: nothing stands in its place).
 WENT = {
     "a default precondition for every analysis": "We present StickForStats, an open-source web platform for statistical analysis. ",
@@ -56,24 +60,23 @@ WENT = {
         "A finding of the check of similar shapes never stops a rank test: it is reported with the result (Table 2), so it informs the "
         "interpretation of the test without blocking it.",
     "normality and variance validators recommend exactly these rank tests": None,
-    "critical for validation studies and extreme-value computations": "An optional high-precision mode computes with 50 decimal digits (mpmath 1.3 [31]).",
+    "critical for validation studies and extreme-value computations": "An optional high-precision mode computes with 50 decimal digits (mpmath 1.3 [29]).",
     "computed by the real backend at 50-decimal precision": "A two-sample t-test on strongly right-skewed data. Before reporting results,",
-    "were cross-validated against": "Meta-analysis results were compared with R's metafor package 4.8.0 (DerSimonian-Laird estimator):",
+    "were cross-validated against": None,                      # the comparison of the meta-analysis left with the narrowing of the article
     "all AI-suggested code was reviewed by the authors": None,
     "every statistical value was independently recomputed and checked against SciPy and R": None,
-    "with an optional 50-decimal-digit precision mode": "and 45 Statistical Quality Score rules across six categories. It is accessible",
+    "with an optional 50-decimal-digit precision mode": None,  # the sentence on what the platform ships left with the narrowing
     "Optional 50-digit precision mode": None,
-    "All statistical calculations were validated against": "The calculations listed in Table 4 were compared with SciPy, statsmodels and R by calling "
+    "All statistical calculations were validated against": "The calculations listed in Table 3 were compared with SciPy and statsmodels by calling "
                                                            "StickForStats' own API endpoints on fixed datasets",
     "against the exact solution StickForStats is correct to": "| 440 ULP vs statsmodels (13.1 significant digits) |",
     "A Design Contract ensures": "A design contract states the aim that \"no statistical result may exist without an explicit, traceable assumption "
                                  "context\". It is not met everywhere yet:",
-    "Guardian ensures valid analyses": "These components work together: Guardian checks the assumptions of the requested test and says which it could "
-                                       "not check; the Advisor drafts a description of the methods; the Parser checks reported statistics for internal "
-                                       "consistency and against the items of the reporting standards.",
-    "the platform ensures corrections are applied correctly": "Third, the multiple-testing module offers eight FDR and FWER methods [1]; it applies the "
-                                                              "correction that is chosen and reports the adjusted p-values.",
+    "Guardian ensures valid analyses": None,                    # the paragraph on the Advisor and the Parser left with the narrowing
+    "the platform ensures corrections are applied correctly": None,   # so did the third reason, on the multiple-testing module
     "is essential for high-throughput experiments": None,
+    "Seven Python scripts and one R script independently verify all reported values":
+        "The replication scripts under `paper/replication/` recompute the reported values.",
     "The methods of the seven checks": None,
     "Wald-Wolfowitz runs test [26]": None,
     "Combined IQR fencing and Z-score method": None,
@@ -123,7 +126,10 @@ class WhereGuardianIsAsked(Texts):
         self.once("We present StickForStats, an open-source web platform for statistical analysis. Its Guardian system " + sentence, abstract)
         self.assertNotIn("Table ", abstract)                                # an abstract points to no table
         self.once("through the Guardian system. Guardian " + sentence + " This represents a shift from optional validation")
-        self.once("\nGuardian " + sentence + " When a user requests a statistical test,")
+        self.once("\nGuardian " + sentence + " On those routes the request is put to Guardian's router before the test is computed;")
+        # nothing in the section contradicts it: no middleware intercepts a request
+        for gone in ("the Guardian middleware intercepts the request", "When a user requests a statistical test"):
+            self.assertNotIn(gone, self.manuscript)
         self.assertEqual(self.manuscript.count("on the routes that ask it"), 3)
         self.assertEqual(self.manuscript.count(sentence), 3)
         for gone in ("before every", "every analysis", "every statistical test"):
@@ -306,19 +312,24 @@ class TheListOfTheChecks(Texts):
 class TheNumberOfTheCalculations(Texts):
 
     def rows_of_table_4(self):
-        table = self.manuscript[self.manuscript.index("**Table 4. "):]
+        table = self.manuscript[self.manuscript.index("**Table 3. "):]
         table = table[:table.index("\n\n", table.index("\n| "))]
         return [line for line in table.splitlines() if line.startswith("| ") and not line.startswith("| Test |")]
 
-    def test_the_abstract_gives_the_number_of_the_rows_of_table_4(self):
-        rows = self.rows_of_table_4()
+    def test_the_abstract_gives_the_number_of_the_calculations_of_our_own_code_in_the_validation_table(self):
+        rows = [row.strip("| ").split(" | ") for row in self.rows_of_table_4() if not row.startswith("|---")]
         abstract = self.manuscript[self.manuscript.index("**Results:**"):self.manuscript.index("**Conclusions:**")]
-        self.assertEqual(re.findall(r"Numerical agreement with SciPy, statsmodels and R is reported for (\d+) calculations\.", abstract), [str(len(rows))])
+        # a calculation that the platform hands to SciPy stays in the table, marked as delegated, and is not counted
+        own = [row for row in rows if not row[3].startswith("delegated")]
+        self.assertEqual([row[0] for row in rows if row[3].startswith("delegated")], ["Shapiro-Wilk"])
+        self.assertEqual(re.findall(r"Numerical agreement with SciPy and statsmodels is reported for (\d+) calculations\.", abstract), [str(len(own))])
+        self.assertEqual(len(own), len(rows) - 1)
         self.assertTrue(abstract.rstrip().endswith("calculations."))
-        self.assertEqual(len(rows), len({row.split(" | ")[0] for row in rows}))          # a calculation has one row
-        # the three reference implementations are those that the table names
-        for reference in ("SciPy", "statsmodels", "R metafor"):
-            self.assertTrue(any(reference in row.split(" | ")[2] for row in rows), reference)
+        self.assertEqual(len(rows), len({row[0] for row in rows}))                       # a calculation has one row
+        # the references of the table are the two that the abstract names: the meta-analysis, which was set against R, left with the narrowing
+        self.assertEqual({"SciPy" if "SciPy" in row[2] else "statsmodels" if "statsmodels" in row[2] else row[2] for row in rows}, {"SciPy", "statsmodels"})
+        self.assertNotIn("Meta-analysis", [row[0] for row in rows])
+
 
     def test_the_script_of_table_4_counts_a_calculation_once(self):
         source = (REPLICATION / "reference_agreement.py").read_text(encoding="utf-8")
@@ -332,17 +343,18 @@ class TheNumberOfTheCalculations(Texts):
         self.assertIn('f"Calculations compared with a reference implementation: {len(counted)} "', source)
         # the meta-analysis is the calculation that the script compares twice: its two rows have one code path
         self.assertEqual(len(re.findall(r'"Meta-analysis \((?:identical inputs|CSV as shipped)\)"', source)), 2)
-        self.assertIn("The calculations listed in Table 4 were compared with SciPy, statsmodels and R", self.manuscript)
+        self.assertIn("The calculations listed in Table 3 were compared with SciPy and statsmodels by calling", self.manuscript)
 
 
 class TheStatementOnTheUseOfAI(Texts):
 
-    def test_it_stands_word_for_word_between_the_sentences_that_were_there(self):
-        paragraph = self.the_paragraph("Generative AI (Claude, Anthropic) was used to assist both software development and the drafting of this manuscript.")
-        self.assertEqual(paragraph, "Generative AI (Claude, Anthropic) was used to assist both software development and the drafting of this manuscript. "
-                         + STATEMENT + " No AI tool is listed as an author. The authors take full responsibility for the content, accuracy, and "
+    def test_it_stands_word_for_word_before_the_two_sentences_that_end_the_paragraph(self):
+        paragraph = self.the_paragraph("AI assistants (Claude and Claude Code, Anthropic) were used in this work.")
+        self.assertEqual(paragraph, STATEMENT + " No AI tool is listed as an author. The authors take full responsibility for the content, accuracy, and "
                          "integrity of this work, including any portion produced with AI assistance.")
         self.once(STATEMENT)
+        for said_twice in WENT_FROM_THE_PARAGRAPH:
+            self.assertNotIn(said_twice, self.manuscript)
         # the reference implementations that the statement names are those that the paper compares with
         for name in ("SciPy", "edgeR", "DESeq2", "limma"):
             self.assertIn(name, self.body.replace(STATEMENT, ""))
@@ -358,35 +370,27 @@ class TheWordsThatWent(Texts):
         # the sweep's words at the changed places
         for word in ("ensures", "cross-validated"):
             self.assertNotIn(word, self.body, word)
-        # one sentence with "50-decimal" is left: it is in the paragraph on the further modules, which is not settled yet
-        self.assertEqual(self.body.count("50-decimal"), 1)
-        self.assertIn("50-decimal", self.the_paragraph("**Additional analysis modules.**"))
-        table_3 = self.manuscript[self.manuscript.index("**Table 3. "):self.manuscript.index("### Validation against reference implementations")]
-        self.assertEqual(len([line for line in table_3.splitlines() if line.startswith("| ")]), 13)       # the head and twelve features
-        self.assertNotIn("precision", table_3)
+        # the last sentence with "50-decimal" stood in the paragraph on the further modules, which left with the narrowing of the article;
+        # so did the table of the platforms, whose row on the precision mode had gone before
+        self.assertEqual(self.body.count("50-decimal"), 0)
+        self.assertNotIn("Feature comparison", self.manuscript)
+        self.assertNotIn("Optional 50-digit precision mode", self.manuscript)
 
-    def test_the_eight_methods_of_the_third_reason_are_named_in_the_results_and_the_route_takes_each(self):
-        from core.serializers import MultiplicityCorrectionRequestSerializer
-        paragraph = self.the_paragraph("**Multiple testing correction.**")
-        self.assertTrue(paragraph.startswith("**Multiple testing correction.** Eight methods spanning FWER control ("))
-        named = [name.strip() for group in re.findall(r"control \(([^)]*)\)", paragraph) for name in re.sub(r" \[\d+\]", "", group).split(",")]
-        # the name of each method in the paragraph, and the name under which the route takes it
-        in_the_route = {"Bonferroni": "bonferroni", "Holm-Bonferroni": "holm", "Hochberg": "hochberg", "Sidak": "sidak", "Holm-Sidak": "holm-sidak",
-                        "Benjamini-Hochberg": "fdr_bh", "Benjamini-Yekutieli": "fdr_by", "Storey's q-value": "qvalue"}
-        self.assertEqual(named, list(in_the_route))
-        self.assertEqual(len(named), 8)
-        choices = set(MultiplicityCorrectionRequestSerializer().fields["method"].choices)
-        for name, key in in_the_route.items():
-            self.assertIn(key, choices, name)
-        self.once("Third, the multiple-testing module offers eight FDR and FWER methods [1];")
+    def test_the_sentences_on_other_parts_of_the_platform_left_with_the_narrowing(self):
+        # they had been rewritten on 15 December, and left on 17 December with what they were about
+        for left in ("**Multiple testing correction.**", "the multiple-testing module offers eight FDR and FWER methods",
+                     "the Advisor drafts a description of the methods", "Meta-analysis results were compared with R's metafor",
+                     "45 Statistical Quality Score rules"):
+            self.assertNotIn(left, self.manuscript)
 
     def test_every_changed_place_has_a_mark_that_names_the_decision(self):
         marks = re.findall(MARK, self.raw, flags=re.S)
         with_it = [mark for mark in marks if "D8)" in mark]
-        self.assertEqual(len(with_it), 17)
+        # 17 marks on 15 December; five of them left with their sentences on 17 December, and one sentence was marked that day
+        self.assertEqual(len(with_it), 12)
         self.assertEqual(len([mark for mark in re.findall(MARK, self.raw_supplement, flags=re.S) if "D8)" in mark]), 1)
-        for mark in with_it:
-            self.assertIn("15 Dec 2026", mark)
+        self.assertEqual(sorted({day for mark in with_it for day in re.findall(r"1[57] Dec 2026", mark)}), ["15 Dec 2026", "17 Dec 2026"])
+        self.assertEqual(len([mark for mark in with_it if "17 Dec 2026, D8" in mark]), 1)
         # a mark quotes the words that went, so the words are searched for in the text without its marks
         self.assertIn("before every statistical test", self.raw)
         self.assertNotIn("before every statistical test", self.manuscript)

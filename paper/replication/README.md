@@ -24,7 +24,7 @@ replication/
 ## What is not in this version
 
 The three scripts of the benchmark of the per-gene cascade (`verification/calibration_partA_continuous.py`, `verification/calibration_partB_countglm.py`, `verification/independence_permutation_sensitivity.py`) and the script that made the per-gene calls of the RNA-seq study (`case_study_4/code/phase_d_guardian_analysis.py`) belong to version 1.2.0: they need its per-gene service, which this version does not have.
-They are in the archive of version 1.2.0: git tag `v1.2.0`, DOI 10.5281/zenodo.21797621. The calls that the last of them made are kept here (`case_study_4/outputs/D_guardian_vs_naive.csv`), unchanged. Run on 15 December 2026 with the per-gene service of that tag, NumPy 2.4.6 and SciPy 1.17.1, that script wrote the file again byte for byte.
+They are in the archive of version 1.2.0: git tag `v1.2.0`, DOI 10.5281/zenodo.21797621. The calls that the last of them made are kept here (`case_study_4/outputs/D_guardian_vs_naive.csv`), unchanged. Run on 15 December 2026 with the per-gene service of that tag, NumPy 2.4.6 and SciPy 1.17.1, that script wrote the file again byte for byte. The other files of the benchmark (its stored results, its figure and the script that drew it, its part in R and its notes) are in that archive too, and no longer here.
 
 ## Requirements
 

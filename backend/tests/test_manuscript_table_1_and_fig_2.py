@@ -1,11 +1,11 @@
 """
-Table 1 and Fig. 2 of the manuscript follow the registry of Guardian's procedures.
+Table 1 and Fig. 1 of the manuscript follow the registry of Guardian's procedures.
 
 Table 1 was typed: seven test types, with the columns "Size" and "Modal" for two validators that
-are run for no test. Fig. 2 listed nine validators and ended in "Recommend Alternative". Both are
+are run for no test. Fig. 1 listed nine validators and ended in "Recommend Alternative". Both are
 written from ``core.guardian.procedures`` now: Table 1 by
 ``paper/replication/table_1_from_the_registry.py``, a row for every procedure and a column for
-every kind of check; Fig. 2 by ``fig2_guardian_flowchart`` of the figure script, which lists the
+every kind of check; Fig. 1 by ``fig2_guardian_flowchart`` of the figure script, which lists the
 same kinds of check under the same names and ends in a stop or in the test with its findings.
 These tests fail when the manuscript's table is not the one the script writes.
 """
@@ -140,7 +140,7 @@ class TheCaptionOfFig2(unittest.TestCase):
 
     def test_it_says_what_the_figure_shows_and_counts_what_the_registry_holds(self):
         text = MANUSCRIPT.read_text(encoding="utf-8")
-        captions = re.findall(r"!\[\*\*Fig\. 2\. (.*?)\]\((figures/[^)]*)\)", text)
+        captions = re.findall(r"!\[\*\*Fig\. 1\. (.*?)\]\((figures/[^)]*)\)", text)
         self.assertEqual(len(captions), 1)
         caption, file = captions[0]
         kinds = script.kinds_of_check(procedures.REGISTRY, procedures.BOUND)
@@ -188,7 +188,7 @@ class Fig2IsDrawnFromTheRegistry(unittest.TestCase):
             self.assertNotIn(kind.lower(), in_the_figure, kind)
         for gone in ("kinds of check", "2 x 2", "exact test", "sparse"):
             self.assertNotIn(gone, in_the_figure)
-        caption = re.findall(r"!\[\*\*Fig\. 2\. (.*?)\]\(figures/", MANUSCRIPT.read_text(encoding="utf-8"))[0]
+        caption = re.findall(r"!\[\*\*Fig\. 1\. (.*?)\]\(figures/", MANUSCRIPT.read_text(encoding="utf-8"))[0]
         self.assertIn(f"{len(kinds)} kinds of assumption check for the {len(procedures.REGISTRY)} procedures (Table 1)", caption)
         self.assertIn("The one computation that takes the place of a requested one is the exact test for a sparse 2 x 2 table (Table 2).", caption)
         # the files of the manuscript are those that the script draws today: the stored picture has the size of a new one

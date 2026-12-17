@@ -42,9 +42,10 @@ class TheManuscriptCountsTheChecksOfTheRegistry(SimpleTestCase):
                  + self.numbers_before(r"kinds of check\b")
                  + [int(number) for number in re.findall(r"reported under (\d+) names", self.text)])
         self.assertEqual(found, [len(names_in_reports())] * len(found))
-        # the abstract, the Guardian section and the test section; the note to the author on the list of the checks and the list's first
-        # sentence; the note to the author on Fig. 2 and its caption; the caption of Table 1; what Additional file 1 holds in its section S1.1
-        self.assertEqual(len(found), 9)
+        # the note to the author on the list of the checks and the list's first sentence; the note to the author on Fig. 1 and its caption;
+        # the caption of Table 1; what Additional file 1 holds in its section S1.1; a note to the author on the abstract of 14 Dec is gone
+        # with the abstract, and the sentence on what the platform ships left with the narrowing of the article
+        self.assertEqual(len(found), 7)
 
     def test_every_number_of_assumptions_is_the_registrys(self):
         found = self.numbers_before(r"assumptions\b")

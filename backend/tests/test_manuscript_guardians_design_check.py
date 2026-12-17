@@ -3,7 +3,7 @@ The five checks before a count model are Guardian's design check, and the texts 
 
 A count model is no procedure of Guardian's registry. Where the manuscript gives a number of checks
 it is the registry's, and the design check for count models is named beside it, with its five
-checks. The passage of Case Study 2, the paragraph of the implementation, the head of Table 7, the
+checks. The passage of Case Study 2, the paragraph of the implementation, the head of Table 6, the
 conclusions, the limitation and the worked example call the five checks Guardian's design check.
 Section S1.1 of Additional file 1 is written from the registry by a script. Under Table 2 stands
 one line on the tests that ask for the type of the outcome, written from the registry with the
@@ -72,10 +72,9 @@ class TheTexts(SimpleTestCase):
         abstract = self.manuscript[self.manuscript.index("**Results:**"):self.manuscript.index("**Conclusions:**")]
         found = re.findall(r"Its Guardian system checks the assumptions of a test before the test is run, for the (\d+) procedures of its registry, "
                            r"on the routes that ask it \(Additional file 1 lists them\), and reports what it found with the result; an analysis outside the registry is said to be "
-                           r"not assessed\. The registry holds (\d+) kinds of assumption check, and beside it stands a design check of (\w+) checks "
-                           r"for count models\. ", abstract)
-        self.assertEqual(found, [(str(self.procedures), str(self.kinds), self.five)])
-        caption = re.findall(r"!\[\*\*Fig\. 2\. (.*?)\]\(figures/", self.manuscript)[0]
+                           r"not assessed\. Beside the registry stands a design check of (\w+) checks for count models\. ", abstract)
+        self.assertEqual(found, [(str(self.procedures), self.five)])
+        caption = re.findall(r"!\[\*\*Fig\. 1\. (.*?)\]\(figures/", self.manuscript)[0]
         self.assertIn(f"the registry holds {self.kinds} kinds of assumption check for the {self.procedures} procedures (Table 1).", caption)
         self.assertTrue(caption.endswith(f"Guardian's design check for count models, with its {self.five} checks, stands beside the registry and is not drawn here."))
         table_1 = self.manuscript[self.manuscript.index("<!-- Table 1 begins."):self.manuscript.index("<!-- Table 1 ends. -->")]
@@ -83,9 +82,9 @@ class TheTexts(SimpleTestCase):
         self.assertTrue(table_1.rstrip().endswith(f"Guardian's design check for count models is no procedure of the registry and has no row here: its "
                                                   f"{self.five} checks are given under *Count models for RNA-seq counts*."))
         self.assertEqual(self.manuscript.count("\n**Count models for RNA-seq counts.** "), 1)
-        ships = re.findall(r"The platform ships the (\d+) kinds of check of Guardian's registry \(covered by [^)]*\), Guardian's design check for count "
-                           r"models with its (\w+) checks, seven manuscript validators,", self.manuscript)
-        self.assertEqual(ships, [(str(self.kinds), self.five)])
+        # the sentence on what the platform ships counted the checks beside the validators of another part: it left with the narrowing
+        self.assertNotIn("The platform ships", self.manuscript)
+        self.assertNotIn("seven manuscript validators", self.manuscript)
 
     def test_the_five_checks_are_named_in_one_way(self):
         for name, text in (("the manuscript", self.manuscript), ("Additional file 1", self.supplement), ("the worked example", self.worked)):
@@ -124,14 +123,14 @@ class TheTexts(SimpleTestCase):
     def test_table_6_the_two_sentences_the_limitation_and_the_conclusions(self):
         self.assertEqual(self.manuscript.count("| Dataset | Violation | Impact | What Guardian does |\n"), 1)
         self.assertNotIn("Guardian Recommendation |", self.manuscript)
-        table = self.manuscript[self.manuscript.index("**Table 7. Summary of the findings of the two case studies.**"):]
+        table = self.manuscript[self.manuscript.index("**Table 6. Summary of the findings of the two case studies.**"):]
         table = table[:table.index("\n\n", table.index("| Dataset |"))]
         self.assertEqual(len(re.findall(r"(?m)^\| ", table)), 3)             # the head and the two rows
         self.assertIn("| Its design check lets no count model be fitted until the patient of every sample is declared; then it offers the paired "
                       "design and the random block |", table)
         for sentence in (
                 "in Case Study 2 Guardian's design check lets no count model be fitted until the patient of every sample is declared, and of the",
-                "For RNA-seq counts Guardian's design check comes first, and the platform then fits a count model with the patient in the design in "
+                "For RNA-seq counts Guardian's design check comes first, and a count model is then fitted with the patient in the design in "
                 "place of a test for every gene:",
                 "Guardian's design check therefore lets no count model be fitted until the patient of every sample is declared, or the samples are "
                 "declared to come from different patients, and it takes the declaration as given: it cannot tell whether the declaration is true."):

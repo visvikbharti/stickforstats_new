@@ -162,7 +162,9 @@ class TheFourScriptsOfVersion120(SimpleTestCase):
         names = [Path(script).stem for script in THE_FOUR_SCRIPTS]
         naming = sorted(str(path.relative_to(BACKEND)) for path in BACKEND.rglob("test*.py")
                         if "node_modules" not in path.parts and any(name in path.read_text(encoding="utf-8", errors="replace") for name in names))
-        self.assertEqual(naming, ["tests/test_manuscript_the_genomics_page.py", "tests/test_the_per_gene_test_left_the_server.py"])
+        # (the third names the stored results of one of them, which left the replication package with the other files of the benchmark)
+        self.assertEqual(naming, ["tests/test_manuscript_narrowed_to_guardian.py", "tests/test_manuscript_the_genomics_page.py",
+                                  "tests/test_the_per_gene_test_left_the_server.py"])
 
 
 class TheStoredCallsOfVersion120(SimpleTestCase):

@@ -83,13 +83,17 @@ class TheManuscriptOnTheGenomicsPage(SimpleTestCase):
                      "The module generates volcano plot data"):
             self.assertNotIn(gone, self.text)
         self.assertIn("**Count models for RNA-seq counts.** For a table of raw counts the genomics service fits a count model: edgeR (a "
-                      "quasi-likelihood negative binomial generalized linear model) [52], DESeq2 [53] or limma-voom [54].", self.text)
+                      "quasi-likelihood negative binomial generalized linear model) [45], DESeq2 [46] or limma-voom [47].", self.text)
 
     def test_the_discussion_names_the_genomics_page_as_it_is(self):
-        paragraph = self.the_paragraph("The platform is particularly relevant to computational biology for several reasons.")
-        self.assertIn("Second, the genomics page fits count models to raw RNA-seq counts (edgeR, DESeq2 or limma-voom) with the design that "
-                      "follows from what the user declares about the samples: Guardian checks the design before any model is fitted, and says "
-                      "that the model itself is not assessed. Third,", paragraph)
+        paragraph = self.the_paragraph("The platform is particularly relevant to computational biology for two reasons.")
+        self.assertTrue(paragraph.endswith(
+            "Second, the genomics page fits count models to raw RNA-seq counts (edgeR, DESeq2 or limma-voom) with the design that "
+            "follows from what the user declares about the samples: Guardian checks the design before any model is fitted, and says "
+            "that the model itself is not assessed."), paragraph[-160:])
+        # the third and the fourth reason spoke of other parts of the platform, and left with the narrowing of the article
+        for gone in ("Third,", "Fourth,", "multiple-testing module", "manuscript review"):
+            self.assertNotIn(gone, paragraph)
         from core.services.genomics import count_models
 
         self.assertEqual(count_models.ENGINES, ("edger_ql", "deseq2", "limma_voom"))
@@ -109,8 +113,10 @@ class TheManuscriptOnTheGenomicsPage(SimpleTestCase):
         self.assertNotIn("55-versus-36", self.text)
         # the limitations and the conclusions end without it
         limitations = self.the_paragraph("We acknowledge several limitations.")
-        self.assertTrue(limitations.rstrip().endswith("none of the four decision-level flags is a confirmed conclusion-altering error."))
-        conclusions = self.the_paragraph("StickForStats makes statistical assumption validation a default precondition")
+        self.assertTrue(limitations.rstrip().endswith("*Expert Mode override:* Experienced statisticians can proceed despite critical violations, "
+                                                      "though warnings remain visible."))
+        self.assertNotIn("calibration gap", limitations)                   # a sentence that pointed to the limitation which left
+        conclusions = self.the_paragraph("Guardian checks the assumptions of a requested test before the test is run")
         self.assertNotIn("benchmark", conclusions)
         self.assertNotIn("Reported honestly", conclusions)
         # where the passage gives the calls of version 1.2.0 it names their source

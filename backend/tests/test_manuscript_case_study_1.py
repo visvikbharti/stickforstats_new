@@ -66,12 +66,14 @@ class CaseStudy1InTheManuscript(SimpleTestCase):
             f"{friedman['statistic']:.2f}", f"{friedman['p_value']:.2e}", f"{friedman['effect_size']:.2f}",
             f"{anova['statistic']:.2f}", f"{more['greenhouse_geisser_epsilon']:.3f}", f"{more['df1_corrected']:.2f}",
             f"{more['df2_corrected']:.2f}", f"{anova['p_value']:.1e}"])
-        # the message names the tests in the same order, and the abstract gives the test that leads
+        # the message names the tests in the same order. The abstract says what Guardian did and gives no statistic of a single test.
         self.assertIn("the Friedman test for the Kruskal-Wallis test and repeated-measures ANOVA for the two ANOVAs (Table 2)", self.text)
-        self.assertEqual(IN_THE_ABSTRACT.findall(self.text), [(f"{friedman['statistic']:.2f}", f"{friedman['p_value']:.2e}")])
-        abstract = self.text[self.text.index("## Abstract"):self.text.index("## Keywords")]
-        self.assertEqual(len(IN_THE_ABSTRACT.findall(abstract)), 1)
-        self.assertNotIn("Kruskal-Wallis", abstract)
+        self.assertEqual(IN_THE_ABSTRACT.findall(self.text), [])
+        abstract = re.sub(r"<!--.*?-->", "", self.text[self.text.index("## Abstract"):self.text.index("## Keywords")], flags=re.S)
+        self.assertEqual(abstract.count("In a comparison of genome-editing strategies in which each of 10 variants was scored under all four modalities, "
+                                        "Guardian stopped the tests for independent groups and named the blocked ones."), 1)
+        for statistic in ("chi-square", "p = ", "F = ", "Kruskal-Wallis", "Friedman"):
+            self.assertNotIn(statistic, abstract)
         self.assertEqual(friedman["effect_size_name"], "Kendall's W")
         self.assertEqual(friedman["degrees_of_freedom"], 3.0)
 

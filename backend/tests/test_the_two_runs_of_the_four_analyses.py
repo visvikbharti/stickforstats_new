@@ -208,4 +208,4 @@ class TheTableOfTheTwoRuns(unittest.TestCase):
             "The numbers given here are those of a second run of the four analyses, made unchanged with the builds of the packages that the conda "
             f"channels hold, because the channels hold no build of the versions of the first run (edgeR {then['edgeR']}, DESeq2 {then['DESeq2']} and "
             f"limma {then['limma']}); Additional file 1 (section S1.7, Table S2) gives both runs."), 1)
-        self.assertIn(f"with R {now['R']}, edgeR {now['edgeR']} [52], DESeq2 {now['DESeq2']} [53] and limma {now['limma']} [54,55].", self.manuscript)
+        self.assertIn(f"with R {now['R']}, edgeR {now['edgeR']} [45], DESeq2 {now['DESeq2']} [46] and limma {now['limma']} [47,48].", self.manuscript)

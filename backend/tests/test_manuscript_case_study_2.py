@@ -4,7 +4,7 @@ Case Study 2 of the manuscript, the RNA-seq study: every number of the passage i
 The four analyses of the study were fixed before any was run, and their results are stored in
 paper/replication/case_study_4/outputs/count_models/ (tests/test_the_rna_seq_study_by_four_count_models.py
 holds summary.json to the results of every gene). These tests hold the manuscript to summary.json: the
-passage, the abstract, Table 6 (the six pairs), Table 7 and the conclusions. The numbers of the per-gene
+passage, the abstract, Table 5 (the six pairs), Table 6 and the conclusions. The numbers of the per-gene
 analysis of version 1.2.0 are gone. The worked example of Additional file 1 and of docs/ is run against the route.
 """
 
@@ -43,7 +43,7 @@ RHO = r"(-?[0-9]\.[0-9]{3})"
 
 
 def the_table_script():
-    """paper/replication/table_of_the_six_pairs.py, which writes Table 6 from the summary."""
+    """paper/replication/table_of_the_six_pairs.py, which writes Table 5 from the summary."""
     spec = importlib.util.spec_from_file_location("table_of_the_six_pairs", ROOT / "paper" / "replication" / "table_of_the_six_pairs.py")
     script = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(script)
@@ -120,15 +120,15 @@ class ThePassage(unittest.TestCase):
 
     def test_the_versions(self):
         versions = dict(line.split()[:2] for line in D["versions"][2:])
-        self.assertIn(f"with R {D['versions'][1].split()[2]}, edgeR {versions['edgeR']} [52], DESeq2 {versions['DESeq2']} [53] and limma "
-                      f"{versions['limma']} [54,55].", self.passage)
+        self.assertIn(f"with R {D['versions'][1].split()[2]}, edgeR {versions['edgeR']} [45], DESeq2 {versions['DESeq2']} [46] and limma "
+                      f"{versions['limma']} [47,48].", self.passage)
         for row in (A, B, C):
             self.assertEqual(row["versions"][1:4], D["versions"][1:4])
 
     def test_how_far_the_four_agree(self):
         found = self.numbers(r"is " + RHO + r" between the two paired analyses \(A and D, " + N + r" genes\), " + RHO + r" between A and B and " + RHO
                              + r" between B and D \(" + N + r" genes each\), " + RHO + r" between B and C \(" + N + r" genes\), and " + RHO
-                             + r" between A and C and " + RHO + r" between C and D \(" + N + r" genes each\) \(Table 6\)\.")
+                             + r" between A and C and " + RHO + r" between C and D \(" + N + r" genes each\) \(Table 5\)\.")
         def rho(pair):
             return f"{AGREEMENT[pair]['spearman_rho']:.3f}"
         def genes(pair):
@@ -235,7 +235,7 @@ class ThePassage(unittest.TestCase):
         self.assertEqual([whole(number) for number in impact], [CHOSEN["calls"], CHOSEN["B"]["keep_their_call"], B["samples"], CHOSEN["A"]["keep_their_call"],
                                                                 A["samples"]])
         self.assertEqual((B["design"], A["design"]), ("random_block", "paired"))
-        row = self.numbers(r"\| Synovial sarcoma RNA-seq \[40\] \| Repeated units: " + N + r" samples of " + N + r" patients, " + N + r" of them with both tissues \|", self.text)
+        row = self.numbers(r"\| Synovial sarcoma RNA-seq \[33\] \| Repeated units: " + N + r" samples of " + N + r" patients, " + N + r" of them with both tissues \|", self.text)
         self.assertEqual([whole(number) for number in row], [SUMMARY["data"]["samples"], SUMMARY["data"]["patients"], SUMMARY["data"]["patients_with_both_tissues"]])
         limitation = self.numbers(r"GSE271517 comprises " + N + r" tumour samples from " + N + r" patients, " + N + r" of whom gave both tissues", self.text)
         self.assertEqual([whole(number) for number in limitation], [SUMMARY["data"]["samples"], SUMMARY["data"]["patients"], SUMMARY["data"]["patients_with_both_tissues"]])
@@ -248,19 +248,19 @@ class ThePassage(unittest.TestCase):
         self.assertIn("That analysis is withdrawn.", self.passage)
 
     def test_fig_6_is_gone_and_the_four_references_stand(self):
-        self.assertEqual(re.findall(r"!\[\*\*Fig\. ([0-9]+)\.", self.text), ["1", "2", "3", "4", "5"])
+        self.assertEqual(re.findall(r"!\[\*\*Fig\. ([0-9]+)\.", self.text), ["1", "2", "3"])
         self.assertNotIn("Fig. 6", self.text)
         self.assertEqual(sorted(path.name for path in (PAPER / "figures").iterdir() if "fig6" in path.name), [])
         body = self.text[:self.text.index("## References")]
-        for number, begins in ((52, "Robinson MD, McCarthy DJ, Smyth GK. edgeR:"), (53, "Love MI, Huber W, Anders S. Moderated estimation"),
-                               (54, "Law CW, Chen Y, Shi W, Smyth GK. voom:"), (55, "Smyth GK, Michaud J, Scott HS. Use of within-array replicate spots")):
+        for number, begins in ((45, "Robinson MD, McCarthy DJ, Smyth GK. edgeR:"), (46, "Love MI, Huber W, Anders S. Moderated estimation"),
+                               (47, "Law CW, Chen Y, Shi W, Smyth GK. voom:"), (48, "Smyth GK, Michaud J, Scott HS. Use of within-array replicate spots")):
             self.assertEqual(len(re.findall(rf"(?m)^{number}\. {re.escape(begins)}", self.text)), 1, number)
             self.assertRegex(body, rf"\[(?:[0-9]+,)*{number}(?:,[0-9]+)*\]")
-        self.assertEqual(re.findall(r"(?m)^([0-9]+)\. ", self.text[self.text.index("## References"):])[-4:], ["52", "53", "54", "55"])
+        self.assertEqual(re.findall(r"(?m)^([0-9]+)\. ", self.text[self.text.index("## References"):])[-4:], ["45", "46", "47", "48"])
 
 
 class TheTableOfTheSixPairs(unittest.TestCase):
-    """Table 6 took the place of Fig. 6. It is written from the summary by a script, and nothing in it is typed."""
+    """Table 5 took the place of Fig. 6. It is written from the summary by a script, and nothing in it is typed."""
 
     def setUp(self):
         self.marked = (PAPER / "manuscript.md").read_text(encoding="utf-8")
@@ -277,11 +277,11 @@ class TheTableOfTheSixPairs(unittest.TestCase):
         self.assertEqual(self.marked.count(table), 1)
         self.assertEqual(self.script.replace_in(self.marked, table), self.marked)
         self.assertEqual((self.marked.count(self.script.BEGINS), self.marked.count(self.script.ENDS)), (1, 1))
-        self.assertTrue(table.splitlines()[1].startswith("**Table 6. Case Study 2: how far the four analyses agree, pair by pair.**"))
-        # it stands in the passage of Case Study 2, before the summary of the two case studies, which is Table 7
+        self.assertTrue(table.splitlines()[1].startswith("**Table 5. Case Study 2: how far the four analyses agree, pair by pair.**"))
+        # it stands in the passage of Case Study 2, before the summary of the two case studies, which is Table 6
         self.assertLess(self.marked.index("### Case Study 2: Synovial sarcoma RNA-seq"), self.marked.index(self.script.BEGINS))
-        self.assertLess(self.marked.index(self.script.ENDS), self.marked.index("**Table 7. Summary of the findings of the two case studies.**"))
-        self.assertEqual(re.findall(r"(?m)^\*\*Table ([0-9]+)\.", self.marked), [str(number) for number in range(1, 10)])
+        self.assertLess(self.marked.index(self.script.ENDS), self.marked.index("**Table 6. Summary of the findings of the two case studies.**"))
+        self.assertEqual(re.findall(r"(?m)^\*\*Table ([0-9]+)\.", self.marked), [str(number) for number in range(1, 7)])
 
     def test_every_number_of_the_table_is_that_of_the_summary(self):
         lines = [line for line in self.rendered().splitlines() if line.startswith("| ") and not line.startswith("| Pair")]
