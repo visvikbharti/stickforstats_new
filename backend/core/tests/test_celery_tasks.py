@@ -134,7 +134,8 @@ class TestTaskRegistry(TestCase):
             "core.tasks.sync_usage_aggregates": "default",
             "core.tasks.cleanup_expired_sessions": "default",
             "core.tasks.run_count_model_job": "count_models",
-            "core.tasks.remove_expired_count_model_jobs": "default",
+            # the removal runs on the worker of the count models: that worker and the backend hold the folder of the jobs
+            "core.tasks.remove_expired_count_model_jobs": "count_models",
         }
 
         routes = app.conf.task_routes

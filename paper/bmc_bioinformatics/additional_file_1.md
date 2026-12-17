@@ -528,7 +528,7 @@ to R, so it should stay opt-in.
 
 Environment: manage.py runserver 8000 (single process, --noreload), DJANGO_DEBUG=True, Django 4.2.30, LocMemCache (Redis unavailable), macOS 26.5.2 arm64
 
-## S1.6 Supplementary case studies
+## S1.6 Supplementary case study
 
 <!-- DRAFT, to be read by V.B. (14 Dec 2026): this section is new in Additional file 1. The two case studies stood in the main text of the submitted manuscript as Case Studies 2 and 3. They are moved here whole, with the plot of the second and with their two rows of the summary table; their text and their numbers are those of the main text. Only the citations are written out, as this file does it, and the caption of the plot is the half of the old caption of Fig. 5 that described it. -->
 

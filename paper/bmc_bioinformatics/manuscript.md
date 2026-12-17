@@ -322,7 +322,7 @@ We acknowledge several limitations. *Threshold dependence:* Guardian's severity 
 
 ## List of abbreviations
 
-ABE: adenine base editing; ANOVA: analysis of variance; CI: confidence interval; CONSORT: Consolidated Standards of Reporting Trials; DSB: double-strand break; GEO: Gene Expression Omnibus; HDR: homology-directed repair; iPSC: induced pluripotent stem cell; JARS-Quant: Journal Article Reporting Standards for Quantitative Research; PE: prime editing; RNA-seq: RNA sequencing; SD: standard deviation; SDK: software development kit; TOPSIS: Technique for Order of Preference by Similarity to Ideal Solution; cssDNA: chemically synthesized single-stranded DNA; ssODN: single-stranded oligodeoxynucleotide.
+ABE: adenine base editing; ANOVA: analysis of variance; CI: confidence interval; CONSORT: Consolidated Standards of Reporting Trials; DSB: double-strand break; GEO: Gene Expression Omnibus; GLM: generalized linear model; HDR: homology-directed repair; iPSC: induced pluripotent stem cell; JARS-Quant: Journal Article Reporting Standards for Quantitative Research; PE: prime editing; RNA-seq: RNA sequencing; SD: standard deviation; SDK: software development kit; TOPSIS: Technique for Order of Preference by Similarity to Ideal Solution; cssDNA: chemically synthesized single-stranded DNA; ssODN: single-stranded oligodeoxynucleotide.
 
 ## Declarations
 

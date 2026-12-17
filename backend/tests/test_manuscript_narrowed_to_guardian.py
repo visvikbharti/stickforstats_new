@@ -156,14 +156,23 @@ class TheNumbersInOrder(Narrowed):
         for number, begins in ((3, "DerSimonian R"), (25, "Breusch TS"), (31, "Cortez P"), (33, "Chen Y"), (37, "Delacre M"), (45, "Robinson MD"), (48, "Smyth GK")):
             self.assertTrue(entry[str(number)].startswith(begins), (number, entry[str(number)][:40]))
 
-    def test_every_abbreviation_of_the_list_is_used_in_the_text(self):
+    def test_the_list_of_abbreviations_holds_those_that_the_text_uses_and_no_other(self):
         listed = self.the_paragraph("ABE: adenine base editing")
-        text = self.manuscript.replace(listed, "")
-        for item in listed.rstrip(".").split(";"):
-            short = item.split(":")[0].strip()
-            self.assertRegex(text, rf"(?<![A-Za-z0-9-]){re.escape(short)}(?![A-Za-z0-9])", short)
-        for gone in ("ICH-E9", "STROBE", "REML", "RCT", "APC"):
-            self.assertNotIn(f"{gone}:", listed)
+        text = self.main.replace(listed, "")
+
+        def used(short):                                                          # alone or in the plural ("GLMs")
+            return re.search(rf"(?<![A-Za-z0-9-]){re.escape(short)}s?(?![A-Za-z0-9])", text) is not None
+
+        names = [item.split(":")[0].strip() for item in listed.rstrip(".").split(";")]
+        self.assertEqual(names, ["ABE", "ANOVA", "CI", "CONSORT", "DSB", "GEO", "GLM", "HDR", "iPSC", "JARS-Quant", "PE", "RNA-seq", "SD", "SDK", "TOPSIS",
+                                 "cssDNA", "ssODN"])
+        for short in names:
+            self.assertTrue(used(short), short)
+        # those that the list of the submitted version held beside them left with the last sentence that used them
+        for gone in ("APC", "BH", "CPM", "FDR", "FWER", "ICH-E9", "IQR", "log2FC", "MI", "OR", "RCT", "REML", "STROBE"):
+            self.assertNotIn(gone, names)
+            self.assertFalse(used(gone), gone)
+        self.assertIn("for regression diagnostics and GLMs.", text)                # the one place of that abbreviation: in the plural
 
 
 class TheAbstract(Narrowed):

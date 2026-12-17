@@ -111,8 +111,8 @@ class AdditionalFile1(unittest.TestCase):
 
     def setUp(self):
         self.text = read("additional_file_1.md")
-        self.assertEqual(self.text.count("## S1.6 Supplementary case studies\n"), 1)
-        self.section = self.text[self.text.index("## S1.6 Supplementary case studies\n"):self.text.index("## S1.7 ")]
+        self.assertEqual(self.text.count("## S1.6 Supplementary case study\n"), 1)
+        self.section = self.text[self.text.index("## S1.6 Supplementary case study\n"):self.text.index("## S1.7 ")]
 
     def test_the_two_studies_stand_in_section_s1_6_under_their_new_numbers(self):
         self.assertEqual(re.findall(r"^### (Supplementary Case Study [0-9]): ([^\n]*)$", self.section, re.M),
