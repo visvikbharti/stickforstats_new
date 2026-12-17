@@ -110,17 +110,18 @@ apiClient.interceptors.response.use(
     const errorCode = error.response.data?.code || `HTTP_${error.response.status}`;
 
     console.error(`[API] HTTP ${error.response.status}:`, errorMessage);
-    throw new ApiError(errorMessage, errorCode, error.response.status);
+    throw new ApiError(errorMessage, errorCode, error.response.status, error.response.data);
   }
 );
 
 // Custom API Error class
 class ApiError extends Error {
-  constructor(message, code, status) {
+  constructor(message, code, status, data) {
     super(message);
     this.name = 'ApiError';
     this.code = code;
     this.status = status;
+    this.data = data; // the body of the answer: it can hold more than the message
     this.timestamp = new Date().toISOString();
   }
 }

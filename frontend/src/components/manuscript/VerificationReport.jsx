@@ -787,8 +787,8 @@ function VerificationReport({ report }) {
 
       <CertifyNote note={report.certify_note} />
 
-      {/* Conflicts surfaced first (highest-value output). Without a claim there is nothing to say of them. */}
-      {claims.length > 0 && <ConflictPanel conflicts={conflicts} />}
+      {/* Conflicts surfaced first (highest-value output). Where nothing was computed again there is nothing to say of them. */}
+      {(conflicts.length > 0 || claims.some((claim) => !claim.not_computed)) && <ConflictPanel conflicts={conflicts} />}
 
       <IngestionReport ingestion={report.ingestion} />
 

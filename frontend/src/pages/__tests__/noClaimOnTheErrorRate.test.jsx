@@ -44,11 +44,14 @@ test('the lesson on hypothesis testing has four tabs, and is complete when the f
   const tabs = screen.getAllByRole('tab').map((tab) => tab.textContent);
   expect(tabs).toEqual(['Theory', 'Type I & II Errors', 'P-Values', 'Real Examples']);
   // each tab opens what it names: the second and third were the third and fourth
-  const opens = { 'Type I & II Errors': /Type I .*Type II/, 'P-Values': /P-Value/i, 'Real Examples': /Real Data Examples from Actual Studies/ };
-  [...tabs.slice(1), tabs[0]].forEach((name) => {
+  const opened = (name) => {
     fireEvent.click(screen.getByRole('tab', { name }));
-    if (opens[name]) expect(document.body.textContent.replace(tabs.join(''), '')).toMatch(opens[name]);
-  });
+    return document.body.textContent.replace(tabs.join(''), '');
+  };
+  expect(opened('Type I & II Errors')).toMatch(/Type I .*Type II/);
+  expect(opened('P-Values')).toMatch(/P-Value/i);
+  expect(opened('Real Examples')).toMatch(/Real Data Examples from Actual Studies/);
+  expect(opened('Theory')).toMatch(/The Foundation of Statistical Inference/);
   expect(screen.getByText('Module Progress: 100% Complete')).toBeInTheDocument();
 });
 

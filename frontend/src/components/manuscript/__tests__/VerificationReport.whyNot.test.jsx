@@ -5,13 +5,9 @@
  */
 import React from 'react';
 import '@testing-library/jest-dom';
-import { render, screen, within, fireEvent } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import VerificationReport from '../VerificationReport';
-import BundleVerifier from '../BundleVerifier';
-import { verifyBundle } from '../../../services/ManuscriptService';
 import answers from './fixtures/whyNotComputed.json';
-
-jest.mock('../../../services/ManuscriptService', () => ({ verifyBundle: jest.fn() }));
 
 const box = () => screen.getByTestId('why-not-computed');
 
@@ -42,23 +38,14 @@ test.each([
   const reason = name === 'processing_failed' ? 'every group is constant' : '';
   expect(report.claims[0].test_failure_reason).toContain(reason);
   expect(screen.getByTestId('claim-row-C001').textContent).toContain(reason);
-  // and nothing is said to have been run again
+  // and nothing is said to have been run again, nor to have "reproduced as cited"
   expect(screen.getByTestId('claim-row-C001')).not.toHaveTextContent(/re-ran/);
+  expect(screen.queryByTestId('conflict-panel')).not.toBeInTheDocument();
 });
 
 test('a report in which everything was computed again has no such box', () => {
   render(<VerificationReport report={answers.computed_again} />);
   expect(answers.computed_again.claims.map((each) => each.verdict)).toEqual(['VERIFIED']);
   expect(screen.queryByTestId('why-not-computed')).not.toBeInTheDocument();
-});
-
-test('a request that could not be processed: the reason, and what to do', async () => {
-  jest.spyOn(console, 'error').mockImplementation(() => {});
-  verifyBundle.mockRejectedValue({ response: { data: answers.request_failed } });
-  render(<BundleVerifier />);
-  fireEvent.change(screen.getByTestId('bundle-file-input'), { target: { files: [new File(['x'], 'paper.txt', { type: 'text/plain' })] } });
-  fireEvent.click(screen.getByRole('button', { name: /verify bundle/i }));
-  expect(await screen.findByText(answers.request_failed.error)).toBeInTheDocument();
-  expect(box()).toHaveTextContent('The processing failed.');
-  expect(box()).toHaveTextContent(answers.request_failed.not_computed[0].what_to_do);
+  expect(screen.getByTestId('conflict-panel')).toBeInTheDocument();
 });

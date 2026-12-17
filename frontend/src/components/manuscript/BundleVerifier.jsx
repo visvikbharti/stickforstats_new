@@ -227,17 +227,19 @@ const BundleVerifier = () => {
       });
       setReport(result);
     } catch (err) {
+      // apiClient throws an error of its own, with the body of the answer as `data`
+      const answer = err?.data || err?.response?.data;
       const message =
-        err?.response?.data?.error ||
-        err?.response?.data?.detail ||
+        answer?.error ||
+        answer?.detail ||
         err?.message ||
         'The server did not answer. Send the files again.';
       setError(message);
       // the 400 "no manuscript text" path returns the per-file ingestion report
       // so the user can see how each upload was handled — surface it.
-      setErrorIngestion(err?.response?.data?.ingestion || null);
+      setErrorIngestion(answer?.ingestion || null);
       // and, where the processing failed, what the user can do
-      setErrorCases(err?.response?.data?.not_computed || null);
+      setErrorCases(answer?.not_computed || null);
     } finally {
       setLoading(false);
     }
