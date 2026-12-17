@@ -11,6 +11,7 @@
 import React from 'react';
 import '@testing-library/jest-dom';
 import { render, screen, fireEvent, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import AdvancedStatisticalTests from '../AdvancedStatisticalTests';
 
 // What these tests assert is what the page sends and shows, not how fast it is: a whole run on a busy
@@ -34,7 +35,7 @@ jest.mock('../../../services/GuardianService', () => ({
 jest.mock('../../Guardian/GuardianWarning', () => () => null);
 
 const open = () => {
-  render(<AdvancedStatisticalTests />);
+  render(<MemoryRouter><AdvancedStatisticalTests /></MemoryRouter>);
   fireEvent.click(screen.getByRole('tab', { name: 'Multiple Testing' }));
 };
 const field = (name) => screen.getByLabelText(name);

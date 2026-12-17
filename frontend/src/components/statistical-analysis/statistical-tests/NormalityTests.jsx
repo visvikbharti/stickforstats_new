@@ -116,13 +116,6 @@ const NormalityTests = ({ data }) => {
   const [isTestBlocked, setIsTestBlocked] = useState(false);
 
   /**
-   * Handle proceeding despite Guardian warnings
-   */
-  const handleGuardianProceed = () => {
-    setIsTestBlocked(false);
-  };
-
-  /**
    * Handle visual evidence viewing from Guardian
    */
   const handleViewEvidence = (evidence) => {
@@ -440,14 +433,9 @@ const NormalityTests = ({ data }) => {
             ℹ️ Data Quality Information
           </Typography>
           <GuardianWarning
-            // This screen is a distributional check, not a group comparison, so
-            // the backend's two-sample "alternative tests" (Mann-Whitney, etc.)
-            // are semantically wrong here and used to dead-end in an alert.
-            // Suppress them; the normality verdict itself is still shown.
-            guardianReport={{ ...guardianReport, alternative_tests: [] }}
+            guardianReport={guardianReport}
             data={columnData}
             alpha={alpha}
-            onProceed={handleGuardianProceed}
             onViewEvidence={handleViewEvidence}
           />
           <Alert severity="info" sx={{ mt: 2 }}>

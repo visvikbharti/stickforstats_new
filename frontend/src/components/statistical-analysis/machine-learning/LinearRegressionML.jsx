@@ -50,6 +50,7 @@ import TrendingUpIcon from '@mui/icons-material/TrendingUp';
 import PlayArrowIcon from '@mui/icons-material/PlayArrow';
 import guardianService from '../../../services/GuardianService';
 import GuardianWarning from '../../Guardian/GuardianWarning';
+import TheTestDoesNotRun from '../../Guardian/TheTestDoesNotRun';
 
 /**
  * Main Linear Regression Component
@@ -536,20 +537,8 @@ const LinearRegressionML = ({ data }) => {
       {/* Guardian Warning Display */}
       {guardianReport && <GuardianWarning guardianReport={guardianReport} />}
 
-      {/* Test Blocked Notice */}
-      {isTestBlocked && (
-        <Paper elevation={3} sx={{ p: 3, mb: 3, bgcolor: isDarkMode ? theme.palette.warning.dark + '20' : '#fff3e0', border: `2px solid ${theme.palette.warning.main}` }}>
-          <Typography variant="h6" gutterBottom sx={{ color: theme.palette.warning.dark, display: 'flex', alignItems: 'center', gap: 1 }}>
-            🚫 Model Training Blocked
-          </Typography>
-          <Typography variant="body2" paragraph>
-            Linear regression cannot proceed due to critical assumption violations detected by the Guardian system.
-          </Typography>
-          <Typography variant="body2">
-            <strong>Recommendation:</strong> Review the violations above and use the suggested alternative methods or address the data issues.
-          </Typography>
-        </Paper>
-      )}
+      {/* In the place of a result whose test does not run: the answer's own reason */}
+      <TheTestDoesNotRun report={guardianReport} />
 
       {/* Model Results */}
       {modelResults && !modelResults.error && !isTestBlocked && (

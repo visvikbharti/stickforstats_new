@@ -553,6 +553,7 @@ Send the data and the name of the test. The answer says whether the test runs on
 | `not_evaluable` | checks that apply and could not be made, each with the reason |
 | `information` | checks reported for information only, never as violations |
 | `recommendations`, `alternative_tests` | the tests the decision names, with the reason for each, and their names alone |
+| `test_labels` | the name in words of every test that the answer names, by its name in the registry |
 | `notes` | what is shown next to the result, and for a stopped request the reason |
 | `design` | what was declared about the design, and where each declaration came from |
 | `confidence_score` | see "The score" above; `null` when a check that applies was not made |
@@ -604,6 +605,9 @@ POST /api/guardian/check/
   "assumptions_satisfied": true,
   "critical_findings": [],
   "recommendations": [],
+  "test_labels": {
+    "welch_t": "Welch's t-test"
+  },
   "notes": [],
   "design": [
     {
@@ -680,6 +684,9 @@ POST /api/guardian/check/
   "assumptions_satisfied": null,
   "critical_findings": [],
   "recommendations": [],
+  "test_labels": {
+    "welch_t": "Welch's t-test"
+  },
   "notes": [
     "Not assessed: Independence was not assessed: no subject or sample identifier was supplied and the rows were not declared independent.",
     "Not assessed: The outcome type was not declared; it is treated as continuous."
@@ -760,6 +767,10 @@ POST /api/guardian/check/
       "because": "Variances differ (ratio 287.85, p = 2.91e-4)."
     }
   ],
+  "test_labels": {
+    "independent_t": "Student's t-test (equal variances)",
+    "welch_t_test": "Welch's t-test"
+  },
   "notes": [
     "Critical: Variances differ (ratio 287.85, p = 2.91e-4)."
   ],
@@ -820,6 +831,9 @@ POST /api/guardian/check/
   "assumptions_satisfied": null,
   "critical_findings": [],
   "recommendations": [],
+  "test_labels": {
+    "paired_t": "Paired t-test"
+  },
   "notes": [
     "Paired t-test does not run: Matching was not assessed: the design was not declared as matched and no identifiers were supplied."
   ],

@@ -245,8 +245,9 @@ class TheParagraphOnTheControl(SimpleTestCase):
             for test in tests:
                 self.assertEqual(asks[test], statements, test)
                 named.append(test)
-        # the one request of the hub that the sentence does not name is the one-sample t-test, which is not one of the six
-        self.assertEqual(sorted(set(asks) - set(named)), ["one_sample_t"])
+        # the one request of the hub that the sentence does not name is the one-sample t-test, which is not one of the six;
+        # the other three are requests of other pages
+        self.assertEqual(sorted(set(asks) - set(named)), ["linear_regression", "one_sample_t", "repeated_measures_anova", "welch_anova"])
         self.assertIn("Of the six requests of the page,", self.paragraph)
 
     def test_a_paired_or_a_blocked_test_reads_the_pairs_from_the_request_itself(self):

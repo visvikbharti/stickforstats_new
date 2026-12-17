@@ -21,7 +21,7 @@ jest.mock('axios', () => ({
 }));
 jest.mock('../../services/GuardianService', () => ({
   __esModule: true,
-  default: { checkAssumptions: jest.fn() },
+  default: { checkAssumptions: jest.fn(), requestFor: () => undefined },
 }));
 
 const rows = [];
@@ -93,20 +93,20 @@ test('a two-way result shows the line, and the check is not asked', async () => 
   expect(guardianService.checkAssumptions).not.toHaveBeenCalled();
   expect(axios.post).toHaveBeenCalledTimes(1);
   expect(axios.post.mock.calls[0][1].anova_type).toBe('two_way');
-  expect(screen.queryByText('Guardian Assumption Report')).not.toBeInTheDocument();
-  expect(screen.queryByText(/Run Kruskal-Wallis instead/)).not.toBeInTheDocument();
+  expect(screen.queryByTestId('guardians-answer')).not.toBeInTheDocument();
+  expect(screen.queryByTestId('tests-named')).not.toBeInTheDocument();
 });
 
 test('the one-way design still asks the check about the groups, and shows no such line', async () => {
   guardianService.checkAssumptions.mockResolvedValue({
-    test_type: 'anova', can_proceed: true, confidence_score: 1, assumptions_checked: ['normality', 'outliers'], violations: [], alternative_tests: [],
+    test_type: 'welch_anova', procedure: 'welch_anova', test_labels: { welch_anova: "Welch's ANOVA" }, can_proceed: true, confidence_score: 1, assumptions_checked: ['normality', 'outliers'], violations: [], alternative_tests: [],
   });
   axios.post.mockRejectedValue(new Error('the ANOVA call is not under test'));
   open();
   fireEvent.click(screen.getByRole('button', { name: 'submit three groups' }));
 
-  expect(await screen.findByText('Guardian Assumption Report', {}, { timeout: 5000 })).toBeInTheDocument();
+  expect(await screen.findByTestId('the-test-assessed', {}, { timeout: 5000 })).toHaveTextContent("Test assessed: Welch's ANOVA");
   expect(guardianService.checkAssumptions).toHaveBeenCalledTimes(1);
-  expect(guardianService.checkAssumptions.mock.calls[0][1]).toBe('anova');
+  expect(guardianService.checkAssumptions.mock.calls[0][1]).toBe('welch_anova');
   expect(screen.queryByTestId('not-assessed-by-guardian')).not.toBeInTheDocument();
 });

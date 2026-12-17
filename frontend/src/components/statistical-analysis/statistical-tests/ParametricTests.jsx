@@ -64,13 +64,9 @@ import { typedNumber } from '../../../utils/typedNumber';
 import guardianService from '../../../services/GuardianService';
 import { useDeclaration, declaredOptions } from '../../Guardian/declaration';
 import GuardianWarning from '../../Guardian/GuardianWarning';
-import {
-  NON_PARAMETRIC_ROUTE,
-  NP_FALLBACK_BY_DESIGN,
-  buildNonParametricHandoff,
-  correctAlternatives,
-  displayNameFor,
-} from './guardianFallback';
+import TheTestDoesNotRun from '../../Guardian/TheTestDoesNotRun';
+import { labelOf } from '../../Guardian/theAnswer';
+import { RANK_TESTS_PAGE, handOverTo } from '../../Guardian/whereATestRuns';
 import VisualEvidence from '../../VisualEvidence';
 import { CodeExportPanel } from '../../common';
 import { DebuggerPanel } from '../../statistical-debugger';
@@ -113,7 +109,6 @@ const ParametricTests = ({ data }) => {
   const [guardianLoading, setGuardianLoading] = useState(false);
   const [guardianError, setGuardianError] = useState(null);
   const [isTestBlocked, setIsTestBlocked] = useState(false);
-  const [alternativeNotice, setAlternativeNotice] = useState(null);
   // What the user declares about these data, for this test and these columns.
   const [declared, declare] = useDeclaration(data, [testType, selectedColumn, selectedColumn2, groupColumn].join('|'));
   const [showVisualEvidence, setShowVisualEvidence] = useState(false);
@@ -442,7 +437,6 @@ const ParametricTests = ({ data }) => {
       setGuardianReport(null);
       setGuardianError(null);
       setIsTestBlocked(false);
-      setAlternativeNotice(null);
 
       // Only check if we have a test type and sufficient data
       if (!testType || !data || data.length === 0) {
@@ -522,57 +516,24 @@ const ParametricTests = ({ data }) => {
   }, [testType, columnData, columnData2, groupedData, alpha, data, expertMode, populationMean, declared]);
 
   /**
-   * Guardian's alternative list, rewritten to fit the design the user chose.
-   *
-   * The backend collapses one-sample / independent / paired onto `t_test`, so it
-   * would otherwise offer Mann-Whitney U for paired data. Correcting the list
-   * here keeps every button's label equal to the test it actually runs.
+   * A test that Guardian's answer names. The answer says which test, and why; this screen knows only
+   * how to run it: Welch's t-test here, on the same columns, and a rank test on the page of the rank
+   * tests, which is handed these data. A test that it can run in neither way is shown by the panel
+   * with the page that runs it.
    */
-  const guardianReportForDisplay = useMemo(() => {
-    if (!guardianReport) return null;
-    return {
-      ...guardianReport,
-      alternative_tests: correctAlternatives(guardianReport.alternative_tests, testType)
-    };
-  }, [guardianReport, testType]);
+  const theDataOfThisTab = { groups: groupedData, pairs: testType === 'paired' ? [columnData, columnData2] : null };
 
-  /**
-   * Handle alternative test selection from Guardian.
-   *
-   * The one rank test that suits this design is run for real: we hand the user's
-   * data to the non-parametric module and let it execute against the backend.
-   * Welch's t-test runs on this screen: it switches the test type and keeps the
-   * selected columns. The remaining suggestions (permutation, bootstrap) are sound
-   * advice that this app cannot yet run, so they say so inline rather than pretending.
-   */
-  const handleSelectAlternative = (alternativeTest) => {
-    if (alternativeTest === 'welch_t_test' && testType === 'independent') {
-      setAlternativeNotice(null);
+  const handOver = (test) => handOverTo(test, theDataOfThisTab, guardianReport ? labelOf(guardianReport, guardianReport.procedure) : undefined);
+
+  const runsHere = (test) => (test === 'welch_t_test' && testType === 'independent') || Boolean(handOver(test));
+
+  const handleSelectAlternative = (test) => {
+    if (test === 'welch_t_test' && testType === 'independent') {
       setTestType('welch_t_test');
       return;
     }
-
-    const fallback = NP_FALLBACK_BY_DESIGN[testType];
-    const displayName = displayNameFor(alternativeTest);
-
-    if (fallback && alternativeTest === fallback.suggestionId) {
-      const handoff = buildNonParametricHandoff({ testType, columnData, columnData2, groupedData });
-      if (handoff) {
-        setAlternativeNotice(null);
-        navigate(NON_PARAMETRIC_ROUTE, { state: handoff });
-        return;
-      }
-      setAlternativeNotice({
-        name: displayName,
-        detail: 'cannot run on the current selection. Check that every group has at least two values, and that paired columns are the same length.'
-      });
-      return;
-    }
-
-    setAlternativeNotice({
-      name: displayName,
-      detail: "is a sound choice for this data, but this screen cannot run it for you. Guardian's report above records the recommendation, and you can export it alongside your results."
-    });
+    const state = handOver(test);
+    if (state) navigate(RANK_TESTS_PAGE, { state });
   };
 
   /**
@@ -846,64 +807,21 @@ const ParametricTests = ({ data }) => {
       )}
 
       {/* Guardian Warning Display */}
-      {guardianReportForDisplay && (
+      {guardianReport && (
         <GuardianWarning
-          guardianReport={guardianReportForDisplay}
+          guardianReport={guardianReport}
           data={columnData}
           alpha={alpha}
           declaration={{ declared, onDeclare: declare }}
-          onProceed={() => {
-            setIsTestBlocked(false);
-          }}
           onSelectAlternative={handleSelectAlternative}
+          runsHere={runsHere}
           onViewEvidence={handleViewEvidence}
           educationalMode={true}
         />
       )}
 
-      {/* Welch's test does not assume equal variances: its variance check is information only */}
-      {guardianReportForDisplay && testType === 'welch_t_test' &&
-        (guardianReport.information || []).map((info) => (
-          <Alert key={info.assumption} severity="info" sx={{ mb: 3 }}>
-            <Typography variant="body2">
-              <strong>Variance check (information only):</strong> {info.message}.
-              {info.p_value != null && ` ${info.test_name}: ${formatPClause(info.p_value)}.`}
-            </Typography>
-          </Alert>
-        ))}
-
-      {/* An alternative Guardian recommends but this app cannot run for you */}
-      {alternativeNotice && (
-        <Alert
-          severity="info"
-          sx={{ mb: 3 }}
-          onClose={() => setAlternativeNotice(null)}
-        >
-          <Typography variant="body2">
-            <strong>{alternativeNotice.name}</strong> {alternativeNotice.detail}
-          </Typography>
-        </Alert>
-      )}
-
-      {/* Test Blocked Notice */}
-      {isTestBlocked && (
-        <Paper elevation={3} sx={{
-          p: 3,
-          mb: 3,
-          bgcolor: isDarkMode ? theme.palette.warning.dark + '20' : theme.palette.warning.light + '30',
-          border: `2px solid ${theme.palette.warning.main}`
-        }}>
-          <Typography variant="h6" gutterBottom sx={{ color: theme.palette.warning.dark, display: 'flex', alignItems: 'center', gap: 1 }}>
-            🚫 Test Execution Blocked
-          </Typography>
-          <Typography variant="body2" paragraph>
-            This parametric test cannot proceed due to critical assumption violations detected by the Guardian system.
-          </Typography>
-          <Typography variant="body2">
-            <strong>Recommendation:</strong> Review the violations above and use the suggested alternative tests or address the data issues.
-          </Typography>
-        </Paper>
-      )}
+      {/* In the place of a result whose test does not run: the answer's own reason */}
+      <TheTestDoesNotRun report={guardianReport} />
 
       {/* Test Results */}
       {/* One-Sample t-test Results */}

@@ -1,10 +1,11 @@
 /**
  * Welch's t-test on the Parametric tab, on the demo file.
  *
- * Guardian blocks the independent t-test on fixtures/guardian_demo_long.csv (Levene's
- * p = 5.5e-5) and recommends welch_t_test, which this screen could not run: the button
- * only said so. Welch's is now a test type of its own. The server's answers below are the
- * real responses for this file (fixtures/welchDemoResponses.json).
+ * On fixtures/guardian_demo_long.csv the variances of the two groups differ (p = 5.52e-5). For the
+ * independent t-test, which pools them, Guardian reports a critical finding and names Welch's
+ * t-test with the reason. The finding stops nothing: the result stands beside it, and Welch's test
+ * runs when the user asks for it. The server's answers below are the real responses for this file
+ * (fixtures/welchDemoResponses.json).
  */
 import React from 'react';
 import fs from 'fs';
@@ -135,39 +136,47 @@ test("Guardian checks Welch's as itself, and its variance check is information, 
     0.05,
     { design: 'independent' }
   );
-  const info = screen.getAllByRole('alert').find((a) => /Variance check \(information only\)/.test(a.textContent));
-  expect(info).toHaveTextContent("Welch's test does not assume equal variances. Levene's Test: p = 5.52e-5.");
-  expect(screen.queryByText(/Test Execution Blocked/)).not.toBeInTheDocument();
+  expect(screen.getByTestId('for-information')).toHaveTextContent(
+    "For information: variance homogeneity. Not an assumption of Welch's test. Variances differ (ratio 8.24, p = 5.52e-5)."
+  );
+  expect(screen.queryByTestId('the-test-does-not-run')).not.toBeInTheDocument();
 });
 
 test("the independent t-test is Student's, and the check is asked about Student's by name", async () => {
   runOnDemoFile('Independent Samples t-test');
 
-  // (The captured Guardian answer for this test predates the router: it still stops the test.)
-  expect(await screen.findByText(/Test Execution Blocked/)).toBeInTheDocument();
+  expect(await screen.findByTestId('the-test-assessed')).toHaveTextContent("Test assessed: Student's t-test (equal variances)");
   // "t_test" is Welch's t-test on the server; the pooled-variance test is asked for as "student_t".
   expect(guardianService.checkAssumptions).toHaveBeenLastCalledWith(expect.anything(), 'student_t', 0.05, { design: 'independent' });
   await waitFor(() => expect(ttestBodies.length).toBeGreaterThan(0));
   // The route computes Welch's test unless it is asked for equal variances: Student's is asked for.
   ttestBodies.forEach((body) => expect(body.equal_variance).toBe(true));
-  expect(screen.queryByText(/Variance check \(information only\)/)).not.toBeInTheDocument();
+  expect(screen.queryByTestId('for-information')).not.toBeInTheDocument();
   expect(screen.queryByText("Welch's t-test Results")).not.toBeInTheDocument();
 });
 
-test("the Welch T Test recommendation switches to Welch's and keeps the columns", async () => {
+test('a critical finding stops nothing: it stands in the panel, and the result beside it', async () => {
+  expect([captured.guardian_t_test.critical_findings, captured.guardian_t_test.can_proceed]).toEqual([['variance_homogeneity'], true]);
   runOnDemoFile('Independent Samples t-test');
-  expect(await screen.findByText(/Test Execution Blocked/)).toBeInTheDocument();
+  expect(await screen.findByText(captured.guardian_t_test.guardian_status.message)).toBeInTheDocument();
+  expect(await screen.findByText('Independent Samples t-test Results')).toBeInTheDocument();
+  expect(screen.queryByTestId('the-test-does-not-run')).not.toBeInTheDocument();
+});
 
-  fireEvent.click(screen.getByRole('button', { name: /View Alternatives/ }));
-  fireEvent.click(screen.getByRole('button', { name: 'Welch T Test' }));
+test("Welch's t-test, named by the answer with its reason, runs on the same columns when the user asks for it", async () => {
+  runOnDemoFile('Independent Samples t-test');
+  const named = await screen.findByTestId('named-welch_t_test');
+  expect(named).toHaveTextContent("Welch's t-test. Variances differ (ratio 8.24, p = 5.52e-5).");
+  // it does not run by itself
+  expect(screen.queryByText("Welch's t-test Results")).not.toBeInTheDocument();
+
+  fireEvent.click(within(named).getByRole('button', { name: "Run Welch's t-test" }));
 
   expect(await screen.findByText("Welch's t-test Results")).toBeInTheDocument();
   expect(combobox(0)).toHaveTextContent("Welch's t-test (unequal variances)");
   expect(combobox(2)).toHaveTextContent('measurement');
   expect(combobox(3)).toHaveTextContent('group');
   expect(rowCells('t-statistic')[1]).toBe('-1.3449');
-  expect(screen.queryByText(/Test Execution Blocked/)).not.toBeInTheDocument();
-  expect(screen.queryByText(/this screen cannot run it/)).not.toBeInTheDocument();
 });
 
 test("the code export and the debugger render for Welch's", async () => {

@@ -3,7 +3,7 @@ import {
   Alert, AlertTitle, Box, Button, Collapse, Typography,
   List, ListItem, ListItemIcon, ListItemText, Chip,
   Dialog, DialogTitle, DialogContent, DialogActions,
-  LinearProgress, IconButton, Tooltip, Paper, Grid,
+  LinearProgress, IconButton, Tooltip, Paper,
   useTheme
 } from '@mui/material';
 import {
@@ -27,7 +27,9 @@ import guardianService from '../../services/GuardianService';
 import TransformationWizard from './TransformationWizard';
 import TheStatementsOfTheUser from './TheStatementsOfTheUser';
 import { asksFor } from './declaration';
-import { formatPValue } from '../../utils/formatStats';
+import { doesNotRun, notAssessed, testAssessed, testReplaced, testsNamed } from './theAnswer';
+import { WHERE_A_TEST_RUNS } from './whereATestRuns';
+import { formatPClause, formatPValue } from '../../utils/formatStats';
 
 // Golden Ratio for confidence calculations
 const PHI = 1.618033988749;
@@ -37,8 +39,8 @@ const LEVEL_COLOURS = { success: 'success', info: 'info', warning: 'warning', da
 
 const GuardianWarning = ({
   guardianReport,
-  onProceed,
-  onSelectAlternative,
+  onSelectAlternative = null,  // runs a test that the answer names, in place or on the page that runs it
+  runsHere = null,             // whether the page can do so on its data: (the test's name) => true or false
   onViewEvidence,
   educationalMode = false,
   data = null,  // the column the transformation wizard works on (the export does not read it)
@@ -49,7 +51,6 @@ const GuardianWarning = ({
   const isDarkMode = theme.palette.mode === 'dark';
 
   const [expanded, setExpanded] = useState(false);
-  const [showAlternatives, setShowAlternatives] = useState(false);
   const [showEducation, setShowEducation] = useState(false);
   const [selectedViolation, setSelectedViolation] = useState(null);
   const [exporting, setExporting] = useState(false);
@@ -60,8 +61,6 @@ const GuardianWarning = ({
   const {
     test_type,
     violations = [],
-    can_proceed,
-    alternative_tests = [],
     // null where the answer gives no score: a test whose assumptions were not all assessed has
     // none, and neither has a test that does not run. It used to default to 0 here, and a null
     // was multiplied by 100, so both read "Confidence Score: 0.0%".
@@ -134,7 +133,7 @@ const GuardianWarning = ({
   // level is still read as before. Green is for an answer that says every assumption holds.
   const getSeverityColor = () => {
     const fromTheAnswer = LEVEL_COLOURS[guardian_status.level] || (
-      !can_proceed ? 'error'
+      doesNotRun(guardianReport) ? 'error'
         : violations.some(v => v.severity === 'warning') ? 'warning'
           : violations.length === 0 ? 'success' : 'info'
     );
@@ -159,6 +158,17 @@ const GuardianWarning = ({
   };
 
   const confidence = hasScore ? formatConfidence(confidence_score) : null;
+
+  // The answer's own words: the status, the test that was assessed, what was not assessed, and the
+  // tests that it names with the reason for each. A name leads to a request of this page where the
+  // page can run the test on its data, and to the page that runs it otherwise.
+  const assessed = testAssessed(guardianReport);
+  const replaced = testReplaced(guardianReport);
+  const assessedOnes = guardianReport.assumptions_checked || [];
+  const missing = notAssessed(guardianReport);
+  const information = guardianReport.information || [];
+  const named = testsNamed(guardianReport);
+  const canRunHere = (test) => Boolean(onSelectAlternative) && (runsHere ? runsHere(test) === true : true);
 
   return (
     <AnimatePresence>
@@ -199,12 +209,42 @@ const GuardianWarning = ({
             <Typography variant="h6" component="span">
               Guardian Statistical Protection System
             </Typography>
+            {guardianReport.status && (
+              <Chip label={guardianReport.status} size="small" variant="outlined" data-testid="guardian-status" />
+            )}
           </AlertTitle>
+
+          {assessed && (
+            <Typography variant="body2" data-testid="the-test-assessed">
+              Test assessed: <strong>{assessed}</strong>
+              {replaced && ` (requested: ${replaced})`}
+            </Typography>
+          )}
 
           {/* Main Status Message */}
           <Typography variant="body1" sx={{ mt: 1, mb: 2 }}>
             {guardian_status.message || 'Assumption check complete'}
           </Typography>
+
+          {/* The assumptions that were assessed, as the answer lists them: by a check, or by what was declared */}
+          {assessedOnes.length > 0 && (
+            <Typography variant="body2" sx={{ mb: 1 }} data-testid="assessed">
+              Assessed: {assessedOnes.map((name) => name.replace(/_/g, ' ')).join(', ')}.
+            </Typography>
+          )}
+
+          {/* The assumptions that were not assessed, each with the sentence of the answer */}
+          {missing.length > 0 && (
+            <Box component="ul" sx={{ mt: 0, mb: 2, pl: 3 }} data-testid="not-assessed">
+              {missing.map((each) => (
+                <li key={each.assumption}>
+                  <Typography variant="body2">
+                    Not assessed: {each.assumption.replace(/_/g, ' ')}. {each.message}
+                  </Typography>
+                </li>
+              ))}
+            </Box>
+          )}
 
           {/* What Guardian cannot see in the values, and the user declares */}
           {asks.length > 0 && (
@@ -217,11 +257,19 @@ const GuardianWarning = ({
             />
           )}
 
+          {/* What the answer gives for information only: a check that is no assumption of this test */}
+          {information.map((each) => (
+            <Typography key={each.assumption} variant="body2" sx={{ mb: 1 }} data-testid="for-information">
+              For information: {each.assumption.replace(/_/g, ' ')}. {each.message}
+              {each.p_value != null && ` ${each.test_name}: ${formatPClause(each.p_value)}.`}
+            </Typography>
+          ))}
+
           {/* Confidence Score Display */}
           {!hasScore && (
             <Typography variant="body2" sx={{ mb: 2 }} data-testid="no-confidence-score">
               Confidence Score: none.{' '}
-              {can_proceed === false
+              {doesNotRun(guardianReport)
                 ? 'The test does not run.'
                 : 'A score is given only when every assumption of the test was assessed.'}
             </Typography>
@@ -271,18 +319,6 @@ const GuardianWarning = ({
 
           {/* Quick Action Buttons */}
           <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
-            {can_proceed && (
-              <Button
-                size="small"
-                variant="contained"
-                color="primary"
-                startIcon={<ChartIcon />}
-                onClick={onProceed}
-              >
-                Proceed with Test
-              </Button>
-            )}
-
             {/* Transformation Wizard Button - Show if there are transformable violations */}
             {hasTransformableViolations && data && (
               <Tooltip title="Use data transformation to fix normality or variance violations">
@@ -302,17 +338,6 @@ const GuardianWarning = ({
                   Fix Data
                 </Button>
               </Tooltip>
-            )}
-
-            {alternative_tests.length > 0 && (
-              <Button
-                size="small"
-                variant="outlined"
-                startIcon={<AlternativeIcon />}
-                onClick={() => setShowAlternatives(!showAlternatives)}
-              >
-                View Alternatives ({alternative_tests.length})
-              </Button>
             )}
 
             {Object.keys(visual_evidence).length > 0 && (
@@ -426,41 +451,34 @@ const GuardianWarning = ({
             </Box>
           </Collapse>
 
-          {/* Alternative Tests Section */}
-          <Collapse in={showAlternatives}>
-            <Paper sx={{ mt: 2, p: 2, bgcolor: 'background.paper' }}>
+          {/* The tests that the answer names, each with its reason */}
+          {named.length > 0 && (
+            <Paper sx={{ mt: 2, p: 2, bgcolor: 'background.paper' }} data-testid="tests-named">
               <Typography variant="subtitle2" fontWeight="bold" sx={{ mb: 1 }}>
-                Recommended Alternative Tests:
+                Guardian names {named.length === 1 ? 'another test' : 'other tests'}. None of them runs by itself:
               </Typography>
-              <Grid container spacing={1}>
-                {alternative_tests.map((test, index) => (
-                  <Grid item xs={12} sm={6} md={4} key={index}>
-                    <Button
-                      fullWidth
-                      variant="outlined"
-                      size="small"
-                      onClick={() => onSelectAlternative(test)}
-                      sx={{
-                        textTransform: 'none',
-                        justifyContent: 'flex-start',
-                        borderColor: theme.palette.warning.main,
-                        color: theme.palette.text.primary,
-                        '&:hover': {
-                          bgcolor: theme.palette.action.hover,
-                          borderColor: theme.palette.warning.main
-                        }
-                      }}
-                    >
-                      {test.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase())}
+              {named.map(({ test, label, because }) => (
+                <Box key={test} sx={{ mb: 1 }} data-testid={`named-${test}`}>
+                  <Typography variant="body2">
+                    <strong>{label}</strong>{because && `. ${because}`}
+                  </Typography>
+                  {canRunHere(test) && (
+                    <Button size="small" variant="outlined" startIcon={<AlternativeIcon />}
+                      onClick={() => onSelectAlternative(test)} sx={{ textTransform: 'none' }}>
+                      Run {label}
                     </Button>
-                  </Grid>
-                ))}
-              </Grid>
-              <Typography variant="caption" color="text.secondary" sx={{ mt: 1, display: 'block' }}>
-                These tests don't require the violated assumptions
-              </Typography>
+                  )}
+                  {!canRunHere(test) && WHERE_A_TEST_RUNS[test] && (
+                    <Button size="small" variant="text" startIcon={<AlternativeIcon />}
+                      href={WHERE_A_TEST_RUNS[test].path} target="_blank" rel="noopener noreferrer"
+                      sx={{ textTransform: 'none' }}>
+                      It runs on the page {WHERE_A_TEST_RUNS[test].page}
+                    </Button>
+                  )}
+                </Box>
+              ))}
             </Paper>
-          </Collapse>
+          )}
 
           {/* Educational Content */}
           {educationalMode && (

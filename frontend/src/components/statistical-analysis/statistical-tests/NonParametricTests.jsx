@@ -59,6 +59,7 @@ import guardianService from '../../../services/GuardianService';
 import { useDeclaration, declaredOptions } from '../../Guardian/declaration';
 import { formatPValue, formatNumber } from '../../../utils/formatStats';
 import GuardianWarning from '../../Guardian/GuardianWarning';
+import TheTestDoesNotRun from '../../Guardian/TheTestDoesNotRun';
 import VisualEvidence from '../../VisualEvidence';
 import { CodeExportPanel } from '../../common';
 import { DebuggerPanel } from '../../statistical-debugger';
@@ -149,21 +150,13 @@ const NonParametricTests = ({ data }) => {
   /**
    * Guardian Action Handlers
    */
-  const handleGuardianProceed = () => {
-    setIsTestBlocked(false);
-  };
-
-  // Guardian names an alternative test; switch to it, rather than popping an alert that tells
-  // the user to go and do it themselves.
-  const handleSelectAlternative = (alternativeTest) => {
-    const key = String(alternativeTest || '').toLowerCase().replace(/[\s_]+/g, '-');
-    const known = ['mann-whitney', 'kruskal-wallis', 'wilcoxon', 'friedman'];
-    const match = known.find((t) => key.includes(t));
-    if (match) {
-      setTestType(match);
-      setResult(null);
-      setBackendError(null);
-    }
+  // A test that Guardian's answer names and this tab runs: the tab switches to it.
+  const OF_THIS_TAB = { mann_whitney: 'mann-whitney', kruskal_wallis: 'kruskal-wallis', wilcoxon_signed_rank: 'wilcoxon', friedman: 'friedman' };
+  const handleSelectAlternative = (test) => {
+    if (!OF_THIS_TAB[test]) return;
+    setTestType(OF_THIS_TAB[test]);
+    setResult(null);
+    setBackendError(null);
   };
 
   const handleViewEvidence = () => {
@@ -819,26 +812,14 @@ const NonParametricTests = ({ data }) => {
           data={columnData}
           alpha={alpha}
           declaration={{ declared, onDeclare: declare }}
-          onProceed={handleGuardianProceed}
           onSelectAlternative={handleSelectAlternative}
+          runsHere={(test) => Boolean(OF_THIS_TAB[test])}
           onViewEvidence={handleViewEvidence}
         />
       )}
 
-      {/* Test Blocked Notice */}
-      {isTestBlocked && (
-        <Paper elevation={3} sx={{ p: 3, mb: 3, bgcolor: isDarkMode ? theme.palette.warning.dark + '20' : theme.palette.warning.light + '30', border: `2px solid ${theme.palette.warning.main}` }}>
-          <Typography variant="h6" gutterBottom sx={{ color: theme.palette.warning.dark, display: 'flex', alignItems: 'center', gap: 1 }}>
-            🚫 Test Execution Blocked
-          </Typography>
-          <Typography variant="body2" paragraph>
-            This test cannot proceed due to critical assumption violations detected by the Guardian system.
-          </Typography>
-          <Typography variant="body2">
-            <strong>Recommendation:</strong> Review the violations above and use the suggested alternative tests or address the data issues.
-          </Typography>
-        </Paper>
-      )}
+      {/* In the place of a result whose test does not run: the answer's own reason */}
+      <TheTestDoesNotRun report={guardianReport} />
 
       {/* Loading Indicator */}
       {isLoading && (

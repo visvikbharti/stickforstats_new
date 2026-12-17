@@ -338,8 +338,8 @@ BACKEND_SUITES = [
 ]
 
 FRONTEND_SUITES = [
-    ("Guardian components", "Guardian/__tests__/GuardianComponents"),
-    ("useGuardianReport hook", "hooks/__tests__/useGuardianReport"),
+    ("Guardian components", "components/Guardian/__tests__"),
+    ("pages that ask Guardian", "modules/__tests__/thePagesAskGuardianAboutTheirTest"),
 ]
 
 

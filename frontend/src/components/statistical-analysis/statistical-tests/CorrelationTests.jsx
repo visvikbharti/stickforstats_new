@@ -61,6 +61,8 @@ import { useDeclaration, declaredOptions } from '../../Guardian/declaration';
 import { formatPValue, formatNumber, formatPClause } from '../../../utils/formatStats';
 import guardianService from '../../../services/GuardianService';
 import GuardianWarning from '../../Guardian/GuardianWarning';
+import TheTestDoesNotRun from '../../Guardian/TheTestDoesNotRun';
+import { PairsOfTheMatrixNotAsked } from '../../Guardian/NotAssessedByGuardian';
 import VisualEvidence from '../../VisualEvidence';
 import { CodeExportPanel } from '../../common';
 import { DebuggerPanel } from '../../statistical-debugger';
@@ -97,16 +99,9 @@ const CorrelationTests = ({ data }) => {
   /**
    * Guardian Action Handlers
    */
-  const handleGuardianProceed = () => {
-    setIsTestBlocked(false);
-  };
-
-  const handleSelectAlternative = (alternativeTest) => {
-    // Only Spearman is offered/runnable here; switch the correlation type so the
-    // non-parametric alternative runs in place on the same data.
-    if (alternativeTest === 'spearman') {
-      setCorrelationType('spearman');
-    }
+  // Guardian's answer about Pearson's coefficient may name Spearman's: it runs here, on the same columns.
+  const handleSelectAlternative = (test) => {
+    if (test === 'spearman') setCorrelationType('spearman');
   };
 
   // r^2 of a correlation that does not exist is not 0.
@@ -567,38 +562,18 @@ const CorrelationTests = ({ data }) => {
       {/* Guardian Warning Display */}
       {guardianReport && (
         <GuardianWarning
-          // Of the alternatives that the backend suggests, this screen switches to
-          // Spearman's rho only (see handleSelectAlternative). The others used to
-          // dead-end in an alert, so only that one is offered.
-          guardianReport={{
-            ...guardianReport,
-            alternative_tests: (guardianReport.alternative_tests || []).filter(
-              (t) => t === 'spearman'
-            ),
-          }}
+          guardianReport={guardianReport}
           data={combinedData}
           alpha={alpha}
           declaration={{ declared, onDeclare: declare }}
-          onProceed={handleGuardianProceed}
           onSelectAlternative={handleSelectAlternative}
+          runsHere={(test) => test === 'spearman'}
           onViewEvidence={handleViewEvidence}
         />
       )}
 
-      {/* Test Blocked Notice */}
-      {isTestBlocked && (
-        <Paper elevation={3} sx={{ p: 3, mb: 3, bgcolor: isDarkMode ? theme.palette.warning.dark + '20' : theme.palette.warning.light + '30', border: `2px solid ${theme.palette.warning.main}` }}>
-          <Typography variant="h6" gutterBottom sx={{ color: theme.palette.warning.dark, display: 'flex', alignItems: 'center', gap: 1 }}>
-            🚫 Test Execution Blocked
-          </Typography>
-          <Typography variant="body2" paragraph>
-            This correlation test cannot proceed due to critical assumption violations detected by the Guardian system.
-          </Typography>
-          <Typography variant="body2">
-            <strong>Recommendation:</strong> Review the violations above and use the suggested alternative tests or address the data issues.
-          </Typography>
-        </Paper>
-      )}
+      {/* In the place of a result whose test does not run: the answer's own reason */}
+      <TheTestDoesNotRun report={guardianReport} />
 
       {/* Pairwise Correlation Results */}
       {/* The correlation is being computed on the server */}
@@ -943,6 +918,7 @@ const CorrelationTests = ({ data }) => {
                   * = Significant at α = {alpha}
                 </Typography>
               </Box>
+              <PairsOfTheMatrixNotAsked />
             </Box>
           </Paper>
 

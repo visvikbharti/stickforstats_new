@@ -8,7 +8,7 @@ import path from 'path';
 import { runTTest } from '../../utils/hubTestService';
 import { generateRCode, generatePythonCode } from '../../../../utils/codeExport/statisticalTestsCodeGenerator';
 import { getPitfallsForTest, getChecklistForTest } from '../../../statistical-debugger/utils/pitfallsDatabase';
-import { buildNonParametricHandoff, correctAlternatives } from '../guardianFallback';
+import { handOverTo } from '../../../Guardian/whereATestRuns';
 import captured from './fixtures/welchDemoResponses.json';
 
 const groups = {};
@@ -126,12 +126,11 @@ describe("Welch's debugger content", () => {
   });
 });
 
-describe("Welch's Guardian hand-off", () => {
-  test('a rank-test suggestion becomes Mann-Whitney, which runs on the two groups', () => {
-    expect(correctAlternatives(['mann_whitney', 'bootstrap'], 'welch_t_test')).toEqual(['mann_whitney', 'bootstrap']);
-    const handoff = buildNonParametricHandoff({ testType: 'welch_t_test', groupedData: groups });
+describe("Welch's hand-off", () => {
+  test('the Mann-Whitney test, where the answer names it, runs on the two groups', () => {
+    const handoff = handOverTo('mann_whitney', { groups });
     expect(handoff.selectedTest).toBe('mann-whitney');
     expect(handoff.dataGroups.map((g) => g.name)).toEqual(['Treatment', 'Control']);
-    expect(buildNonParametricHandoff({ testType: 'welch_t_test', groupedData: { a: [1, 2] } })).toBeNull();
+    expect(handOverTo('mann_whitney', { groups: { a: [1, 2] } })).toBeNull();
   });
 });

@@ -1,7 +1,7 @@
 /**
  * No file of the client reads a missing Guardian verdict as "can proceed".
  *
- * Five places did: a hook, the badge, the report display, the ANOVA module and the test service
+ * Five places did: a hook, a badge, a report display, the ANOVA module and the test service
  * each put `true` where the answer held no `can_proceed`, or where no answer came at all. A check
  * that was never made then read as one that had passed. This test reads every source file of the
  * client, comments left out, and fails on the forms in which that was written.
@@ -49,7 +49,7 @@ describe('a missing Guardian verdict is no permission', () => {
   it('reads the source files of the client', () => {
     expect(files.length).toBeGreaterThan(300);
     const names = files.map((file) => path.relative(SRC_DIR, file));
-    for (const known of ['hooks/useGuardianReport.js', 'components/Guardian/GuardianBadge.jsx', 'components/Guardian/GuardianReportDisplay.jsx',
+    for (const known of ['components/Guardian/theAnswer.js', 'components/Guardian/GuardiansAnswer.jsx', 'components/Guardian/TheTestDoesNotRun.jsx',
       'components/Guardian/GuardianWarning.jsx', 'modules/ANOVACompleteModule.jsx', 'services/StatisticalTestService.js']) {
       expect(names).toContain(known);
     }

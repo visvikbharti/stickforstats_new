@@ -13,7 +13,6 @@ jest.mock('../../services/MixedModelsService', () => ({
   __esModule: true,
   default: { calculateICC: jest.fn(), formatVarianceComponents: () => [] },
 }));
-jest.mock('../../components/Guardian', () => ({ GuardianReportDisplay: () => null, GuardianBadge: () => null }));
 
 const NOT_EVALUATED = 'not evaluated: 1 of the 24 ratings are missing or not numbers; this coefficient needs every subject rated by every rater';
 const missing = {

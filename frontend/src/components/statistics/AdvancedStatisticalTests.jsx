@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   Box,
   Paper,
@@ -52,6 +53,7 @@ import ScienceIcon from '@mui/icons-material/Science';
 // Guardian Integration - Step 1: Import Dependencies
 import GuardianService from '../../services/GuardianService';
 import GuardianWarning from '../Guardian/GuardianWarning';
+import { RANK_TESTS_PAGE, handOverTo } from '../Guardian/whereATestRuns';
 import { formatPValue } from '../../utils/formatStats';
 import { A_P_VALUE_IS, typedPValue } from '../../utils/typedNumber';
 
@@ -100,6 +102,10 @@ const AdvancedStatisticalTests = () => {
     return dataString.split(',').map(x => parseFloat(x.trim())).filter(x => !isNaN(x));
   };
 
+  // A rank test that Guardian's answer names runs on the page of the rank tests, on the two samples.
+  const navigate = useNavigate();
+  const handOver = (test) => handOverTo(test, { groups: { 'Sample 1': parseData(data1), 'Sample 2': parseData(data2) } }, 'test');
+
   // Guardian Integration - Step 3: Validation Logic
   useEffect(() => {
     const validateTestData = async () => {
@@ -124,22 +130,13 @@ const AdvancedStatisticalTests = () => {
       try {
         setIsCheckingAssumptions(true);
 
-        let result;
-        if (testType === 't-test') {
-          // Validate for two-sample t-test
-          result = await GuardianService.checkAssumptions(
-            [arr1, arr2],
-            't_test',
-            alpha
-          );
-        } else if (testType === 'anova') {
-          // Validate for ANOVA
-          result = await GuardianService.checkAssumptions(
-            [arr1, arr2],
-            'anova',
-            alpha
-          );
-        }
+        // This page computes Student's t-test with the pooled variance and the classical one-way
+        // ANOVA, and asks about them by those names ("t_test" and "anova" are Welch's tests).
+        const result = await GuardianService.checkAssumptions(
+          [arr1, arr2],
+          testType === 't-test' ? 'student_t' : 'one_way_anova',
+          alpha
+        );
 
         setGuardianResult(result);
 
@@ -590,12 +587,8 @@ const AdvancedStatisticalTests = () => {
                     <GuardianWarning
                       guardianReport={guardianResult}
                       onProceed={() => setIsTestBlocked(false)}
-                      onSelectAlternative={(test) => {
-                        // Alternative suggested
-                        if (test.toLowerCase().includes('mann-whitney') || test.toLowerCase().includes('kruskal')) {
-                          setTestType(test.toLowerCase().includes('mann') ? 'mann-whitney' : 'anova');
-                        }
-                      }}
+                      onSelectAlternative={(test) => navigate(RANK_TESTS_PAGE, { state: handOver(test) })}
+                      runsHere={(test) => Boolean(handOver(test))}
                       onViewEvidence={() => {
                         // Visual evidence requested
                       }}

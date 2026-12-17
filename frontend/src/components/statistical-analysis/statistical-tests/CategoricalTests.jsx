@@ -55,6 +55,7 @@ import CircularProgress from '@mui/material/CircularProgress';
 import guardianService from '../../../services/GuardianService';
 import { useDeclaration, declaredOptions } from '../../Guardian/declaration';
 import GuardianWarning from '../../Guardian/GuardianWarning';
+import TheTestDoesNotRun from '../../Guardian/TheTestDoesNotRun';
 import VisualEvidence from '../../VisualEvidence';
 import { CodeExportPanel } from '../../common';
 import { DebuggerPanel } from '../../statistical-debugger';
@@ -93,10 +94,6 @@ const CategoricalTests = ({ data }) => {
   /**
    * Guardian Action Handlers
    */
-  const handleGuardianProceed = () => {
-    setIsTestBlocked(false);
-  };
-
   // Fisher's exact test is the test this tab names for a 2 x 2 table whose expected counts are
   // too small. The chi-square route does not run it: it computes the chi-square test and names
   // Fisher's in its words. So the tab sends the same table to Fisher's route when the user asks
@@ -128,12 +125,9 @@ const CategoricalTests = ({ data }) => {
     }
   };
 
-  // Guardian's panel hands over the name of the test the user chose. Fisher's is the one it can
-  // name for this tab; any other name starts nothing.
+  // A test that Guardian's answer names and this tab runs: Fisher's exact test, on the same table.
   const handleSelectAlternative = (test) => {
-    const name = typeof test === 'string' ? test : (test?.name || test?.test || '');
-    if (!/fisher/i.test(name) || !contingencyMatrix) return;
-    runFisher(contingencyMatrix);
+    if (test === 'fisher_exact' && contingencyMatrix) runFisher(contingencyMatrix);
   };
 
   const handleViewEvidence = () => {
@@ -597,26 +591,14 @@ const CategoricalTests = ({ data }) => {
           data={categoryData}
           alpha={alpha}
           declaration={{ declared, onDeclare: declare }}
-          onProceed={handleGuardianProceed}
           onSelectAlternative={handleSelectAlternative}
+          runsHere={(test) => test === 'fisher_exact' && Boolean(contingencyMatrix)}
           onViewEvidence={handleViewEvidence}
         />
       )}
 
-      {/* Test Blocked Notice */}
-      {isTestBlocked && (
-        <Paper elevation={3} sx={{ p: 3, mb: 3, bgcolor: isDarkMode ? theme.palette.warning.dark + '20' : theme.palette.warning.light + '30', border: `2px solid ${theme.palette.warning.main}` }}>
-          <Typography variant="h6" gutterBottom sx={{ color: theme.palette.warning.dark, display: 'flex', alignItems: 'center', gap: 1 }}>
-            🚫 Test Execution Blocked
-          </Typography>
-          <Typography variant="body2" paragraph>
-            This chi-square test cannot proceed due to critical assumption violations detected by the Guardian system.
-          </Typography>
-          <Typography variant="body2">
-            <strong>Recommendation:</strong> Review the violations above and use the suggested alternative tests or address the data issues.
-          </Typography>
-        </Paper>
-      )}
+      {/* In the place of a result whose test does not run: the answer's own reason */}
+      <TheTestDoesNotRun report={guardianReport} />
 
       {/* Results */}
       {testLoading && (

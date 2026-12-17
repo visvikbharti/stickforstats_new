@@ -131,6 +131,9 @@
     "assumptions_satisfied": true,
     "critical_findings": [],
     "recommendations": [],
+    "test_labels": {
+     "welch_t": "Welch's t-test"
+    },
     "notes": [],
     "design": [
      {
@@ -409,6 +412,10 @@
       "because": "Variances differ (ratio 16.00, p = 0.0022)."
      }
     ],
+    "test_labels": {
+     "independent_t": "Student's t-test (equal variances)",
+     "welch_t_test": "Welch's t-test"
+    },
     "notes": [
      "Critical: Variances differ (ratio 16.00, p = 0.0022)."
     ],
@@ -646,6 +653,10 @@
       "because": "This test needs two groups of observations. It was given 1 group(s) of observations (n = 12)."
      }
     ],
+    "test_labels": {
+     "welch_t": "Welch's t-test",
+     "one_sample_t": "One-sample t-test"
+    },
     "notes": [
      "Welch's t-test does not run: This test needs two groups of observations. It was given 1 group(s) of observations (n = 12). For one sample request the one-sample t-test."
     ],
@@ -796,6 +807,10 @@
     "assumptions_satisfied": true,
     "critical_findings": [],
     "recommendations": [],
+    "test_labels": {
+     "fisher_exact": "Fisher's exact test",
+     "chi_square_independence": "Chi-square test of independence"
+    },
     "notes": [
      "Chi-square test of independence was not used: Smallest expected count is 2.00. Fisher's exact test is an exact computation of the same hypothesis."
     ],
@@ -1026,6 +1041,10 @@
       "because": "Normality rejected in the differences (W = 0.6653, p = 3.98e-4); smallest n = 12."
      }
     ],
+    "test_labels": {
+     "paired_t": "Paired t-test",
+     "wilcoxon_signed_rank": "Wilcoxon signed-rank test"
+    },
     "notes": [
      "Critical: Normality rejected in the differences (W = 0.6653, p = 3.98e-4); smallest n = 12."
     ],
@@ -1313,6 +1332,9 @@
     "assumptions_satisfied": null,
     "critical_findings": [],
     "recommendations": [],
+    "test_labels": {
+     "welch_t": "Welch's t-test"
+    },
     "notes": [
      "Not assessed: Independence was not assessed: no subject or sample identifier was supplied and the rows were not declared independent.",
      "Not assessed: The outcome type was not declared; it is treated as continuous."

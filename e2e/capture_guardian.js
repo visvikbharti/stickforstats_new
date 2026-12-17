@@ -77,15 +77,16 @@ const OUT = process.env.OUT_DIR || '/Users/vishalbharti/StickForStats_v1.0_Produ
   try { await page.getByRole('button', { name: /Calculate/i }).first().click({ timeout: 12000 }); }
   catch (e) { console.log('Calculate err:', e.message.slice(0, 110)); }
 
-  try { await page.getByText(/Assumption Checks/i).first().waitFor({ timeout: 35000 }); }
-  catch (e) { console.log('AssumptionChecks wait err:', e.message.slice(0, 110)); }
+  // Guardian's panel, once the answer is there: it shows the status of the answer. (Until version 1.3.0 the page
+  // showed checks of its own under the heading "Assumption Checks".)
+  const panel = page.getByTestId('guardians-answer');
+  try { await page.getByTestId('guardian-status').waitFor({ timeout: 35000 }); }
+  catch (e) { console.log('Guardian wait err:', e.message.slice(0, 110)); }
   await page.waitForTimeout(2500);
 
-  const body = (await page.locator('body').innerText()).replace(/\s+/g, ' ');
-  const idx = body.search(/Assumption Checks/i);
-  console.log('REPORT_PRESENT:', /Assumption Checks/i.test(body));
-  console.log('VIOLATION_KEYWORDS:', /Violated|Warning|Recommend|Alternative|Mann-?Whitney|Check design|Normality|Equal Variance/i.test(body));
-  console.log('REPORT_TEXT:', idx >= 0 ? body.slice(idx, idx + 600) : '(not found)');
+  const shown = (await panel.count()) ? (await panel.innerText()).replace(/\s+/g, ' ') : '';
+  console.log('REPORT_PRESENT:', shown !== '');
+  console.log('REPORT_TEXT:', shown ? shown.slice(0, 600) : '(not found)');
 
   await page.screenshot({ path: OUT + '/_guardian_fullpage.png', fullPage: true });
   // Clean clip: from the "T-Test Analysis" title down through the green real-backend confirmation,
@@ -94,7 +95,7 @@ const OUT = process.env.OUT_DIR || '/Users/vishalbharti/StickForStats_v1.0_Produ
     const top = await page.getByText(/T-Test Analysis/i).first().boundingBox();
     let bottomEl = page.getByText(/REAL backend API/i).first();
     let bottom = await bottomEl.boundingBox().catch(() => null);
-    if (!bottom) bottom = await page.getByText(/Assumption Checks/i).first().boundingBox();
+    if (!bottom) bottom = await panel.boundingBox();
     const x = 36, width = 1208;
     const y = Math.max(0, top.y - 16);
     const height = (bottom.y + bottom.height + 18) - y;

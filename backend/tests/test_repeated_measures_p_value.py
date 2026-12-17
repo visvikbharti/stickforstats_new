@@ -323,4 +323,4 @@ class ThePageAndTheServerTest(TestCase):
         page = (self.SRC / "modules/ANOVACompleteModule.jsx").read_text(encoding="utf-8")
         for shown in ("results.p_value_method", "results.p_value_without_correction", "results.generalized_eta_squared"):
             self.assertIn(shown, page)
-        self.assertIn("{anovaResults?.design === 'repeated_measures' && <RepeatedMeasuresResults results={anovaResults} />}", page)
+        self.assertIn("{anovaResults?.design === 'repeated_measures' && !doesNotRun(guardianReport) && <RepeatedMeasuresResults results={anovaResults} />}", page)

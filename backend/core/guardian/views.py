@@ -156,6 +156,14 @@ class GuardianCheckView(APIView):
         return {**said, "emoji": self._EMOJI[said["level"]]}
 
 
+def labels_of_the_tests(report: GuardianReport) -> Dict[str, str]:
+    """Every test that an answer names, with its name in words: the label of the registry. A page
+    prints these words, and keeps no list of tests of its own. (`alternative_tests` names the tests of
+    the recommendations, and the one that runs in place of the requested one.)"""
+    named = [report.procedure, report.requested, report.selected, *(each["test"] for each in report.recommendations)]
+    return {name: procedures.label(procedures.resolve(name)) for name in dict.fromkeys(named) if name}
+
+
 def report_as_json(report: GuardianReport) -> Dict[str, Any]:
     """A Guardian report as the check answers it. A route that puts its request to Guardian itself
     returns the decision in this form, so that it is the answer the check gives for that request."""
@@ -192,6 +200,7 @@ def report_as_json(report: GuardianReport) -> Dict[str, Any]:
         "assumptions_satisfied": report.assumptions_satisfied,
         "critical_findings": report.critical_findings,
         "recommendations": report.recommendations,
+        "test_labels": labels_of_the_tests(report),
         "notes": report.notes,
         "design": report.design,
         "check_assumptions": report.check_assumptions,

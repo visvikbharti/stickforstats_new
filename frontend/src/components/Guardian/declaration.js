@@ -1,5 +1,5 @@
 /**
- * What a user of the hub declares about the data, because Guardian cannot see it in the values.
+ * What a user declares about the data, because Guardian cannot see it in the values.
  *
  * Two statements: "every row is another subject", and, for the t-tests of two groups or of pairs
  * and for the ANOVA, "the outcome is a continuous measurement". Nothing is declared until the user declares it, and with nothing
@@ -21,7 +21,7 @@ export const STATEMENTS = {
 
 export const NOTHING_DECLARED = Object.freeze({ rows: false, outcome: false });
 
-// What the check of each test of the hub asks its user, by the name under which Guardian is asked.
+// What the check of each test of the pages asks its user, by the name under which Guardian is asked.
 // It is what the check needs before it can answer "clear": a test of the backend puts this table to
 // the check. The one-sample t-test needs the rows alone.
 const ASKS = {
@@ -29,15 +29,18 @@ const ASKS = {
   student_t: ['rows', 'outcome'],
   welch_t_test: ['rows', 'outcome'],
   one_way_anova: ['rows', 'outcome'],
+  welch_anova: ['rows', 'outcome'],
+  repeated_measures_anova: ['outcome'],
   paired_t: ['outcome'],
   mann_whitney: ['rows'],
   pearson: ['rows'],
   spearman: ['rows'],
   kendall: ['rows'],
   chi_square: ['rows'],
+  linear_regression: ['rows'],
 };
 
-/** The statements that the check of this test asks for; none for a test that the hub does not ask Guardian about. */
+/** The statements that the check of this test asks for; none for a test that no page asks Guardian about. */
 export const asksFor = (testType) => ASKS[testType] || [];
 
 /** The options of a check request: what was declared, of what its test asks, and nothing more. */

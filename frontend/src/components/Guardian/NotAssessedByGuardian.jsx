@@ -62,4 +62,20 @@ export const TestsOfThisTableNotAssessed = ({ answer, sx }) => {
   );
 };
 
+/**
+ * The line of a matrix of correlations. Guardian is asked about one pair of columns at a time, on the
+ * tab where the pair is chosen; for a matrix nobody asked it, and the page says so.
+ */
+export const PairsOfTheMatrixNotAsked = ({ sx }) => (
+  <Typography
+    variant="caption"
+    color="text.secondary"
+    sx={{ display: 'block', mt: 1, ...sx }}
+    data-testid="the-pairs-were-not-put-to-guardian"
+  >
+    Guardian was not asked about the pairs of this matrix. To have the assumptions of a pair checked, choose its two
+    columns for a single correlation.
+  </Typography>
+);
+
 export default NotAssessedByGuardian;

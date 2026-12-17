@@ -402,6 +402,21 @@ class TheInterfaceTest(SimpleTestCase):
                     unread.append((where, name))
         return sent, unread, calls
 
+    def _names_asked_through_the_panel(self):
+        """{file: names} for the pages that ask through components/Guardian/GuardiansAnswer.jsx: the names stand in the
+        request that the page hands to it (`testType: ...`), in the table of the designs of the ANOVA page
+        (`guardianTest: ...`), and for the t-test page in the helper beside it."""
+        asked = {}
+        for path in self._files():
+            text = path.read_text(encoding="utf-8")
+            if "<GuardiansAnswer" not in text:
+                continue
+            if "from './ttestGuardianRequest'" in text:
+                text += (path.parent / "ttestGuardianRequest.js").read_text(encoding="utf-8")
+            given = re.findall(r"""\b(?:testType|guardianTest):\s*(?:\w+\s*\?\s*)?'(\w+)'(?:\s*:\s*'(\w+)')?""", text)
+            asked[str(path.relative_to(self.SOURCES))] = {name for pair in given for name in pair if name}
+        return asked
+
     def test_the_words_of_the_interface_are_the_marker_of_the_server(self):
         source = (self.SOURCES / "components/Guardian/NotAssessedByGuardian.jsx").read_text(encoding="utf-8")
         self.assertIn(f"export const NOT_ASSESSED_BY_GUARDIAN = '{scope.NOT_ASSESSED}';", source)
@@ -416,10 +431,9 @@ class TheInterfaceTest(SimpleTestCase):
         sent, unread, calls = self._names_sent_to_the_check()
         # The scan found the calls it is about. A call that is added or taken away changes the number,
         # and somebody looks at it.
-        self.assertEqual(calls, 15)
+        self.assertEqual(calls, 10)
         self.assertEqual(sorted({name for _, name in sent}),
-                         ["anova", "chi_square", "mann_whitney", "one_sample_t", "one_way_anova", "paired_t", "paired_t_test",
-                          "pearson", "regression", "repeated_measures", "t_test"])
+                         ["chi_square", "mann_whitney", "one_sample_t", "one_way_anova", "paired_t", "regression", "repeated_measures", "t_test"])
         for where, name in sent:
             normalised = name.strip().lower().replace(" ", "_").replace("-", "_")
             self.assertNotIn(normalised, outside, f"{where} asks the check about {name!r}")
@@ -431,8 +445,21 @@ class TheInterfaceTest(SimpleTestCase):
             GuardianCore()._canonical_test_type("variance_test")
         # Two calls take their name from a helper in another file. A new call that this scan cannot read
         # fails here until somebody has looked at it.
-        self.assertEqual(unread, [("components/statistical-analysis/statistical-tests/CorrelationTests.jsx", "backendTestType"),
-                                  ("modules/TTestCompleteModule.jsx", "request.testType")])
+        self.assertEqual(unread, [("components/Guardian/GuardiansAnswer.jsx", "body.testType"),
+                                  ("components/statistical-analysis/statistical-tests/CorrelationTests.jsx", "backendTestType"),
+                                  ("components/statistics/AdvancedStatisticalTests.jsx", "testType === 't-test' ? 'student_t' : 'one_way_anova'")])
+        # The first of them asks for six pages. Each hands it the name of the test that it computes. (The page of the
+        # correlation and the regression hands over the coefficient that was chosen: the value of its own menu.)
+        self.assertEqual(self._names_asked_through_the_panel(), {
+            "modules/ANOVACompleteModule.jsx": {"welch_anova", "repeated_measures_anova"},
+            "modules/ANOVARealBackend.jsx": {"welch_anova"},
+            "modules/CorrelationRegressionModuleReal.jsx": {"linear_regression"},
+            "modules/TTestCompleteModule.jsx": {"one_sample_t", "paired_t", "student_t", "welch_t_test"},
+            "modules/TTestRealBackend.jsx": {"one_sample_t", "paired_t", "welch_t_test"},
+            "pages/EnhancedStatisticalAnalysis.jsx": {"welch_t_test", "pearson", "linear_regression"},
+        })
+        through_the_panel = set().union(*self._names_asked_through_the_panel().values()) | {"pearson", "spearman", "kendall", "student_t", "one_way_anova"}
+        self.assertEqual((through_the_panel & outside, through_the_panel - procedures_by_name), (set(), set()))
         # The correlation tab of the hub asks about the coefficient that was chosen, and takes its name from the
         # file of its coefficients.
         tab = (self.SOURCES / "components/statistical-analysis/statistical-tests/CorrelationTests.jsx").read_text(encoding="utf-8")
@@ -443,11 +470,6 @@ class TheInterfaceTest(SimpleTestCase):
         self.assertEqual(of_the_tab, {"pearson", "spearman", "kendall"})
         self.assertEqual(of_the_tab & outside, set())
         self.assertEqual(of_the_tab - procedures_by_name, set())
-        helper = (self.SOURCES / "modules/ttestGuardianRequest.js").read_text(encoding="utf-8")
-        from_the_helper = set(re.findall(r"""testType:\s*(?:\w+\s*\?\s*)?['"](\w+)['"](?:\s*:\s*['"](\w+)['"])?""", helper))
-        named = {name for pair in from_the_helper for name in pair if name}
-        self.assertEqual(named, {"paired_t", "student_t", "welch_t"})
-        self.assertEqual(named & outside, set())
 
     def test_the_tabs_of_analyses_that_are_no_procedure_show_the_marker_and_have_no_guardian_panel(self):
         # Three tabs of the analysis hub. Each asked the check (two of them under the name of another test), showed
@@ -490,12 +512,12 @@ class TheInterfaceTest(SimpleTestCase):
           <NotAssessedByGuardian analysis="A two-way ANOVA" sx={{ mb: 0 }} />
         </Grid>
       )}""", source)
-        # one call of the check is left: the one-way and the repeated-measures design
-        calls = re.findall(r"\.checkAssumptions\(([^)]*)\)", source)
-        self.assertEqual(calls, ["data, 'anova', 0.05, { design: spec.guardianDesign }"])
+        # one request is made: for the one-way and the repeated-measures design
+        self.assertEqual(re.findall(r"setGuardianRequest\((\{[^\n]*)\);", source),
+                         ["{ data, testType: spec.guardianTest, alpha: 0.05, options: { design: spec.guardianDesign } }"])
         two_way = source[source.index("const handleTwoWaySubmit"):source.index("const TheoryTab")]
-        self.assertNotIn("guardianService", two_way)
-        self.assertNotIn("setGuardianReport(report", two_way)
+        self.assertIn("setGuardianRequest(null);", two_way)
+        self.assertNotIn("setGuardianRequest({", two_way)
 
     def test_the_pages_of_the_mixed_models_and_of_causal_inference_show_the_statement_of_the_server(self):
         # Each result block had a Guardian panel and a Guardian badge that the answers of these routes
