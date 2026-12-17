@@ -56,6 +56,8 @@ import {
   Gavel,
 } from '@mui/icons-material';
 
+import { STATISTIC_REPRODUCED, STATISTIC_REPRODUCED_MEANS } from './names';
+
 // ---------------------------------------------------------------------------
 // Verdict taxonomy (mirrors backend core/manuscript/verdicts.py:Verdict)
 // ---------------------------------------------------------------------------
@@ -66,10 +68,9 @@ import {
  */
 export const VERDICT_META = {
   VERIFIED: {
-    label: 'Verified',
+    label: STATISTIC_REPRODUCED,
     color: 'success',
-    description:
-      'Data were found and re-running the authors’ test reproduced the reported statistic within tolerance.',
+    description: STATISTIC_REPRODUCED_MEANS,
   },
   DISCREPANT: {
     label: 'Discrepant',
@@ -97,7 +98,7 @@ export const VERDICT_META = {
     label: 'Insufficient data',
     color: 'default',
     description:
-      'The underlying data were unavailable or not linkable, so the claim could not be verified. This is a normal, honest outcome — not a failure.',
+      'The underlying data were unavailable or not linkable, so the claim was not computed again. This is a normal, honest outcome — not a failure.',
   },
   UNVERIFIABLE_EXTRACTION: {
     label: 'Unverifiable extraction',
@@ -267,6 +268,11 @@ function VerdictDistribution({ distribution, total, theme }) {
           );
         })}
       </Box>
+      {(distribution.VERIFIED || 0) > 0 && (
+        <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5 }} data-testid="what-reproduced-means">
+          <strong>{STATISTIC_REPRODUCED}.</strong> {STATISTIC_REPRODUCED_MEANS}
+        </Typography>
+      )}
     </Box>
   );
 }
@@ -390,8 +396,9 @@ function SummaryCard({ report, theme }) {
 const DEFAULT_CERTIFY_NOTE =
   'This report checks the internal consistency of the reported statistics and, where raw data were ' +
   'available, re-runs the authors’ tests and audits their assumptions. It does NOT certify the ' +
-  'scientific validity, design, or conclusions of the study. Claims marked INSUFFICIENT_DATA could ' +
-  'not be verified because the underlying data were unavailable or not linkable.';
+  `scientific validity, design, or conclusions of the study. "${STATISTIC_REPRODUCED}": ` +
+  `${STATISTIC_REPRODUCED_MEANS[0].toLowerCase()}${STATISTIC_REPRODUCED_MEANS.slice(1)} ` +
+  'Claims marked INSUFFICIENT_DATA were not computed again, because the underlying data were unavailable or not linkable.';
 
 function CertifyNote({ note }) {
   return (

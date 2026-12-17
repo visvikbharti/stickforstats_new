@@ -48,6 +48,8 @@ from .discipline_profiles import (
     ChecklistResult,
 )
 
+from core.sqs_rules import CHECKLIST_SCORE, CHECKLIST_SCORE_MEANS
+
 try:
     from core.sqs_scoring import SQSScorer
 
@@ -152,6 +154,8 @@ class ManuscriptReviewReport:
             "word_count": self.word_count,
             "sections_found": self.sections_found,
             "sqs_score": self.sqs_score,
+            "sqs_score_name": CHECKLIST_SCORE,
+            "sqs_score_means": CHECKLIST_SCORE_MEANS,
             "sqs_grade": self.sqs_grade,
             "consistency_rate": self.consistency_rate,
             "claims_found": self.claims_found,
@@ -249,7 +253,8 @@ class ManuscriptReviewReport:
         ]
 
         if self.sqs_score is not None:
-            lines.append(f"Statistical Quality Score: {self.sqs_score:.1f}/100 " f"(Grade: {self.sqs_grade})")
+            lines.append(f"{CHECKLIST_SCORE}: {self.sqs_score:.1f}/100 (Grade: {self.sqs_grade})")
+            lines.append(f"  {CHECKLIST_SCORE_MEANS}")
 
         lines.append(f"Statistical Claims Found: {self.claims_found}")
 
@@ -442,7 +447,7 @@ class ManuscriptGuardian:
                 sqs_grade = sqs_report.grade
             except Exception as exc:
                 logger.warning("SQS scoring failed: %s", exc)
-                warnings.append(f"SQS scoring issue: {exc}")
+                warnings.append(f"The reporting checklist score could not be computed: {exc}")
 
         # ---- Stage 5: Advanced validators (7 manuscript-level validators) ----
         advanced_findings: List[ValidatorFinding] = []
@@ -750,7 +755,7 @@ class ManuscriptGuardian:
                             category="sqs",
                             title=f"Poor {name} score ({pct:.0f}%)",
                             description=(
-                                f"The manuscript scores {pct:.0f}% in the " f'"{name}" category of statistical quality.'
+                                f"The manuscript scores {pct:.0f}% in the " f'"{name}" category of the reporting checklist.'
                             ),
                             recommendation=f"Improve {name.lower()} reporting.",
                         )

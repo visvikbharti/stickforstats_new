@@ -112,7 +112,7 @@ describe('resolveVerdict — fallback inference', () => {
     expect(resolveVerdict({ gross_errors: 1, sqs_score: 95 })).toBe('critical');
   });
 
-  it('derives a verdict from the SQS score when overall_assessment is absent', () => {
+  it('derives a verdict from the checklist score when overall_assessment is absent', () => {
     expect(resolveVerdict({ sqs_score: 90 })).toBe('pass');
     expect(resolveVerdict({ sqs_score: 70 })).toBe('minor_issues');
     expect(resolveVerdict({ sqs_score: 50 })).toBe('major_issues');
@@ -227,14 +227,14 @@ describe('formatCategory — pretty-print finding categories', () => {
     expect(formatCategory('effect_size')).toBe('Effect size');
     expect(formatCategory('power')).toBe('Statistical power');
     expect(formatCategory('reproducibility')).toBe('Reproducibility');
-    expect(formatCategory('checklist')).toBe('Checklist');
+    expect(formatCategory('checklist')).toBe('Guideline checklist');
   });
 
   it('keeps legacy labels stable', () => {
     expect(formatCategory('consistency')).toBe('Consistency');
     expect(formatCategory('reporting')).toBe('Reporting');
     expect(formatCategory('methodology')).toBe('Methodology');
-    expect(formatCategory('sqs')).toBe('SQS');
+    expect(formatCategory('sqs')).toBe('Reporting checklist');
   });
 
   it('humanises unknown keys rather than printing raw snake_case', () => {
@@ -315,7 +315,7 @@ describe('ReviewerReport — discipline compliance panel', () => {
     ).toBeInTheDocument();
   });
 
-  it('shows the Checklist stat in AtAGlance when a pct is present', () => {
+  it('shows the guideline checklist in AtAGlance when a pct is present', () => {
     wrap(
       <ReviewerReport
         report={makeReport({

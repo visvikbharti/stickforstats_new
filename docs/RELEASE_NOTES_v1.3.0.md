@@ -1168,6 +1168,17 @@ linear function of the predictors up to the rounding of the data.
 
 The routes under `POST /api/v1/regression/` do not ask Guardian and are not changed by this.
 
+## Two names that a reader sees
+
+The verdict of the manuscript verifier whose code is `VERIFIED` is shown as "Statistic reproduced", and
+the Statistical Quality Score (SQS) as "Reporting checklist score (rule-based)". Each stands with one
+sentence on what it means.
+
+The codes, the addresses and the fields of the API keep their names. Each claim has `verdict_name`
+beside `verdict`. An answer with the score has its name and its meaning: `score_name` and `score_means`
+under `/api/v1/sqs/`, `sqs_score_name` and `sqs_score_means` beside `sqs_score` in the report of a
+manuscript.
+
 ## Answers that say "not assessed by Guardian"
 
 Guardian has rules for 18 procedures. From this version on, every route that answers with another

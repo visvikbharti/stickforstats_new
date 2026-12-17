@@ -29,16 +29,17 @@ from .consistency_adapter import evaluate_consistency
 from .reanalysis_engine import verify_claim
 from .reference_grammar import detect_references
 from .reference_resolver import best_link, resolve_in_text
-from .verdicts import ClaimVerdict, ClaimVerificationRequest, Verdict
+from .verdicts import STATISTIC_REPRODUCED, STATISTIC_REPRODUCED_MEANS, ClaimVerdict, ClaimVerificationRequest, Verdict
 
 _ATTEMPTED = {Verdict.VERIFIED, Verdict.DISCREPANT, Verdict.ASSUMPTION_VIOLATED}
 
 CERTIFY_NOTE = (
     "This report checks the internal consistency of the reported statistics and, where raw "
     "data were available, re-runs the authors' tests and audits their assumptions. It does NOT "
-    "certify the scientific validity, design, or conclusions of the study. Claims marked "
-    "INSUFFICIENT_DATA could not be verified because the underlying data were unavailable or "
-    "not linkable."
+    "certify the scientific validity, design, or conclusions of the study. "
+    f'"{STATISTIC_REPRODUCED}": {STATISTIC_REPRODUCED_MEANS[0].lower()}{STATISTIC_REPRODUCED_MEANS[1:]} '
+    "Claims marked INSUFFICIENT_DATA were not computed again, because the underlying data were "
+    "unavailable or not linkable."
 )
 
 

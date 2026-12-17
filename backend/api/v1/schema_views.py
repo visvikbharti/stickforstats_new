@@ -24,6 +24,8 @@ from rest_framework.response import Response
 from rest_framework.permissions import AllowAny
 from django.http import HttpResponse
 
+from core.sqs_rules import CHECKLIST_SCORE, CHECKLIST_SCORE_MEANS
+
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -474,7 +476,7 @@ COMPONENT_SCHEMAS = {
     # -- SQS ------------------------------------------------------------
     "SQSAnalyzeRequest": {
         "type": "object",
-        "description": "Upload a PDF manuscript for SQS analysis. Use multipart/form-data with a 'file' field.",
+        "description": "Upload a PDF manuscript for the reporting checklist score. Use multipart/form-data with a 'file' field.",
         "properties": {
             "file": {"type": "string", "format": "binary"},
             "field": {
@@ -487,7 +489,7 @@ COMPONENT_SCHEMAS = {
     "SQSAnalyzeResponse": {
         "type": "object",
         "properties": {
-            "score": {"type": "number", "example": 72.5, "description": "Overall SQS score (0-100)."},
+            "score": {"type": "number", "example": 72.5, "description": f"{CHECKLIST_SCORE}, 0-100. {CHECKLIST_SCORE_MEANS}"},
             "grade": {"type": "string", "enum": ["A", "B", "C", "D", "F"]},
             "categories": {
                 "type": "object",
@@ -1657,14 +1659,14 @@ def _build_paths() -> dict:  # noqa: C901  (intentionally large for completeness
     # ====================================================================
     # SQS (Statistical Quality Score)
     # ====================================================================
-    _tag = "SQS"
+    _tag = "Reporting checklist score"
 
     paths["/sqs/analyze/"] = {
         "post": {
             "tags": [_tag],
             "operationId": "sqsAnalyze",
             "summary": "Analyze a PDF manuscript for statistical quality",
-            "description": "Upload a PDF via multipart/form-data. Returns an SQS score and detailed findings.",
+            "description": "Upload a PDF via multipart/form-data. Returns the reporting checklist score and the finding of each rule.",
             "requestBody": {
                 "required": True,
                 "content": {
@@ -1698,7 +1700,7 @@ def _build_paths() -> dict:  # noqa: C901  (intentionally large for completeness
         "get": {
             "tags": [_tag],
             "operationId": "sqsRules",
-            "summary": "List all 45 SQS detection rules",
+            "summary": "List all 45 rules of the reporting checklist",
             "responses": {"200": _json_response({"type": "object", "additionalProperties": True})},
         },
     }
@@ -1716,7 +1718,7 @@ def _build_paths() -> dict:  # noqa: C901  (intentionally large for completeness
         "get": {
             "tags": [_tag],
             "operationId": "sqsCategories",
-            "summary": "List the 6 SQS scoring categories",
+            "summary": "List the 6 categories of the reporting checklist",
             "responses": {"200": _json_response({"type": "object", "additionalProperties": True})},
         },
     }
@@ -1725,7 +1727,7 @@ def _build_paths() -> dict:  # noqa: C901  (intentionally large for completeness
         "post": {
             "tags": [_tag],
             "operationId": "sqsQuickCheck",
-            "summary": "Quick SQS check for a single statistical claim",
+            "summary": "Which of 7 elements the words of a text report",
             "requestBody": _json_body({"type": "object", "additionalProperties": True}),
             "responses": {
                 "200": _json_response({"type": "object", "additionalProperties": True}),
@@ -2040,7 +2042,7 @@ def build_openapi_spec() -> dict:
                 "classical tests, power analysis, categorical / nonparametric "
                 "methods, survival analysis, factor analysis, meta-analysis, "
                 "causal inference, mixed models, AI-assisted guidance, "
-                "autonomous natural-language queries, SQS manuscript scoring, "
+                "autonomous natural-language queries, the reporting checklist score of a manuscript, "
                 "and automated manuscript review.\n\n"
                 "**Guardian Statistical Protection System** automatically "
                 "validates assumptions (normality, homogeneity, sample size, "
@@ -2103,8 +2105,8 @@ def build_openapi_spec() -> dict:
                 "description": "Claude-powered statistical guidance, NLP query parsing, APA report generation",
             },
             {
-                "name": "SQS",
-                "description": "Statistical Quality Score — 45 rules across 6 categories for manuscript evaluation",
+                "name": "Reporting checklist score",
+                "description": f"{CHECKLIST_SCORE}. {CHECKLIST_SCORE_MEANS}",
             },
             {
                 "name": "Autonomous Intelligence",

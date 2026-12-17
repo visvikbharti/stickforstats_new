@@ -19,7 +19,7 @@
 2. [Guardian System](#2-guardian-system)
 3. [Autonomous Analysis](#3-autonomous-analysis)
 4. [Manuscript Analysis](#4-manuscript-analysis)
-5. [SQS Scoring](#5-sqs-scoring)
+5. [Reporting checklist score (rule-based)](#5-reporting-checklist-score-rule-based)
 6. [AI Advisor](#6-ai-advisor)
 7. [Data Management](#7-data-management)
 8. [User Management & Platform](#8-user-management--platform)
@@ -1227,7 +1227,7 @@ Based on the current analysis state, get recommendations for what to do next.
 
 ## 4. Manuscript Analysis
 
-**NEW in v2.0.** Automated statistical quality review of research manuscripts. Supports PDF, LaTeX (.tex), and DOCX formats. Extracts statistical claims, checks p-value consistency, and generates SQS scores.
+**NEW in v2.0.** Automated statistical quality review of research manuscripts. Supports PDF, LaTeX (.tex), and DOCX formats. Extracts statistical claims, checks p-value consistency, and gives the reporting checklist score.
 
 | Method | Endpoint | Description | Auth |
 |--------|----------|-------------|------|
@@ -1242,7 +1242,7 @@ Based on the current analysis state, get recommendations for what to do next.
 
 ### POST `/api/v1/manuscript/analyze/`
 
-Full manuscript review: parse, extract claims, validate consistency, compute SQS score, generate findings.
+Full manuscript review: parse, extract claims, validate consistency, compute the reporting checklist score, generate findings. The score counts points for what 45 rules in 6 categories find in the words of the text; it is not a measure of the quality of the statistics. Its fields keep their names, `sqs_score` and `sqs_grade`; `sqs_score_name` and `sqs_score_means` hold the name and the sentence.
 
 **Content-Type**: `multipart/form-data`
 
@@ -1495,65 +1495,98 @@ Check the progress of a batch submission.
 
 ---
 
-## 5. SQS Scoring
+## 5. Reporting checklist score (rule-based)
 
-The Statistical Quality Score (SQS) evaluates the quality of statistical reporting using 45 rules across 6 categories. Used both standalone and within manuscript review.
+The score counts points for what 45 rules in 6 categories find in the words of the text; it is not a measure of the quality of the statistics. The addresses and the fields of the API keep the names that begin with `sqs`.
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| POST | `/api/v1/sqs/analyze/` | Full SQS analysis of structured results |
-| POST | `/api/v1/sqs/analyze-text/` | SQS analysis of free-text results section |
-| GET | `/api/v1/sqs/rules/` | List all 45 scoring rules |
-| GET | `/api/v1/sqs/fields/` | List supported research fields |
-| GET | `/api/v1/sqs/categories/` | List 6 scoring categories |
-| POST | `/api/v1/sqs/quick-check/` | Quick check for common issues |
-| GET | `/api/v1/sqs/health/` | SQS subsystem health check |
+| POST | `/api/v1/sqs/analyze/` | The score of an uploaded PDF (`file`, `field`) |
+| POST | `/api/v1/sqs/analyze-text/` | The score of a text (`text`, `field`) |
+| GET | `/api/v1/sqs/rules/` | List all 45 rules |
+| GET | `/api/v1/sqs/fields/` | List the research fields and their weights |
+| GET | `/api/v1/sqs/categories/` | List the 6 categories |
+| POST | `/api/v1/sqs/quick-check/` | Which of 7 elements the words of a text report |
+| GET | `/api/v1/sqs/health/` | Health check |
 
-#### Example: SQS Analysis
+#### Example: the score of a text
 
 **Request**:
 ```json
-POST /api/v1/sqs/analyze/
+POST /api/v1/sqs/analyze-text/
 {
-  "results": {
-    "test_type": "independent_t",
-    "statistic": 2.45,
-    "p_value": 0.023,
-    "df": 48,
-    "effect_size": 0.71,
-    "effect_size_type": "cohens_d",
-    "confidence_interval": [0.12, 1.45],
-    "sample_size": 50,
-    "alpha": 0.05
-  },
-  "field": "psychology"
+  "text": "Methods. We compared the two groups with Welch's t-test. Normality was assessed with the Shapiro-Wilk test. Results. The treated group scored higher, t(38.2) = 2.41, p = 0.021, Cohen's d = 0.74, 95% CI [0.12, 1.36]. The data are available at https://zenodo.org.",
+  "field": "general"
 }
 ```
 
-**Response** (200):
+**Response** (200; `total_score`, `max_score`, the counts of the text and the two written reports left out):
 ```json
 {
-  "sqs_score": 85.0,
-  "sqs_grade": "A",
+  "score_name": "Reporting checklist score (rule-based)",
+  "score_means": "The score counts points for what 45 rules in 6 categories find in the words of the text; it is not a measure of the quality of the statistics.",
+  "percentage": 25.0,
+  "grade": "F",
   "category_scores": {
-    "reporting_completeness": 90,
-    "statistical_validity": 85,
-    "effect_size_reporting": 80,
-    "assumption_checking": 75,
-    "reproducibility": 90,
-    "interpretation_quality": 85
-  },
-  "rules_passed": 38,
-  "rules_failed": 7,
-  "findings": [
-    {
-      "rule_id": "R012",
-      "category": "assumption_checking",
-      "severity": "moderate",
-      "message": "No normality test reported"
+    "effect_sizes": {
+      "name": "Effect Sizes",
+      "score": 7.0,
+      "max_score": 20.0,
+      "percentage": 35.0,
+      "status": "poor",
+      "findings_count": 11
+    },
+    "assumptions": {
+      "name": "Assumption Transparency",
+      "score": 3.0,
+      "max_score": 15.0,
+      "percentage": 20.0,
+      "status": "poor",
+      "findings_count": 8
+    },
+    "sample_power": {
+      "name": "Sample and Power",
+      "score": 0.0,
+      "max_score": 15.0,
+      "percentage": 0.0,
+      "status": "poor",
+      "findings_count": 6
+    },
+    "precision": {
+      "name": "Statistical Precision",
+      "score": 6.0,
+      "max_score": 15.0,
+      "percentage": 40.0,
+      "status": "needs_improvement",
+      "findings_count": 8
+    },
+    "reproducibility": {
+      "name": "Reproducibility Indicators",
+      "score": 5.0,
+      "max_score": 20.0,
+      "percentage": 25.0,
+      "status": "poor",
+      "findings_count": 7
+    },
+    "guidelines": {
+      "name": "Guideline Compliance",
+      "score": 4.0,
+      "max_score": 15.0,
+      "percentage": 26.7,
+      "status": "poor",
+      "findings_count": 5
     }
-  ],
-  "field_adjustments": "psychology"
+  },
+  "findings_summary": {
+    "total": 45,
+    "found": 7,
+    "missing": 38,
+    "critical_missing": 2
+  },
+  "top_recommendations": [
+    "[CRITICAL] Report a priori power analysis with effect size, alpha, and power used.",
+    "[CRITICAL] Clearly state sample size (N = X) in the participants/methods section."
+  ]
 }
 ```
 
@@ -1955,7 +1988,7 @@ the web server and the application log every URL.
 
 ## 10. Plugin Marketplace
 
-**NEW in v2.0.** Browse, install, execute, and configure plugins for organizations. Plugin types include statistical tests, SQS rule packs, visualizations, data connectors, and report templates.
+**NEW in v2.0.** Browse, install, execute, and configure plugins for organizations. Plugin types include statistical tests, checklist rule packs, visualizations, data connectors, and report templates.
 
 ### Browsing & Details
 
@@ -2133,13 +2166,13 @@ Public endpoint. Returns data processing information per GDPR Art. 13/14.
 
 ## 12. Journal Integration & Analytics
 
-**NEW in v2.0.** Analytics dashboard endpoints for journal editors and administrators. Provides aggregate statistics on submissions, SQS scores, common issues, and trends.
+**NEW in v2.0.** Analytics dashboard endpoints for journal editors and administrators. Provides aggregate statistics on submissions, reporting checklist scores, common issues, and trends.
 
 | Method | Endpoint | Description | Auth |
 |--------|----------|-------------|------|
 | GET | `/api/v1/journal/analytics/overview/` | Summary metrics for journal submissions | None |
 | GET | `/api/v1/journal/analytics/issues/` | Most common statistical issues | None |
-| GET | `/api/v1/journal/analytics/trends/` | SQS score trends over time (weekly) | None |
+| GET | `/api/v1/journal/analytics/trends/` | Trends of the reporting checklist score (weekly) | None |
 | GET | `/api/v1/journal/analytics/comparison/` | Compare current vs previous period | None |
 
 All journal analytics endpoints require the `?journal=<slug>` query parameter.
@@ -2200,7 +2233,7 @@ All journal analytics endpoints require the `?journal=<slug>` query parameter.
 
 **Query params**: `?journal=<slug>&days=180`
 
-Returns weekly SQS score averages and submission counts.
+Returns weekly averages of the reporting checklist score and submission counts.
 
 ### GET `/api/v1/journal/analytics/comparison/`
 
@@ -2566,7 +2599,7 @@ Navigate to `http://localhost:8000/api/v1/schema/swagger/` for interactive API d
 ### v1.0.0 (January 2025)
 - High-precision statistical tests (t-test, ANOVA, ANCOVA, correlation, regression)
 - Guardian Statistical Protection System (8 validators, 38 tests)
-- SQS Scoring (45 rules, 6 categories)
+- Reporting checklist score (45 rules, 6 categories)
 - AI Advisor with NLP-enhanced endpoints
 - Categorical analysis (chi-square, Fisher's, McNemar, G-test, binomial, multinomial)
 - Nonparametric tests (Mann-Whitney, Wilcoxon, Kruskal-Wallis, Friedman, and more)

@@ -174,13 +174,13 @@ class TheCodeNamesTheModeInOnePlace(SimpleTestCase):
             place = path.relative_to(BACKEND).as_posix()
             if "/tests/" in f"/{place}" or place.startswith(("tests/", ".venv", "venv")) or "/site-packages/" in place:
                 continue
+            if "/migrations/" in place:          # they say what was, in the year it was
+                continue
             if re.search(r"expert[_ ]?mode", path.read_text(encoding="utf-8"), re.I):
                 named.add(place)
         self.assertEqual(named, {
             "core/middleware/retired_mode.py",                          # the notice
             "stickforstats/settings.py",                                # where it is switched on
-            "core/migrations/0005_organization_platformapikey_subscriptiontier_and_more.py",   # what was, in the year it was
-            "core/migrations/0017_expert_mode_is_retired.py",
         })
         self.assertIn("core.middleware.RetiredModeMiddleware", settings.MIDDLEWARE)
 

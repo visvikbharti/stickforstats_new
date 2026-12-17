@@ -57,6 +57,7 @@ import { analyzeManuscript, issueReceipt, receiptDownloadUrl } from '../../servi
 import { DisciplineCompliancePanel } from './ReviewerReport';
 import { formatPValue } from '../../utils/formatStats';
 import { formatP } from './VerificationReport';
+import { CHECKLIST_SCORE, CHECKLIST_SCORE_MEANS } from './names';
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -202,7 +203,7 @@ function OverviewCards({ report, theme }) {
 
   const cards = [
     {
-      title: 'SQS Score',
+      title: CHECKLIST_SCORE,
       content: (
         <Box sx={{ textAlign: 'center' }}>
           <Typography
@@ -225,6 +226,9 @@ function OverviewCards({ report, theme }) {
               fontWeight: 600,
             }}
           />
+          <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>
+            {CHECKLIST_SCORE_MEANS}
+          </Typography>
         </Box>
       ),
     },

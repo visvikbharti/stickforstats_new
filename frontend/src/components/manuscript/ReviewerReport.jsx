@@ -6,7 +6,7 @@
  * to be absorbed in 60 seconds:
  *
  *   1. Verdict banner: traffic-light (green / yellow / red) + one line.
- *   2. At-a-glance stats: SQS score, consistency rate, decision / gross errors.
+ *   2. At-a-glance stats: checklist score, consistency rate, decision / gross errors.
  *   3. Top 3 Concerns: triaged from `findings[]` by severity weight.
  *   4. What the manuscript does well: a collapsed summary of positive_findings.
  *   5. All findings: a collapsed accordion for editors who want the full list.
@@ -46,6 +46,7 @@ import {
   Upload as UploadIcon,
   WarningAmber,
 } from '@mui/icons-material';
+import { CHECKLIST_SCORE, CHECKLIST_SCORE_MEANS } from './names';
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -75,12 +76,12 @@ const CATEGORY_LABELS = {
   consistency: 'Consistency',
   reporting: 'Reporting',
   methodology: 'Methodology',
-  sqs: 'SQS',
+  sqs: 'Reporting checklist',
   multiple_testing: 'Multiple testing',
   effect_size: 'Effect size',
   power: 'Statistical power',
   reproducibility: 'Reproducibility',
-  checklist: 'Checklist',
+  checklist: 'Guideline checklist',
 };
 
 export const formatCategory = (cat) => {
@@ -144,7 +145,7 @@ export const pickTopConcerns = (findings = [], n = 3) => {
   return indexed.slice(0, n).map((x) => x.f);
 };
 
-/** Format a 0–100 SQS score as a compact string. */
+/** Format a 0–100 score as a compact string. */
 const fmtScore = (v) =>
   typeof v === 'number' && Number.isFinite(v) ? `${Math.round(v)}/100` : '—';
 
@@ -228,16 +229,17 @@ const AtAGlance = ({ report }) => {
       ? `${Math.round(report.consistency_rate * 100)}%`
       : '—';
   return (
+    <>
     <Stack direction="row" spacing={1.5} flexWrap="wrap" useFlexGap>
       <StatChip
-        label="SQS score"
+        label={CHECKLIST_SCORE}
         value={fmtScore(report?.sqs_score)}
-        helperText="Statistical Quality Score — 45 reporting rules across 6 categories."
+        helperText={CHECKLIST_SCORE_MEANS}
       />
       <StatChip
         label="Grade"
         value={report?.sqs_grade || '—'}
-        helperText="Letter grade derived from the SQS percentage."
+        helperText="Letter grade derived from the checklist score."
       />
       <StatChip
         label="Claims"
@@ -267,7 +269,7 @@ const AtAGlance = ({ report }) => {
       />
       {typeof report?.checklist_completion_pct === 'number' && (
         <StatChip
-          label="Checklist"
+          label="Guideline checklist"
           value={`${Math.round(report.checklist_completion_pct)}%`}
           tone={
             report.checklist_completion_pct >= 80
@@ -284,6 +286,10 @@ const AtAGlance = ({ report }) => {
         />
       )}
     </Stack>
+    <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>
+      {CHECKLIST_SCORE}: {CHECKLIST_SCORE_MEANS[0].toLowerCase() + CHECKLIST_SCORE_MEANS.slice(1)}
+    </Typography>
+    </>
   );
 };
 

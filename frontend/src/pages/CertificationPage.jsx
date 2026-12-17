@@ -149,7 +149,7 @@ const CertificationPage = () => {
           {
             id: 'expert',
             name: 'StickForStats Certified Expert',
-            description: 'Advanced methods, SQS scoring, manuscript review, autonomous analysis',
+            description: 'Advanced methods, the reporting checklist score, manuscript review, autonomous analysis',
             passing_score: 80,
             time_limit_minutes: 120,
             question_count: 60,
@@ -162,7 +162,7 @@ const CertificationPage = () => {
               'Meta-Analysis',
               'Bayesian Statistics',
               'Design of Experiments',
-              'SQS Manuscript Quality Scoring',
+              'Reporting Checklist Score of a Manuscript',
               'Autonomous Analysis Pipeline',
               'Statistical Consulting Best Practices',
               'APA Reporting Standards',
@@ -967,14 +967,14 @@ function getDemoQuestions(levelId) {
     expert: [
       {
         id: 'e001',
-        question: 'What does the SQS engine check for in the "Assumption Reporting" category?',
+        question: 'What does the reporting checklist score look for in its "Assumption Transparency" category?',
         options: [
           'Whether the paper has an abstract',
           'Whether statistical assumptions were tested and reported',
           'Whether the sample size is adequate',
           'Whether references are formatted correctly',
         ],
-        topic: 'SQS Manuscript Quality Scoring',
+        topic: 'Reporting Checklist Score of a Manuscript',
       },
       {
         id: 'e002',
@@ -1023,7 +1023,7 @@ function gradeLocally(levelId, answers) {
     p001: 'StickForStats uses Levene\'s test with the median, which is robust to non-normality.',
     p002: 'Cohen\'s conventions: d = 0.2 (small), d = 0.5 (medium), d = 0.8 (large).',
     p003: 'The t-test runs and its result is shown. For small groups Guardian names the Mann-Whitney U test beside it, which compares the groups by ranks, not by their means.',
-    e001: 'The SQS assumption reporting rules verify that authors documented their assumption checks.',
+    e001: 'Its rules look for words that report a check of the assumptions. They do not check the assumptions themselves.',
     e002: 'The autonomous pipeline uses template-based parsing first and only calls Claude when confidence < 0.6.',
   };
 

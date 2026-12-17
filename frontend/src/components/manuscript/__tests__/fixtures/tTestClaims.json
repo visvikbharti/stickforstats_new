@@ -104,6 +104,7 @@
       "claim": {
         "claim_id": "C001",
         "verdict": "VERIFIED",
+        "verdict_name": "Statistic reproduced",
         "claim_text": "t(16) = -6.71, p < .001",
         "recomputed": {
           "test": "welch_t",
@@ -161,6 +162,7 @@
       "claim": {
         "claim_id": "C001",
         "verdict": "VERIFIED",
+        "verdict_name": "Statistic reproduced",
         "claim_text": "t(16) = -6.71, p < .001",
         "recomputed": {
           "test": "welch_t",
@@ -220,6 +222,7 @@
       "claim": {
         "claim_id": "C001",
         "verdict": "VERIFIED",
+        "verdict_name": "Statistic reproduced",
         "claim_text": "t(18) = -1.10, p = 0.285",
         "recomputed": {
           "test": null,
@@ -280,6 +283,7 @@
       "claim": {
         "claim_id": "C001",
         "verdict": "DISCREPANT",
+        "verdict_name": "Discrepant",
         "claim_text": "t(20) = -9.99, p < .001",
         "recomputed": {
           "test": null,
@@ -340,6 +344,7 @@
       "claim": {
         "claim_id": "C001",
         "verdict": "INSUFFICIENT_DATA",
+        "verdict_name": "Insufficient data",
         "claim_text": "t(33) = -5.26, p < .001",
         "recomputed": {
           "test": null,
@@ -394,6 +399,7 @@
       "claim": {
         "claim_id": "C001",
         "verdict": "INSUFFICIENT_DATA",
+        "verdict_name": "Insufficient data",
         "claim_text": "t(16) = -6.71, p < .001",
         "recomputed": {
           "test": null,
@@ -450,6 +456,7 @@
       "claim": {
         "claim_id": "C001",
         "verdict": "INSUFFICIENT_DATA",
+        "verdict_name": "Insufficient data",
         "claim_text": "t(16) = -6.71, p < .001",
         "recomputed": {
           "test": "welch_t",

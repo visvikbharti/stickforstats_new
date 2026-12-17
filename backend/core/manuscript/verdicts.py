@@ -33,6 +33,16 @@ if TYPE_CHECKING:  # avoid runtime coupling to the (pure) extractor module
     from .claim_extractor import StatisticalClaim
 
 
+#: What a reader sees for the verdict whose code is VERIFIED, and what it means. The client shows the
+#: same two texts (frontend/src/components/manuscript/names.js), and a test holds the files together.
+STATISTIC_REPRODUCED = "Statistic reproduced"
+STATISTIC_REPRODUCED_MEANS = (
+    "The reported test statistic was computed again from the uploaded data and agrees with the report, "
+    "within its rounding or 2%; this does not say that the analysis was the right one, and the p-value "
+    "and the effect size are not compared."
+)
+
+
 class Verdict(str, Enum):
     """Per-claim verification verdict (plan §2).
 
@@ -40,8 +50,9 @@ class Verdict(str, Enum):
     function (T19). ``str`` mixin so values JSON-serialize as their names.
     """
 
-    #: data found + re-analysis reproduces the claimed stat/p/effect within
-    #: tolerance, with an appropriate test whose assumptions hold.
+    #: data found; the reported test, computed again, gives the reported statistic within
+    #: tolerance, and no check of its assumptions found a critical violation. A reader sees
+    #: the name "Statistic reproduced", not this code.
     VERIFIED = "VERIFIED"
     #: data found, re-analysis materially disagrees with the claimed numbers.
     DISCREPANT = "DISCREPANT"
@@ -59,6 +70,11 @@ class Verdict(str, Enum):
     #: SECONDARY signal only (the no-raw-data fallback): statcheck-style
     #: internal inconsistency between reported stat/df/p. Never the headline.
     INCONSISTENT_REPORTING = "INCONSISTENT_REPORTING"
+
+    @property
+    def words(self) -> str:
+        """The name that a reader sees. The code stays the value of `verdict` in an answer."""
+        return STATISTIC_REPRODUCED if self is Verdict.VERIFIED else self.value.replace("_", " ").capitalize()
 
     @property
     def needs_raw_data(self) -> bool:
@@ -234,6 +250,7 @@ class ClaimVerdict:
         return {
             "claim_id": self.claim_id,
             "verdict": self.verdict.value,
+            "verdict_name": self.verdict.words,
             "claim_text": self.claim_text,
             "recomputed": {
                 "test": self.recomputed_test,

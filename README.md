@@ -9,7 +9,7 @@
 [![API Endpoints](https://img.shields.io/badge/API_endpoints-195-brightgreen.svg)](#api-endpoints)
 [![Languages](https://img.shields.io/badge/i18n-16_languages-blueviolet.svg)](#internationalization)
 [![Guardian Tests](https://img.shields.io/badge/Guardian_tests-38%2F38_passing-success.svg)](#guardian-system)
-[![SQS Rules](https://img.shields.io/badge/SQS_rules-45-informational.svg)](#statistical-quality-score)
+[![Checklist Rules](https://img.shields.io/badge/checklist_rules-45-informational.svg)](#reporting-checklist-score-rule-based)
 [![Pages](https://img.shields.io/badge/frontend_pages-25-orange.svg)](#project-structure)
 
 StickForStats is an open-source statistical analysis platform that takes researchers from raw data to journal-ready results with automatic assumption validation, manuscript review, and multi-tenant collaboration. Upload your data, describe your research question in plain English, and receive validated results with Guardian-checked assumptions, plain-language interpretation, and publication-quality reports.
@@ -218,18 +218,18 @@ Formula: `confidence = max(0, 1 - sum(weights) / (max_penalty * 1.2))` where wei
 | **Missing Data** | Pattern detection, Little's MCAR test, Multiple imputation, KNN imputation, EM algorithm, Method comparison |
 | **Descriptive** | Central tendency, Dispersion, Distribution shape, Percentiles |
 
-### Statistical Quality Score (SQS)
+### Reporting checklist score (rule-based)
 
-Automated scoring of statistical reporting quality (0--100) across 45 rules in 6 categories:
+The score counts points for what 45 rules in 6 categories find in the words of the text; it is not a measure of the quality of the statistics. It runs from 0 to 100.
 
-| Category | What It Evaluates |
-|----------|------------------|
-| Test Selection | Appropriate test for the data and question |
-| Assumption Reporting | Documentation of assumption checks |
-| Effect Size Reporting | Presence and interpretation of effect sizes |
-| Confidence Intervals | Reporting of uncertainty estimates |
-| Multiple Comparisons | Application of corrections when needed |
-| Reproducibility | Sufficient detail for replication |
+| Category | Points | Rules | What its rules look for in the text |
+|----------|--------|-------|-------------------------------------|
+| Effect Sizes | 20 | 11 | Reporting of standardized and unstandardized effect sizes with confidence intervals |
+| Assumption Transparency | 15 | 8 | Documentation of statistical assumption testing and handling |
+| Sample and Power | 15 | 6 | Sample size reporting, power analysis, and attrition documentation |
+| Statistical Precision | 15 | 8 | Exact p-values, degrees of freedom, and test statistics |
+| Reproducibility Indicators | 20 | 7 | Data and code availability, software versions, pre-registration |
+| Guideline Compliance | 15 | 5 | Adherence to APA, JARS-Quant, CONSORT, and other reporting guidelines |
 
 ### High-Precision Computing
 
@@ -295,7 +295,7 @@ docker-compose up --build
 | **Mixed Models** | 5 | ICC, LMM fitting, random effects, model comparison, diagnostics |
 | **Meta-Analysis** | 6 | Fixed/random effects, effect size conversion, SE calculation, publication bias, sensitivity, subgroup |
 | **AI Advisor** | 11 | Chat, status, conversation history, quick recommend, interpret, methods section, assumption guidance, NLP parsing, analysis plan, APA report |
-| **SQS** | 7 | File analysis, text analysis, rules, fields, categories, quick check, health |
+| **Reporting checklist** | 7 | File analysis, text analysis, rules, fields, categories, quick check, health |
 | **Autonomous** | 5 | Smart profile, query, cascade execution, result translation, next step |
 | **Manuscript** | 8 | Analyze, parse, claim extraction, consistency check, submission report, journal submit, batch submit, batch status |
 | **Journal Analytics** | 4 | Overview, issues, trends, comparison |
@@ -335,8 +335,8 @@ stickforstats/
 │   │   ├── guardian/              # Guardian assumption validation (8 validators)
 │   │   ├── services/              # SmartProfiler, CascadeEngine, Translator
 │   │   ├── manuscript/            # Manuscript parsing and claim extraction
-│   │   ├── sqs_rules.py           # 45 SQS rules across 6 categories
-│   │   ├── sqs_scoring.py         # SQS scoring engine
+│   │   ├── sqs_rules.py           # 45 rules of the reporting checklist
+│   │   ├── sqs_scoring.py         # The reporting checklist score
 │   │   ├── high_precision_calculator.py  # 50-decimal mpmath
 │   │   ├── meta_analysis.py       # Meta-analysis engine
 │   │   ├── tasks.py               # 13 Celery async tasks
@@ -408,7 +408,7 @@ print(analysis.plain_language_summary)
 # Manuscript validation
 report = client.manuscript.analyze(file_path="manuscript.pdf", discipline="psychology")
 print(f"Consistency issues: {len(report.inconsistencies)}")
-print(f"SQS score: {report.sqs_score}/100")
+print(f"Reporting checklist score (rule-based): {report.sqs_score}/100")
 ```
 
 ### R SDK

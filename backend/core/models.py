@@ -1112,7 +1112,7 @@ class Plugin(models.Model):
 
     PLUGIN_TYPES = [
         ("statistical_test", "Statistical Test"),
-        ("sqs_rule_pack", "SQS Rule Pack"),
+        ("sqs_rule_pack", "Checklist Rule Pack"),
         ("visualization", "Visualization Template"),
         ("data_connector", "Data Connector"),
         ("report_template", "Report Template"),
@@ -1480,7 +1480,7 @@ class VerificationRun(models.Model):
     """
 
     VERDICT_CHOICES = [
-        ("VERIFIED", "Verified"),
+        ("VERIFIED", "Statistic reproduced"),
         ("DISCREPANT", "Discrepant"),
         ("ASSUMPTION_VIOLATED", "Assumption violated"),
         ("ASSUMPTION_UNREPORTED", "Assumption unreported"),

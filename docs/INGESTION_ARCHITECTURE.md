@@ -18,7 +18,7 @@ maturity and requirements:
 | Job | Input formats | What we do | Tier |
 |---|---|---|---|
 | **A. Read the reported statistics** | manuscript: PDF, DOCX, LaTeX, **JATS-XML**, TXT; figure **images** | extract every reported stat (t/F/r/χ²/p…) and check internal consistency (statcheck-style) | **always available, no data needed** |
-| **B. Re-run the analysis** | data: CSV, TSV, **XLSX/XLS**, **SPSS/SAS/Stata**, JSON | link each claim to the right columns and re-compute → VERIFIED / DISCREPANT / ASSUMPTION_VIOLATED | needs the authors' raw data |
+| **B. Re-run the analysis** | data: CSV, TSV, **XLSX/XLS**, **SPSS/SAS/Stata**, JSON | link each claim to the right columns and re-compute → `VERIFIED` (named "Statistic reproduced") / DISCREPANT / ASSUMPTION_VIOLATED | needs the authors' raw data |
 
 CSV/Excel are **data** (Job B), not manuscript text. A figure image is a **picture of a
 result** — its numbers feed Job A via OCR, but it is not raw data. The bundle endpoint
@@ -127,6 +127,9 @@ coverage, `certify_note`) + per-claim verdicts + `run_id`/`report_token`, **plus
   "warnings": []
 }
 ```
+
+Each claim has `verdict`, a code, and `verdict_name`, the name that a reader sees. The code `VERIFIED` is
+named "Statistic reproduced". The reported test statistic was computed again from the uploaded data and agrees with the report, within its rounding or 2%; this does not say that the analysis was the right one, and the p-value and the effect size are not compared.
 
 Bounds: ≤ 50 files/bundle; per-file ≤ 25 MB (`MAX_FILE_UPLOAD_MB`); tables bounded to
 1,000,000 rows × 10,000 cols; `.xlsx` rejected if it decompresses past 200 MB.
