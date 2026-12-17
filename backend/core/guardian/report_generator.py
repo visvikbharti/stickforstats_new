@@ -596,7 +596,7 @@ class GuardianReportGenerator:
             #
             # Escaping here rather than in the validators is deliberate: the
             # validators' job is to write the clearest sentence for a human,
-            # and there are dozens of message strings across nine validators.
+            # and there are dozens of message strings across the validators.
             # Requiring every future author to remember that one consumer parses
             # their prose as XML is a trap that will be sprung again. This is the
             # single place all of them converge.

@@ -33,8 +33,6 @@ from .guardian_core import (
     VarianceHomogeneityValidator,
     IndependenceValidator,
     OutlierDetector,
-    SampleSizeValidator,
-    ModalityDetector,
     LinearityValidator,
     HomoscedasticityValidator,
     SEVERITY_WEIGHTS,
@@ -63,8 +61,6 @@ __all__ = [
     "VarianceHomogeneityValidator",
     "IndependenceValidator",
     "OutlierDetector",
-    "SampleSizeValidator",
-    "ModalityDetector",
     "LinearityValidator",
     "HomoscedasticityValidator",
     # Constants

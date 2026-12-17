@@ -582,8 +582,6 @@ class GuardianCore:
             "variance_homogeneity": VarianceHomogeneityValidator(),
             "independence": IndependenceValidator(),
             "outliers": OutlierDetector(),
-            "sample_size": SampleSizeValidator(),
-            "modality": ModalityDetector(),
             "linearity": LinearityValidator(),
             "homoscedasticity": HomoscedasticityValidator(),
             "similar_shapes": SimilarShapesValidator(),
@@ -1296,9 +1294,7 @@ class GuardianCore:
             "independence": "boneau_ttest_robust",
             "serial_independence": "boneau_ttest_robust",
             "outliers": "bootstrap_ci",
-            "sample_size": "normality_robust_large_n",
             "linearity": "boneau_ttest_robust",
-            "modality": "kruskal_alternative",
         }
         key = _assumption_citation_map.get(assumption)
         if key and key in GUARDIAN_CITATIONS:
@@ -1967,81 +1963,6 @@ class OutlierDetector:
                 "recommendation": "Investigate outliers, consider robust methods or transformation",
                 "visual_data": {"outliers": all_outliers},
             }
-
-        return {"violated": False}
-
-
-class SampleSizeValidator:
-    """Validates adequate sample size for the test"""
-
-    def validate(self, data_arrays: List[np.ndarray], alpha: float = 0.05) -> Dict:
-        """Check if sample size is adequate for the test"""
-
-        min_size = min(len(arr) for arr in data_arrays)
-
-        # Evidence-based sample size thresholds:
-        # - n < 3: Cannot compute variance reliably
-        # - n < 20: Small sample; CLT approximations may not hold well
-        # - n >= 20: Generally adequate for parametric tests (common threshold in literature)
-        # Reference: Central Limit Theorem convergence rates improve significantly around n=20-30
-
-        if min_size < 3:
-            return {
-                "violated": True,
-                "test_name": "Sample Size Check",
-                "severity": "critical",
-                "message": f"Sample size too small (n={min_size})",
-                "recommendation": "Minimum n=3 required, n≥20 recommended for parametric tests",
-            }
-        elif min_size < 20:
-            return {
-                "violated": True,
-                "test_name": "Sample Size Check",
-                "severity": "warning",
-                "message": f"Small sample size (n={min_size}) may affect test validity",
-                "recommendation": "Consider non-parametric tests or collect more data",
-            }
-
-        return {"violated": False}
-
-
-class ModalityDetector:
-    """Detects multimodality in distributions"""
-
-    def validate(self, data_arrays: List[np.ndarray], alpha: float = 0.05) -> Dict:
-        """Detect multimodality using Hartigan's dip test approximation"""
-
-        for arr in data_arrays:
-            # Skip if sample too small
-            if len(arr) < 20:
-                continue
-
-            # Simple peak detection in KDE (optimized with fewer points)
-            kde = stats.gaussian_kde(arr)
-            x_range = np.linspace(arr.min(), arr.max(), 50)  # Reduced from 200 to 50
-            density = kde(x_range)
-
-            # Find peaks
-            peaks = []
-            for i in range(1, len(density) - 1):
-                if density[i] > density[i - 1] and density[i] > density[i + 1]:
-                    peaks.append(i)
-
-            if len(peaks) > 1:
-                # Check if peaks are significant
-                peak_heights = [density[p] for p in peaks]
-                max_height = max(peak_heights)
-                significant_peaks = [h for h in peak_heights if h > max_height * 0.3]
-
-                if len(significant_peaks) > 1:
-                    return {
-                        "violated": True,
-                        "test_name": "Modality Detection",
-                        "severity": "warning",
-                        "message": f"Distribution appears multimodal ({len(significant_peaks)} modes)",
-                        "recommendation": "Consider analyzing subgroups separately",
-                        "visual_data": {"kde_x": x_range.tolist(), "kde_y": density.tolist(), "peaks": peaks},
-                    }
 
         return {"violated": False}
 

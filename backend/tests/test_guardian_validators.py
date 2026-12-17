@@ -1,7 +1,7 @@
 """
 Tests for Guardian Statistical Protection System validators.
 Tests: NormalityValidator, VarianceHomogeneityValidator, IndependenceValidator,
-OutlierDetector, SampleSizeValidator, ModalityDetector, LinearityValidator,
+OutlierDetector, LinearityValidator,
 HomoscedasticityValidator, GuardianCore integration, confidence scoring.
 """
 
@@ -15,14 +15,34 @@ from core.guardian.guardian_core import (
     VarianceHomogeneityValidator,
     IndependenceValidator,
     OutlierDetector,
-    SampleSizeValidator,
-    ModalityDetector,
     LinearityValidator,
     HomoscedasticityValidator,
     SEVERITY_WEIGHTS,
     AssumptionViolation,
     UnknownTestTypeError,
 )
+
+
+class OnlyChecksThatATestUsesTest(TestCase):
+    """Two validators, one of the size of the sample and one of the number of modes, were registered
+    and run for no test. They are gone, from the registration and from the code."""
+
+    def test_every_registered_validator_stands_for_a_check_that_a_procedure_has(self):
+        guardian = GuardianCore()
+        used = set().union(*guardian.test_requirements.values())
+        self.assertEqual(set(guardian.validators) - used, set())
+        self.assertEqual(len(guardian.validators), 7)
+
+    def test_the_two_are_gone_from_the_code(self):
+        import core.guardian as package
+        from core.guardian import guardian_core
+
+        for name in ("SampleSizeValidator", "ModalityDetector"):
+            self.assertFalse(hasattr(guardian_core, name), name)
+            self.assertFalse(hasattr(package, name), name)
+            self.assertNotIn(name, package.__all__)
+        for check in ("sample_size", "modality"):
+            self.assertIsNone(GuardianCore._get_citation_for_assumption(check))
 
 
 class NormalityValidatorTests(TestCase):
@@ -241,67 +261,6 @@ class OutlierDetectorTests(TestCase):
         if result["violated"]:
             self.assertIn("visual_data", result)
             self.assertIn("outliers", result["visual_data"])
-
-
-class SampleSizeValidatorTests(TestCase):
-    """Test the SampleSizeValidator."""
-
-    def setUp(self):
-        self.validator = SampleSizeValidator()
-
-    def test_adequate_sample_passes(self):
-        data = [np.random.normal(0, 1, 50)]
-        result = self.validator.validate(data)
-        self.assertFalse(result["violated"])
-
-    def test_tiny_sample_critical(self):
-        """n < 3 should be a critical violation."""
-        data = [np.array([1.0, 2.0])]
-        result = self.validator.validate(data)
-        self.assertTrue(result["violated"])
-        self.assertEqual(result["severity"], "critical")
-
-    def test_small_sample_warning(self):
-        """3 <= n < 20 should be a warning."""
-        data = [np.random.normal(0, 1, 10)]
-        result = self.validator.validate(data)
-        self.assertTrue(result["violated"])
-        self.assertEqual(result["severity"], "warning")
-
-    def test_multiple_groups_uses_min(self):
-        """The smallest group determines the violation."""
-        data = [np.random.normal(0, 1, 100), np.array([1.0, 2.0])]
-        result = self.validator.validate(data)
-        self.assertTrue(result["violated"])
-        self.assertEqual(result["severity"], "critical")
-
-
-class ModalityDetectorTests(TestCase):
-    """Test the ModalityDetector."""
-
-    def setUp(self):
-        self.validator = ModalityDetector()
-        np.random.seed(42)
-
-    def test_unimodal_data_passes(self):
-        data = [np.random.normal(0, 1, 200)]
-        result = self.validator.validate(data)
-        self.assertFalse(result["violated"])
-
-    def test_bimodal_data_detected(self):
-        """A mixture of two well-separated normals should be flagged."""
-        group1 = np.random.normal(-5, 0.5, 200)
-        group2 = np.random.normal(5, 0.5, 200)
-        bimodal = np.concatenate([group1, group2])
-        result = self.validator.validate([bimodal])
-        self.assertTrue(result["violated"])
-        self.assertIn("multimodal", result["message"])
-
-    def test_small_sample_skipped(self):
-        """Samples < 20 should be skipped."""
-        data = [np.random.normal(0, 1, 10)]
-        result = self.validator.validate(data)
-        self.assertFalse(result["violated"])
 
 
 class LinearityValidatorTests(TestCase):
