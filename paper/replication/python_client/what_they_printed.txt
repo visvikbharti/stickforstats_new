@@ -1,0 +1,50 @@
+# What the two scripts of this folder printed against a local server of version 1.3.0, on 18 December 2026,
+# with the client of PyPI (stickforstats 0.4.0) and with the client of the repository (sdk/python, also numbered 0.4.0).
+
+# 1. scope_of_the_client.py, with the client of PyPI:
+
+stats.ttest                            FAILS   ValidationError: Invalid input
+stats.anova                            FAILS   ValidationError: Invalid input
+stats.correlation                      FAILS   ValidationError: Invalid input
+power.ttest                            FAILS   ValidationError: Missing required parameter: sample_size
+power.anova                            FAILS   ValidationError: Missing required parameter: n_per_group
+power.correlation                      FAILS   ValidationError: Missing required parameter: sample_size
+categorical.chi_square_independence    FAILS   ValidationError: Missing required parameter: contingency_table
+categorical.fishers_exact              RUNS    {"test_name": "Fisher's exact test", "statistic": null, "p_value": null, "degrees_of_freedom": null, "effect_size": null, "contingency_table": null, "
+nonparametric.kruskal_wallis           FAILS   ValidationError: Missing required parameter: groups
+nonparametric.mann_whitney             RUNS    {"test_name": "Mann-Whitney U test", "statistic": null, "p_value": null, "effect_size": null, "sample_sizes": null, "guardian": {"confidence": 1.0, "v
+nonparametric.wilcoxon                 RUNS    {"test_name": "Wilcoxon signed-rank test", "statistic": null, "p_value": null, "effect_size": null, "sample_sizes": null, "guardian": {"confidence": 1
+autonomous.cascade                     RUNS    {"guardian_report": {"confidence": 1.0, "violations": [], "passed": true, "recommendation": null, "test_type": "t_test", "requested": "welch_t", "sele
+autonomous.profile                     RUNS    {"summary": null, "variable_types": null, "distributions": null, "recommendations": [], "warnings": [], "profile": {"n_rows": 20, "n_columns": 2, "tot
+autonomous.query                       FAILS   ServerError: [HTTP 501] This version cannot read a question, so nothing was analysed. Run the test you want on its own page.
+
+# 2. scope_of_the_client.py, with the client of the repository:
+
+stats.ttest                            FAILS   ValidationError: Invalid input
+stats.anova                            FAILS   ValidationError: Invalid input
+stats.correlation                      FAILS   ValidationError: Invalid input
+power.ttest                            FAILS   ValidationError: Missing required parameter: sample_size
+power.anova                            FAILS   ValidationError: Missing required parameter: n_per_group
+power.correlation                      FAILS   ValidationError: Missing required parameter: sample_size
+categorical.chi_square_independence    FAILS   ValidationError: Missing required parameter: contingency_table
+categorical.fishers_exact              RUNS    {"test_name": "Fisher's exact test", "statistic": null, "p_value": null, "degrees_of_freedom": null, "effect_size": null, "contingency_table": null, "
+nonparametric.kruskal_wallis           FAILS   ValidationError: Missing required parameter: groups
+nonparametric.mann_whitney             RUNS    {"test_name": "Mann-Whitney U test", "statistic": null, "p_value": null, "effect_size": null, "sample_sizes": null, "guardian": {"confidence": null, "
+nonparametric.wilcoxon                 RUNS    {"test_name": "Wilcoxon signed-rank test", "statistic": null, "p_value": null, "effect_size": null, "sample_sizes": null, "guardian": {"confidence": n
+autonomous.cascade                     RUNS    {"guardian_report": {"confidence": null, "violations": [], "passed": null, "status": "unverified", "can_proceed": true, "recommendation": null, "test_
+autonomous.profile                     RUNS    {"summary": null, "variable_types": null, "distributions": null, "recommendations": [], "warnings": [], "profile": {"n_rows": 20, "n_columns": 2, "tot
+autonomous.query                       FAILS   ServerError: [HTTP 501] This version cannot read a question, so nothing was analysed. Run the test you want on its own page.
+
+# 3. the_typed_summary.py, with the client of PyPI:
+
+the answer itself     : status = caveats | assumptions_satisfied = False | confidence_score = None
+the typed summary     : passed = True | confidence = 1.0 | status = caveats
+
+# 4. the_typed_summary.py, with the client of the repository:
+
+the answer itself     : status = caveats | assumptions_satisfied = False | confidence_score = None
+the typed summary     : passed = False | confidence = None | status = caveats
+
+# 5. The two subcommands of the command line that take a data file, with a table of two columns of eight numbers. Both clients
+#    gave the same: `sfs analyze --file two_columns.csv --test ttest` printed "Error: Invalid input" and ended with status 1;
+#    `sfs profile --file two_columns.csv` printed the profile of the table and ended with status 0.

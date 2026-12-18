@@ -113,7 +113,7 @@ class TheOtherPartsOfThePlatform(Narrowed):
     def test_additional_file_1_lost_the_parts_on_them(self):
         parts = re.findall(r"(?m)^### (S1\.2\.\d) (.+)$", self.supplement)
         self.assertEqual(parts, [("S1.2.1", "Installation"), ("S1.2.2", "Guardian's answer over the API"),
-                                 ("S1.2.3", "A nonparametric test, cross-checked against R"), ("S1.2.4", "Scope of the client at version 0.4.0")])
+                                 ("S1.2.3", "A rank test, beside R's"), ("S1.2.4", "Which server the published client serves")])
         for gone in ("Command-line manuscript checking", "High-precision descriptive statistics", "Supplementary Case Study 2", "Fig. S1", "magnesium",
                      "Egger", "Viechtbauer"):
             self.assertNotIn(gone, self.supplement, gone)

@@ -38,7 +38,7 @@ version that holds the route of the count models, which is later than the commit
 from the registry of that later version by `paper/replication/s1_1_from_the_registry.py`, and not by the script named above.
 
 <!-- DRAFT, to be read by V.B. (18 Dec 2026): the paragraph that follows is new. It says which parts are of version 1.3.0 and which numbers are still those of version 1.2.0. -->
-Three more parts are of that later version (1.3.0), and not of the commit named above: part S1.1.4 is written from the lists of a test of the backend by `paper/replication/routes_that_ask_guardian.py`; the example of part S1.2.2 was run against a local server of version 1.3.0; and section S1.4 is written by `paper/replication/guardian_tests_counted.py`. The other transcripts of section S1.2, and the numbers of sections S1.3 and S1.5, are those of version 1.2.0: they are made again with the release of version 1.3.0, and until then they say what version 1.2.0 answered and how long it took.
+Three more parts are of that later version (1.3.0), and not of the commit named above: part S1.1.4 is written from the lists of a test of the backend by `paper/replication/routes_that_ask_guardian.py`; the examples of parts S1.2.2 to S1.2.4 were run against a local server of version 1.3.0; and section S1.4 is written by `paper/replication/guardian_tests_counted.py`. The numbers of sections S1.3 and S1.5 are those of version 1.2.0: they are made again with the release of version 1.3.0, and until then they say what version 1.2.0 answered and how long it took.
 
 One editorial substitution is made for readability and is flagged here so the transcripts can
 be taken literally otherwise: the S1.2 examples were captured against a local
@@ -192,8 +192,10 @@ A request for one of the 18 procedures of the registry is assessed by Guardian o
 
 ## S1.2 Programmatic access
 
-*Reproduced by the commands quoted below. All transcripts are verbatim output captured at
-the commit named in the provenance paragraph, against a locally running backend.*
+*Reproduced by the commands quoted below. All transcripts are verbatim output, captured against a
+locally running backend: those of parts S1.2.2 to S1.2.4 against a server of version 1.3.0, on
+18 December 2026; the installation of part S1.2.1 does not ask the server, and gave the same
+output on that day.*
 
 ### S1.2.1 Installation
 
@@ -295,8 +297,9 @@ assessed and the answer carries no score. With version 1.2.0 the same request wa
 Mann-Whitney test; version 1.3.0 chooses no test by a preliminary test of its assumptions (main
 text, the paragraph "Which test runs").
 
-### S1.2.3 A nonparametric test, cross-checked against R
+### S1.2.3 A rank test, beside R's
 
+<!-- DRAFT, to be read by V.B. (18 Dec 2026): this part is written again, with the output of version 1.3.0. Its heading was "A nonparametric test, cross-checked against R", its p-value was `0.0644906721338357`, and it said "Agreement to R's printed precision". The p-value of version 1.3.0 is `0.06366220730468877`: it is the exact one given the ties, and it is not R's, which is an approximation. An independent count of the exact p-value from the tied ranks gave the same number to its last digit. -->
 ```python
 from stickforstats import StickForStats
 sfs = StickForStats(base_url="http://localhost:8000/api/v1")
@@ -314,32 +317,80 @@ print("sample_sizes :", hp["sample_sizes"])
 print("ties_present :", hp["ties_present"])
 ```
 
-Output:
+Output, from a local server of version 1.3.0 (the same with the client of PyPI and with the client of the
+repository):
 
 ```
 test_name    : Mann-Whitney U Test
 U statistic  : 575.5
-p_value      : 0.0644906721338357
+p_value      : 0.06366220730468877
 sample_sizes : [30, 30]
 ties_present : True
 ```
 
-R, independently: `wilcox.test(len ~ supp, data = ToothGrowth)` returns
-`W = 575.5, p-value = 0.06449` (with the same tie warning). Agreement to R's printed
-precision.
+The p-value is the exact one given the ties: since version 1.3.0 it is counted from the permutation
+distribution of the rank sum, with the tied values on their mid-ranks (main text, "Validation
+methodology"). R 4.4.1, `wilcox.test(len ~ supp, data = ToothGrowth)`, returns the same statistic,
+`W = 575.5`, and `p-value = 0.06449`, by the normal approximation with a continuity correction,
+with the warning "cannot compute exact p-value with ties". Version 1.2.0 of the platform returned
+`0.0644906721338357`, which was that approximation.
 
-### S1.2.4 Scope of the client at version 0.4.0
+### S1.2.4 Which server the published client serves
 
-So that readers are not misled about what the published client currently covers: the
-transcripts above are the calls we executed successfully against the backend at this
-commit. Several other SDK/CLI surfaces in 0.4.0 send request bodies that the current
-backend serializers reject (`stats.ttest`, `stats.anova`, `stats.correlation`,
-`power.*`, `categorical.*`, `nonparametric.kruskal_wallis`, and the `sfs analyze` and
-`sfs profile` subcommands returned HTTP 400 or a client-side validation error in our runs).
-The full web application and the REST API itself are unaffected — the mismatch is in the
-thin client's payload shapes — and realigning the SDK with the current serializers is
-tracked work. Readers wanting programmatic access to the endpoints not listed above should
-call the REST API directly, as in S1.2.2.
+<!-- DRAFT, to be read by V.B. (18 Dec 2026): this part is written again, from runs of 18 Dec 2026 against a server of version 1.3.0 with both clients. Its heading was "Scope of the client at version 0.4.0". The last paragraph is new: the published client shows a passed check where the server of version 1.3.0 reported a finding. -->
+The client on PyPI is version 0.4.0, and it was written for version 1.2.0 of the server. The client
+in the repository (`sdk/python`) carries the same version number and differs from it in one file,
+in which the summary of Guardian's answer is read as version 1.3.0 gives it; it is not published.
+
+Against a server of version 1.3.0 the plain request of S1.2.2 (`sfs.post`) and the call of S1.2.3
+run with both clients. The other calls were each tried once, by
+`paper/replication/python_client/scope_of_the_client.py`, and both clients gave the same:
+
+| Call of the client | With both clients |
+|---|---|
+| `stats.ttest` | refused: Invalid input |
+| `stats.anova` | refused: Invalid input |
+| `stats.correlation` | refused: Invalid input |
+| `power.ttest` | refused: Missing required parameter: sample_size |
+| `power.anova` | refused: Missing required parameter: n_per_group |
+| `power.correlation` | refused: Missing required parameter: sample_size |
+| `categorical.chi_square_independence` | refused: Missing required parameter: contingency_table |
+| `categorical.fishers_exact` | runs |
+| `nonparametric.kruskal_wallis` | refused: Missing required parameter: groups |
+| `nonparametric.mann_whitney` | runs |
+| `nonparametric.wilcoxon` | runs |
+| `autonomous.cascade` | runs |
+| `autonomous.profile` | runs |
+| `autonomous.query` | refused: [HTTP 501] This version cannot read a question, so nothing was analysed. Run the test you want on its own page. |
+| `sfs analyze --file … --test ttest` | refused: Invalid input |
+| `sfs profile --file …` | runs |
+
+A call that is refused sends a body that the serializers of the server do not accept, as it did
+with version 1.2.0; the route of the question answers 501 in version 1.3.0, which reads no question.
+For a route whose call is refused, send the request itself, as S1.2.2 does. For the three tests
+whose call runs (`categorical.fishers_exact`, `nonparametric.mann_whitney`,
+`nonparametric.wilcoxon`) the typed fields `statistic` and `p_value` of the result were empty with
+both clients: the numbers stand in the fields of the answer itself, as S1.2.3 reads them from
+`high_precision_result`.
+
+**The typed summary of Guardian's answer in the published client is not to be read against a
+server of version 1.3.0.** That server gives the score and the verdict under the names
+`confidence_score` and `assumptions_satisfied`. The published client looks for `confidence` and
+`passed`, finds neither, and shows the values it starts from: a confidence of 1.0 and a passed
+check, whatever the server answered. For the request of S1.2.2
+(`paper/replication/python_client/the_typed_summary.py`):
+
+```
+# the client of PyPI, version 0.4.0
+the answer itself     : status = caveats | assumptions_satisfied = False | confidence_score = None
+the typed summary     : passed = True | confidence = 1.0 | status = caveats
+
+# the client of the repository
+the answer itself     : status = caveats | assumptions_satisfied = False | confidence_score = None
+the typed summary     : passed = False | confidence = None | status = caveats
+```
+
+With the published client, read the answer itself.
 
 ---
 

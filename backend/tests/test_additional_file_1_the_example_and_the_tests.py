@@ -156,7 +156,171 @@ class TheDescriptionInTheMainTextTest(SimpleTestCase):
 
     def test_the_provenance_says_which_parts_are_of_which_version(self):
         text = " ".join(re.sub(r"<!--.*?-->", "", ADDITIONAL_FILE_1.read_text(encoding="utf-8"), flags=re.S).split())
-        self.assertIn("the example of part S1.2.2 was run against a local server of version 1.3.0; and section S1.4 is written by "
-                      "`paper/replication/guardian_tests_counted.py`.", text)
-        self.assertIn("numbers of sections S1.3 and S1.5, are those of version 1.2.0", text)
+        self.assertIn("the examples of parts S1.2.2 to S1.2.4 were run against a local server of version 1.3.0; and section S1.4 is written "
+                      "by `paper/replication/guardian_tests_counted.py`.", text)
+        self.assertIn("The numbers of sections S1.3 and S1.5 are those of version 1.2.0", text)
         self.assertNotIn("Sections S1.1, S1.3 and S1.4 are regenerated in full by", text)
+
+
+class TheExampleOfPartS123Test(APITestCase):
+    """The example is executed as the document prints it. The stand-in for the client sends what the client sends: the
+    two groups, the alternative and the level, to the route of the Mann-Whitney test."""
+
+    def setUp(self):
+        cache.clear()
+        self.part = the_part("### S1.2.3 A rank test, beside R's\n", "### S1.2.4 ")
+        self.code = re.search(r"```python\n(.*?)```", self.part, flags=re.S).group(1)
+        self.transcript = re.search(r"repository\):\n\n```\n(.*?)\n```", self.part, flags=re.S).group(1)
+
+    def run_the_example(self):
+        test = self
+
+        class Answer:
+            def __init__(self, body):
+                self.high_precision_result = body["high_precision_result"]
+
+        class RankTests:
+            def mann_whitney(self, group1, group2):
+                response = test.client.post("/api/v1/nonparametric/mann-whitney/",
+                                            {"group1": group1, "group2": group2, "alternative": "two-sided", "alpha": 0.05}, format="json")
+                test.assertEqual(response.status_code, 200, response.content[:300])
+                return Answer(response.json())
+
+        class StandIn:
+            nonparametric = RankTests()
+
+            def __init__(self, base_url):
+                test.assertEqual(base_url, "http://localhost:8000/api/v1")
+
+        module = types.ModuleType("stickforstats")
+        module.StickForStats = StandIn
+        printed = io.StringIO()
+        before = sys.modules.get("stickforstats")
+        sys.modules["stickforstats"] = module
+        try:
+            with contextlib.redirect_stdout(printed):
+                exec(compile(self.code, "the example of part S1.2.3", "exec"), {"__name__": "the_example"})
+        finally:
+            if before is None:
+                del sys.modules["stickforstats"]
+            else:
+                sys.modules["stickforstats"] = before
+        return printed.getvalue().rstrip("\n")
+
+    def test_the_transcript_is_what_the_example_prints(self):
+        self.assertEqual(self.run_the_example().split("\n"), self.transcript.split("\n"))
+        # the stand-in sends what the client of the repository sends
+        client = (ROOT / "sdk" / "python" / "src" / "stickforstats" / "nonparametric.py").read_text(encoding="utf-8")
+        call = client[client.index("    def mann_whitney("):client.index("    def wilcoxon(")]
+        self.assertIn('resp = self._client.post("nonparametric/mann-whitney/", json=payload)', call)
+        for key in ('"group1": group1,', '"group2": group2,', '"alternative": alternative,', '"alpha": alpha,'):
+            self.assertIn(key, call)
+        self.assertIn('alternative: str = "two-sided",', call)
+
+    def test_the_p_value_is_the_exact_one_given_the_ties_and_r_gives_an_approximation(self):
+        said = " ".join(without_notes(self.part).split())
+        p = float(re.search(r"p_value      : (\S+)", self.transcript).group(1))
+        # an exact count from the tied ranks, made here and not by the application: the number of ways to choose the first
+        # group whose sum of ranks lies at least as far from its expectation as the one observed
+        import math
+        from fractions import Fraction
+
+        from scipy.stats import rankdata
+        names = {}
+        exec(compile(self.code.split("r = sfs.")[0].split("sfs = StickForStats")[1].split("\n", 1)[1], "the two groups", "exec"), names)
+        oj, vc = names["OJ"], names["VC"]
+        doubled = [int(round(2 * rank)) for rank in rankdata(oj + vc)]
+        ways = [dict() for _ in range(len(oj) + 1)]
+        ways[0][0] = 1
+        for rank in doubled:
+            for size in range(len(oj) - 1, -1, -1):
+                for total, count in list(ways[size].items()):
+                    ways[size + 1][total + rank] = ways[size + 1].get(total + rank, 0) + count
+        centre = Fraction(sum(doubled) * len(oj), len(doubled))
+        observed = sum(doubled[:len(oj)])
+        far = sum(count for total, count in ways[len(oj)].items() if abs(total - centre) >= abs(observed - centre))
+        self.assertEqual(float(Fraction(far, math.comb(len(doubled), len(oj)))), p)
+        self.assertIn("The p-value is the exact one given the ties", said)
+        # what R gives stands in the file of what the R script printed
+        printed = (ROOT / "paper" / "replication" / "other_software" / "what_they_printed.txt").read_text(encoding="utf-8")
+        r_line = re.search(r'wilcox\.test\(len ~ supp, data = ToothGrowth\): method = "Wilcoxon rank sum test with continuity correction" ; '
+                           r"W = 575\.5 ; p = (\S+)", printed)
+        self.assertIsNotNone(r_line)
+        self.assertIn("its warning: cannot compute exact p-value with ties", printed)
+        self.assertIn(f"`W = 575.5`, and `p-value = {float(r_line.group(1)):.5f}`, by the normal approximation with a continuity correction, "
+                      'with the warning "cannot compute exact p-value with ties"', said)
+        self.assertIn("U statistic  : 575.5", self.transcript)
+        # the number of the earlier version was that approximation
+        earlier = re.search(r"Version 1\.2\.0 of the platform returned `(\S+)`, which was that approximation\.", said).group(1)
+        self.assertEqual(f"{float(earlier):.10f}", f"{float(r_line.group(1)):.10f}")
+        self.assertNotEqual(f"{p:.5f}", f"{float(earlier):.5f}")
+        for gone in ("Agreement to R's printed precision", "cross-checked against R"):
+            self.assertNotIn(gone, without_notes(self.part))
+
+
+class WhichServerThePublishedClientServesTest(SimpleTestCase):
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.part = without_notes(the_part("### S1.2.4 Which server the published client serves\n", "## S1.3 "))
+        cls.flat = " ".join(cls.part.split())
+        cls.printed = (ROOT / "paper" / "replication" / "python_client" / "what_they_printed.txt").read_text(encoding="utf-8")
+
+    def runs(self, number):
+        """What a run of the scope script printed: {call: (RUNS or FAILS, the rest of the line)}."""
+        block = self.printed.split(f"# {number}. scope_of_the_client.py")[1].split("\n# ")[0]
+        return {line[:38].strip(): (line[39:46].strip(), line[47:].strip()) for line in block.splitlines()[1:] if line.strip()}
+
+    def test_the_table_is_what_the_two_clients_printed(self):
+        published, ours = self.runs(1), self.runs(2)
+        self.assertEqual({call: kind for call, (kind, _rest) in published.items()}, {call: kind for call, (kind, _rest) in ours.items()})
+        rows = dict(re.findall(r"(?m)^\| `([a-z_.]+)` \| (.+) \|$", self.part))
+        self.assertEqual(sorted(rows), sorted(published))
+        for call, (kind, rest) in published.items():
+            if kind == "RUNS":
+                self.assertEqual(rows[call], "runs", call)
+            else:
+                self.assertEqual(rows[call], "refused: " + rest.split(": ", 1)[1], call)
+        self.assertEqual(sorted(call for call, (kind, _rest) in published.items() if kind == "RUNS"),
+                         ["autonomous.cascade", "autonomous.profile", "categorical.fishers_exact", "nonparametric.mann_whitney",
+                          "nonparametric.wilcoxon"])
+        # the typed fields of the three tests that run were empty with both clients
+        for run in (published, ours):
+            for call in ("categorical.fishers_exact", "nonparametric.mann_whitney", "nonparametric.wilcoxon"):
+                self.assertIn('"statistic": null, "p_value": null', run[call][1], call)
+        self.assertIn("the typed fields `statistic` and `p_value` of the result were empty with both clients", self.flat)
+
+    def test_what_the_published_client_shows_of_guardians_answer(self):
+        published = self.printed.split("# 3. the_typed_summary.py, with the client of PyPI:")[1].split("\n# ")[0].strip().splitlines()
+        ours = self.printed.split("# 4. the_typed_summary.py, with the client of the repository:")[1].split("\n# ")[0].strip().splitlines()
+        self.assertEqual(published, ["the answer itself     : status = caveats | assumptions_satisfied = False | confidence_score = None",
+                                     "the typed summary     : passed = True | confidence = 1.0 | status = caveats"])
+        self.assertEqual(ours, [published[0], "the typed summary     : passed = False | confidence = None | status = caveats"])
+        block = re.search(r"```\n# the client of PyPI, version 0\.4\.0\n(.*?)\n\n# the client of the repository\n(.*?)\n```", self.part, flags=re.S)
+        self.assertEqual((block.group(1).splitlines(), block.group(2).splitlines()), (published, ours))
+        self.assertIn("**The typed summary of Guardian's answer in the published client is not to be read against a server of version "
+                      "1.3.0.**", self.flat)
+        # why: the client of the repository reads the two names of version 1.3.0, and its numbering is that of PyPI
+        models = (ROOT / "sdk" / "python" / "src" / "stickforstats" / "models.py").read_text(encoding="utf-8")
+        self.assertIn('validation_alias=AliasChoices("confidence", "confidence_score")', models)
+        self.assertIn('validation_alias=AliasChoices("passed", "assumptions_satisfied")', models)
+        project = (ROOT / "sdk" / "python" / "pyproject.toml").read_text(encoding="utf-8")
+        self.assertIn('version = "0.4.0"', project)
+        self.assertIn("The client on PyPI is version 0.4.0, and it was written for version 1.2.0 of the server.", self.flat)
+        self.assertIn("carries the same version number and differs from it in one file", self.flat)
+
+    def test_the_main_text_says_which_server_the_published_client_serves(self):
+        text = re.sub(r"<!--.*?-->", "", MANUSCRIPT.read_text(encoding="utf-8"), flags=re.S)
+        self.assertIn("A Python client SDK is available on PyPI (`pip install stickforstats`, version 0.4.0); it connects to a StickForStats "
+                      "backend---a local Docker deployment or a hosted instance---through its REST API. The published client was written for "
+                      "version 1.2.0 of the server: against version 1.3.0 its plain requests run, and its typed summary of Guardian's answer is "
+                      "not to be read, because it does not read the names under which version 1.3.0 gives the score and the verdict (Additional "
+                      "file 1, part S1.2.4); a client that does is in the repository (`sdk/python`) and is not published.", text)
+
+    def test_the_two_scripts_are_in_the_repository(self):
+        folder = ROOT / "paper" / "replication" / "python_client"
+        for name in ("scope_of_the_client.py", "the_typed_summary.py", "what_they_printed.txt", "README.md"):
+            self.assertTrue((folder / name).is_file(), name)
+        for name in ("scope_of_the_client.py", "the_typed_summary.py"):
+            self.assertIn(f"`paper/replication/python_client/{name}`", self.part)

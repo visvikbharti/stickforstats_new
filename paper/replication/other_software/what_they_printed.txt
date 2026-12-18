@@ -30,3 +30,10 @@ edgeR, estimateDisp and glmQLFit on ~ condition: no error
 DESeq2, DESeq on ~ condition: no error
 limma, voom, lmFit and eBayes on ~ condition: no error
 None of the three calls was given the patient, and none said anything about it.
+
+# 3. wilcox_test_with_ties.R, run with Rscript on 18 December 2026 (part S1.2.3 of Additional file 1):
+
+R version 4.4.1 (2024-06-14) 
+wilcox.test(len ~ supp, data = ToothGrowth): method = "Wilcoxon rank sum test with continuity correction" ; W = 575.5 ; p = 0.06449067213 
+its warning: cannot compute exact p-value with ties 
+with exact = TRUE: method = "Wilcoxon rank sum test with continuity correction" ; p = 0.06449067213 
