@@ -608,16 +608,23 @@ are reported as before: `assumptions` in the first two answers, and the statisti
 and a message in the third.
 
 
-## The question route advises no power analysis after a result that is not significant
+## The question route reads no question, and answers 501
 
-After every result with p of 0.05 or more, the first of the `suggestions` of
-`POST /api/v1/autonomous/query/`, with the priority "high", was "Run a power analysis -- you may
-lack statistical power to detect the effect". Power that is computed after the result, from the
-effect that was observed, is a transform of the p-value: a result that is not significant always
-comes out as lacking power, so the calculation says what the p-value has said. The sentence is
-gone. The two other suggestions of such a result are as they were: "Consider equivalence testing
-(TOST) to test for practical equivalence" and "Check if a Bayesian analysis provides evidence for
-the null hypothesis".
+`POST /api/v1/autonomous/query/` took a question in plain English and a table. The part of the
+server that reads a question was never loaded, so the route ran the first test that the profile
+of the table suggested, whatever had been asked. It reads no file and runs no test now: every
+request is answered with status 501 and one sentence, "This version cannot read a question, so
+nothing was analysed. Run the test you want on its own page." The page `/smart-analysis` shows
+that sentence, and `KNOWN_ISSUES.md` has the entry.
+
+Until then, after every result with p of 0.05 or more, the first of the `suggestions` of that
+route, with the priority "high", was "Run a power analysis -- you may lack statistical power to
+detect the effect". Power that is computed after the result, from the effect that was observed,
+is a transform of the p-value: a result that is not significant always comes out as lacking
+power, so the calculation says what the p-value has said. The sentence is gone from the rules
+that wrote the suggestions. The two other suggestions of such a result are as they were:
+"Consider equivalence testing (TOST) to test for practical equivalence" and "Check if a Bayesian
+analysis provides evidence for the null hypothesis".
 
 ## A value that lies far from the others is a warning, and stops no test
 
@@ -1111,7 +1118,8 @@ library itself and read the shapes of the drawing.
 ## The tests that the profile of an upload suggests
 
 `POST /api/v1/autonomous/profile/` lists the questions a file could answer, each with the tests it
-suggests. `POST /api/v1/autonomous/query/` runs the first test of the first question.
+suggests. `POST /api/v1/autonomous/query/` ran the first test of the first question; it answers
+501 in this version (see "The question route reads no question, and answers 501").
 
 - **No suggestion depends on a normality test of a column any more.** For a column of two groups
   and a column of numbers the profile suggests Welch's t-test and names the Mann-Whitney test beside
@@ -1120,12 +1128,11 @@ suggests. `POST /api/v1/autonomous/query/` runs the first test of the first ques
   Welch's ANOVA and names the Kruskal-Wallis test (before: a one-way ANOVA or the Kruskal-Wallis
   test, by the same normality test). For two columns of numbers it suggests Pearson's correlation
   and names Spearman's (before: one of the two, by a normality test of both columns).
-- **The result of Welch's t-test carries its degrees of freedom.** In the answers of
-  `POST /api/v1/autonomous/cascade/` and `POST /api/v1/autonomous/query/` the key
-  `degrees_of_freedom` of a Welch's t-test was null. It holds the Welch-Satterthwaite degrees of
-  freedom now.
-- **A result of Welch's t-test or of Welch's ANOVA is worded under its own name.** The sentence of
-  `POST /api/v1/autonomous/query/` called a Welch's t-test "an independent-samples t-test", and its
+- **The result of Welch's t-test carries its degrees of freedom.** In the answer of
+  `POST /api/v1/autonomous/cascade/` the key `degrees_of_freedom` of a Welch's t-test was null.
+  It holds the Welch-Satterthwaite degrees of freedom now.
+- **A result of Welch's t-test or of Welch's ANOVA is worded under its own name.** The sentence
+  that the server writes for a result called a Welch's t-test "an independent-samples t-test", and its
   APA form could not be written without the degrees of freedom. The APA form of a Welch's t-test
   gives them with two decimals, as in "t(41.32) = 2.10". Welch's ANOVA had no sentence of its own;
   it has one now, without an effect size, because none is computed for it.

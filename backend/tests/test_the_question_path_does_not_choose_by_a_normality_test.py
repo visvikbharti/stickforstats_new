@@ -18,6 +18,7 @@ from django.conf import settings
 from django.test import Client, SimpleTestCase, TestCase, override_settings
 from scipy import stats
 
+from tests.the_question_handler import the_handlers_answer
 from core.guardian import procedures
 from core.services import autonomous_query_handler, cascade_engine
 from core.services.plain_language_translator import OutputMode, PlainLanguageTranslator
@@ -107,12 +108,18 @@ class TheSuggestionsTest(SimpleTestCase):
 
 @override_settings(SECURE_SSL_REDIRECT=False, RATE_LIMIT_ENABLED=False)
 class TheQuestionRouteTest(TestCase):
+    """The route reads no question in this version and answers 501. What its handler computes on a table is held
+    here, with the rows as the route handed them over."""
+
     def ask(self, frame, columns, mode="plain_english"):
         rows = json.loads(frame[columns].to_json(orient="records"))
-        answer = Client().post("/api/v1/autonomous/query/", json.dumps({"query": "Do they differ?", "data": rows, "mode": mode}),
+        return the_handlers_answer(rows, query="Do they differ?", mode=mode)
+
+    def test_the_route_itself_answers_no_question(self):
+        rows = json.loads(a_file(False)[["group", "weight"]].to_json(orient="records"))
+        answer = Client().post("/api/v1/autonomous/query/", json.dumps({"query": "Do they differ?", "data": rows}),
                                content_type="application/json")
-        self.assertEqual(answer.status_code, 200, answer.content[:300])
-        return answer.json()
+        self.assertEqual(answer.status_code, 501, answer.content[:300])
 
     def test_two_groups_get_welch_whatever_the_shape_of_the_column(self):
         for skewed in (False, True):

@@ -54,6 +54,7 @@ from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import resolve
 from scipy import stats
 
+from tests.the_question_handler import the_handlers_answer
 from core.guardian import procedures
 from tests.test_repeated_measures_p_value import by_contrasts, not_spherical, spherical
 
@@ -880,11 +881,11 @@ class GuardiansCheckTest(Posts, TestCase):
 
 @override_settings(**SETTINGS)
 class TheQuestionRouteTest(Posts, TestCase):
-    """The route is given a table and a question. It answers the first question the table can
-    answer: two groups, three or more groups, or two columns of numbers. The test follows from
-    that shape of the table and not from the values in it."""
-
-    URL = "/api/v1/autonomous/query/"
+    """The handler of the question route is given a table and a question. It answers the first question
+    the table can answer: two groups, three or more groups, or two columns of numbers. The test follows
+    from that shape of the table and not from the values in it. (The route itself reads no question in
+    this version and answers 501; the handler below it is held here, with the rows as the route handed
+    them over.)"""
 
     def test_five_hundred_random_requests(self):
         rng = np.random.default_rng(3960)
@@ -908,7 +909,7 @@ class TheQuestionRouteTest(Posts, TestCase):
                 rows = [{"x": float(u), "y": float(v)} for u, v in zip(x, y)]
                 name, p = "pearson", pearson(x, y)[1]
                 rejected, rivals = normality_rejected(x, y), (spearman(x, y)[1],)
-            cascade = self.post(self.URL, {"query": "What do the data say?", "data": rows})["cascade_result"]
+            cascade = the_handlers_answer(rows)["cascade_result"]
             self.assertEqual((cascade["original_test"], cascade["final_test"], cascade["n_cascades"]), (name, name, 0), kind)
             self.assertIs(cascade["guardian_report"]["rerouted"], False)
             reported = cascade["result"]["p_value"]

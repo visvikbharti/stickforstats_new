@@ -1,6 +1,9 @@
-"""After a result that is not significant, the question route advises no power analysis.
+"""After a result that is not significant, no power analysis is advised.
 
-POST /api/v1/autonomous/query/ answers with "suggestions" for what to do next. After every result
+(The route of this file reads no question since version 1.3.0 and answers 501; its suggestions were written by
+the engine that is held here.)
+
+POST /api/v1/autonomous/query/ answered with "suggestions" for what to do next. After every result
 with p >= 0.05 the first of them, with priority "high", was "Run a power analysis -- you may lack
 statistical power to detect the effect". Power that is computed after the result, from the effect
 that was observed, is a transform of the p-value: a result that is not significant always comes out
@@ -74,24 +77,14 @@ class TheSuggestionsEngineTest(SimpleTestCase):
 
 @override_settings(SECURE_SSL_REDIRECT=False, RATE_LIMIT_ENABLED=False)
 class TheQuestionRouteTest(TestCase):
-    def ask(self, values):
-        rows = [{"group": g, "weight": w} for g, w in zip(GROUP, values)]
+    """The route reads no question in this version: it answers 501 and suggests nothing. Its suggestions were
+    written by the engine that the tests above hold."""
+
+    def test_the_route_answers_no_question_and_suggests_nothing(self):
+        rows = [{"group": g, "weight": w} for g, w in zip(GROUP, ALIKE)]
         response = Client().post(URL, json.dumps({"query": "Do the groups differ in weight?", "data": rows}), content_type="application/json")
-        self.assertEqual(response.status_code, 200, response.content[:300])
-        return response.json()
-
-    def test_after_a_result_that_is_not_significant(self):
-        answer = self.ask(ALIKE)
-        self.assertGreater(answer["cascade_result"]["result"]["p_value"], 0.05)
-        self.assertEqual(about_power(answer["suggestions"]), [])
-        self.assertEqual([s["action"] for s in answer["suggestions"]], ["equivalence_test", "bayesian_analysis"])
-        self.assertNotIn("lack statistical power", json.dumps(answer))
-
-    def test_after_a_significant_result(self):
-        answer = self.ask(APART)
-        self.assertLess(answer["cascade_result"]["result"]["p_value"], 0.05)
-        self.assertEqual(about_power(answer["suggestions"]), [])
-        self.assertEqual([s["action"] for s in answer["suggestions"]], ["show_effect_size", "bootstrap_ci"])
+        self.assertEqual(response.status_code, 501, response.content[:300])
+        self.assertEqual(list(response.json()), ["error"])
 
     def test_the_release_notes_say_so(self):
         from pathlib import Path
@@ -99,11 +92,16 @@ class TheQuestionRouteTest(TestCase):
         from django.conf import settings
 
         text = (Path(settings.BASE_DIR).parent / "docs" / "RELEASE_NOTES_v1.3.0.md").read_text(encoding="utf-8")
-        start = text.index("## The question route advises no power analysis after a result that is not significant")
+        start = text.index("## The question route reads no question, and answers 501")
         flat = " ".join(text[start:text.index("\n## ", start + 1)].split())
+        self.assertIn("every request is answered with status 501 and one sentence", flat)
         self.assertIn(f'"{GONE}"', flat)
-        self.assertIn('`suggestions` of `POST /api/v1/autonomous/query/`', flat)
+        self.assertIn("the first of the `suggestions` of that route", flat)
+        self.assertIn("The sentence is gone from the rules that wrote the suggestions.", flat)
+        suggested = SuggestionsEngine().get_suggestions({"test_type": "welch_t", "p_value": 0.4}, max_suggestions=50)
+        after_no_difference = [s["text"] for s in suggested]
         for kept in ("Consider equivalence testing (TOST) to test for practical equivalence",
                      "Check if a Bayesian analysis provides evidence for the null hypothesis"):
             self.assertIn(f'"{kept}"', flat)
-            self.assertIn(kept, [s["text"] for s in self.ask(ALIKE)["suggestions"]])
+            self.assertIn(kept, after_no_difference)
+        self.assertNotIn(GONE, after_no_difference)

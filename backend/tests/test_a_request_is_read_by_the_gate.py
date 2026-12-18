@@ -16,6 +16,7 @@ from django.urls import resolve
 from scipy import stats
 
 from tests.test_every_route_is_sorted import ASKS_GUARDIAN
+from tests.the_question_handler import the_handlers_answer
 
 SETTINGS = dict(SECURE_SSL_REDIRECT=False, RATE_LIMIT_ENABLED=False,
                 CACHES={"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache", "LOCATION": "read-by-the-gate"}})
@@ -173,13 +174,12 @@ class TheValuesOfARequestTest(Posts, TestCase):
         self.assertFalse((sent | of_a_table) & (set(READ_FROM_A_FILE) | {"api/v1/autonomous/query/"}))
 
     def test_the_question_route_reads_such_a_column_as_categories(self):
-        # The route is given rows. pandas says which columns are numbers; a column of texts or of
-        # True and False is a column of categories to it, and is never tested as measurements.
+        # The handler of the route is given rows (the route itself reads no question in this version and
+        # answers 501). pandas says which columns are numbers; a column of texts or of True and False is
+        # a column of categories to it, and is never tested as measurements.
         def asked(first, second):
             rows = [{"group": label, "value": value} for label, values in (("a", first), ("b", second)) for value in values]
-            answer = self.post("/api/v1/autonomous/query/", {"query": "What do the data say?", "data": rows})
-            self.assertEqual(answer.status_code, 200, answer.content[:300])
-            return answer.json()["cascade_result"]
+            return the_handlers_answer(rows)["cascade_result"]
 
         self.assertEqual(asked(A, B)["final_test"], "welch_t")
         # a column of texts, or of numbers with a True among them, holds no measurements: nothing is tested
