@@ -226,13 +226,18 @@ class WhatItRestsOn(SimpleTestCase):
             self.assertEqual(found, test_resolver.resolve_test(claim).supported, test)
             linked |= {test} if found else set()
         self.assertEqual(linked, set(test_resolver.COMPUTED_AGAIN))
-        words = {"t-tests of two groups": {"independent_t", "welch_t", "paired_t"}, "the Mann-Whitney test": {"mann_whitney_u"},
-                 "one-way ANOVA": {"one_way_anova"}, "the Kruskal-Wallis test": {"kruskal_wallis"}, "Pearson's": {"pearson"},
-                 "Spearman's": {"spearman"}, "Kendall's": {"kendall"}}
+        # the paired t-test is named by itself, as the guide names it in the table of the designs
+        words = {"t-tests of two groups": {"independent_t", "welch_t"}, "the paired t-test": {"paired_t"},
+                 "the Mann-Whitney test": {"mann_whitney_u"}, "one-way ANOVA": {"one_way_anova"},
+                 "the Kruskal-Wallis test": {"kruskal_wallis"}, "Pearson's": {"pearson"}, "Spearman's": {"spearman"}, "Kendall's": {"kendall"}}
         said = why_not.CASES["analysis_not_supported"][1]
         self.assertEqual([each for each in words if each not in said], [])
         self.assertEqual(said.split("the verifier computes ")[1],       # these, and no other
-                         "t-tests of two groups, the Mann-Whitney test, one-way ANOVA, the Kruskal-Wallis test, and Pearson's, Spearman's and Kendall's correlations.")
+                         "t-tests of two groups, the paired t-test, the Mann-Whitney test, one-way ANOVA, the Kruskal-Wallis test, and Pearson's, "
+                         "Spearman's and Kendall's correlations.")
+        guide = (REPO / "docs" / "VERIFIER_GUIDE.md").read_text(encoding="utf-8")
+        self.assertIn(said, guide)
+        self.assertIn("| Paired t-test | the same test |", guide)
         self.assertEqual(set().union(*words.values()), set(test_resolver.COMPUTED_AGAIN))
 
     def test_a_claim_that_could_not_be_read_is_the_fourth_case(self):

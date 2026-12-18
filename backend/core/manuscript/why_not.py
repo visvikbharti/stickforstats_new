@@ -30,8 +30,8 @@ CASES = {
     ANALYSIS_NOT_SUPPORTED: (
         "The claim is of a kind of analysis that the verifier does not support.",
         "Compute this result again in the software that the authors used: the verifier computes t-tests of two "
-        "groups, the Mann-Whitney test, one-way ANOVA, the Kruskal-Wallis test, and Pearson's, Spearman's and "
-        "Kendall's correlations.",
+        "groups, the paired t-test, the Mann-Whitney test, one-way ANOVA, the Kruskal-Wallis test, and Pearson's, "
+        "Spearman's and Kendall's correlations.",
     ),
     PROCESSING_FAILED: (
         "The processing failed.",

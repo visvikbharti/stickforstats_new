@@ -296,7 +296,7 @@
    {
     "case": "analysis_not_supported",
     "message": "The claim is of a kind of analysis that the verifier does not support.",
-    "what_to_do": "Compute this result again in the software that the authors used: the verifier computes t-tests of two groups, the Mann-Whitney test, one-way ANOVA, the Kruskal-Wallis test, and Pearson's, Spearman's and Kendall's correlations.",
+    "what_to_do": "Compute this result again in the software that the authors used: the verifier computes t-tests of two groups, the paired t-test, the Mann-Whitney test, one-way ANOVA, the Kruskal-Wallis test, and Pearson's, Spearman's and Kendall's correlations.",
     "claims": [
      "C001"
     ]

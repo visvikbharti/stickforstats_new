@@ -63,6 +63,8 @@ class TheTwoFieldsOfTheAnswersTest(APITestCase):
             "clear": "clear", "a finding, and a score": "caveats", "a finding, and an assumption that was not assessed": "caveats",
             "nothing found, and an assumption that was not assessed": "unverified", "the test does not run": "blocked",
             "another computation takes its place": "clear"})
+        for name, answer in answers.items():
+            self.assertIn("passed", answer, name)
         self.assertEqual({name: answer["passed"] for name, answer in answers.items()}, {
             "clear": True, "a finding, and a score": False, "a finding, and an assumption that was not assessed": False,
             "nothing found, and an assumption that was not assessed": False, "the test does not run": False,
@@ -90,6 +92,7 @@ class TheTwoFieldsOfTheAnswersTest(APITestCase):
             declared = DECLARED if rng.random() < 0.7 else {}
             test_type = str(rng.choice(["student_t", "welch_t_test", "mann_whitney"]))
             answer = self.check(test_type, {"group1": first, "group2": second}, **declared)
+            self.assertIsInstance(answer.get("passed"), bool)
             seen[answer["passed"]] += 1
             if answer["passed"]:
                 self.assertEqual((answer["status"], answer["can_proceed"], answer["violations"], answer["not_evaluable"]),
