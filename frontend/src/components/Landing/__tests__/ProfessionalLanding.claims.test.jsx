@@ -32,7 +32,7 @@ import fs from 'fs';
 import path from 'path';
 import React from 'react';
 import '@testing-library/jest-dom';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import ProfessionalLanding from '../ProfessionalLanding';
 import guardianChecks from '../guardianChecks.json';
 
@@ -250,3 +250,21 @@ test('no confidence threshold or reference software the code does not have', () 
   expect(pageText()).not.toMatch(/Python 3\.9/);
 });
 
+test('the pitfalls: no line advises against a t-test for non-normal or small samples, and two lines name the design and the two-stage choice', () => {
+  renderPage();
+  expect(screen.getByRole('heading', { name: 'Common Pitfalls to Avoid' })).toBeInTheDocument();
+  // the list of the pitfalls is the one list of the page that speaks of P-hacking
+  const lists = screen.getAllByRole('list').filter((list) => /P-hacking/.test(list.textContent));
+  expect(lists).toHaveLength(1);
+  const items = within(lists[0]).getAllByRole('listitem').map((item) => item.textContent);
+  expect(items).toHaveLength(6);
+  expect(items.slice(0, 4)).toEqual([
+    '❌ Analysing repeated samples of one subject as if they were independent',
+    '❌ Ignoring unequal variance warnings',
+    '❌ Choosing the test from a preliminary test of its assumptions',
+    '❌ P-hacking by running multiple tests without correction',
+  ]);
+  expect(pageText()).not.toMatch(/Running parametric tests on non-normal data/);
+  expect(pageText()).not.toMatch(/Using t-tests with sample sizes/);
+  expect(pageText()).not.toMatch(/sample sizes\s*<\s*30/);
+});

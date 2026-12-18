@@ -435,9 +435,9 @@ const ProfessionalLanding = ({ onEnter }) => {
                 </ol>
                 <h4>Common Pitfalls to Avoid</h4>
                 <ul className="doc-list">
-                  <li>❌ Running parametric tests on non-normal data</li>
+                  <li>❌ Analysing repeated samples of one subject as if they were independent</li>
                   <li>❌ Ignoring unequal variance warnings</li>
-                  <li>❌ Using t-tests with sample sizes &lt; 30</li>
+                  <li>❌ Choosing the test from a preliminary test of its assumptions</li>
                   <li>❌ P-hacking by running multiple tests without correction</li>
                   <li>✅ Use Guardian recommendations for alternative tests</li>
                   <li>✅ Apply Bonferroni correction for multiple comparisons</li>
