@@ -535,6 +535,7 @@ Guardian's own tests are counted here as the manuscript counts them. A test file
 | `backend/tests/test_api_documentation_guardian_check.py` | 10 |
 | `backend/tests/test_api_documentation_normality.py` | 7 |
 | `backend/tests/test_cascade_router.py` | 49 |
+| `backend/tests/test_every_marked_route_shows_the_marker.py` | 6 |
 | `backend/tests/test_every_route_is_sorted.py` | 15 |
 | `backend/tests/test_expert_mode_is_retired.py` | 13 |
 | `backend/tests/test_feature_matrix_decision.py` | 13 |
@@ -598,7 +599,7 @@ Guardian's own tests are counted here as the manuscript counts them. A test file
 | `backend/tests/test_values_as_on_paper_whole_numbers_and_linearity.py` | 26 |
 | `backend/tests/test_welch_t_test.py` | 11 |
 | `backend/tests/test_welchs_tests_are_offered_first.py` | 5 |
-| **All 77 files** | **1,584** |
+| **All 78 files** | **1,590** |
 <!-- Section S1.4 ends. -->
 
 ---
