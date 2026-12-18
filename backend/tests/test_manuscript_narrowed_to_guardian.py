@@ -118,15 +118,17 @@ class TheOtherPartsOfThePlatform(Narrowed):
         for gone in ("Command-line manuscript checking", "High-precision descriptive statistics", "Supplementary Case Study 2", "Fig. S1", "magnesium",
                      "Egger", "Viechtbauer"):
             self.assertNotIn(gone, self.supplement, gone)
-        self.assertIn("One further case study is given here in full, as Supplementary Case Study 1.", self.supplement)
-        self.assertIn("Section S1.6 holds one supplementary case study, as it was written for version 1.2.0 of the platform.", self.supplement)
+        # the supplementary case study of the wine data left the article too, and the worked genomics example is section S1.6
+        for gone in ("One further case study is given here in full", "Supplementary Case Study 1", "holds one supplementary case study"):
+            self.assertNotIn(gone, self.supplement, gone)
         # the description of the file at the end of the manuscript follows
         description = self.the_paragraph("**Additional file 1")
         for says in ("(S1.2) Programmatic access: usage examples of the Python client of the repository (`sdk/python`, version 1.3.0);",
-                     "(S1.6) A supplementary case study: the correlation analysis of the UCI Wine Quality data, given in full (Supplementary Case Study 1, "
-                     "Table S1);", "with the table of the two runs of the four analyses of Case Study 2 (Table S2)."):
+                     "(S1.6) A worked genomics example: the RNA-seq study of Case Study 2 from its GEO accession",
+                     "with the table of the two runs of the four analyses of Case Study 2 (Table S1)."):
             self.assertIn(says, description)
-        self.assertEqual(re.findall(r"\((S1\.\d)\)", description), [f"S1.{n}" for n in range(1, 8)])
+        self.assertEqual(re.findall(r"\((S1\.\d)\)", description), [f"S1.{n}" for n in range(1, 7)])
+        self.assertIn("A single supporting document with six sections", description)
 
 
 class TheNumbersInOrder(Narrowed):
@@ -208,7 +210,13 @@ class TheAbstract(Narrowed):
             self.assertIn(stays, abstract)
 
     def test_the_title_stands_until_another_is_chosen_and_the_keywords_are_those_of_the_narrowed_article(self):
-        self.assertTrue(self.raw.startswith("# StickForStats: automated statistical assumption validation for reproducible computational biology\n"))
+        self.assertTrue(self.raw.startswith("# StickForStats Guardian: assumption checks before a statistical test and a design check before an "
+                                            "RNA-seq count model\n"))
+        for gone in ("automated statistical assumption validation", "for reproducible computational biology"):
+            self.assertNotIn(gone, self.manuscript)
+            self.assertNotIn(gone, self.supplement)
+        self.assertIn("**StickForStats Guardian: assumption checks before a statistical test and a design check before an RNA-seq count model**",
+                      self.supplement)
         keywords = self.the_paragraph("Statistical assumptions; Assumption checking;").splitlines()[0]
         self.assertEqual(keywords, "Statistical assumptions; Assumption checking; Unit of analysis; Paired design; RNA-seq; Differential expression; "
                          "Count models; Open-source software")
@@ -277,11 +285,21 @@ class TheSiteAndTheFilesAround(Narrowed):
         self.assertIn("- **Project home page:** https://github.com/visvikbharti/stickforstats_new (hosted instance: https://stickforstats.com, open to "
                       "every visitor: it needs no account and no password)", self.manuscript)
         self.assertNotIn("closed-beta", self.manuscript)
-        said = re.findall(r"The CI pipeline runs (\w+) jobs \(([^)]*)\)", self.manuscript)
-        self.assertEqual(said, [("eleven", "a check that no secret of the host is tracked, three lint, three test, an end-to-end suite, two Docker "
-                                           "build/push, and a staging deploy")])
+        said = re.findall(r"The CI pipeline has (\w+) jobs \(([^)]*)\)", self.manuscript)
+        self.assertEqual(said, [("eleven", "a check that no secret of the host is tracked, three lint, three test, an end-to-end suite, a build of "
+                                           "the Docker images, their push to the registry, and a last job that stands for a deploy to a staging "
+                                           "site and so far only prints the names of the images")])
+        self.assertNotIn("a staging deploy)", self.manuscript)
         jobs = yaml.safe_load((ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))["jobs"]
         self.assertEqual(len(jobs), 11)
+        # the last job deploys nothing: its one step prints three lines, two of them the names of the images
+        last = jobs["staging-deploy"]
+        self.assertEqual(list(jobs)[-1], "staging-deploy")
+        self.assertEqual([sorted(step) for step in last["steps"]], [["name", "run"]])
+        lines = last["steps"][0]["run"].strip().splitlines()
+        self.assertEqual(len(lines), 3)
+        self.assertTrue(all(line.startswith("echo ") for line in lines), lines)
+        self.assertEqual(sum("Image: ghcr.io/" in line for line in lines), 2)
         self.assertEqual(jobs["host-secrets"]["name"], "Host secrets not tracked")
         self.assertEqual((sum(name.endswith("-lint") for name in jobs), sum(name.endswith("-test") for name in jobs),
                           sum(name.startswith("docker-") for name in jobs)), (3, 3, 2))

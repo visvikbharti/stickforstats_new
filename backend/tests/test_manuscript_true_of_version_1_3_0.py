@@ -269,6 +269,81 @@ class TheWordOfAResultTest(Texts):
         self.assertEqual(informed, ["welch_anova", "welch_t"])
 
 
+class WhatAReadingOfTheWholeTextFoundTest(Texts):
+    """Passages that said more than the article shows, or less than is so, each held to what it now says."""
+
+    def test_the_abstract_and_the_background_say_of_other_software_what_the_discussion_shows(self):
+        abstract = self.body[self.body.index("## Abstract\n"):self.body.index("## Keywords\n")]
+        self.assertIn("of 141 gene-expression application papers published 2003 to 2005, 3.5% stated the variance-homogeneity assumption",
+                      abstract)
+        self.assertIn("General statistical software mostly leaves such checks to the analyst", abstract)
+        self.assertNotIn("Additional file", abstract)
+        self.assertLessEqual(len(re.sub(r"\*\*", "", abstract.split("\n", 1)[1]).split()), 350)
+        background = self.paragraph("In R, SciPy, JASP and jamovi, the four programs that the Discussion compares")
+        self.assertIn("(*Comparison with alternative approaches*), the check of an assumption is a step of its own, which the analyst asks "
+                      "for; the result of the test is given whether or not that step was taken.", background)
+        self.assertNotIn("In general statistical software", self.body)
+        # the four programs are those of the comparison, each named there with its reference
+        comparison = self.body[self.body.index("### Comparison with alternative approaches\n"):self.body.index("### Limitations\n")]
+        for program in ("R [29]", "SciPy [22]", "JASP [30]", "jamovi [31]"):
+            self.assertIn(program, comparison)
+
+    def test_the_observation_of_analysts_at_work_is_not_counted_among_the_surveys_of_reporting(self):
+        self.assertIn("Observing 30 psychology doctoral students as they analysed prepared datasets, Hoekstra et al. found that normality was "
+                      "correctly checked in 12% of analyses and homogeneity of variance in 23% [7]", self.flat)
+        self.assertIn("The surveys cited above show how seldom the step is reported [5, 6, 8], and the observation of analysts at work shows "
+                      "how seldom it is taken [7].", self.flat)
+        self.assertIn("where surveys find that such checks are seldom reported [5, 6, 8] and an observation of analysts at work that they "
+                      "are seldom made [7].", self.flat)
+        self.assertNotIn("[5, 6, 7, 8]", self.body)
+
+    def test_the_paragraph_on_the_test_family_of_the_older_version_left(self):
+        for gone in ("One further property of the registry", "design-aware at call time", "the variance-homogeneity requirement is dropped"):
+            self.assertNotIn(gone, self.body)
+        # what it said of the two tests is in the two tables
+        table_1 = self.whole[self.whole.index("<!-- Table 1 begins."):self.whole.index("<!-- Table 1 ends. -->")]
+        table_2 = self.whole[self.whole.index("<!-- Table 2 begins."):self.whole.index("<!-- Table 2 ends. -->")]
+        head = [cell.strip() for cell in re.search(r"(?m)^\| Test \|.*$", table_1).group(0).strip("|").split("|")]
+        for test in ("Paired t-test", "One-sample t-test"):
+            row = [cell.strip() for cell in re.search(rf"(?m)^\| {test} \|.*$", table_1).group(0).strip("|").split("|")]
+            self.assertEqual(row[head.index("Var")], "", test)
+        self.assertIn("normality of the differences (Wilcoxon signed-rank test); outliers among the differences", table_2)
+
+    def test_the_data_of_case_study_1_are_said_to_be_the_output_of_a_tool_that_is_not_published(self):
+        self.assertTrue((ROOT / "paper" / "replication" / "data" / "crispr_topsis_scores.json").is_file())
+        text = " ".join(self.text.split())
+        self.assertIn("The datasets analysed in this article are public and previously published, with one exception: the 40 scores of Case "
+                      "Study 1 are the output of CRISPRArchitect, which is not yet published, and they are deposited with this article "
+                      "(`paper/replication/data/crispr_topsis_scores.json`).", text)
+        self.assertIn("Not applicable. This study analysed publicly available, previously published, de-identified secondary datasets and, in "
+                      "Case Study 1, 40 scores that are the output of a software tool, CRISPRArchitect, which is not yet published; the scores "
+                      "are deposited with this article.", text)
+        for gone in ("All datasets analysed in this article are public and previously published", "analysed only publicly available"):
+            self.assertNotIn(gone, text)
+        # the application imports files, and the scripts of the replication package download the public datasets
+        self.assertIn("The application itself downloads no dataset: it imports the files that a user brings, and a public dataset is "
+                      "downloaded by the user or by a script of the replication package (`docs/WHAT_THE_APPLICATION_IMPORTS.md` lists the "
+                      "files that are imported and the datasets that the scripts download).", text)
+        document = (ROOT / "docs" / "WHAT_THE_APPLICATION_IMPORTS.md").read_text(encoding="utf-8")
+        self.assertIn("No page and no route of it downloads a dataset", document)
+        self.assertIn("**Files that the application imports**", document)
+
+    def test_three_answers_of_the_first_author_are_in_the_text(self):
+        text = " ".join(self.text.split())
+        self.assertTrue(self.whole.startswith("# StickForStats Guardian: assumption checks before a statistical test and a design check before "
+                                              "an RNA-seq count model\n"))
+        self.assertIn("cssDNA: circular single-stranded DNA;", text)
+        self.assertNotIn("chemically synthesized", text)
+        self.assertIn("driven by its superior safety profile (safety = 1.0, no DSBs). The conclusion of the first analysis stands", text)
+        for gone in ("p53", "TP53-mutant", "iPSC safety concerns"):
+            self.assertNotIn(gone, text)
+        interests = [line for line in self.text.splitlines() if line.startswith("The authors are the developers of CRISPRArchitect")]
+        self.assertEqual(len(interests), 1)
+        self.assertTrue(interests[0].rstrip().endswith("as a check of its design. The authors declare no other competing interests."), interests[0][-160:])
+        self.assertNotIn("patent", text)
+        self.assertIn("![**Fig. 2. Guardian's assumption checks in the StickForStats web interface.**", self.text)
+
+
 class TheVersionsTest(Texts):
     def test_the_versions_of_the_text_are_those_of_the_two_lock_files(self):
         lock = {}
@@ -471,10 +546,8 @@ class WhatTheArticleShowsTest(Texts):
 
     def test_the_text_does_not_say_that_guardian_validates_ensures_or_verifies(self):
         places = re.findall(r"(?i)[^.]*\b(?:validat\w*|ensur\w*|verif\w*)[^.]*", self.body)
-        allowed = ("automated statistical assumption validation for reproducible computational biology",     # the title
-                   "does not verify an analysis", "the Analyzer and the Verifier", "not to be read as a verification",
+        allowed = ("does not verify an analysis", "the Analyzer and the Verifier", "not to be read as a verification",
                    "does not validate the t-test that passes it", '"declared, read from the requested test, not verified"',
-                   "Guardian assumption validation in the StickForStats web interface",                    # the caption of the old picture
                    "### Validation methodology", "### Validation against reference implementations",
                    "Validation summary against reference implementations",                                  # the head of Table 3
                    "were verified against exhaustive enumeration")

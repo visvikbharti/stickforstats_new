@@ -382,11 +382,11 @@ class TheWordsOfTheRevision(unittest.TestCase):
         described = [line for line in text.splitlines() if line.startswith("**Additional file 1")]
         self.assertEqual(len(described), 1)
         self.assertEqual(dash.findall(described[0].split("(PDF).**")[1]), [])
-        self.assertEqual(len(re.findall(r"\(S1\.[1-7]\) [^:;]+: ", described[0])), 7)
+        self.assertEqual(len(re.findall(r"\(S1\.[1-7]\) [^:;]+: ", described[0])), 6)
         supplement = MARK.sub("", self.supplement)
         rules = supplement[supplement.index("### S1.1.2 "):supplement.index("## S1.2 Programmatic access")]
         self.assertEqual(dash.findall(re.sub(r"(?m)^(\|[-|]+|---)$", "", rules)), [])
-        for section in ("## S1.7 A worked genomics example",):
+        for section in ("## S1.6 A worked genomics example",):
             start = supplement.index(section)
             end = supplement.find("\n## ", start + 5)
             self.assertEqual(dash.findall(re.sub(r"(?m)^(\|[-|]+|---)$", "", supplement[start:end if end > 0 else None])), [], section)
@@ -399,7 +399,7 @@ class TheWorkedExample(SimpleTestCase):
         supplement = (PAPER / "additional_file_1.md").read_text(encoding="utf-8")
         body = document[document.index("This example takes one public RNA-seq study"):]
         self.assertTrue(document.startswith("# A worked genomics example: from a GEO accession to the exported script\n\n"))
-        self.assertEqual(supplement.count("## S1.7 A worked genomics example: from a GEO accession to the exported script\n"), 1)
+        self.assertEqual(supplement.count("## S1.6 A worked genomics example: from a GEO accession to the exported script\n"), 1)
         self.assertEqual(supplement.count(body), 1)
         for step in ("**1. The accession.**", "**2. The sample sheet, with the patient, and the upload.**", "**3. Without the patients.**",
                      "**4. Guardian's design check.**", "**5. The analysis.**", "**6. The export.**", "**What runs where.**"):

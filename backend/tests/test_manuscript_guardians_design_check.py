@@ -71,7 +71,7 @@ class TheTexts(SimpleTestCase):
     def test_a_number_of_checks_is_the_registrys_and_the_design_check_stands_beside_it(self):
         abstract = self.manuscript[self.manuscript.index("**Results:**"):self.manuscript.index("**Conclusions:**")]
         found = re.findall(r"Its Guardian system checks the assumptions of a test before the test is run, for the (\d+) procedures of its registry, "
-                           r"on the routes that ask it \(Additional file 1 lists them\), and reports what it found with the result; an analysis outside the registry is said to be "
+                           r"on the routes that ask it, and reports what it found with the result; an analysis outside the registry is said to be "
                            r"not assessed\. Beside the registry stands a design check of (\w+) checks for count models\. ", abstract)
         self.assertEqual(found, [(str(self.procedures), self.five)])
         caption = re.findall(r"!\[\*\*Fig\. 1\. (.*?)\]\(figures/", self.manuscript)[0]

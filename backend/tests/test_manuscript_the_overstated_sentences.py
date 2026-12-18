@@ -123,7 +123,10 @@ class WhereGuardianIsAsked(Texts):
         self.assertEqual(count, 18)
         sentence = SENTENCE.format(procedures=count, where=" (Additional file 1 lists them)")
         abstract = self.manuscript[self.manuscript.index("**Results:**"):self.manuscript.index("**Conclusions:**")]
-        self.once("We present StickForStats, an open-source web platform for statistical analysis. Its Guardian system " + sentence, abstract)
+        # the abstract says it without the pointer to the additional file: an abstract points to no file and to no table
+        self.once("We present StickForStats, an open-source web platform for statistical analysis. Its Guardian system "
+                  + SENTENCE.format(procedures=count, where=""), abstract)
+        self.assertNotIn("Additional file", abstract)
         self.assertNotIn("Table ", abstract)                                # an abstract points to no table
         self.once("by a part of the platform that we call Guardian. Guardian " + sentence
                   + " The check is thus made by default and not on the analyst's initiative.")
@@ -134,7 +137,8 @@ class WhereGuardianIsAsked(Texts):
         # a fourth place says it of the comparison with other software, in words of its own
         self.assertEqual(self.manuscript.count("on the routes that ask it"), 4)
         self.once("Guardian makes its checks with the request, on the routes that ask it, and reports the findings with the result;")
-        self.assertEqual(self.manuscript.count(sentence), 3)
+        self.assertEqual(self.manuscript.count(sentence), 2)                # the Background and the Implementation, with the pointer
+        self.assertEqual(self.manuscript.count(SENTENCE.format(procedures=count, where="")), 1)          # the abstract, without it
         for gone in ("before every", "every analysis", "every statistical test"):
             self.assertNotIn(gone, self.manuscript)
 

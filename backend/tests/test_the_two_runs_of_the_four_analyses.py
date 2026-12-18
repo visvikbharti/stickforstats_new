@@ -162,7 +162,8 @@ class TheTableOfTheTwoRuns(unittest.TestCase):
         self.assertEqual(self.supplement.count(self.rendered), 1)
         before = MARK.sub("", self.supplement[:self.supplement.index(self.rendered)]).rstrip()
         self.assertTrue(before.endswith("### The first run and the run of the article"))
-        self.assertLess(self.supplement.index("## S1.7 "), self.supplement.index(self.rendered))
+        self.assertLess(self.supplement.index("## S1.6 A worked genomics example"), self.supplement.index(self.rendered))
+        self.assertTrue(self.rendered.splitlines()[1].startswith("**Table S1. The first run and the run of the article.**"))
         self.assertLess(self.supplement.index(self.rendered), self.supplement.index("## References cited in this Additional file"))
 
     def test_every_number_of_the_table_is_that_of_the_two_summaries(self):
@@ -207,5 +208,5 @@ class TheTableOfTheTwoRuns(unittest.TestCase):
         self.assertEqual(self.manuscript.count(
             "The numbers given here are those of a second run of the four analyses, made unchanged with the builds of the packages that the conda "
             f"channels hold, because the channels hold no build of the versions of the first run (edgeR {then['edgeR']}, DESeq2 {then['DESeq2']} and "
-            f"limma {then['limma']}); Additional file 1 (section S1.7, Table S2) gives both runs."), 1)
+            f"limma {then['limma']}); Additional file 1 (section S1.6, Table S1) gives both runs."), 1)
         self.assertIn(f"with R {now['R']}, edgeR {now['edgeR']} [40, 45], DESeq2 {now['DESeq2']} [41] and limma {now['limma']} [42, 43, 46].", self.manuscript)

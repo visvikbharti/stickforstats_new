@@ -1,10 +1,12 @@
 """
-The case studies of the manuscript: two in the main text, two in Additional file 1.
+The case studies of the manuscript: two, both in the main text.
 
 The correlation analysis of the wine data and the meta-analysis of intravenous magnesium stood in
-the main text as Case Studies 2 and 3. They are Supplementary Case Studies 1 and 2 of Additional
-file 1 now, whole, and the RNA-seq study, which was Case Study 4, is Case Study 2. Fig. 3 is Case
-Study 1 alone, and the plot of the meta-analysis stands with its study.
+the main text of the submitted version as Case Studies 2 and 3. Neither is in the article any more,
+in the main text or in Additional file 1: the meta-analysis left when the article was narrowed to
+Guardian, and the correlation of the wine data left with its section of Additional file 1. The
+RNA-seq study, which was Case Study 4, is Case Study 2, and Fig. 3 is Case Study 1 alone. The wine
+data remain a dataset of the numerical validation.
 """
 
 import importlib.util
@@ -53,16 +55,16 @@ class TheMainText(unittest.TestCase):
         for gone in ("all four cases", "four published biomedical datasets", "The first three cases", "the fourth case",
                      "generalizes across domains: a CRISPR"):
             self.assertNotIn(gone, self.read)
-        self.assertIn("In both case studies of the main text (Table 6), and in the one of Additional file 1 (Table S1), Guardian flagged "
-                      "a methodological issue.", self.read)
-        # since the article was narrowed to Guardian, one supplementary case study is left, and the conclusions count none
-        for gone in ("the two of Additional file 1", "and the two of Additional file 1", "four case studies"):
+        self.assertIn("In both case studies of the main text (Table 6) Guardian flagged a methodological issue.", self.read)
+        # no supplementary case study is left, and no sentence counts one
+        for gone in ("the two of Additional file 1", "and the two of Additional file 1", "four case studies", "and in the one of Additional file 1",
+                     "(Table S1), Guardian flagged"):
             self.assertNotIn(gone, self.read)
 
-    def test_one_sentence_names_the_study_that_moved_and_says_where_it_is(self):
-        sentence = ("One further case study is in Additional file 1 (section S1.6): the correlation of alcohol content with an ordinal quality "
-                    "rating in 1,599 red wines of the UCI Wine Quality data [26].")
-        self.assertEqual(self.read.count(sentence), 1)
+    def test_no_sentence_names_a_further_case_study(self):
+        # the correlation of the wine data was a supplementary case study until its section left Additional file 1
+        for gone in ("One further case study is in Additional file 1", "1,599 red wines", "Supplementary Case Study", "supplementary case study"):
+            self.assertNotIn(gone, self.read, gone)
         # the meta-analysis of the magnesium trials showed another part of the platform, and it left the article
         for gone in ("magnesium", "meta-analysis of 16 trials", "funnel plot", "Supplementary Case Study 2"):
             self.assertNotIn(gone, self.read)
@@ -71,11 +73,15 @@ class TheMainText(unittest.TestCase):
                       "Egger's regression test (intercept", "LIMIT-2", "### Case Study 2: UCI Wine", "IV magnesium for acute MI ---"):
             self.assertNotIn(moved, self.read)
 
-    def test_the_reference_of_the_study_that_stays_is_cited_and_those_of_the_one_that_left_are_gone(self):
+    def test_the_reference_of_the_wine_data_stays_because_the_validation_table_cites_it(self):
         references = self.text[self.text.index("## References"):]
         body = self.read[:self.read.index("## References")]
         self.assertRegex(references, r"(?m)^26\. Cortez P")
-        self.assertRegex(body, r"\[(?:[0-9]+, ?)*26(?:, ?[0-9]+)*\]")
+        cited = [line for line in body.splitlines() if re.search(r"\[(?:[0-9]+, ?)*26(?:, ?[0-9]+)*\]", line)]
+        self.assertTrue(cited)
+        table_3 = body[body.index("**Table 3."):body.index("**Table 4.")]
+        self.assertRegex(table_3, r"\[(?:[0-9]+, ?)*26(?:, ?[0-9]+)*\]")
+        self.assertIn("UCI Wine Quality (https://archive.ics.uci.edu/dataset/186/wine+quality)", self.read)
         for name in ("Egger M", "Sterne JAC", "Viechtbauer W"):
             self.assertNotRegex(references, rf"(?m)^[0-9]+\. {name}", name)
 
@@ -101,52 +107,51 @@ class TheMainText(unittest.TestCase):
         # the three figures of the narrowed article, in their order (the workflow, the panel, Case Study 1)
         self.assertEqual(re.findall(r"!\[\*\*Fig\. ([0-9]+)\.", self.text), ["1", "2", "3"])
 
-    def test_it_says_that_additional_file_1_has_the_section_of_the_two_studies(self):
-        self.assertIn("A single supporting document with seven sections", self.text)
-        self.assertIn("(S1.6) A supplementary case study: the correlation analysis of the UCI Wine Quality data, given in full (Supplementary "
-                      "Case Study 1, Table S1);", self.text)
+    def test_it_says_that_additional_file_1_has_six_sections_and_none_of_them_is_a_case_study(self):
+        self.assertIn("A single supporting document with six sections", self.read)
+        self.assertIn("(S1.6) A worked genomics example: the RNA-seq study of Case Study 2 from its GEO accession", self.read)
+        self.assertNotIn("(S1.7)", self.read)
+        self.assertNotIn("A supplementary case study", self.read)
 
 
 class AdditionalFile1(unittest.TestCase):
 
     def setUp(self):
         self.text = read("additional_file_1.md")
-        self.assertEqual(self.text.count("## S1.6 Supplementary case study\n"), 1)
-        self.section = self.text[self.text.index("## S1.6 Supplementary case study\n"):self.text.index("## S1.7 ")]
+        self.read = without_marks(self.text)
 
-    def test_the_two_studies_stand_in_section_s1_6_under_their_new_numbers(self):
-        self.assertEqual(re.findall(r"^### (Supplementary Case Study [0-9]): ([^\n]*)$", self.section, re.M),
-                         [("Supplementary Case Study 1", "UCI Wine Quality --- Correlation assumptions")])
-        self.assertEqual(re.findall(r"^## (S1\.[0-9]+) ", self.text, re.M), ["S1.1", "S1.2", "S1.3", "S1.4", "S1.5", "S1.6", "S1.7"])
-        self.assertNotRegex(without_marks(self.section).replace("as Case Studies 2 and 3", ""), r"(?<!Supplementary )Case Stud(?:y|ies) [0-9]")
+    def test_it_has_six_sections_and_the_worked_example_is_the_sixth(self):
+        self.assertEqual(re.findall(r"^## (S1\.[0-9]+) ", self.text, re.M), ["S1.1", "S1.2", "S1.3", "S1.4", "S1.5", "S1.6"])
+        self.assertEqual(self.text.count("## S1.6 A worked genomics example: from a GEO accession to the exported script\n"), 1)
+        self.assertNotIn("S1.7", self.read)
 
-    def test_they_are_moved_whole(self):
-        # Every paragraph that the main text of the commit before the move held under the two headings is here, word for word,
-        # but for the citations, which this file writes out.
-        for paragraph in (
-                "We examined the correlation between alcohol content and quality rating (ordinal scale 3--9) in 1,599 red wines.",
-                "**Traditional approach:** Pearson r = 0.476, p = 2.83e-91.",
-                "Guardian recommended Spearman's rho for ordinal data. Spearman's rho = 0.479, p < 0.001---the correlation remains significant, "
-                "but Spearman's is the appropriate measure for ordinal data.",
-                ):
-            self.assertEqual(self.section.count(paragraph), 1, paragraph[:60])
-        self.assertEqual(len(re.findall(r"^\*\*(?:Traditional approach|Guardian findings):\*\*", self.section, re.M)), 2)
-        # the meta-analysis of the magnesium trials showed another part of the platform: it left with the narrowing of the article
-        for gone in ("collated by Egger and colleagues", "Random-effects pooled odds ratio", "ISIS-4", "limit-bias issues", "magnesium"):
-            self.assertNotIn(gone, without_marks(self.section))
-
-    def test_the_plot_and_the_two_rows_of_the_summary_went_with_them(self):
-        # the forest plot of the magnesium trials is no figure of this file any more
+    def test_the_supplementary_case_study_left_with_its_table(self):
+        for gone in ("## S1.6 Supplementary case study", "Supplementary Case Study", "UCI Wine Quality", "1,599 red wines",
+                     "Pearson r = 0.476", "Spearman's rho = 0.479", "Summary of the findings of the supplementary case study",
+                     "| Wine | Non-normality (ordinal) | Inappropriate r | Spearman's rho |",
+                     "collated by Egger and colleagues", "Random-effects pooled odds ratio", "ISIS-4", "magnesium", "Fig. S1"):
+            self.assertNotIn(gone, self.read, gone)
         self.assertEqual(re.findall(r"!\[\*\*Fig\. S1\. (.*?)\]\((figures/[^)]*)\)", self.text), [])
-        self.assertNotIn("Fig. S1", without_marks(self.text))
-        table = self.section[self.section.index("**Table S1. Summary of the findings of the supplementary case study.**"):]
-        rows = [line for line in table.split("\n\n")[1].splitlines() if line.startswith("|")]
-        self.assertEqual(rows[2:], ["| Wine | Non-normality (ordinal) | Inappropriate r | Spearman's rho |"])
+        # the one table of the file is the table of the two runs, and it is Table S1
+        self.assertEqual(re.findall(r"\*\*Table (S[0-9]+)\. ", self.read), ["S1"])
+        self.assertIn("**Table S1. The first run and the run of the article.**", self.read)
+        self.assertNotIn("Table S2", self.read)
 
-    def test_it_cites_by_author_and_year_and_the_three_references_of_the_study_that_left_are_gone(self):
-        self.assertNotRegex(self.section, r"\[[0-9]+(?:,[0-9]+)*\](?!\()")
+    def test_the_provenance_speaks_of_the_worked_example_alone(self):
+        flat = " ".join(self.read.split())
+        self.assertIn("Section S1.6 is the output of `paper/replication/case_study_4/worked_example.py` against a local server", flat)
+        self.assertNotIn("holds one supplementary case study", flat)
+
+    def test_it_names_the_reference_of_the_rna_seq_study_by_its_number_in_the_main_text(self):
+        main = read("manuscript.md")
+        references = main[main.index("## References"):]
+        number = re.search(r"(?m)^([0-9]+)\. Chen ", references).group(1)
+        self.assertEqual(number, "28")
+        self.assertIn(f"Chen et al. 2024 is reference {number} of the main text.", self.read)
+
+    def test_it_cites_by_author_and_year_and_the_references_of_the_studies_that_left_are_gone(self):
         references = self.text[self.text.index("## References cited in this Additional file"):]
-        for name in ("Egger M", "Sterne JAC", "Viechtbauer W"):
+        for name in ("Egger M", "Sterne JAC", "Viechtbauer W", "Cortez"):
             self.assertNotIn(name, references)
         first_words = [block.split()[0] for block in references.split("\n\n")[1:] if block.strip()]
         self.assertEqual(first_words, ["Box", "Lumley", "R"])

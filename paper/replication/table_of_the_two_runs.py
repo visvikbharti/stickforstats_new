@@ -94,7 +94,7 @@ def render(first=None, article=None):
     if then == now:
         raise SystemExit("The two runs name the same versions: they are not two runs in two environments.")
     lines = [BEGINS,
-             f"**Table S2. The first run and the run of the article.** The four analyses of Case Study 2 were run twice, with the same samples, "
+             f"**Table S1. The first run and the run of the article.** The four analyses of Case Study 2 were run twice, with the same samples, "
              f"designs, filter and false discovery rate. The first run used {in_a_sentence(then)}. The conda channels hold no build of those versions "
              f"of the three packages, so the analyses were run again with the builds that the channels hold: {in_a_sentence(now)}. That was decided "
              "and written under the plan before the second run was made. The numbers of the article are those of the second run; the results of "
