@@ -87,7 +87,7 @@ const PAGES = {
     render(<MemoryRouter><ManuscriptAnalyzer /></MemoryRouter>);
     fireEvent.drop(screen.getByText('Drag and drop your manuscript here'), { dataTransfer: { files: [new File(['%PDF'], 'paper.pdf', { type: 'application/pdf' })] } });
     fireEvent.click(await screen.findByRole('button', { name: /Analyze Manuscript/ }));
-    await screen.findByText('Overall Assessment');
+    await screen.findByText('Findings of the Checks');
   },
   'the analytics of a journal': async () => {
     const overview = {
@@ -103,7 +103,7 @@ const PAGES = {
   'the page of a receipt': async () => {
     verifyReceipt.mockResolvedValue({ valid: true, signature_ok: true, payload_hash_ok: true, is_revoked: false, receipt_id: 'r1', verdict: { sqs_score: 72, sqs_grade: 'C', claims_found: 2, gross_errors: 0 } });
     render(<MemoryRouter initialEntries={['/verify?id=r1']}><ReceiptVerifyPage /></MemoryRouter>);
-    await screen.findByText(`${CHECKLIST_SCORE}: 72 (C)`);
+    await screen.findByText(`${CHECKLIST_SCORE}: 72`);
   },
   'the documentation of the API': async () => {
     render(<MemoryRouter><APIDocsPage /></MemoryRouter>);

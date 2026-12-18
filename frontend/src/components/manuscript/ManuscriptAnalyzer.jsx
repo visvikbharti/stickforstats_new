@@ -149,29 +149,10 @@ function getScoreColor(score, theme) {
   return theme.palette.error.main;
 }
 
-function getScoreGrade(score) {
-  if (score >= 90) return 'A';
-  if (score >= 80) return 'B';
-  if (score >= 70) return 'C';
-  if (score >= 60) return 'D';
-  return 'F';
-}
-
 function getConsistencyColor(rate, theme) {
   if (rate >= 90) return theme.palette.success.main;
   if (rate >= 75) return theme.palette.warning.main;
   return theme.palette.error.main;
-}
-
-function getAssessmentBadge(assessment) {
-  const map = {
-    pass: { label: 'Pass', color: 'success' },
-    minor_issues: { label: 'Minor Issues', color: 'info' },
-    major_issues: { label: 'Major Issues', color: 'warning' },
-    critical: { label: 'Critical', color: 'error' },
-  };
-  const normalized = (assessment || '').toLowerCase().replace(/\s+/g, '_');
-  return map[normalized] || { label: assessment || 'Unknown', color: 'default' };
 }
 
 function groupFindingsBySeverity(findings) {
@@ -198,8 +179,9 @@ function OverviewCards({ report, theme }) {
   const score = report?.sqs_score ?? 0;
   const claimsCount = report?.claims_found ?? 0;
   const consistencyRate = report?.consistency_rate ?? 0;
-  const assessment = report?.overall_assessment ?? 'Unknown';
-  const badge = getAssessmentBadge(assessment);
+  // The answer's `overall_assessment` and `sqs_grade` are not shown: each reads as a verdict on the quality of the
+  // manuscript, and the checks give none. The last card counts what they found.
+  const findingsCount = (report?.findings || []).length;
 
   const cards = [
     {
@@ -216,16 +198,6 @@ function OverviewCards({ report, theme }) {
           >
             {Math.round(score)}
           </Typography>
-          <Chip
-            label={`Grade: ${getScoreGrade(score)}`}
-            size="small"
-            sx={{
-              mt: 1,
-              backgroundColor: getScoreColor(score, theme),
-              color: '#fff',
-              fontWeight: 600,
-            }}
-          />
           <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>
             {CHECKLIST_SCORE_MEANS}
           </Typography>
@@ -276,14 +248,15 @@ function OverviewCards({ report, theme }) {
       ),
     },
     {
-      title: 'Overall Assessment',
+      title: 'Findings of the Checks',
       content: (
-        <Box sx={{ textAlign: 'center', pt: 1 }}>
-          <Chip
-            label={badge.label}
-            color={badge.color}
-            sx={{ fontSize: '1rem', fontWeight: 600, px: 2, py: 2.5 }}
-          />
+        <Box sx={{ textAlign: 'center' }} data-testid="findings-of-the-checks">
+          <Typography variant="h2" sx={{ fontWeight: 700, color: theme.palette.text.primary, lineHeight: 1.1 }}>
+            {findingsCount}
+          </Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+            listed below, each with its rule; no verdict on the manuscript
+          </Typography>
         </Box>
       ),
     },
@@ -935,7 +908,7 @@ const ManuscriptAnalyzer = () => {
           Manuscript Statistical Analyzer
         </Typography>
         <Typography variant="body1" color="text.secondary">
-          Upload a manuscript to receive a comprehensive statistical quality review.
+          Upload a manuscript to have the statistics that it reports checked.
           Checks for reporting consistency, methodological rigor, and common statistical errors.
         </Typography>
       </Box>

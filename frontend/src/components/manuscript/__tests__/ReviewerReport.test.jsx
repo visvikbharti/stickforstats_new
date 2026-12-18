@@ -24,7 +24,9 @@ import ReviewerReport, {
   SEVERITY_ORDER,
   formatCategory,
   pickTopConcerns,
-  resolveVerdict,
+  WHAT_A_FINDING_IS,
+  findingsBySeverity,
+  whatTheChecksFound,
 } from '../ReviewerReport';
 import { getTheme } from '../../../theme';
 
@@ -102,25 +104,45 @@ describe('pickTopConcerns — triage helper', () => {
   });
 });
 
-describe('resolveVerdict — fallback inference', () => {
-  it('honors a backend-supplied overall_assessment', () => {
-    expect(resolveVerdict({ overall_assessment: 'pass' })).toBe('pass');
-    expect(resolveVerdict({ overall_assessment: 'critical' })).toBe('critical');
+describe('what the checks found — a count, and no verdict', () => {
+  const findings = [
+    makeFinding({ severity: 'major' }),
+    makeFinding({ severity: 'blocking' }),
+    makeFinding({ severity: 'minor' }),
+    makeFinding({ severity: 'major' }),
+    makeFinding({ severity: 'something else' }),
+  ];
+
+  it('counts the findings by severity, in the order of the severities', () => {
+    expect(findingsBySeverity(findings)).toEqual([['blocking', 1], ['major', 2], ['minor', 1], ['other', 1]]);
+    expect(findingsBySeverity([])).toEqual([]);
+    expect(whatTheChecksFound({ findings })).toBe('The checks reported 5 findings: 1 blocking, 2 major, 1 minor, 1 other');
+    expect(whatTheChecksFound({ findings: [makeFinding({ severity: 'moderate' })] })).toBe('The checks reported 1 finding: 1 moderate');
+    expect(whatTheChecksFound({ findings: [] })).toBe('The checks reported no finding');
+    expect(whatTheChecksFound({})).toBe('The checks reported no finding');
   });
 
-  it('escalates to critical when gross_errors > 0 even without an assessment', () => {
-    expect(resolveVerdict({ gross_errors: 1, sqs_score: 95 })).toBe('critical');
+  it('the line does not depend on the assessment, the grade or the score of the answer', () => {
+    const lines = ['pass', 'minor_issues', 'major_issues', 'critical', undefined].map((overall_assessment) =>
+      whatTheChecksFound({ findings, overall_assessment, sqs_grade: 'A', sqs_score: 12, gross_errors: 3 })
+    );
+    expect(new Set(lines).size).toBe(1);
   });
 
-  it('derives a verdict from the checklist score when overall_assessment is absent', () => {
-    expect(resolveVerdict({ sqs_score: 90 })).toBe('pass');
-    expect(resolveVerdict({ sqs_score: 70 })).toBe('minor_issues');
-    expect(resolveVerdict({ sqs_score: 50 })).toBe('major_issues');
-    expect(resolveVerdict({ sqs_score: 20 })).toBe('critical');
-  });
-
-  it('defaults to minor_issues when no signal is available', () => {
-    expect(resolveVerdict({})).toBe('minor_issues');
+  it('whatever the answer assesses, the report gives no verdict on quality and no grade', () => {
+    ['pass', 'minor_issues', 'major_issues', 'critical'].forEach((overall_assessment) => {
+      const { unmount } = wrap(<ReviewerReport report={makeReport({ overall_assessment, sqs_grade: 'B', findings })} />);
+      const said = document.body.textContent;
+      expect(screen.getByTestId('what-the-checks-found')).toHaveTextContent('The checks reported 5 findings: 1 blocking, 2 major, 1 minor, 1 other');
+      expect(screen.getByTestId('what-the-checks-found')).toHaveTextContent(WHAT_A_FINDING_IS);
+      expect(said).not.toMatch(/\bPass\b/);
+      expect(said).not.toMatch(/statistical quality/i);
+      expect(said).not.toMatch(/reviewer expectations/i);
+      expect(said).not.toMatch(/\bGrade\b/);
+      expect(said).not.toMatch(/revisions? (recommended|needed)|do not accept|reanalysis/i);
+      expect(said).not.toMatch(/(Minor|Major) issues —|Critical —/);
+      unmount();
+    });
   });
 });
 
@@ -134,17 +156,14 @@ describe('ReviewerReport rendering', () => {
     expect(screen.getByText('94%')).toBeInTheDocument();
   });
 
-  it('paints the verdict banner with the correct assessment', () => {
+  it('says over the report that the checks reported no finding when there is none', () => {
     wrap(
       <ReviewerReport
         report={makeReport({ overall_assessment: 'critical', gross_errors: 2 })}
       />
     );
-    const banner = screen.getByTestId('verdict-banner');
-    expect(banner).toHaveAttribute('data-verdict', 'critical');
-    expect(
-      screen.getByText(/do not accept without reanalysis/i)
-    ).toBeInTheDocument();
+    expect(screen.getByTestId('what-the-checks-found')).toHaveTextContent('The checks reported no finding');
+    expect(screen.queryByTestId('verdict-banner')).not.toBeInTheDocument();
   });
 
   it('shows "no concerns detected" when findings are empty', () => {

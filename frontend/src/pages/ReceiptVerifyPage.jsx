@@ -192,7 +192,7 @@ const ReceiptVerifyPage = () => {
                       label="Attested verdict"
                       value={
                         <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, fontFamily: 'inherit' }}>
-                          <Chip size="small" label={`${CHECKLIST_SCORE}: ${result.verdict.sqs_score ?? '—'} (${result.verdict.sqs_grade || '—'})`} />
+                          <Chip size="small" label={`${CHECKLIST_SCORE}: ${result.verdict.sqs_score ?? '—'}`} />
                           <Chip size="small" variant="outlined" label={`${result.verdict.claims_found ?? 0} claims`} />
                           <Chip size="small" variant="outlined" label={`${result.verdict.gross_errors ?? 0} gross errors`} />
                           <Typography variant="caption" color="text.secondary">{CHECKLIST_SCORE_MEANS}</Typography>

@@ -5,7 +5,8 @@
  * Compact, editor-facing rendering of a ManuscriptReviewReport. Designed
  * to be absorbed in 60 seconds:
  *
- *   1. Verdict banner: traffic-light (green / yellow / red) + one line.
+ *   1. What the checks found: the number of findings, by the severity that each rule gives its finding.
+ *      No verdict on the manuscript: no "pass", no grade, no word on its quality, no advice to accept or revise.
  *   2. At-a-glance stats: checklist score, consistency rate, decision / gross errors.
  *   3. Top 3 Concerns: triaged from `findings[]` by severity weight.
  *   4. What the manuscript does well: a collapsed summary of positive_findings.
@@ -36,7 +37,6 @@ import {
 } from '@mui/material';
 import {
   Assignment as ChecklistIcon,
-  CheckCircleOutline,
   ContentCopy,
   ErrorOutline,
   ExpandMore,
@@ -93,37 +93,12 @@ export const formatCategory = (cat) => {
   return words.charAt(0).toUpperCase() + words.slice(1);
 };
 
-// Assessment → verdict card styling + copy.
-const VERDICT_CFG = {
-  pass: {
-    color: 'success',
-    Icon: CheckCircleOutline,
-    headline: 'Pass — statistical quality meets reviewer expectations',
-    body:
-      'No blocking or critical issues were detected. Check the top concerns below for minor improvements.',
-  },
-  minor_issues: {
-    color: 'info',
-    Icon: InfoOutlined,
-    headline: 'Minor issues — revisions recommended',
-    body:
-      'Statistical reporting is largely sound but has small gaps. Addressable in revision without new analyses.',
-  },
-  major_issues: {
-    color: 'warning',
-    Icon: WarningAmber,
-    headline: 'Major issues — substantial revision needed',
-    body:
-      'Meaningful statistical problems were detected. Some may require reanalysis before the manuscript can progress.',
-  },
-  critical: {
-    color: 'error',
-    Icon: ErrorOutline,
-    headline: 'Critical — do not accept without reanalysis',
-    body:
-      'Blocking-severity issues detected. Reject or require fundamental reanalysis before further review.',
-  },
-};
+// What stands over a report: what the checks found, and what a finding is. The answer's `overall_assessment` and
+// `sqs_grade` are fields of the API still; this report does not print them, because each reads as a verdict on the
+// quality of the manuscript, and the checks give none.
+export const WHAT_A_FINDING_IS =
+  'A finding is a rule of the checks that matched the text, or a reported number that the other reported numbers do ' +
+  'not reproduce. The findings are listed below. They are no verdict on the manuscript.';
 
 // ---------------------------------------------------------------------------
 // Pure helpers (exported so tests can hit them directly)
@@ -149,58 +124,48 @@ export const pickTopConcerns = (findings = [], n = 3) => {
 const fmtScore = (v) =>
   typeof v === 'number' && Number.isFinite(v) ? `${Math.round(v)}/100` : '—';
 
-/** Derive the verdict key from report fields. */
-export const resolveVerdict = (report) => {
-  const raw = String(report?.overall_assessment || '').toLowerCase();
-  if (VERDICT_CFG[raw]) return raw;
-  // Fallback: infer from score + gross errors.
-  if ((report?.gross_errors ?? 0) > 0) return 'critical';
-  const score = report?.sqs_score;
-  if (typeof score === 'number') {
-    if (score >= 75) return 'pass';
-    if (score >= 60) return 'minor_issues';
-    if (score >= 40) return 'major_issues';
-    return 'critical';
-  }
-  return 'minor_issues';
+/** The findings of a report counted by their severity, in the order of SEVERITY_ORDER; an unknown severity is "other". */
+export const findingsBySeverity = (findings = []) => {
+  const counts = new Map(SEVERITY_ORDER.map((severity) => [severity, 0]));
+  let other = 0;
+  findings.forEach((finding) => {
+    const severity = String(finding?.severity || '').toLowerCase();
+    if (counts.has(severity)) counts.set(severity, counts.get(severity) + 1);
+    else other += 1;
+  });
+  const listed = [...counts.entries()].filter(([, n]) => n > 0);
+  return other > 0 ? [...listed, ['other', other]] : listed;
+};
+
+/** The one line over a report: how many findings the checks reported, and of which severities. */
+export const whatTheChecksFound = (report) => {
+  const findings = report?.findings || [];
+  if (findings.length === 0) return 'The checks reported no finding';
+  const counted = findingsBySeverity(findings).map(([severity, n]) => `${n} ${severity}`).join(', ');
+  return `The checks reported ${findings.length} finding${findings.length === 1 ? '' : 's'}: ${counted}`;
 };
 
 // ---------------------------------------------------------------------------
 // Sub-components
 // ---------------------------------------------------------------------------
 
-const VerdictBanner = ({ report }) => {
-  const key = resolveVerdict(report);
-  const cfg = VERDICT_CFG[key];
-  const { Icon } = cfg;
-  return (
-    <Paper
-      elevation={0}
-      data-testid="verdict-banner"
-      data-verdict={key}
-      sx={{
-        p: 3,
-        display: 'flex',
-        alignItems: 'center',
-        gap: 2,
-        borderLeft: 6,
-        borderLeftColor: `${cfg.color}.main`,
-        backgroundColor: `${cfg.color}.main`,
-        color: `${cfg.color}.contrastText`,
-      }}
-    >
-      <Icon sx={{ fontSize: 48, flexShrink: 0 }} />
-      <Box sx={{ flex: 1 }}>
-        <Typography variant="h5" fontWeight={600} sx={{ lineHeight: 1.2 }}>
-          {cfg.headline}
-        </Typography>
-        <Typography variant="body2" sx={{ mt: 0.5, opacity: 0.9 }}>
-          {cfg.body}
-        </Typography>
-      </Box>
-    </Paper>
-  );
-};
+const WhatTheChecksFound = ({ report }) => (
+  <Paper
+    variant="outlined"
+    data-testid="what-the-checks-found"
+    sx={{ p: 3, display: 'flex', alignItems: 'center', gap: 2, borderLeft: 6, borderLeftColor: 'divider' }}
+  >
+    <InfoOutlined sx={{ fontSize: 40, flexShrink: 0 }} color="action" />
+    <Box sx={{ flex: 1 }}>
+      <Typography variant="h5" fontWeight={600} sx={{ lineHeight: 1.2 }}>
+        {whatTheChecksFound(report)}
+      </Typography>
+      <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+        {WHAT_A_FINDING_IS}
+      </Typography>
+    </Box>
+  </Paper>
+);
 
 const StatChip = ({ label, value, helperText, tone = 'default' }) => (
   <Tooltip title={helperText || ''} arrow placement="bottom" disableHoverListener={!helperText}>
@@ -235,11 +200,6 @@ const AtAGlance = ({ report }) => {
         label={CHECKLIST_SCORE}
         value={fmtScore(report?.sqs_score)}
         helperText={CHECKLIST_SCORE_MEANS}
-      />
-      <StatChip
-        label="Grade"
-        value={report?.sqs_grade || '—'}
-        helperText="Letter grade derived from the checklist score."
       />
       <StatChip
         label="Claims"
@@ -505,7 +465,7 @@ const ReviewerReport = ({ report, submissionId, onAnalyzeAnother }) => {
         </Stack>
       </Box>
 
-      <VerdictBanner report={report} />
+      <WhatTheChecksFound report={report} />
       <AtAGlance report={report} />
       <DisciplineCompliancePanel report={report} />
 
