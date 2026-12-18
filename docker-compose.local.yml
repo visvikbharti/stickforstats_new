@@ -1,0 +1,95 @@
+# A local start with no secrets, for trying StickForStats on one machine:
+#
+#     docker compose -f docker-compose.local.yml up --build
+#
+# and then http://localhost:3000 in a browser. It starts four containers: the database, Redis, the
+# server and the web client. The first start builds two images and takes several minutes; the
+# server's image is built for linux/amd64, because it holds R from a lock for that platform, so a
+# machine with another processor builds and runs it under emulation.
+#
+# Nothing in this file is a secret, and no file with settings is needed. The password below is a
+# fixed word for a database that only these containers reach (no port of the database or of Redis
+# is published), and the server runs with its debug switch on, which is what lets it start without
+# a signing key. This file is for a trial on one machine and for nothing else: docker-compose.yml
+# is the file of a site, and it refuses to start until its secrets are set (.env.example).
+#
+# The database is initialised by the server at every start (python manage.py migrate). It is kept
+# in a volume between starts; "docker compose -f docker-compose.local.yml down -v" removes it.
+#
+# Count models for RNA-seq counts are no part of this start. The genomics page then makes the
+# design check and offers the script, and says that the analysis was not run here.
+#
+# The build of the client's image asks for about 4 GB of memory: where Docker has less, it can
+# stop with "cannot allocate memory".
+
+services:
+  postgres:
+    image: postgres:15-alpine
+    environment:
+      - POSTGRES_DB=stickforstats
+      - POSTGRES_USER=stickforstats
+      - POSTGRES_PASSWORD=local-trial-only
+    volumes:
+      - local-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U stickforstats"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    platform: linux/amd64
+    environment:
+      - DJANGO_DEBUG=True
+      - DJANGO_ALLOWED_HOSTS=localhost,127.0.0.1,backend
+      - DATABASE_URL=postgresql://stickforstats:local-trial-only@postgres:5432/stickforstats
+      - REDIS_URL=redis://redis:6379/0
+      # No worker is started: what would be a job of a worker is computed inside the request.
+      - CELERY_TASK_ALWAYS_EAGER=True
+      - COUNT_MODELS_RUN_HERE=false
+    command:
+      - sh
+      - -c
+      - "python manage.py migrate --noinput && gunicorn --bind 0.0.0.0:8000 --workers 2 --threads 2 --worker-class gthread --worker-tmp-dir /dev/shm --access-logfile - --error-logfile - stickforstats.wsgi:application"
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-H", "X-Forwarded-Proto: https", "http://localhost:8000/api/v1/health/"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        # The client asks the server through its own web server, under /api (frontend/default.conf).
+        REACT_APP_API_URL: /api
+        REACT_APP_ENVIRONMENT: local
+        REACT_APP_VERSION: "1.3.0"
+    ports:
+      - "3000:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+
+volumes:
+  local-postgres-data:

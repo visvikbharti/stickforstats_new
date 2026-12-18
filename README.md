@@ -275,11 +275,28 @@ npm start
 
 The application will be available at `http://localhost:3000`.
 
-### Docker (Full Stack)
+### Docker: a trial on one machine
 
 ```bash
-docker-compose up --build
+docker compose -f docker-compose.local.yml up --build
 ```
+
+Then open `http://localhost:3000`. The file starts four containers: the database, Redis, the
+server and the web client. It needs no file of settings and holds no secret: the server runs with
+its debug switch on, and its database is reached by these containers alone. The server initialises
+the database at every start. The first start builds two images and takes several minutes; the
+image of the server is built for linux/amd64, so a machine with another processor runs it under
+emulation, and Docker needs about 4 GB of memory for the build of the client's image. Count models
+for RNA-seq counts are no part of this start: the genomics page then makes the design check and
+offers the script, and says that the analysis was not run here.
+
+`docker compose -f docker-compose.local.yml down -v` stops the containers and removes the database.
+
+### Docker: a site
+
+`docker-compose.yml` is the file of a site. It refuses to start until six variables are set
+(`DB_PASSWORD`, `REDIS_PASSWORD`, `SECRET_KEY`, `JWT_SECRET`, `GRAFANA_PASSWORD` and
+`KEYCLOAK_ADMIN_PASSWORD`); `.env.example` names them and every other variable that the file reads.
 
 ### A contact address for public archives (optional)
 
