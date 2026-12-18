@@ -100,3 +100,19 @@ This was decided on 15 December 2026 at 13:27 IST, before the new environment wa
 before any analysis was run in it. This note was committed before either. If the solver of the
 environment gives another version than the note names, a dated line under this one says so
 before any analysis is run.
+
+## A note added before the worked example was run through a site (18 December 2026, 14:37 IST)
+
+The worked example of Additional file 1 (section S1.7, `worked_example.py`) is run once through a
+site with the image of the article: the composed stack of this repository on one machine, whose
+backend image holds R and the three packages in the builds of `environment.linux-64.lock`. The
+example reaches the site through the route of the genomics page. Additional file 1 shows the
+output of that run, whatever it is.
+
+What is expected is the numbers of analysis A of the run of the article: 28,136 genes kept and
+107 genes called. A difference is reported and not repaired.
+
+The output that section S1.7 showed until now was made with the packages of the first run. It
+is kept beside the new one, and named as that.
+
+This note was committed before the stack was started and before the example was run.
