@@ -2573,7 +2573,7 @@ Navigate to `http://localhost:8000/api/v1/schema/swagger/` for interactive API d
 
 ### v1.0.0 (January 2025)
 - High-precision statistical tests (t-test, ANOVA, ANCOVA, correlation, regression)
-- Guardian Statistical Protection System (8 validators, 38 tests)
+- Guardian Statistical Protection System (8 validators, 38 tests in that version; since version 1.3.0 the checks are the kinds of check of the registry, which the README lists)
 - Reporting checklist score (45 rules, 6 categories)
 - AI Advisor with NLP-enhanced endpoints
 - Categorical analysis (chi-square, Fisher's, McNemar, G-test, binomial, multinomial)

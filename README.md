@@ -1,6 +1,6 @@
 # StickForStats
 
-**The Comprehensive Statistical Analysis Platform -- From Data Upload to Journal Submission**
+**A statistical analysis platform that checks the assumptions of a test before it runs**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Python 3.11](https://img.shields.io/badge/python-3.11-blue.svg)](https://www.python.org/downloads/)
@@ -12,7 +12,7 @@
 [![Checklist Rules](https://img.shields.io/badge/checklist_rules-45-informational.svg)](#reporting-checklist-score-rule-based)
 [![Pages](https://img.shields.io/badge/frontend_pages-25-orange.svg)](#project-structure)
 
-StickForStats is an open-source statistical analysis platform that takes researchers from raw data to journal-ready results with automatic assumption validation, manuscript review, and multi-tenant collaboration. Upload your data, describe your research question in plain English, and receive validated results with Guardian-checked assumptions, plain-language interpretation, and publication-quality reports. This version does not read the question: the route answers that it cannot. See KNOWN_ISSUES.md.
+StickForStats is an open-source statistical analysis platform. Guardian checks the assumptions of a test before the test is run, for the 18 procedures of its registry, on the routes that ask it, and reports what it found with the result. Upload your data, choose a test, and receive the result with Guardian's report and a plain-language interpretation.
 
 ---
 
@@ -22,7 +22,7 @@ Most statistical tools force researchers to choose between power and usability. 
 
 | Pillar | Problem it Solves | Key Capability |
 |--------|-------------------|----------------|
-| **Autonomous Intelligence** | "I have data but don't know which test to run" | Upload data + ask a question in plain English -- get validated results and a report. This version does not read the question: the route answers that it cannot. See KNOWN_ISSUES.md. |
+| **Autonomous Intelligence** | "I have data but don't know which test to run" | Upload data and get a profile of its variables. This version does not read the question: the route answers that it cannot. See KNOWN_ISSUES.md. |
 | **Journal Integration** | "I need to verify the statistics in this manuscript" | Parse manuscripts, extract claims, validate consistency -- a statistical-verification layer for research papers |
 | **Universal Platform** | "My whole lab / department / journal needs this" | Multi-tenant RBAC, Python and R SDKs, LMS integration, GDPR compliance, SSO |
 
@@ -36,7 +36,7 @@ StickForStats makes statistical analysis accessible to researchers at every skil
 
 **Natural Language Interface** -- Describe your research question in plain English via the NaturalLanguageBar. Intent detection parses your query, maps it to the appropriate statistical test, and returns results with full Guardian validation. This version does not read the question: the route answers that it cannot. See KNOWN_ISSUES.md.
 
-**AutonomousCascadeEngine** -- When the Guardian system detects assumption violations, the cascade engine automatically falls back to appropriate alternative tests. A parametric t-test that fails the normality check is seamlessly rerouted to Mann-Whitney U with full documentation of the decision path.
+**The cascade engine** -- Guardian's answer says whether the requested test runs. When a finding stops it, the answer says why and, where the rule names one, names the test that fits. The one computation put in the place of a requested one is the exact test for a sparse 2 x 2 table.
 
 **PlainLanguageTranslator** -- Every statistical result is accompanied by a plain-English interpretation. Not just "p = 0.003" but "There is strong evidence that the treatment group scores are higher than the control group scores, with a large practical effect."
 
@@ -163,28 +163,34 @@ StickForStats scales from a single researcher to an entire institution.
 
 ## Core Statistical Engine
 
-The statistical engine is the foundation of StickForStats, validated against SciPy and G*Power with up to 50-decimal-place precision.
+The statistical engine is compared with SciPy and statsmodels for the calculations named under "Validation" below.
 
 ### Guardian System -- Automatic Assumption Validation
 
-The Guardian system intercepts every statistical test and validates assumptions before execution. No user action required.
+Guardian checks the assumptions of a test before the test is run, for the 18 procedures of its registry, on the routes that ask it, and reports what it found with the result; an analysis outside the registry is said to be not assessed.
 
 ```
 User Request --> Guardian Interception --> Assumption Validation --> Analysis --> Combined Response
 ```
 
-**8 Validators:**
+<!-- The table of the checks begins. It is written by paper/replication/methods_of_the_checks_from_the_registry.py from the registry of procedures and from the answers of the router, and a test compares the two: change the registry, not the table. -->
+**The 12 kinds of check**, each with the way it is made and with its method under the name that a report gives it:
 
-| Validator | Statistical Test | Threshold |
-|-----------|-----------------|-----------|
-| Normality | Shapiro-Wilk / Anderson-Darling | p < 0.05 |
-| Variance Homogeneity | Levene's Test | p < 0.05 |
-| Independence | Autocorrelation | \|r\| > 0.3 |
-| Outliers | IQR + Z-score | Combined detection |
-| Sample Size | Rule-based minimums | Per-test thresholds |
-| Modality | Kernel density estimation | Bimodal detection |
-| Linearity | R-squared comparison + Runs test | Delta R-squared > 0.05 |
-| Homoscedasticity | Breusch-Pagan | p < 0.05 |
+| Kind of check | How it is made | Method |
+|---|---|---|
+| Independent units or rows | Read from what the request declares, and not computed from the values | Unit of analysis (declared design); Matching (declared design) |
+| The type of the outcome | Read from what the request declares, and not computed from the values | Outcome type (declared) |
+| Normality | Computed from the values | Shapiro-Wilk up to 5,000 values and Anderson-Darling above |
+| Equal variances | Computed from the values | Brown-Forsythe (median-centred Levene) |
+| Outliers | Computed from the values | Largest studentized residual (Grubbs' test) |
+| The smallest attainable exact p-value | From the sizes of the samples or from the table itself, and by no test on the values | Smallest attainable exact p-value |
+| Similar shapes of the groups | Computed from the values | Kolmogorov-Smirnov (median-centred) |
+| Linearity | Computed from the values | F test of a squared term |
+| Expected counts | From the sizes of the samples or from the table itself, and by no test on the values | Cochran's expected-frequency rule |
+| A table of two rows and two columns | From the sizes of the samples or from the table itself, and by no test on the values | Table shape |
+| Constant variance of the residuals | Computed from the values | Breusch-Pagan Test |
+| Serial independence of the residuals | Computed from the values | Lag-1 Autocorrelation (Pearson); made only when the rows are declared to be in the order of time or of a sequence |
+<!-- The table of the checks ends. -->
 
 **Confidence Score** -- Guardian calculates a composite confidence score (0--1) based on violation severity:
 
@@ -233,7 +239,7 @@ The score counts points for what 45 rules in 6 categories find in the words of t
 
 ### High-Precision Computing
 
-Optional 50-decimal-place precision using mpmath for all core statistical calculations. Critical for validation studies and meta-analyses where floating-point accumulation matters.
+An optional high-precision mode computes with 50 decimal digits (mpmath).
 
 ---
 
@@ -346,7 +352,7 @@ stickforstats/
 │   │   ├── sso_views.py           # SSO / OIDC authentication
 │   │   └── ...                    # 20+ view modules
 │   ├── core/
-│   │   ├── guardian/              # Guardian assumption validation (8 validators)
+│   │   ├── guardian/              # Guardian: the registry of procedures, the router, the checks
 │   │   ├── services/              # SmartProfiler, CascadeEngine, Translator
 │   │   ├── manuscript/            # Manuscript parsing and claim extraction
 │   │   ├── sqs_rules.py           # 45 rules of the reporting checklist
@@ -457,7 +463,7 @@ StickForStats includes documentation and controls for regulated environments:
 | [SOC 2 Type II Controls](compliance/SOC2_Type_II_Controls.md) | Security, availability, processing integrity, confidentiality, privacy |
 | [FDA 21 CFR Part 11](compliance/FDA_21_CFR_Part_11.md) | Electronic records and signatures for clinical research |
 | [GDPR Data Processing Agreement](compliance/DATA_PROCESSING_AGREEMENT.md) | EU data protection compliance |
-| [Security Controls Matrix](compliance/SECURITY_CONTROLS_MATRIX.md) | Comprehensive security control mapping |
+| [Security Controls Matrix](compliance/SECURITY_CONTROLS_MATRIX.md) | Security control mapping |
 
 GDPR is also implemented at the API level with 4 dedicated endpoints for consent management, data export (DSAR), right to erasure, and privacy information disclosure.
 
@@ -484,16 +490,9 @@ Language is auto-detected from browser settings and can be changed at runtime. A
 
 ## Validation
 
-StickForStats calculations are validated against reference implementations:
+Numerical agreement with SciPy and statsmodels is measured by `paper/replication/reference_agreement.py`, which prints the validation table of the article: every row names its test, its reference and the measured agreement.
 
-| Test | Reference | Agreement |
-|------|-----------|-----------|
-| T-test | SciPy | Exact (16 digits) |
-| ANOVA | SciPy | Exact (14 digits) |
-| Correlation | SciPy | Exact (16 digits) |
-| Meta-analysis | Manual calculation | Exact (10 digits) |
-
-40+ case study statistics independently verified against SciPy. Reproducibility scripts and data are available in `paper/replication/`.
+The statistics of the case studies are recomputed by the scripts in `paper/replication/`.
 
 ---
 
@@ -537,7 +536,7 @@ of R.
 
 - [API Documentation](docs/API_DOCUMENTATION.md) -- endpoint reference and usage examples
 - [Deployment Guide](docs/DEPLOYMENT_GUIDE.md) -- production deployment instructions
-- [Features Documentation](docs/FEATURES_DOCUMENTATION.md) -- comprehensive feature reference
+- [Features Documentation](docs/FEATURES_DOCUMENTATION.md) -- feature reference
 - [What the application imports](docs/WHAT_THE_APPLICATION_IMPORTS.md) -- the files that are imported, with their forms and limits, and the datasets that the replication scripts download
 - [A worked genomics example](docs/WORKED_EXAMPLE_RNA_SEQ.md) -- one RNA-seq study from its accession to the exported script
 - [Contributing Guidelines](CONTRIBUTING.md) -- how to contribute

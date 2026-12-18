@@ -11,7 +11,7 @@
 | API Endpoints           | 195         |
 | Internationalization    | 16 languages|
 | Frontend Pages          | 25          |
-| Guardian Validators     | 8           |
+| Kinds of Guardian check | 12          |
 | Reporting Checklist Rules | 45 (6 categories) |
 | Celery Async Tasks      | 13 (7 queues)     |
 | Guardian Tests           | 38/38 passing      |
@@ -45,7 +45,7 @@ Built with Django REST Framework (backend) and React 18 (frontend), the platform
 
 ### What Changed from v1.0 to v2.0
 
-- **Guardian System**: 8 validators that automatically check statistical assumptions before every test
+- **Guardian System**: checks the assumptions of a test before the test is run, for the procedures of its registry, on the routes that ask it
 - **Reporting checklist score (rule-based)**: the score counts points for what 45 rules in 6 categories find in the words of the text; it is not a measure of the quality of the statistics.
 - **Autonomous Intelligence**: SmartProfiler, cascade engine, natural language interface, guided wizard
 - **Journal Integration**: Manuscript parsing, claim extraction, STATCHECK-style validation, submission API
@@ -235,16 +235,26 @@ The Guardian system is the core innovation of StickForStats. It automatically va
 - **GuardianWarning**: Requires 3 callback props (`onProceed`, `onSelectAlternative`, `onViewEvidence`)
 - **Expert Mode**: `frontend/src/context/SettingsContext.js` -- allows proceeding despite violations
 
-### 8 Validators
+### The kinds of check
 
-1. **Normality Validator** -- Shapiro-Wilk, Anderson-Darling, visual Q-Q checks
-2. **Homogeneity of Variance Validator** -- Levene's test, Bartlett's test
-3. **Sample Size Validator** -- Minimum sample requirements per test type
-4. **Independence Validator** -- Autocorrelation, Durbin-Watson checks
-5. **Outlier Validator** -- IQR, Z-score, and Grubbs' test detection
-6. **Missing Data Validator** -- Missingness pattern analysis (MCAR/MAR/MNAR)
-7. **Scale Type Validator** -- Ensures variable measurement level matches the test
-8. **Multicollinearity Validator** -- VIF checks for regression models
+<!-- The table of the checks begins. It is written by paper/replication/methods_of_the_checks_from_the_registry.py from the registry of procedures and from the answers of the router, and a test compares the two: change the registry, not the table. -->
+**The 12 kinds of check**, each with the way it is made and with its method under the name that a report gives it:
+
+| Kind of check | How it is made | Method |
+|---|---|---|
+| Independent units or rows | Read from what the request declares, and not computed from the values | Unit of analysis (declared design); Matching (declared design) |
+| The type of the outcome | Read from what the request declares, and not computed from the values | Outcome type (declared) |
+| Normality | Computed from the values | Shapiro-Wilk up to 5,000 values and Anderson-Darling above |
+| Equal variances | Computed from the values | Brown-Forsythe (median-centred Levene) |
+| Outliers | Computed from the values | Largest studentized residual (Grubbs' test) |
+| The smallest attainable exact p-value | From the sizes of the samples or from the table itself, and by no test on the values | Smallest attainable exact p-value |
+| Similar shapes of the groups | Computed from the values | Kolmogorov-Smirnov (median-centred) |
+| Linearity | Computed from the values | F test of a squared term |
+| Expected counts | From the sizes of the samples or from the table itself, and by no test on the values | Cochran's expected-frequency rule |
+| A table of two rows and two columns | From the sizes of the samples or from the table itself, and by no test on the values | Table shape |
+| Constant variance of the residuals | Computed from the values | Breusch-Pagan Test |
+| Serial independence of the residuals | Computed from the values | Lag-1 Autocorrelation (Pearson); made only when the rows are declared to be in the order of time or of a sequence |
+<!-- The table of the checks ends. -->
 
 ### Confidence Scoring Formula
 ```
@@ -667,7 +677,7 @@ xl: 1536   (large screens)
 ## TESTING AND QUALITY ASSURANCE
 
 ### Guardian Tests: 38/38 Passing
-- 22 integration tests covering all 8 validators
+- integration tests of Guardian's checks; Guardian's own tests are counted by `paper/replication/guardian_tests_counted.py`
 - 16 middleware tests for request/response pipeline
 - Zero build errors, zero Django issues
 

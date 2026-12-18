@@ -6,6 +6,9 @@ from the registry of procedures and from the answers of the router.
     cd <repository root>
     .venv-django/bin/python paper/replication/methods_of_the_checks_from_the_registry.py            # prints the list
     .venv-django/bin/python paper/replication/methods_of_the_checks_from_the_registry.py --write    # writes it into the manuscript
+    .venv-django/bin/python paper/replication/methods_of_the_checks_from_the_registry.py --table    # prints the same as a table
+    .venv-django/bin/python paper/replication/methods_of_the_checks_from_the_registry.py --write-table   # writes the table into the
+                                                                                    # README and into docs/FEATURES_DOCUMENTATION.md
 
 The list has an entry for every kind of check, in the order of the columns of Table 1
 (``table_1_from_the_registry.py``, whose names it uses). An entry says two things.
@@ -29,6 +32,11 @@ when the rows are declared to be in sequence (``ONLY_WHEN``).
 
 The manuscript holds the list between two marker lines, and the test fails when the manuscript's
 list is not the one this script writes.
+
+The README and ``docs/FEATURES_DOCUMENTATION.md`` hold the same entries as a table, without the
+numbers of the manuscript's references, between two marker lines of their own; a test of the backend
+(``backend/tests/test_the_readme_names_the_checks_of_the_registry.py``) compares them with what this
+script writes.
 """
 import importlib.util
 import sys
@@ -42,6 +50,10 @@ MANUSCRIPT = ROOT / "paper" / "bmc_bioinformatics" / "manuscript.md"
 BEGINS = ("<!-- The list of the checks begins. It is written by paper/replication/methods_of_the_checks_from_the_registry.py from the "
           "registry of procedures and from the answers of the router, and a test compares the two: change the registry, not the list. -->")
 ENDS = "<!-- The list of the checks ends. -->"
+DOCUMENTS_WITH_THE_TABLE = (ROOT / "README.md", ROOT / "docs" / "FEATURES_DOCUMENTATION.md")
+TABLE_BEGINS = ("<!-- The table of the checks begins. It is written by paper/replication/methods_of_the_checks_from_the_registry.py from the "
+                "registry of procedures and from the answers of the router, and a test compares the two: change the registry, not the table. -->")
+TABLE_ENDS = "<!-- The table of the checks ends. -->"
 
 # The kind of an assumption in the registry, in words.
 HOW = {
@@ -136,8 +148,49 @@ def above_the_shapiro_wilk_test(procedures=None, router=None):
     return largest, names[0]
 
 
-def named(method):
-    return f"{method} {CITED[method]}" if method in CITED else method
+def named(method, cited=True):
+    return f"{method} {CITED[method]}" if cited and method in CITED else method
+
+
+def rows_of_the_table(procedures=None, router=None):
+    """The rows of the table: (the name of the kind of check, how it is made, its method), without the numbers of references."""
+    if procedures is None or router is None:
+        procedures, router = the_guardian()
+    first = table_1()
+    found = methods(procedures, router)
+    largest, above = above_the_shapiro_wilk_test(procedures, router)
+    rows = []
+    for kind in first.kinds_of_check(procedures.REGISTRY, procedures.BOUND):
+        entry = found[kind]
+        names = "; ".join(entry["methods"])
+        if kind == "normality":
+            names = f"Shapiro-Wilk up to {largest:,} values and {above} above"
+        if kind in ONLY_WHEN:
+            names += "; made only when the rows are declared to be in the order of time or of a sequence"
+        long_name = first.HEAD[kind][1]
+        how = HOW[entry["kinds"][0]]
+        rows.append((long_name[0].upper() + long_name[1:], how[0].upper() + how[1:], names))
+    return rows
+
+
+def render_table(procedures=None, router=None):
+    """The table with its sentence before it, between its two marker lines."""
+    rows = rows_of_the_table(procedures, router)
+    lines = [TABLE_BEGINS,
+             f"**The {len(rows)} kinds of check**, each with the way it is made and with its method under the name that a report gives it:",
+             "",
+             "| Kind of check | How it is made | Method |",
+             "|---|---|---|"]
+    lines += [f"| {name} | {how} | {method} |" for name, how, method in rows]
+    lines.append(TABLE_ENDS)
+    return "\n".join(lines)
+
+
+def replace_table_in(text, table):
+    """A document's text with the table between its two marker lines replaced."""
+    if text.count(TABLE_BEGINS) != 1 or text.count(TABLE_ENDS) != 1 or text.index(TABLE_BEGINS) > text.index(TABLE_ENDS):
+        raise SystemExit("The document does not hold the two marker lines of the table of the checks once each, in their order.")
+    return text[:text.index(TABLE_BEGINS)] + table + text[text.index(TABLE_ENDS) + len(TABLE_ENDS):]
 
 
 def entries(procedures=None, router=None):
@@ -193,7 +246,14 @@ if __name__ == "__main__":
     if sys.argv[1:] == ["--write"]:
         MANUSCRIPT.write_text(replace_in(MANUSCRIPT.read_text(encoding="utf-8"), render()), encoding="utf-8")
         print(f"The list of the checks is written into {MANUSCRIPT.relative_to(ROOT)}.")
+    elif sys.argv[1:] == ["--table"]:
+        print(render_table())
+    elif sys.argv[1:] == ["--write-table"]:
+        table = render_table()
+        for document in DOCUMENTS_WITH_THE_TABLE:
+            document.write_text(replace_table_in(document.read_text(encoding="utf-8"), table), encoding="utf-8")
+            print(f"The table of the checks is written into {document.relative_to(ROOT)}.")
     elif sys.argv[1:]:
-        sys.exit("usage: methods_of_the_checks_from_the_registry.py [--write]")
+        sys.exit("usage: methods_of_the_checks_from_the_registry.py [--write | --table | --write-table]")
     else:
         print(render())

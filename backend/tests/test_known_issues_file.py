@@ -1981,7 +1981,7 @@ class TheEntriesOnThePagesTest(SimpleTestCase):
         self.assertIn("const payload = { query, data: dataSource, mode, alpha };", ask)
         self.assertNotIn("intent", ask)
         # what the entry says still describes a question as read, and the page it sends the reader to
-        self.assertIn("ask a question in plain English", read(ROOT / "README.md"))
+        self.assertIn("Describe your research question in plain English", read(ROOT / "README.md"))
         self.assertIn("client.autonomous.query(", read(ROOT / "sdk/python/README.md"))
         self.assertIn("sfs_query(", read(ROOT / "sdk/r/README.md"))
         self.assertIn("'/statistical-analysis-tools'", read(ROUTES))

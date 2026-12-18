@@ -286,10 +286,12 @@ class TheSiteAndTheFilesAround(Narrowed):
 
     def test_the_readme_names_no_comparison_with_gpower_in_its_table_and_its_steps_go_up_a_folder(self):
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
-        table = readme[readme.index("| Test | Reference | Agreement |"):]
-        table = table[:table.index("\n\n")]
-        self.assertNotIn("G*Power", table)
-        self.assertEqual([row.split("|")[1].strip() for row in table.splitlines()[2:]], ["T-test", "ANOVA", "Correlation", "Meta-analysis"])
+        # the table of agreements, which no script printed, has left the README altogether
+        self.assertNotIn("| Test | Reference | Agreement |", readme)
+        section = readme[readme.index("\n## Validation\n"):]
+        section = section[:section.index("\n## ", 5)]
+        self.assertNotIn("G*Power", section)
+        self.assertNotIn("Meta-analysis", section)
         lines = readme.splitlines()
         first = lines.index("cd stickforstats_new/backend")
         steps = [line for line in lines[first:first + 20] if line.startswith("cd ")]
