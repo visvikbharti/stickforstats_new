@@ -50,6 +50,9 @@ test('beside a reported finding the sentence stands under the names, once, after
   expect(screen.getAllByText(THE_WORDS)).toHaveLength(1);
   // it stands below the names: the box of the names ends with it
   expect(named.textContent.endsWith(THE_WORDS)).toBe(true);
+  // and nothing there runs one of them
+  expect(within(named).queryByRole('button')).not.toBeInTheDocument();
+  expect(within(named).queryByRole('link')).not.toBeInTheDocument();
 });
 
 test('after a stop the test that fits the design is named, and the sentence does not stand under it', () => {
@@ -57,6 +60,8 @@ test('after a stop the test that fits the design is named, and the sentence does
   expect(within(screen.getByTestId('tests-named')).getByTestId('named-paired_t')).toBeInTheDocument();
   expect(screen.queryByTestId('choosing-after-the-check')).not.toBeInTheDocument();
   expect(screen.queryByText(THE_WORDS)).not.toBeInTheDocument();
+  // there the page that runs the named test can be opened
+  expect(within(screen.getByTestId('named-paired_t')).getByRole('link')).toHaveTextContent('It runs on the page Parametric Tests, in the analysis hub');
 });
 
 test('an answer that names no test has no such sentence', () => {

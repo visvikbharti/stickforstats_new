@@ -17,6 +17,7 @@ jest.mock('../TransformationWizard', () => () => null);
 
 const answers = Object.fromEntries(fixture.cases.map((c) => [c.label, c.check]));
 const CRITICAL = answers['a critical finding, and the test runs'];
+const STOPPED = answers['the request is stopped'];
 
 describe.each(fixture.cases.map((c) => [c.label, c.check]))('%s', (label, check) => {
   it('shows the status, the sentence and the test of the answer', () => {
@@ -80,32 +81,51 @@ test('a replaced request is named beside the test that was assessed', () => {
   expect(screen.getByTestId('the-test-assessed')).toHaveTextContent("Test assessed: Fisher's exact test (requested: Chi-square test of independence)");
 });
 
-test('a named test stands with its reason, and the page that can run it is asked to', () => {
-  const asked = jest.fn();
-  render(<GuardianWarning guardianReport={CRITICAL} onSelectAlternative={asked} runsHere={(test) => test === 'welch_t_test'} />);
+// A way to run a named test stands after a stop only. Beside a finding that is reported with the result, the panel gives
+// the name, its reason and the sentence on choosing a test after its check was seen, and nothing to press.
+test.each([
+  ['a page that can run the test in place', { onSelectAlternative: () => { throw new Error('nothing is to be run'); }, runsHere: () => true }],
+  ['a page that cannot', { onSelectAlternative: () => { throw new Error('nothing is to be run'); }, runsHere: () => false }],
+  ['a page that hands the panel nothing', {}],
+])('beside a reported finding a named test stands with its reason, and with no button and no link: %s', (name, props) => {
+  expect([CRITICAL.can_proceed, CRITICAL.alternative_tests]).toEqual([true, ['welch_t_test']]);
+  render(<GuardianWarning guardianReport={CRITICAL} {...props} />);
   const named = screen.getByTestId('named-welch_t_test');
   expect(named).toHaveTextContent(`Welch's t-test. ${CRITICAL.recommendations[0].because}`);
-  fireEvent.click(within(named).getByRole('button', { name: "Run Welch's t-test" }));
-  expect(asked.mock.calls).toEqual([['welch_t_test']]);
-  expect(within(named).queryByRole('link')).toBeNull();
+  const box = screen.getByTestId('tests-named');
+  expect(within(box).queryByRole('button')).toBeNull();
+  expect(within(box).queryByRole('link')).toBeNull();
+  expect(within(box).getByTestId('choosing-after-the-check')).toBeInTheDocument();
 });
 
-test('a page that cannot run it shows the page that does, in a tab of its own', () => {
-  render(<GuardianWarning guardianReport={CRITICAL} onSelectAlternative={() => {}} runsHere={() => false} />);
-  const link = within(screen.getByTestId('named-welch_t_test')).getByRole('link');
+test('after a stop the page that can run the named test is asked to', () => {
+  expect([STOPPED.can_proceed, STOPPED.alternative_tests]).toEqual([false, ['one_sample_t']]);
+  const asked = jest.fn();
+  render(<GuardianWarning guardianReport={STOPPED} onSelectAlternative={asked} runsHere={(test) => test === 'one_sample_t'} />);
+  const named = screen.getByTestId('named-one_sample_t');
+  expect(named).toHaveTextContent(`One-sample t-test. ${STOPPED.recommendations[0].because}`);
+  fireEvent.click(within(named).getByRole('button', { name: 'Run One-sample t-test' }));
+  expect(asked.mock.calls).toEqual([['one_sample_t']]);
+  expect(within(named).queryByRole('link')).toBeNull();
+  expect(screen.queryByTestId('choosing-after-the-check')).toBeNull();
+});
+
+test('after a stop a page that cannot run it shows the page that does, in a tab of its own', () => {
+  render(<GuardianWarning guardianReport={STOPPED} onSelectAlternative={() => {}} runsHere={() => false} />);
+  const link = within(screen.getByTestId('named-one_sample_t')).getByRole('link');
   expect(link).toHaveTextContent('It runs on the page Parametric Tests, in the analysis hub');
   expect(link).toHaveAttribute('href', '/statistical-analysis-tools');
   expect(link).toHaveAttribute('target', '_blank');
-  expect(screen.queryByRole('button', { name: "Run Welch's t-test" })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Run One-sample t-test' })).toBeNull();
 });
 
-test('a page that runs nothing in place shows the same link', () => {
-  render(<GuardianWarning guardianReport={CRITICAL} />);
-  expect(within(screen.getByTestId('named-welch_t_test')).getByRole('link')).toBeInTheDocument();
+test('after a stop a page that runs nothing in place shows the same link', () => {
+  render(<GuardianWarning guardianReport={STOPPED} />);
+  expect(within(screen.getByTestId('named-one_sample_t')).getByRole('link')).toBeInTheDocument();
 });
 
-test('a test that no page runs is named without a button or a link', () => {
-  const report = { ...CRITICAL, alternative_tests: ['sign_test'], recommendations: [{ test: 'sign_test', because: 'The reason.' }], test_labels: { ...CRITICAL.test_labels, sign_test: 'Sign test' } };
+test('a test that no page runs is named without a button or a link, after a stop too', () => {
+  const report = { ...STOPPED, alternative_tests: ['sign_test'], recommendations: [{ test: 'sign_test', because: 'The reason.' }], test_labels: { ...STOPPED.test_labels, sign_test: 'Sign test' } };
   render(<GuardianWarning guardianReport={report} />);
   const named = screen.getByTestId('named-sign_test');
   expect(named).toHaveTextContent('Sign test. The reason.');

@@ -131,7 +131,7 @@ test('for two groups of unlike sizes the two tests give two statistics', () => {
   expect(Math.abs(welch.testStatistic - classical)).toBeGreaterThan(1);
 });
 
-test("beside a finding on Student's t-test the answer names Welch's t-test, and it runs here when it is asked for", async () => {
+test("beside a finding on Student's t-test the answer names Welch's t-test, and nothing beside the finding runs it", async () => {
   guardianService.checkAssumptions.mockImplementation(async (data, name) =>
     name === 'student_t'
       ? {
@@ -145,7 +145,8 @@ test("beside a finding on Student's t-test the answer names Welch's t-test, and 
   );
   render(<MemoryRouter><AdvancedStatisticalTests /></MemoryRouter>);
   choose("Student's t-test (equal variances)");
-  fireEvent.click(await screen.findByRole('button', { name: "Run Welch's t-test" }));
-  await waitFor(() => expect(screen.getAllByRole('combobox')[0]).toHaveTextContent("Welch's t-test"));
-  expect(screen.getAllByRole('combobox')[0]).not.toHaveTextContent("Student's");
+  expect(await screen.findByTestId('named-welch_t_test')).toHaveTextContent("Welch's t-test. It does not assume equal variances.");
+  expect(screen.getByTestId('choosing-after-the-check')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: "Run Welch's t-test" })).not.toBeInTheDocument();
+  expect(screen.getAllByRole('combobox')[0]).toHaveTextContent("Student's t-test (equal variances)");
 });

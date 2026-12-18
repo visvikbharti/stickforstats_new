@@ -39,7 +39,7 @@ const LEVEL_COLOURS = { success: 'success', info: 'info', warning: 'warning', da
 
 const GuardianWarning = ({
   guardianReport,
-  onSelectAlternative = null,  // runs a test that the answer names, in place or on the page that runs it
+  onSelectAlternative = null,  // after a stop: runs the test that the answer names, in place or on the page that runs it
   runsHere = null,             // whether the page can do so on its data: (the test's name) => true or false
   onViewEvidence,
   educationalMode = false,
@@ -462,13 +462,15 @@ const GuardianWarning = ({
                   <Typography variant="body2">
                     <strong>{label}</strong>{because && `. ${because}`}
                   </Typography>
-                  {canRunHere(test) && (
+                  {/* A way to run a named test stands after a stop only: there the answer names the test that fits the
+                      design. Beside a reported finding the name and its reason stand, and the sentence under them. */}
+                  {doesNotRun(guardianReport) && canRunHere(test) && (
                     <Button size="small" variant="outlined" startIcon={<AlternativeIcon />}
                       onClick={() => onSelectAlternative(test)} sx={{ textTransform: 'none' }}>
                       Run {label}
                     </Button>
                   )}
-                  {!canRunHere(test) && WHERE_A_TEST_RUNS[test] && (
+                  {doesNotRun(guardianReport) && !canRunHere(test) && WHERE_A_TEST_RUNS[test] && (
                     <Button size="small" variant="text" startIcon={<AlternativeIcon />}
                       href={WHERE_A_TEST_RUNS[test].path} target="_blank" rel="noopener noreferrer"
                       sx={{ textTransform: 'none' }}>

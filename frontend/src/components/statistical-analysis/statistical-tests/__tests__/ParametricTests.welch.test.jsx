@@ -167,20 +167,18 @@ test('a critical finding stops nothing: it stands in the panel, and the result b
   expect(screen.queryByTestId('the-test-does-not-run')).not.toBeInTheDocument();
 });
 
-test("Welch's t-test, named by the answer with its reason, runs on the same columns when the user asks for it", async () => {
+test("Welch's t-test is named by the answer with its reason and the sentence, and nothing beside the finding runs it", async () => {
   runOnDemoFile("Student's t-test (equal variances)");
   const named = await screen.findByTestId('named-welch_t_test');
   expect(named).toHaveTextContent("Welch's t-test. Variances differ (ratio 8.24, p = 5.52e-5).");
-  // it does not run by itself
+  const box = screen.getByTestId('tests-named');
+  expect(within(box).queryByRole('button')).not.toBeInTheDocument();
+  expect(within(box).queryByRole('link')).not.toBeInTheDocument();
+  expect(within(box).getByTestId('choosing-after-the-check')).toBeInTheDocument();
+  // the requested test stands, and Welch's test has not run: the user asks for it in the menu
+  expect(await screen.findByText("Student's t-test (equal variances) Results")).toBeInTheDocument();
   expect(screen.queryByText("Welch's t-test Results")).not.toBeInTheDocument();
-
-  fireEvent.click(within(named).getByRole('button', { name: "Run Welch's t-test" }));
-
-  expect(await screen.findByText("Welch's t-test Results")).toBeInTheDocument();
-  expect(combobox(0)).toHaveTextContent("Welch's t-test");
-  expect(combobox(2)).toHaveTextContent('measurement');
-  expect(combobox(3)).toHaveTextContent('group');
-  expect(rowCells('t-statistic')[1]).toBe('-1.3449');
+  expect(combobox(0)).toHaveTextContent("Student's t-test (equal variances)");
 });
 
 test("the code export and the debugger render for Welch's", async () => {

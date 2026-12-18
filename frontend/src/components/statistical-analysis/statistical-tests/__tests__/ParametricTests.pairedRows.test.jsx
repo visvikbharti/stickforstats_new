@@ -141,19 +141,18 @@ test('columns of different lengths are run on their complete rows too', async ()
 });
 
 test('the hand-off to the signed-rank test carries the complete rows', async () => {
-  // An answer in the form of version 1.3.0: the paired t-test runs, a finding is reported, and the
-  // signed-rank test is named beside it with its reason.
+  // An answer in the form of version 1.3.0 that stops the paired t-test and names the signed-rank test, as it does for
+  // an outcome that is declared ordinal. After a stop the panel has the button that runs the named test; beside a
+  // finding that is reported with the result it has none.
   guardianService.checkAssumptions.mockImplementation(async () => ({
-    can_proceed: true,
-    status: 'caveats',
+    can_proceed: false,
+    status: 'blocked',
+    guardian_status: { message: 'Paired t-test does not run: the outcome was declared ordinal, and this test compares means.' },
     procedure: 'paired_t',
-    assumptions_checked: ['normality'],
-    violations: [{
-      assumption: 'normality', test_name: 'Shapiro-Wilk', severity: 'warning', p_value: 0.001, statistic: 0.7,
-      message: 'Normality rejected in the differences.',
-    }],
+    assumptions_checked: [],
+    violations: [],
     alternative_tests: ['wilcoxon_signed_rank'],
-    recommendations: [{ test: 'wilcoxon_signed_rank', because: 'It does not assume that the differences are normal.' }],
+    recommendations: [{ test: 'wilcoxon_signed_rank', because: 'The outcome was declared ordinal, and a rank test fits it.' }],
     test_labels: { paired_t: 'Paired t-test', wilcoxon_signed_rank: 'Wilcoxon signed-rank test' },
   }));
   const Arrived = () => <div data-testid="handed-over">{JSON.stringify(useLocation().state?.pairedData)}</div>;

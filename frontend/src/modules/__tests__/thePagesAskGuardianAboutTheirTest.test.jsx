@@ -278,7 +278,7 @@ test('/modules/correlation-regression, a fit that is no procedure of Guardian: n
   expect(screen.getByText('Coefficient')).toBeInTheDocument();
 });
 
-test('/modules/correlation-regression: Spearman\'s coefficient, named by the answer, is computed on the same columns', async () => {
+test('/modules/correlation-regression: Spearman\'s coefficient is named beside the finding, and nothing there computes it', async () => {
   guardianService.checkAssumptions.mockResolvedValueOnce({ ...RUNS, procedure: 'pearson', status: 'caveats', alternative_tests: ['spearman'],
     recommendations: [{ test: 'spearman', because: 'The relationship is not a straight line.' }], test_labels: { pearson: 'Pearson correlation', spearman: 'Spearman rank correlation' } });
   inARouter(<CorrelationRegressionModuleReal />);
@@ -286,13 +286,14 @@ test('/modules/correlation-regression: Spearman\'s coefficient, named by the ans
   choose(0, 'a');
   choose(1, 'b');
   press(/Calculate correlation/);
-  fireEvent.click(await screen.findByRole('button', { name: 'Run Spearman rank correlation' }));
-  await waitFor(() => expect(asked()).toHaveLength(2));
-  expect(asked()[1]).toEqual({ ...caseOf('/modules/correlation-regression', 'spearman').asked });
-  await waitFor(() => expect(sent.filter((each) => each.url.includes('correlation')).map((each) => each.body.method)).toEqual(['pearson', 'spearman']));
+  expect(await screen.findByTestId('named-spearman')).toHaveTextContent('Spearman rank correlation. The relationship is not a straight line.');
+  expect(screen.getByTestId('choosing-after-the-check')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Run Spearman rank correlation' })).toBeNull();
+  await waitFor(() => expect(sent.filter((each) => each.url.includes('correlation')).map((each) => each.body.method)).toEqual(['pearson']));
+  expect(asked()).toHaveLength(1);
 });
 
-test('/modules/t-test: Welch\'s t-test, named by the answer, runs on the same samples with the switch off', async () => {
+test('/modules/t-test: Welch\'s t-test is named beside the finding on Student\'s test, and nothing there runs it', async () => {
   const critical = answersOfGuardian.cases.find((c) => c.label === 'a critical finding, and the test runs').check;
   guardianService.checkAssumptions.mockResolvedValueOnce(critical);
   inARouter(<TTestCompleteModule />);
@@ -305,11 +306,13 @@ test('/modules/t-test: Welch\'s t-test, named by the answer, runs on the same sa
   press(/Perform Analysis/);
   // the finding is critical, and the result stands all the same
   expect(await screen.findByText('T-Statistic')).toBeInTheDocument();
-  fireEvent.click(await screen.findByRole('button', { name: "Run Welch's t-test" }));
-  await waitFor(() => expect(sent).toHaveLength(2));
-  expect(sent.map((each) => each.body.equal_variance)).toEqual([true, false]);
-  await waitFor(() => expect(asked().map((each) => each.testType)).toEqual(['student_t', 'welch_t_test']));
-  expect(screen.getByRole('checkbox', { name: 'Assume equal variances' })).not.toBeChecked();
+  expect(await screen.findByTestId('named-welch_t_test')).toBeInTheDocument();
+  expect(screen.getByTestId('choosing-after-the-check')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: "Run Welch's t-test" })).toBeNull();
+  // Student's test is what was asked for and what ran; the switch is the way to Welch's test
+  expect(sent.map((each) => each.body.equal_variance)).toEqual([true]);
+  expect(asked().map((each) => each.testType)).toEqual(['student_t']);
+  expect(screen.getByRole('checkbox', { name: 'Assume equal variances' })).toBeChecked();
 });
 
 test('/modules/correlation-regression: a matrix of correlations says that Guardian was not asked about its pairs', async () => {

@@ -136,7 +136,7 @@ test('the classical F test runs when it is chosen by its name, and its result sa
   expect(hp.f_statistic).not.toBe(answers.welch_anova.high_precision_result.f_statistic);
 });
 
-test("beside a finding on the classical test the answer names Welch's ANOVA, and it runs here when it is asked for", async () => {
+test("beside a finding on the classical test the answer names Welch's ANOVA, and nothing beside the finding runs it", async () => {
   guardianService.checkAssumptions.mockImplementation(async (data, name) =>
     name === 'one_way_anova'
       ? {
@@ -149,7 +149,8 @@ test("beside a finding on the classical test the answer names Welch's ANOVA, and
       : { status: 'clear', can_proceed: true, violations: [], alternative_tests: [], assumptions_checked: ['normality'] }
   );
   open('One-way ANOVA (equal variances)');
-  fireEvent.click(await screen.findByRole('button', { name: "Run Welch's ANOVA" }));
-  expect(await screen.findByText("Welch's ANOVA Results")).toBeInTheDocument();
-  expect(bodies.map(({ body }) => body.anova_type)).toEqual(['one_way_anova', 'welch_anova']);
+  expect(await screen.findByText('One-way ANOVA (equal variances) Results')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: "Run Welch's ANOVA" })).not.toBeInTheDocument();
+  expect(screen.queryByText("Welch's ANOVA Results")).not.toBeInTheDocument();
+  expect(bodies.map(({ body }) => body.anova_type)).toEqual(['one_way_anova']);
 });
