@@ -16,7 +16,7 @@ transcription from any prior document. All values below were emitted at commit
 **scikit-learn 1.9.0**, **statsmodels 0.14.6**, and **R 4.4.1 (2024-06-14)** for the
 reference datasets and the independent cross-checks. The declared random seed is
 **20260804**; sections S1.1, S1.3 and S1.4 are deterministic (no random numbers are drawn),
-and the one seeded example in S1.2 states its seed inline. Sections S1.1, S1.3 and S1.4 are
+and the one seeded example in S1.2 states its seed inline. Section S1.3 is
 regenerated in full by
 
 ```
@@ -36,6 +36,9 @@ statement above about the commit at which every value was emitted is not made fo
 Section S1.7 is the output of `paper/replication/case_study_4/worked_example.py` against a local server of the
 version that holds the route of the count models, which is later than the commit named above. Part S1.1.1 is written
 from the registry of that later version by `paper/replication/s1_1_from_the_registry.py`, and not by the script named above.
+
+<!-- DRAFT, to be read by V.B. (18 Dec 2026): the paragraph that follows is new. It says which parts are of version 1.3.0 and which numbers are still those of version 1.2.0. -->
+Three more parts are of that later version (1.3.0), and not of the commit named above: part S1.1.4 is written from the lists of a test of the backend by `paper/replication/routes_that_ask_guardian.py`; the example of part S1.2.2 was run against a local server of version 1.3.0; and section S1.4 is written by `paper/replication/guardian_tests_counted.py`. The other transcripts of section S1.2, and the numbers of sections S1.3 and S1.5, are those of version 1.2.0: they are made again with the release of version 1.3.0, and until then they say what version 1.2.0 answered and how long it took.
 
 One editorial substitution is made for readability and is flagged here so the transcripts can
 be taken literally otherwise: the S1.2 examples were captured against a local
@@ -224,12 +227,13 @@ $ sfs config --show
 The base URL must include the `/api/v1` prefix. Settings are written to
 `~/.stickforstats/config.json`.
 
-### S1.2.2 The Guardian cascade over the API
+### S1.2.2 Guardian's answer over the API
 
-This is the routing mechanism of Fig. 1 exercised end to end. Two exponential samples with
-a 4× variance ratio are generated under a stated seed, submitted as a *t*-test, and the
-returned `cascade_path` shows the assumption verdicts and the test the request was routed
-to:
+<!-- DRAFT, to be read by V.B. (18 Dec 2026): this part is written again, with the output of version 1.3.0. Under the heading "The Guardian cascade over the API" it showed the rerouting of version 1.2.0 (`final_test : mann_whitney`, `n_cascades : 1`, three violations and four alternatives) and said that the route returns the routing decision only (`"result": null`). The example prints five things more than it did: the status, the score, the notes, and the result of the test. -->
+Two exponential samples, the second with twice the scale of the first, are drawn under a stated seed
+and put to the route `autonomous/cascade/` as a *t*-test. The answer says which test ran, what
+Guardian's checks found, what they could not assess, and which test the answer names beside the
+finding:
 
 ```python
 import numpy as np
@@ -253,25 +257,43 @@ for step in r["cascade_path"]:
         print(f"      violation: {v}")
     if step["alternatives"]:
         print(f"      alternatives: {step['alternatives']}")
+g = r["guardian_report"]
+print("status        :", g["status"], "| can_proceed:", g["can_proceed"], "| rerouted:", g["rerouted"])
+print("score         :", r["confidence_score"])
+for note in g["notes"]:
+    print("  note:", note)
+t = r["result"]
+print("result        :", t["test_name"], "| t =", round(t["statistic"], 4), "| df =",
+      round(t["degrees_of_freedom"], 2), "| p =", round(t["p_value"], 4))
 ```
 
-Output:
+Output, from a local server of version 1.3.0:
 
 ```
 seed = 20260804 | numpy 2.4.6
 original_test : t_test
-final_test    : mann_whitney
-n_cascades    : 1
-  t_test         passed=False
-      violation: Normality assumption violated (p=0.0035)
-      violation: Variance homogeneity violated (ratio=19.51, p=0.0009)
-      violation: 12.5% of data are outliers
-      alternatives: ['mann_whitney', 'permutation_test', 'bootstrap', 'welch_t_test']
-  mann_whitney   passed=True
+final_test    : welch_t
+n_cascades    : 0
+  welch_t        passed=False
+      violation: Normality rejected in group 1 (W = 0.8390, p = 0.0035); smallest n = 20.
+      alternatives: ['mann_whitney']
+status        : caveats | can_proceed: True | rerouted: False
+score         : None
+  note: Critical: Normality rejected in group 1 (W = 0.8390, p = 0.0035); smallest n = 20.
+  note: For information (Not an assumption of Welch's test.): Variances differ (ratio 19.51, p = 8.86e-4).
+  note: Not assessed: Independence was not assessed: no subject or sample identifier was supplied and the rows were not declared independent.
+  note: Not assessed: The outcome type was not declared; it is treated as continuous.
+result        : Welch's t-test | t = -3.2265 | df = 20.94 | p = 0.0041
 ```
 
-Note that `autonomous/cascade/` returns the *routing decision* (`"result": null`); the
-selected test is then executed through its own endpoint.
+Version 1.3.0 does not replace the requested test: `final_test` is Welch's test, which the name
+`t_test` means when nothing is said of the variances, `n_cascades` is 0 and `rerouted` is `False`.
+`passed=False` says that a check reported a finding, and not that the test was stopped: the finding
+on normality is reported with the result of the test, and the Mann-Whitney test is named beside it
+and is not run. The request declares nothing about its units, so independence is reported as not
+assessed and the answer carries no score. With version 1.2.0 the same request was rerouted to the
+Mann-Whitney test; version 1.3.0 chooses no test by a preliminary test of its assumptions (main
+text, the paragraph "Which test runs").
 
 ### S1.2.3 A nonparametric test, cross-checked against R
 
@@ -323,6 +345,7 @@ call the REST API directly, as in S1.2.2.
 
 ## S1.3 Additional validation on standard R datasets
 
+<!-- DRAFT, to be read by V.B. (18 Dec 2026): this section is not changed. It shows what Guardian of version 1.2.0 answered for the three datasets (the independence validator, the runs test, the detection of outliers that stopped the ANOVA, the scores 0.444, 0.722 and 0.167). Version 1.3.0 answers otherwise, and the section is made again with the release. -->
 *Regenerated by: `paper/replication/additional_file_1_evidence.py --only s1_3`*
 
 Three datasets from R's `datasets` package were exported directly out of R 4.4.1 (so their
@@ -444,47 +467,96 @@ blocking only the one with a critical violation.
 
 ---
 
-## S1.4 Guardian test-suite coverage
+## S1.4 Guardian's tests
 
-*Regenerated by: `paper/replication/additional_file_1_evidence.py --only s1_4`*
+<!-- DRAFT, to be read by V.B. (18 Dec 2026): this section is written again, by a script. It gave the counts of version 1.2.0 for eight suites (160 tests of the backend and 55 of the web client, of 1,427 and 1,031), and two of the files that it named have left. It now counts Guardian's own tests in the backend as the main text does, and gives no count of the other parts. -->
+<!-- Section S1.4 begins. It is written by paper/replication/guardian_tests_counted.py from the test files of the backend, and a test compares the two: change the tests, not the section. -->
+Guardian's own tests are counted here as the manuscript counts them. A test file of the backend is counted when it imports Guardian's package (`core.guardian`): the registry of the procedures, the router, the scope, the design check for count models, or the check itself. In each file the test functions are counted: a function or a method whose name begins with `test_`, once where it is written. Nothing is run for the count, and a test runner reports a larger number where a class of tests inherits the tests of another. The tests of the other parts of the platform and the tests of the web client are not counted here.
 
-Counts below are the test **runners'** own totals (`manage.py test <module>` for the
-backend, `react-scripts test --testPathPattern=…` for the frontend), not `grep` counts of
-`def test_` / `it(`, which are higher because not every defined test is collected.
-
-| Suite | File / module | Tests | Runner verdict |
-|---|---|---|---|
-| Guardian integration (backend) | `backend/core/guardian/tests/test_guardian_integration.py` | 22 | OK |
-| Guardian middleware (backend) | `backend/core/guardian/tests/test_guardian_middleware.py` | 16 | OK |
-| Guardian validator unit tests (backend) | `backend/tests/test_guardian_validators.py` | **56** | OK |
-| Guardian math-correctness (backend) | `backend/core/tests/test_guardian_math_fixes.py` | 12 | OK |
-| Guardian fail-loudly regression tests (backend) | `backend/tests/test_guardian_fails_loudly.py` | 35 | OK |
-| Shape-similarity regression tests (backend) | `backend/tests/test_guardian_similar_shapes.py` | 19 | OK |
-| **Backend Guardian subtotal** | | **160** | |
-| Guardian React components (frontend) | `frontend/src/components/Guardian/__tests__/GuardianComponents.test.jsx` | 25 | 25 passed |
-| `useGuardianReport` hook (frontend) | `frontend/src/hooks/__tests__/useGuardianReport.test.js` | 30 | 30 passed |
-| **Frontend Guardian subtotal** | | **55** | |
-
-Whole-suite totals executed at the same commit: **backend 1,427 tests, `OK`** and
-**frontend 1,031 tests across 58 suites, all passing** — 2,458 tests in total.
-
-**This breakdown is not a complete accounting of the test suite.** The eight suites above are
-the Guardian-specific ones; they are **160 of 1,427 backend tests (11.21%)** and
-**55 of 1,031 frontend tests (5.33%)**. The remaining ~90% of the backend and ~95% of the
-frontend suite cover the other platform modules (statistical endpoints, manuscript
-verification, genomics, power analysis, authentication, the React application) and are not
-enumerated here.
-
-> Reproducibility caveat, stated because it is the kind of discrepancy that otherwise looks
-> like an error: the backend total is **1,427 on a clean checkout of the commit named
-> above**. Run against a working tree that also contains uncommitted test files, the runner
-> reports a larger number. The evidence script prints `git status --porcelain -- backend`
-> immediately before the totals so this is always visible.
+| Test file | Test functions |
+|---|---|
+| `backend/core/guardian/tests/test_guardian_integration.py` | 20 |
+| `backend/core/tests/test_guardian_math_fixes.py` | 12 |
+| `backend/tests/test_a_declaration_is_true_or_false.py` | 19 |
+| `backend/tests/test_a_page_asks_guardian_about_the_test_it_computes.py` | 6 |
+| `backend/tests/test_a_rank_test_counts_its_values_as_it_ranks_them.py` | 48 |
+| `backend/tests/test_a_request_is_read_by_the_gate.py` | 16 |
+| `backend/tests/test_a_value_that_lies_far_from_the_others_is_a_warning.py` | 17 |
+| `backend/tests/test_additional_file_1_severity_and_score.py` | 7 |
+| `backend/tests/test_advice_in_words_holds_no_result.py` | 8 |
+| `backend/tests/test_anderson_darling_in_one_place.py` | 22 |
+| `backend/tests/test_api_documentation_count_models.py` | 8 |
+| `backend/tests/test_api_documentation_guardian_check.py` | 10 |
+| `backend/tests/test_api_documentation_normality.py` | 7 |
+| `backend/tests/test_cascade_router.py` | 49 |
+| `backend/tests/test_every_route_is_sorted.py` | 15 |
+| `backend/tests/test_expert_mode_is_retired.py` | 13 |
+| `backend/tests/test_feature_matrix_decision.py` | 13 |
+| `backend/tests/test_fishers_route_asks_guardian_first.py` | 36 |
+| `backend/tests/test_genomics_count_model_jobs.py` | 45 |
+| `backend/tests/test_genomics_count_models_route.py` | 41 |
+| `backend/tests/test_guardian_check_constant_group.py` | 6 |
+| `backend/tests/test_guardian_check_from_router.py` | 48 |
+| `backend/tests/test_guardian_contingency.py` | 8 |
+| `backend/tests/test_guardian_fails_loudly.py` | 36 |
+| `backend/tests/test_guardian_input_guards.py` | 30 |
+| `backend/tests/test_guardian_p_values.py` | 9 |
+| `backend/tests/test_guardian_procedures.py` | 51 |
+| `backend/tests/test_guardian_rank_methods_and_rows.py` | 21 |
+| `backend/tests/test_guardian_router.py` | 39 |
+| `backend/tests/test_guardian_rows_and_definedness.py` | 38 |
+| `backend/tests/test_guardian_serial_independence.py` | 13 |
+| `backend/tests/test_guardian_similar_shapes.py` | 19 |
+| `backend/tests/test_guardian_spine.py` | 11 |
+| `backend/tests/test_guardian_typed_outcomes.py` | 24 |
+| `backend/tests/test_guardian_units_tables_and_results.py` | 31 |
+| `backend/tests/test_guardian_validators.py` | 51 |
+| `backend/tests/test_guardian_verdict_names_the_stop.py` | 5 |
+| `backend/tests/test_known_issues_file.py` | 98 |
+| `backend/tests/test_manuscript_case_study_2.py` | 22 |
+| `backend/tests/test_manuscript_counts_of_checks.py` | 7 |
+| `backend/tests/test_manuscript_guardians_design_check.py` | 12 |
+| `backend/tests/test_manuscript_narrowed_to_guardian.py` | 18 |
+| `backend/tests/test_manuscript_table_1_and_fig_2.py` | 11 |
+| `backend/tests/test_manuscript_table_2.py` | 8 |
+| `backend/tests/test_manuscript_the_genomics_page.py` | 4 |
+| `backend/tests/test_manuscript_the_overstated_sentences.py` | 18 |
+| `backend/tests/test_manuscript_true_of_version_1_3_0.py` | 23 |
+| `backend/tests/test_names_outside_the_registry.py` | 26 |
+| `backend/tests/test_no_power_analysis_is_advised_after_a_result_that_is_not_significant.py` | 6 |
+| `backend/tests/test_no_route_chooses_by_a_preliminary_test.py` | 29 |
+| `backend/tests/test_normality_names_its_statistic.py` | 14 |
+| `backend/tests/test_not_assessed_by_guardian.py` | 8 |
+| `backend/tests/test_one_table_one_p_value_and_exact_rank_correlations.py` | 17 |
+| `backend/tests/test_p_values_full_precision.py` | 8 |
+| `backend/tests/test_rank_tests_in_one_place.py` | 25 |
+| `backend/tests/test_release_notes_v130.py` | 55 |
+| `backend/tests/test_rows_removed_together.py` | 39 |
+| `backend/tests/test_shapiro_wilk_in_one_place.py` | 11 |
+| `backend/tests/test_the_anova_route_computes_welchs_anova_by_default.py` | 22 |
+| `backend/tests/test_the_engines_route_passes_the_null_value_on.py` | 12 |
+| `backend/tests/test_the_friedman_route_asks_guardian_first.py` | 26 |
+| `backend/tests/test_the_hubs_correlation_tab_asks_about_its_coefficient.py` | 5 |
+| `backend/tests/test_the_kruskal_wallis_route_asks_guardian_first.py` | 16 |
+| `backend/tests/test_the_landing_pages_checks_are_the_registrys.py` | 13 |
+| `backend/tests/test_the_mann_whitney_route_asks_guardian_first.py` | 15 |
+| `backend/tests/test_the_other_routes_carry_the_marker.py` | 14 |
+| `backend/tests/test_the_question_path_does_not_choose_by_a_normality_test.py` | 20 |
+| `backend/tests/test_the_shapes_of_two_case_studies.py` | 13 |
+| `backend/tests/test_the_t_test_route_computes_welchs_test_by_default.py` | 14 |
+| `backend/tests/test_the_wilcoxon_and_the_sign_route_ask_guardian_first.py` | 19 |
+| `backend/tests/test_undefined_is_not_zero.py` | 18 |
+| `backend/tests/test_values_as_on_paper_whole_numbers_and_linearity.py` | 26 |
+| `backend/tests/test_welch_t_test.py` | 11 |
+| `backend/tests/test_welchs_tests_are_offered_first.py` | 5 |
+| **All 74 files** | **1,560** |
+<!-- Section S1.4 ends. -->
 
 ---
 
 ## S1.5 Performance benchmarks
 
+<!-- DRAFT, to be read by V.B. (18 Dec 2026): this section is not changed. Its latencies were measured with version 1.2.0. It is measured again with the release. -->
 *Regenerated by: `paper/replication/benchmark_api.py`*
 
 The manuscript's previous figure (a median Guardian overhead of 0.2 ms, with all latencies

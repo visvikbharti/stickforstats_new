@@ -10,8 +10,8 @@ plus the environment provenance printed at the top of that document.
 Nothing in this script is hard-coded from a document, a memo or a code comment.
 The validator/test-type mapping in S1.1 is *reflected out of the running
 ``GuardianCore`` object*; the S1.3 results come from calling the real
-``GuardianCore.check()``; the S1.4 counts come from the actual Django and Jest
-test runners.
+``GuardianCore.check()``; the S1.4 counts are those of
+``guardian_tests_counted.py``, which reads the test files of the backend.
 
 Sections NOT produced here
 --------------------------
@@ -47,7 +47,6 @@ import json
 import os
 import platform
 import random
-import re
 import subprocess
 import sys
 import tempfile
@@ -328,90 +327,17 @@ def s1_3() -> None:
 
 
 # ---------------------------------------------------------------------------
-# S1.4 — test-suite counts, from the test runners
+# S1.4 — Guardian's own tests, counted from the test files
 # ---------------------------------------------------------------------------
-BACKEND_SUITES = [
-    ("Guardian integration", "core.guardian.tests.test_guardian_integration"),
-    ("Guardian middleware", "core.guardian.tests.test_guardian_middleware"),
-    ("Guardian validator unit", "tests.test_guardian_validators"),
-    ("Guardian math correctness", "core.tests.test_guardian_math_fixes"),
-]
-
-FRONTEND_SUITES = [
-    ("Guardian components", "components/Guardian/__tests__"),
-    ("pages that ask Guardian", "modules/__tests__/thePagesAskGuardianAboutTheirTest"),
-]
-
-
 def s1_4(run_totals: bool) -> None:
-    rule("S1.4  Guardian test-suite counts, from the actual test runners")
-
-    py = str(REPO_ROOT / ".venv-django" / "bin" / "python")
-    env = {"DJANGO_SETTINGS_MODULE": "stickforstats.settings"}
-    backend_counts: dict[str, int] = {}
-    for label, module in BACKEND_SUITES:
-        code, out = sh([py, "manage.py", "test", module], cwd=BACKEND, env=env)
-        m = re.search(r"^Ran (\d+) tests?", out, re.M)
-        ok = "OK" if re.search(r"^OK", out, re.M) else "NOT-OK"
-        n = int(m.group(1)) if m else -1
-        backend_counts[label] = n
-        print(f"  -> {label:<28} Ran {n} tests   {ok}   ({module})")
-
-    frontend_counts: dict[str, int] = {}
-    for label, pattern in FRONTEND_SUITES:
-        code, out = sh(
-            ["npx", "react-scripts", "test", "--watchAll=false",
-             f"--testPathPattern={pattern}"],
-            cwd=FRONTEND, env={"CI": "true"},
-        )
-        m = re.search(r"^Tests:\s+(\d+) passed, (\d+) total", out, re.M)
-        n = int(m.group(2)) if m else -1
-        frontend_counts[label] = n
-        print(f"  -> {label:<28} Tests: {n} total   ({pattern})")
-
-    print(f"\n  backend Guardian subtotal  = {sum(backend_counts.values())} "
-          f"({' + '.join(str(v) for v in backend_counts.values())})")
-    print(f"  frontend Guardian subtotal = {sum(frontend_counts.values())} "
-          f"({' + '.join(str(v) for v in frontend_counts.values())})")
-
-    if not run_totals:
-        print("\n  (--no-test-counts / --no-totals: whole-suite totals skipped)")
-        return
-
-    print("\n--- working-tree hygiene (a dirty tree changes the totals below) ---")
-    code, out = sh(["git", "status", "--porcelain", "--", "backend"], cwd=REPO_ROOT)
-    test_paths = [ln for ln in out.splitlines() if "test" in ln.lower()]
-    if test_paths:
-        print("  backend test files added/modified relative to HEAD:")
-        for ln in test_paths:
-            print(f"    {ln}")
-        print("  -> the full-suite total below therefore includes uncommitted tests.")
-    else:
-        print("  no backend test files differ from HEAD; totals are the HEAD totals.")
-
-    print("\n--- whole-suite totals, for the 'what fraction is this?' statement ---")
-    code, out = sh([py, "manage.py", "test"], cwd=BACKEND, env=env)
-    m = re.search(r"^Ran (\d+) tests? in ([\d.]+)s", out, re.M)
-    b_total = int(m.group(1)) if m else -1
-    b_ok = "OK" if re.search(r"^OK", out, re.M) else "NOT-OK"
-    print(f"  backend  full suite: Ran {b_total} tests  {b_ok}")
-
-    code, out = sh(["npx", "react-scripts", "test", "--watchAll=false"],
-                   cwd=FRONTEND, env={"CI": "true"})
-    m = re.search(r"^Tests:\s+(\d+) passed, (\d+) total", out, re.M)
-    f_total = int(m.group(2)) if m else -1
-    ms = re.search(r"^Test Suites:\s+(.*)$", out, re.M)
-    print(f"  frontend full suite: Tests: {f_total} total   "
-          f"Test Suites: {ms.group(1) if ms else '?'}")
-
-    bg = sum(backend_counts.values())
-    fg = sum(frontend_counts.values())
-    if b_total > 0:
-        print(f"  backend  Guardian fraction  = {bg}/{b_total} = "
-              f"{100.0 * bg / b_total:.2f}%")
-    if f_total > 0:
-        print(f"  frontend Guardian fraction  = {fg}/{f_total} = "
-              f"{100.0 * fg / f_total:.2f}%")
+    """Section S1.4 is written by ``guardian_tests_counted.py``, which reads the test files and runs nothing; this prints
+    what that script writes. The argument is kept for the command line and is not used."""
+    rule("S1.4  Guardian's own tests, counted by guardian_tests_counted.py")
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("guardian_tests_counted", Path(__file__).resolve().parent / "guardian_tests_counted.py")
+    counting = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(counting)
+    print(counting.render_s1_4())
 
 
 def main() -> None:
