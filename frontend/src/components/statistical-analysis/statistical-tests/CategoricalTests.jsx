@@ -320,6 +320,7 @@ const CategoricalTests = ({ data }) => {
           forTable: contingencyTable,
           forAlpha: alpha,
           chiSquare: result.statistic,
+          method: result.method,
           df: result.df,
           pValue: result.pValue,
           // `null < alpha` is true in JavaScript. A missing p-value is not a significant one.
@@ -687,6 +688,12 @@ const CategoricalTests = ({ data }) => {
 
       {contingencyTable && chiSquareShown && !stopped && (
         <>
+          {/* Which chi-square test this is, in the server's words */}
+          {chiSquareShown.method && (
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }} data-testid="the-method-of-the-chi-square-test">
+              Method: {chiSquareShown.method}
+            </Typography>
+          )}
           {/* Test Statistics */}
           <Grid container spacing={2} sx={{ mb: 3 }}>
             <Grid item xs={12} sm={6} md={3}>

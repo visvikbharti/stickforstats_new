@@ -22,6 +22,7 @@
  */
 import React from 'react';
 import { render, screen, fireEvent, within, waitFor } from '@testing-library/react';
+import '@testing-library/jest-dom';
 import CategoricalTests from '../CategoricalTests';
 
 // --- keep the test on the component under test, not its heavy children ---
@@ -123,6 +124,30 @@ describe('CategoricalTests renders the p-value the backend computed', () => {
       expect(screen.getAllByText('0.0163').length).toBeGreaterThan(0);
     });
     expect(screen.queryByText(/Not Significant/i)).toBeNull();
+  });
+
+  it('names the method of the chi-square test in the words of the answer, and names none of its own', async () => {
+    const named = chiSquareResponse('9.0909', '0.0026');
+    named.results.method = "Pearson's chi-square, no continuity correction";
+    named.results.continuity_correction = false;
+    mockFetchOnce(named);
+
+    const { unmount } = render(<CategoricalTests data={rows} />);
+    selectByLabel(/Variable 1/i, 'Group');
+    selectByLabel(/Variable 2/i, 'Outcome_A');
+    expect(await screen.findByTestId('the-method-of-the-chi-square-test')).toHaveTextContent(
+      "Method: Pearson's chi-square, no continuity correction"
+    );
+    unmount();
+
+    // an answer that names no method: the page then says nothing of it
+    mockFetchOnce(chiSquareResponse('0.3601', '0.5484'));
+    render(<CategoricalTests data={rows} />);
+    selectByLabel(/Variable 1/i, 'Group');
+    selectByLabel(/Variable 2/i, 'Outcome_A');
+    await waitFor(() => expect(screen.getAllByText('0.5484').length).toBeGreaterThan(0));
+    expect(screen.queryByTestId('the-method-of-the-chi-square-test')).toBeNull();
+    expect(screen.queryByText(/Pearson/)).toBeNull();
   });
 
   it('shows an error, and NO p-value, when the backend fails', async () => {

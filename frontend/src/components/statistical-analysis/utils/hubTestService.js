@@ -221,6 +221,8 @@ export const runChiSquareIndependence = async (contingencyTable, alpha = 0.05) =
     // to come back as 1 ("no association") from a table with no information in it.
     oddsRatio: num(hp.odds_ratio),
     yatesCorrection: hp.yates_correction ?? null,
+    // the name that the server gives the method: which chi-square test this is
+    method: hp.method || null,
     expected: hp.expected_frequencies || null,
     assumptionsMet: hp.assumptions_met || null,
     recommendations: hp.recommendations || [],

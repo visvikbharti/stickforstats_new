@@ -1,7 +1,7 @@
 # What other software answers
 
-Three short R scripts: two behind statements of the manuscript's paragraph "Comparison with alternative
-approaches", one behind part S1.2.3 of Additional file 1, and what they printed (`what_they_printed.txt`).
+Short scripts behind statements of the manuscript and of Additional file 1 about what other software answers,
+and what they printed (`what_they_printed.txt`).
 
 - `t_test_default.R`: what R's `t.test` runs for two samples when nothing is said of the variances,
   and with `var.equal = TRUE`.
@@ -20,6 +20,13 @@ approaches", one behind part S1.2.3 of Additional file 1, and what they printed 
   Additional file 1, which hold ties: the method, the p-value and the warning.
 
       Rscript paper/replication/other_software/wilcox_test_with_ties.R
+
+- `chi_square_of_a_2_by_2_table.R` and `chi_square_of_a_2_by_2_table.py`: what R's `chisq.test` and SciPy's
+  `chi2_contingency` give for one 2 x 2 table when nothing is said of the continuity correction, and without
+  it; the Python script also asks the route of StickForStats for the same table, in its own process.
+
+      Rscript paper/replication/other_software/chi_square_of_a_2_by_2_table.R
+      .venv-django/bin/python paper/replication/other_software/chi_square_of_a_2_by_2_table.py
 
 The counts of the second script are drawn with a fixed seed. The messages are those of the versions
 that the output names.

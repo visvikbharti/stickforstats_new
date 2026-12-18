@@ -75,6 +75,14 @@ def the_registry():
     return procedures.REGISTRY
 
 
+def the_chi_square_test():
+    """The sentence of the note on which chi-square test runs, with the name that a result gives the method."""
+    sys.path.insert(0, str(ROOT / "backend"))
+    from core.guardian import router
+    return ("The chi-square test of independence is Pearson's chi-square without the continuity correction, on a table of any size; "
+            f"a result names the method \"{router.CHI_SQUARE_METHOD}\".")
+
+
 def entry(assumption, named, registry):
     words = ASSUMPTION[assumption.name]
     return f"{words} ({registry[named].label})" if named else words
@@ -144,6 +152,8 @@ def render(registry=None):
         "and it is not run in place of the requested test. Only under \"Computed exactly instead\" does the test in "
         "parentheses run: it is an exact computation of the hypothesis that the requested test approximates. An assumption "
         "under \"No diagnostic\" is one that Guardian cannot check; it is reported as not assessed on every result.",
+        "",
+        the_chi_square_test(),
         "",
         the_outcome_type(registry),
         ENDS,

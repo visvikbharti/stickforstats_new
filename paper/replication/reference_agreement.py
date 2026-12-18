@@ -472,14 +472,14 @@ def row_chi_square(cols, n):
     q33, q66 = np.quantile(alcohol, [1 / 3, 2 / 3])
     acls = np.digitize(alcohol, [q33, q66])  # alcohol terciles
     table = [[int(np.sum((qcls == i) & (acls == j))) for j in range(3)] for i in range(3)]
-    body = post(
-        "/api/v1/categorical/chi-square/independence/",
-        {"contingency_table": table, "correction": False},
-    )
+    # Nothing is said of the correction: the route then computes Pearson's chi-square without it, and its answer says so.
+    body = post("/api/v1/categorical/chi-square/independence/", {"contingency_table": table})
+    if body["results"].get("method") != "Pearson's chi-square, no continuity correction" or body["results"].get("continuity_correction") is not False:
+        raise RuntimeError(f"the route did not compute Pearson's chi-square without the correction: {body['results'].get('method')!r}")
     sfs = body["results"]["test_statistic"]
     ref = stats.chi2_contingency(np.array(table), correction=False).statistic
     return Row(
-        "Chi-square test",
+        "Pearson's chi-square test (no continuity correction)",
         "chi-squared",
         "scipy.stats.chi2_contingency(correction=False)",
         "POST /api/v1/categorical/chi-square/independence/ -> "

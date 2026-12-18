@@ -585,6 +585,7 @@ Guardian's own tests are counted here as the manuscript counts them. A test file
 | `backend/tests/test_rows_removed_together.py` | 39 |
 | `backend/tests/test_shapiro_wilk_in_one_place.py` | 11 |
 | `backend/tests/test_the_anova_route_computes_welchs_anova_by_default.py` | 22 |
+| `backend/tests/test_the_chi_square_test_is_pearsons.py` | 5 |
 | `backend/tests/test_the_engines_route_passes_the_null_value_on.py` | 12 |
 | `backend/tests/test_the_friedman_route_asks_guardian_first.py` | 26 |
 | `backend/tests/test_the_hubs_correlation_tab_asks_about_its_coefficient.py` | 5 |
@@ -601,7 +602,7 @@ Guardian's own tests are counted here as the manuscript counts them. A test file
 | `backend/tests/test_values_as_on_paper_whole_numbers_and_linearity.py` | 26 |
 | `backend/tests/test_welch_t_test.py` | 11 |
 | `backend/tests/test_welchs_tests_are_offered_first.py` | 5 |
-| **All 75 files** | **1,570** |
+| **All 76 files** | **1,575** |
 <!-- Section S1.4 ends. -->
 
 ---
