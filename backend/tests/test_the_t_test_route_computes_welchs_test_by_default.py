@@ -229,6 +229,22 @@ class ThePagesAndTheServerTest(TestCase):
             else:
                 self.assertAlmostEqual(float(given), number, delta=1e-9 * max(abs(number), 1e-300), msg=where)
 
+    def the_validation(self, given, captured, where):
+        """The block "validation" of an answer depends on the machine, and is held apart from the rest.
+
+        The route compares its result with SciPy and with statsmodels, and with R where R is installed on the
+        machine; how closely each comparison agrees differs with the processor. The saved answers come from a machine
+        with R, so they count three comparisons, and a machine without R counts two."""
+        from core.validation_framework import StatisticalValidator
+
+        self.assertEqual(sorted(given), ["average_accuracy", "passed", "summary", "total_tests"], where)
+        self.assertEqual(sorted(captured), sorted(given), where)
+        self.assertEqual(captured["total_tests"], 3, where)
+        self.assertEqual(given["total_tests"], 3 if StatisticalValidator().r_available else 2, where)
+        self.assertIn(given["passed"], range(given["total_tests"] + 1), where)
+        self.assertEqual(given["summary"], f'{given["passed"]}/{given["total_tests"]} tests passed', where)
+        self.assertIsInstance(given["average_accuracy"], float, where)
+
     def setUp(self):
         from pathlib import Path
 
@@ -245,7 +261,9 @@ class ThePagesAndTheServerTest(TestCase):
             self.assertEqual(response.status_code, 200, name)
             answer = response.json()
             answer.pop("_cache_hit", None)
-            self.same(answer, pair["answer"], name)
+            saved = dict(pair["answer"])
+            self.the_validation(answer.pop("validation"), saved.pop("validation"), f"{name}.validation")
+            self.same(answer, saved, name)
 
     def test_the_captured_answers_are_the_tests_the_requests_ask_for(self):
         """Each by SciPy: Welch's test where the request says nothing, Student's where it asks for equal variances."""

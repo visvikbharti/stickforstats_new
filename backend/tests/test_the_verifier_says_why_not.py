@@ -23,6 +23,7 @@ from api.v1 import verify_views
 from core.manuscript import test_resolver, why_not
 from core.manuscript.claim_data_linker import link_claim_to_table
 from core.manuscript.verdicts import ClaimVerdict, Verdict
+from tests.saved_answers import differences
 
 BUNDLE, SINGLE = "/api/v1/verify/bundle/", "/api/v1/verify/analyze/"
 REPO = Path(__file__).resolve().parents[2]
@@ -190,7 +191,15 @@ class TheFourCases(TestCase):
                          [("no_data_matched", ["C003"]), ("analysis_not_supported", ["C002"])])
 
     def test_the_fixture_of_the_page_holds_the_servers_answers(self):
-        self.assertEqual(the_answers_of_the_page(self.client), json.loads(FIXTURE.read_text(encoding="utf-8")))
+        given, saved = the_answers_of_the_page(self.client), json.loads(FIXTURE.read_text(encoding="utf-8"))
+        # One warning says what the machine has for reading a scanned PDF (poppler, tesseract). It is the last warning
+        # of the file that could not be read, and it is held apart from the comparison.
+        for answers in (given, saved):
+            warnings = answers["request_failed"]["ingestion"]["files"][0]["warnings"]
+            self.assertEqual(len(warnings), 5)
+            self.assertTrue(warnings.pop().startswith(("Scanned-PDF OCR unavailable: ", "Scanned-PDF OCR failed during rasterisation: ")))
+        # number by number: the last digits of a float differ between two processors
+        self.assertEqual(differences(given, saved), [])
 
     def test_a_stored_report_keeps_it(self):
         answer = self._sent(_paper("Results. The biomarker rose (p < 0.05)."))

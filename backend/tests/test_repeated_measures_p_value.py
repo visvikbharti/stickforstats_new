@@ -27,6 +27,7 @@ from scipy import linalg, stats
 from core import hp_anova_comprehensive
 from core.hp_anova_comprehensive import HighPrecisionANOVA
 from core.services import cascade_engine
+from tests.saved_answers import differences
 
 URL = "/api/v1/stats/anova/"
 LOCAL_CACHE = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache", "LOCATION": "repeated-measures-test"}}
@@ -309,7 +310,8 @@ class ThePageAndTheServerTest(TestCase):
         captured = json.loads((self.SRC / "modules/__tests__/fixtures/repeatedMeasuresAnswer.json").read_text(encoding="utf-8"))
         response = self.client.post(URL, data=json.dumps(captured["request"]), content_type="application/json")
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["high_precision_result"], captured["answer"]["high_precision_result"])
+        # number by number: the last digits of a float differ between two processors
+        self.assertEqual(differences(response.json()["high_precision_result"], captured["answer"]["high_precision_result"]), [])
         # the fixture is of the kind the page's tests need: the two p-values differ
         result = captured["answer"]["high_precision_result"]
         self.assertGreater(result["p_value"], result["p_value_without_correction"])

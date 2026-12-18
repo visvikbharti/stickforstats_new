@@ -19,6 +19,7 @@ from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 
 from core.guardian import procedures
+from tests.saved_answers import differences
 
 SRC = Path(settings.BASE_DIR).parent / "frontend" / "src"
 HUB = SRC / "components/statistical-analysis/statistical-tests/ParametricTests.jsx"
@@ -112,8 +113,9 @@ class WelchsTestsAreOfferedFirstTest(TestCase):
                 options = {"check_assumptions": True, "calculate_effect_sizes": True}
                 answer = self._post("/api/v1/stats/anova/", {"anova_type": kind, "groups": groups, "options": options})
                 self.assertEqual((answer["procedure"], answer["test_name"]), (kind, label(kind)))
-                self.assertEqual({key: answer[key] for key in ("procedure", "test_name", "anova_type", "high_precision_result")},
-                                 saved[kind])
+                # number by number: the last digits of a result that is written out in full differ between two processors
+                self.assertEqual(differences({key: answer[key] for key in ("procedure", "test_name", "anova_type", "high_precision_result")},
+                                             saved[kind]), [])
         self.assertIn("table_note", saved["welch_anova"]["high_precision_result"])
         self.assertNotIn("table_note", saved["one_way_anova"]["high_precision_result"])
         self.assertNotEqual(saved["welch_anova"]["high_precision_result"]["f_statistic"],
