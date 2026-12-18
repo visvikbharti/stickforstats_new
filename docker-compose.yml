@@ -103,7 +103,10 @@ services:
       # The folder of the count-model jobs, shared with the worker celery-count-models.
       - count-model-jobs:/app/count_model_jobs
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8000/api/health"]
+      # The route of the health check is /api/v1/health/, which the check of the image asks too. The header says that
+      # the request came over HTTPS: without it the server redirects every plain request before it looks at the path,
+      # and curl counts a redirect as a success, whatever the path.
+      test: ["CMD", "curl", "-fsS", "-H", "X-Forwarded-Proto: https", "http://localhost:8000/api/v1/health/"]
       interval: 30s
       timeout: 5s
       retries: 3
