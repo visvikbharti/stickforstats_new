@@ -700,8 +700,9 @@ class TheEnginesAnswer(Folders):
         for engine in ENGINES:
             with self.subTest(engine=engine):
                 def change(level, against):
-                    rows, diagnostics = self.assertAnswered(self.a_request(engine, "independent", counts=counts, samples=samples,
-                                                                          contrast={"level": level, "against": against}))
+                    request = self.a_request(engine, "independent", counts=counts, samples=samples,
+                                             contrast={"level": level, "against": against})
+                    rows, diagnostics = self.assertAnswered(request)
                     self.assertEqual(diagnostics["samples_of_each_condition"], {"control": 6, "third": 4, "treated": 6})
                     self.assertEqual(diagnostics["samples"], 16)
                     return next(float(row["log2_fold_change"]) for row in rows if row["gene"] == gene)
@@ -853,8 +854,9 @@ class TheEnginesAnswer(Folders):
         samples = [SAMPLES[0]] + [[other(name), "8-" + condition + ".b", "9_" + subject + "-c.d"] for name, condition, subject in SAMPLES[1:]]
         for engine in ENGINES:
             with self.subTest(engine=engine):
-                rows, diagnostics = self.assertAnswered(self.a_request(engine, "paired", counts=counts, samples=samples,
-                                                                      contrast={"level": "8-treated.b", "against": "8-control.b"}))
+                request = self.a_request(engine, "paired", counts=counts, samples=samples,
+                                         contrast={"level": "8-treated.b", "against": "8-control.b"})
+                rows, diagnostics = self.assertAnswered(request)
                 self.assertEqual([row["gene"] for row in rows], ["0-" + gene + ".1_a" for gene in EXPRESSED])
                 self.assertEqual([row["p_value"] for row in rows], [row["p_value"] for row in self.rows[engine, "paired"]])
                 self.assertEqual([row["log2_fold_change"] for row in rows], [row["log2_fold_change"] for row in self.rows[engine, "paired"]])

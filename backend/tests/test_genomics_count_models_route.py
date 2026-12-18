@@ -160,8 +160,9 @@ class EachCheckStopsARequestThatFailsIt(Asked):
     def test_1_whole_numbers_written_as_decimals_are_counts(self):
         with mock.patch.object(count_models, "r_is_here", return_value=False):
             answer = self.ask(pairs(counts=[[float(value) for value in row] for row in COUNTS]))
-        self.assertEqual(self.checks(answer)[0], {"check": "raw_counts", "outcome": "passed",
-                                               "sentence": "The table holds raw counts: 300 genes by 12 samples, whole numbers of zero or more."})
+        self.assertEqual(self.checks(answer)[0], {
+            "check": "raw_counts", "outcome": "passed",
+            "sentence": "The table holds raw counts: 300 genes by 12 samples, whole numbers of zero or more."})
 
     def test_1_a_sample_without_reads(self):
         counts = [row[:3] + [0] + row[4:] for row in COUNTS]

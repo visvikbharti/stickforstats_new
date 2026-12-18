@@ -129,8 +129,10 @@ class ThePassage(unittest.TestCase):
         found = self.numbers(r"is " + RHO + r" between the two paired analyses \(A and D, " + N + r" genes\), " + RHO + r" between A and B and " + RHO
                              + r" between B and D \(" + N + r" genes each\), " + RHO + r" between B and C \(" + N + r" genes\), and " + RHO
                              + r" between A and C and " + RHO + r" between C and D \(" + N + r" genes each\) \(Table 5\)\.")
+
         def rho(pair):
             return f"{AGREEMENT[pair]['spearman_rho']:.3f}"
+
         def genes(pair):
             return f"{AGREEMENT[pair]['genes_kept_in_both']:,}"
         self.assertEqual(list(found), [rho("A and D"), genes("A and D"), rho("A and B"), rho("B and D"), genes("A and B"), rho("B and C"), genes("B and C"),

@@ -784,8 +784,8 @@ class ThePageAndTheServer(TheStatesOfAJob):
         return answer
 
     def the_answers(self):
-        study_counts = "\n".join([",".join(["gene"] + STUDY_SAMPLES)] + [",".join([gene] + [str(count) for count in row])
-                                                                        for gene, row in zip(STUDY_GENES, STUDY_COUNTS)]).encode()
+        rows_of_the_study = [",".join([gene] + [str(count) for count in row]) for gene, row in zip(STUDY_GENES, STUDY_COUNTS)]
+        study_counts = "\n".join([",".join(["gene"] + STUDY_SAMPLES)] + rows_of_the_study).encode()
         study_sheet = "\n".join(["sample,condition,subject"] + [f"{row['gsm']},{row['tumor_type']},{row['patient_id']}" for row in STUDY]).encode()
         study = dict(counts=study_counts, samples=study_sheet, level="Metastasis", against="Primary_tumor")
         found = {"about": "The answers of POST /api/v1/genomics/count-models/ and of the address of a job, taken by "

@@ -57,7 +57,7 @@ from rest_framework.test import APITestCase
 
 from api.v1 import guardian_first
 from core import api_views
-from core.guardian import design_check, procedures, scope
+from core.guardian import procedures, scope
 
 RULE = ("An analysis is a result that a reader could report in a paper,\nas a finding or as a planning number, "
         "and that rests on assumptions about data.")

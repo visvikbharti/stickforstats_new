@@ -41,9 +41,13 @@ class GuardianReport(BaseModel):
 
     model_config = ConfigDict(extra="allow")
 
-    confidence: float | None = Field(default=None, validation_alias=AliasChoices("confidence", "confidence_score"))
+    confidence: float | None = Field(
+        default=None, validation_alias=AliasChoices("confidence", "confidence_score")
+    )
     violations: list[GuardianViolation] = Field(default_factory=list)
-    passed: bool | None = Field(default=None, validation_alias=AliasChoices("passed", "assumptions_satisfied"))
+    passed: bool | None = Field(
+        default=None, validation_alias=AliasChoices("passed", "assumptions_satisfied")
+    )
     status: str | None = None
     can_proceed: bool | None = None
     recommendation: str | None = None

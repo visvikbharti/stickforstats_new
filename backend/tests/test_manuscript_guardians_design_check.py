@@ -150,6 +150,7 @@ class TheTexts(SimpleTestCase):
         for key in ("one_sample_t", "pearson", "linear_regression"):
             self.assertNotIn("outcome_type", procedures.requirements(key) + procedures.informational(key), key)
         # for a part of the registry the line names what that part holds, and no test that it does not hold
+
         def part(*keys):
             return table_2.the_outcome_type({key: procedures.REGISTRY[key] for key in keys})
         begins = "The type of the outcome is asked for in the "
