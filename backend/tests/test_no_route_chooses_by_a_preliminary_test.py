@@ -1079,7 +1079,6 @@ class EveryRouteOfTheTwoListsHasItsRequestsTest(SimpleTestCase):
             "/api/v1/autonomous/cascade/": (TheEngineRouteTest, "test_five_hundred_random_requests_over_the_eighteen_procedures"),
             "/api/guardian/check/": (GuardiansCheckTest, "test_five_hundred_random_requests_to_the_check"),
             "/api/guardian/export/json/": (GuardiansCheckTest, "test_five_hundred_random_requests_to_the_json_export"),
-            "/api/v1/autonomous/query/": (TheQuestionRouteTest, "test_five_hundred_random_requests"),
             "/api/v1/verify/analyze/": (TheVerifierRoutesTest, "test_five_hundred_random_requests_to_the_route_of_one_manuscript_and_to_the_stored_report"),
             "/api/v1/verify/report/": (TheVerifierRoutesTest, "test_five_hundred_random_requests_to_the_route_of_one_manuscript_and_to_the_stored_report"),
             "/api/v1/verify/bundle/": (TheVerifierRoutesTest, "test_five_hundred_random_requests_to_the_route_of_a_bundle"),

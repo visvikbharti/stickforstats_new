@@ -69,7 +69,6 @@ ASKS_GUARDIAN = {
     'api/guardian/export/pdf/',
     'api/guardian/validate/normality/',
     'api/v1/autonomous/cascade/',
-    'api/v1/autonomous/query/',
     'api/v1/categorical/fishers/',
     'api/v1/nonparametric/friedman/',
     'api/v1/nonparametric/kruskal-wallis/',
@@ -341,6 +340,9 @@ NOT_AN_ANALYSIS = {
         'api/v1/autonomous/profile/',
         'api/v1/autonomous/translate/',
     ],
+    'a route that analyses nothing in this version: the server cannot read a question, and every request is answered 501': [
+        'api/v1/autonomous/query/',
+    ],
     'data in and out: uploads, imports, a transformed column, exported code, stored projects and their records': [
         'api/guardian/transformation/apply/',
         'api/guardian/transformation/export-code/',
@@ -500,7 +502,7 @@ class EveryRouteIsSortedTest(SimpleTestCase):
         files = [path for path in routes if path.startswith("media/")]
         self.assertLessEqual(len(files), 1)
         self.assertEqual((len(every_route()) - len(files), len(routes) - len(files), len(ASKS_GUARDIAN), len(NOT_YET),
-                          len(ASKS_THE_DESIGN_CHECK), len(MARKED), len(NOT_ANALYSES), len(admin)), (507, 452, 16, 13, 2, 140, 174, 107))
+                          len(ASKS_THE_DESIGN_CHECK), len(MARKED), len(NOT_ANALYSES), len(admin)), (507, 452, 15, 13, 2, 140, 175, 107))
         self.assertEqual(len(ASSESSED) + len(ASKS_THE_DESIGN_CHECK) + len(MARKED) + len(NOT_ANALYSES) + len(admin), 452)
 
     def test_the_routes_of_the_design_check_ask_it_through_the_bridge_and_carry_no_marker(self):

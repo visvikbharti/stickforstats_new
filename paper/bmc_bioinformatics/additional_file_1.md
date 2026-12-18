@@ -143,7 +143,7 @@ tests run: neither severity stops Welch's *t*-test.
 
 <!-- DRAFT, to be read by V.B. (15 Dec 2026, D8): this part is new. The manuscript says that Guardian checks the assumptions of a test "on the routes that ask it (Additional file 1 lists them)", and this is the list. -->
 <!-- Section S1.1.4 begins. It is written by paper/replication/routes_that_ask_guardian.py from the lists of backend/tests/test_every_route_is_sorted.py, and a test compares the two: change the lists, not the section. -->
-A request for one of the 18 procedures of the registry is assessed by Guardian on the routes that put the request to it. **16 routes** of the server do so themselves:
+A request for one of the 18 procedures of the registry is assessed by Guardian on the routes that put the request to it. **15 routes** of the server do so themselves:
 
 - `api/guardian/check/`
 - `api/guardian/detect/outliers/`
@@ -151,7 +151,6 @@ A request for one of the 18 procedures of the registry is assessed by Guardian o
 - `api/guardian/export/pdf/`
 - `api/guardian/validate/normality/`
 - `api/v1/autonomous/cascade/`
-- `api/v1/autonomous/query/`
 - `api/v1/categorical/fishers/`
 - `api/v1/nonparametric/friedman/`
 - `api/v1/nonparametric/kruskal-wallis/`

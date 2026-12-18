@@ -170,8 +170,10 @@ class TheValuesOfARequestTest(Posts, TestCase):
         # a route that takes a table of counts and no groups is sent its tables by TheTableOfARequestTest
         of_a_table = {resolve(url).route for url in ROUTES_OF_A_TABLE}
         self.assertFalse(sent & of_a_table)
-        self.assertEqual(sent | of_a_table | set(READ_FROM_A_FILE) | {"api/v1/autonomous/query/"}, ASKS_GUARDIAN)
-        self.assertFalse((sent | of_a_table) & (set(READ_FROM_A_FILE) | {"api/v1/autonomous/query/"}))
+        # (the question route is no route that asks Guardian: it answers 501 and reads nothing)
+        self.assertEqual(sent | of_a_table | set(READ_FROM_A_FILE), ASKS_GUARDIAN)
+        self.assertFalse((sent | of_a_table) & set(READ_FROM_A_FILE))
+        self.assertNotIn("api/v1/autonomous/query/", ASKS_GUARDIAN)
 
     def test_the_question_route_reads_such_a_column_as_categories(self):
         # The handler of the route is given rows (the route itself reads no question in this version and
@@ -330,7 +332,7 @@ class TheLevelOfARequestTest(Posts, TestCase):
         of_a_test = {resolve(url).route for url, _body in self._sent().values()}
         others = {
             "api/guardian/detect/outliers/", "api/guardian/validate/normality/", "api/guardian/export/json/", "api/guardian/export/pdf/",
-            "api/v1/autonomous/cascade/", "api/v1/autonomous/query/",
+            "api/v1/autonomous/cascade/",
         }
         self.assertEqual(of_a_test | others | set(READ_FROM_A_FILE), ASKS_GUARDIAN)
         self.assertFalse(of_a_test & others)
