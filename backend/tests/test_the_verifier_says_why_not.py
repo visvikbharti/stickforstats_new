@@ -6,6 +6,7 @@ kind of analysis that the verifier does not support; a step of the processing th
 one sentence on what the user can do. The four requests go through the endpoint that the page uses.
 """
 
+import io
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -109,6 +110,26 @@ class TheFourCases(TestCase):
             with self.subTest(label):
                 text = paper if label != "a part of the table" else paper.replace("An independent-samples t-test showed that the", "The")
                 self._is(self._sent(_paper(text), *files), "no_data_matched", ["C001"])
+
+    def test_of_a_workbook_only_the_first_sheet_is_read_and_the_second_case_says_so(self):
+        paper = f"Results. {self.claim}"
+        other = pd.DataFrame({"site": ["a", "b", "c", "d"], "depth": [1.0, 2.0, 3.0, 4.0], "width": [4.0, 5.0, 6.0, 9.0]})
+
+        def workbook(first, second):
+            buffer = io.BytesIO()
+            with pd.ExcelWriter(buffer, engine="openpyxl") as writer:
+                first.to_excel(writer, sheet_name="one", index=False)
+                second.to_excel(writer, sheet_name="two", index=False)
+            return SimpleUploadedFile("trial.xlsx", buffer.getvalue())
+
+        # the table of the claim on the first sheet: the statistic is computed again
+        answer = self._sent(_paper(paper), workbook(self.frame, other))
+        self.assertEqual([(c["verdict"], c["not_computed"]) for c in answer["claims"]], [("VERIFIED", None)])
+        # the same table on the second sheet is not read: the second case, and its sentence on workbooks
+        answer = self._sent(_paper(paper), workbook(other, self.frame))
+        self._is(answer, "no_data_matched", ["C001"])
+        self.assertTrue(answer["not_computed"][0]["what_to_do"].endswith(" Of a workbook only the first sheet is read."))
+        self.assertEqual(sum("workbook" in what_to_do for _message, what_to_do in why_not.CASES.values()), 1)
 
     def test_3_the_claim_is_of_a_kind_of_analysis_that_is_not_supported(self):
         sentences = {

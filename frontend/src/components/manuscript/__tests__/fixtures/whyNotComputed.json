@@ -190,7 +190,7 @@
    {
     "case": "no_data_matched",
     "message": "A claim was found, and no uploaded data could be matched to it.",
-    "what_to_do": "Upload the table that the result was computed from, with one row for each observation and with the columns named as they are in the sentence of the claim.",
+    "what_to_do": "Upload the table that the result was computed from, with one row for each observation and with the columns named as they are in the sentence of the claim. Of a workbook only the first sheet is read.",
     "claims": [
      "C001"
     ]

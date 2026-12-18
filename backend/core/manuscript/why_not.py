@@ -25,7 +25,7 @@ CASES = {
     NO_DATA_MATCHED: (
         "A claim was found, and no uploaded data could be matched to it.",
         "Upload the table that the result was computed from, with one row for each observation and with the "
-        "columns named as they are in the sentence of the claim.",
+        "columns named as they are in the sentence of the claim. Of a workbook only the first sheet is read.",
     ),
     ANALYSIS_NOT_SUPPORTED: (
         "The claim is of a kind of analysis that the verifier does not support.",
