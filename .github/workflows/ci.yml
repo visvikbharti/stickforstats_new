@@ -138,7 +138,10 @@ jobs:
         with:
           python-version: "3.11"
           cache: pip
-          cache-dependency-path: backend/requirements.txt
+          cache-dependency-path: |
+            backend/requirements.txt
+            backend/image/constraints-live.txt
+            backend/image/build-tools.txt
 
       # requirements.txt is the lock file: exact versions, each download checked against its hash.
       - name: Install dependencies

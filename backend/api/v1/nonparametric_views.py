@@ -274,6 +274,11 @@ def wilcoxon_signed_rank_test(request):
             )
 
         alternative = pop_alternative(data)
+        # A pair that does not differ says nothing about the direction of a change, and Wilcoxon's
+        # test leaves it out. The default was "pratt": the function then ranks the zero differences
+        # with the others and reads the p-value from the distribution for as many untied ranks as
+        # there are pairs, so nine pairs without a difference and five that rise got p = 0.000122
+        # where five differences cannot give less than 0.0625.
         zero_method = data.get("zero_method", "wilcox")
         correction = data.get("correction", False)
 

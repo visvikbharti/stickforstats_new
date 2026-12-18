@@ -216,7 +216,7 @@ class TheQuestionOfTheExam(TestCase):
                     .order_by("question_text").values_list("question_text", "correct_index", "explanation"))
 
     def test_it_says_what_guardian_does_and_the_change_can_be_taken_back(self):
-        migration = import_module("core.migrations.0017_expert_mode_is_retired")
+        migration = import_module("core.migrations.0018_expert_mode_is_retired")
         self.assertFalse(CertificationQuestion.objects.filter(question_text__icontains="blocks a t-test").exists())
         now = self._rows()
         row = CertificationQuestion.objects.get(question_text=migration.AFTER[0])

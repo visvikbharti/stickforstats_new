@@ -34,7 +34,7 @@ def backwards(apps, schema_editor):
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("core", "0016_purge_imported_tables_from_sessions"),
+        ("core", "0017_consentrecord_granted_at_nullable"),
     ]
 
     operations = [

@@ -184,7 +184,7 @@ class TheAnswers(TestCase):
         self.assertNotRegex(schema.replace("/sqs/", ""), OLD_SCORE)
 
     def test_the_question_of_the_exam_is_reworded_and_can_be_taken_back(self):
-        migration = import_module("core.migrations.0018_the_names_a_reader_sees")
+        migration = import_module("core.migrations.0019_the_names_a_reader_sees")
         self.assertFalse([q for q in CertificationQuestion.objects.all() if OLD_SCORE.search(f"{q.question_text} {q.explanation} {q.topic}")])
         row = CertificationQuestion.objects.get(question_text=migration.AFTER["question_text"])
         self.assertEqual(row.options[row.correct_index], "Whether statistical assumptions were tested and reported")

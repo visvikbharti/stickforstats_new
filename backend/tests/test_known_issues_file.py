@@ -14,19 +14,26 @@ import re
 from decimal import Decimal
 from fractions import Fraction
 from pathlib import Path
+from unittest import mock
 
 import numpy as np
 import pandas as pd
 from scipy import stats
 from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import Resolver404, resolve
-from rest_framework.test import APIClient
+from rest_framework.test import APIClient, APITestCase
 
 from core.guardian import procedures, scope
 
 FILE = Path(settings.BASE_DIR).parent / "KNOWN_ISSUES.md"
+
+
+def about_the_pages_of(section):
+    """The entries of a section that say what a page does today (they are listed at the end of this file)."""
+    return [entry for entry in re.findall(r"^### (.+)$", section, re.M) if entry in ENTRIES_OF_THE_PAGES]
 
 
 class TheFileAndTheRegistryTest(SimpleTestCase):
@@ -61,11 +68,15 @@ class TheFileAndTheRegistryTest(SimpleTestCase):
         kruskal_wallis, rest = rest.split("\n## The question page (`/smart-analysis`)\n")
         question_page, rest = rest.split("\n## The manuscript check (`/manuscript-verifier`)\n")
         manuscript_check, rest = rest.split("\n## The routes of the tests\n")
-        routes, unit_of_analysis = rest.split("\n## The unit of analysis\n")
+        routes, rest = rest.split("\n## The unit of analysis\n")
+        # the sections on what the pages do stand between the unit of analysis and the part outside the registry
+        unit_of_analysis, pages = rest.split("\n## The t-test page (`/modules/t-test-real`)\n")
+        on_the_question_page = re.findall(r"^### (.+)$", question_page, re.M)
+        on_the_pages = re.findall(r"^### (.+)$", pages, re.M)
+        self.assertEqual(on_the_question_page + about_the_pages_of(manuscript_check) + on_the_pages, ENTRIES_OF_THE_PAGES)
+        for entry in on_the_question_page + on_the_pages:
+            self.assertNotIn(scope.NOT_ASSESSED, entry)
         self.assertEqual(re.findall(r"^### (.+)$", unit_of_analysis, re.M), ["Identifiers are compared as written"])
-        self.assertEqual(re.findall(r"^### (.+)$", question_page, re.M),
-                         ["The question page runs the first test the data suggest, whatever the question says"])
-        self.assertIn("\nThe tests this page runs are Guardian procedures.", question_page)
         about_the_friedman_test = re.findall(r"^### (.+)$", friedman, re.M)
         self.assertEqual(about_the_friedman_test,
                          ["`groups` holds the conditions, and some requests get no result any more: results differ from version 1.2.0"])
@@ -84,7 +95,8 @@ class TheFileAndTheRegistryTest(SimpleTestCase):
         self.assertIn("\nThis test is a Guardian procedure, and its route puts each request to Guardian before it computes.", kruskal_wallis)
         self.assertIn("kruskal_wallis", procedures.REGISTRY)
         about_the_manuscript_check = re.findall(r"^### (.+)$", manuscript_check, re.M)
-        self.assertEqual(about_the_manuscript_check, ["Which t-test is recomputed for a sentence: verdicts differ from version 1.2.0"])
+        self.assertEqual(about_the_manuscript_check, ["Which t-test is recomputed for a sentence: verdicts differ from version 1.2.0"]
+                         + about_the_pages_of(manuscript_check))
         self.assertIn("\nStudent's t-test, Welch's t-test and the paired t-test are Guardian procedures.", manuscript_check)
         self.assertEqual({"independent_t", "welch_t", "paired_t"} - set(procedures.REGISTRY), set())
         self.assertEqual(re.findall(r"^### (.+)$", routes, re.M),
@@ -263,7 +275,9 @@ class TheFileAndTheRegistryTest(SimpleTestCase):
                     self.fail(f"KNOWN_ISSUES.md names {route}, which is not a route")
 
     def test_it_names_no_procedure_of_the_registry_as_not_assessed(self):
-        headings = " ".join(re.findall(r"^### (.+)$", self.text, re.M)).lower()
+        # the entries that carry the marker; an entry on what a page does may name a test of the registry
+        headings = " ".join(heading for heading in re.findall(r"^### (.+)$", self.text, re.M)
+                            if heading.endswith(f"({scope.NOT_ASSESSED})")).lower()
         for spec in procedures.REGISTRY.values():
             self.assertNotIn(spec.label.lower(), headings)
 
@@ -758,7 +772,7 @@ class TheUnitOfAnalysisTest(TestCase):
                        "and an identifier that is missing."):
             self.assertIn(needed, self.flat)
         entry = self.flat[self.flat.index("### Identifiers are compared as written"):]
-        entry = entry[:entry.index("## What Guardian assesses")]
+        entry = entry[:entry.index("## The t-test page")]            # the section that follows it
         self.assertEqual(re.findall(r"`POST (/api/[^`]+)`", entry),
                          ["/api/guardian/check/", "/api/v1/autonomous/cascade/", "/api/v1/nonparametric/friedman/"])
         self.assertNotIn("genomics", entry)
@@ -904,76 +918,6 @@ class RepeatedMeasuresTest(TestCase):
 
 
 @override_settings(SECURE_SSL_REDIRECT=False, RATE_LIMIT_ENABLED=False)
-class TheQuestionIsNotReadTest(TestCase):
-    """The entry on the question page. It fails on the day the part that reads a question is loaded."""
-
-    GROUP = ["a"] * 12 + ["b"] * 12
-    WEIGHT = [5.1, 4.8, 6.0, 5.5, 4.9, 5.7, 6.2, 5.0, 5.3, 5.8, 4.7, 6.1, 6.9, 7.4, 6.6, 7.8, 7.1, 6.8, 7.5, 7.0, 7.3, 6.7, 7.9, 7.2]
-    HEIGHT = [150 + 2.1 * i + (3 if i % 2 else -3) for i in range(24)]
-    QUESTIONS = ("Is weight different between the two groups?", "Is there a relationship between weight and height?",
-                 "Can height predict weight?", "banana")
-
-    def test_the_part_that_reads_a_question_is_not_loaded(self):
-        from core.services import autonomous_query_handler as handler
-
-        self.assertFalse(handler.QUERY_PARSER_AVAILABLE)
-        source = (Path(settings.BASE_DIR) / "core/services/autonomous_query_handler.py").read_text(encoding="utf-8")
-        self.assertIn("    from ...ai_advisor.services.nlp_enhanced.query_parser import QueryParser\n", source)
-        # the module is there, under its own name
-        importlib.import_module("ai_advisor.services.nlp_enhanced.query_parser")
-
-    def test_four_questions_about_one_file_get_one_test(self):
-        from django.test import Client
-
-        rows = [{"group": g, "weight": w, "height": h} for g, w, h in zip(self.GROUP, self.WEIGHT, self.HEIGHT)]
-        ran = []
-        for question in self.QUESTIONS:
-            answer = Client().post("/api/v1/autonomous/query/", json.dumps({"query": question, "data": rows}),
-                                   content_type="application/json")
-            self.assertEqual(answer.status_code, 200, question)
-            body = answer.json()
-            self.assertIsNone(body["parsed_intent"], question)
-            ran.append(body["cascade_result"]["final_test"])
-        self.assertEqual(ran, ["welch_t"] * 4)
-        text = " ".join(FILE.read_text(encoding="utf-8").split())
-        for question in self.QUESTIONS[1::2]:
-            self.assertIn(f'"{question}"', text)
-        self.assertIn("were each answered with the same Welch's t-test of the two groups", text)
-        self.assertIn("(for two groups the Mann-Whitney test); the page has no way to ask for it", text)
-
-    def test_what_the_entry_says_the_page_shows_is_in_the_source_of_the_page(self):
-        text = " ".join(FILE.read_text(encoding="utf-8").split())
-        source = Path(settings.BASE_DIR).parent / "frontend/src"
-        bar = (source / "components/autonomous/NaturalLanguageBar.jsx").read_text(encoding="utf-8")
-        # the kind of question is found from the words by the page ...
-        self.assertIn('finds in the words, "Relationship" for example', text)
-        self.assertRegex(bar, r"keywords: \['correlat', 'relationship'\], label: 'Relationship'")
-        self.assertIn("const intent = detectIntent(query);", bar)
-        # ... and is not among the four things the page sends
-        sent = re.search(r"await queryAnalysis\(([^)]*)\)", bar).group(1)
-        self.assertEqual([part.strip() for part in sent.split(",") if part.strip()],
-                         ["trimmed", "effectiveDataSource", "MODE_MAP[mode]", "0.05"])
-        service = (source / "services/AutonomousService.js").read_text(encoding="utf-8")
-        self.assertIn("export const queryAnalysis = async (query, dataSource, mode = 'plain_english', alpha = 0.05) => {", service)
-        self.assertNotIn("intent", service)
-        # the test is named under a heading that is closed until it is clicked
-        results = (source / "components/autonomous/PlainEnglishResults.jsx").read_text(encoding="utf-8")
-        self.assertIn('names the test under "Why this test?", which is closed until it is clicked', text)
-        self.assertIn("Why this test?", results)
-        self.assertRegex(results, r"<strong>\{final_test \|\| original_test \|\| 'unknown'\}</strong>")
-        # a click on another question only scrolls
-        page = (source / "pages/SmartAnalysisPage.jsx").read_text(encoding="utf-8")
-        self.assertIn('scrolls back to the question box and runs nothing', text)
-        step = re.search(r"const handleNextStep = useCallback\(\(action\) => \{(.*?)\n  \}, \[\]\);", page, re.S).group(1)
-        self.assertIn("if (action === 'query') {", step)
-        self.assertIn("window.scrollTo(", step)
-        for call in ("queryAnalysis", "setQueryResult", "setSuggestions", "handleSubmit"):
-            self.assertNotIn(call, step)
-
-
-
-@override_settings(SECURE_SSL_REDIRECT=False, RATE_LIMIT_ENABLED=False,
-                   CACHES={"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache", "LOCATION": "known-issues-tables"}})
 class TheChiSquareTestAndTheRankCorrelationsTest(TestCase):
     """The entry on the chi-square test of a 2 x 2 table and the entry on the two rank correlations."""
 
@@ -1872,3 +1816,675 @@ class TheKruskalWallisRouteTest(TestCase):
         self.assertIn("compute again a result of version 1.2.0 that came from a request with `true` among its values, and send numbers. Do not "
                       'read a result of version 1.2.0 with H = 0 and p = 1 as "no difference": such groups cannot be tested.', self.flat)
 
+# --------------------------------------------------------------------------------------------------------------
+# The entries on what the pages and the routes do today. They were written for the list that `main` had before
+# version 1.3.0; those that version 1.3.0 repairs are gone, and each of the others is held to the code here.
+# When one of the defects is repaired, its test fails, and the entry goes in the same commit.
+# --------------------------------------------------------------------------------------------------------------
+
+
+ROOT = Path(settings.BASE_DIR).parent
+SRC = ROOT / "frontend/src"
+QUESTION_PAGE = SRC / "pages/SmartAnalysisPage.jsx"
+QUESTION_BAR = SRC / "components/autonomous/NaturalLanguageBar.jsx"
+ERASURE = SRC / "pages/privacyErasure.js"
+T_TEST_PAGE = SRC / "modules/TTestRealBackend.jsx"
+HUB_TESTS = SRC / "components/statistical-analysis/statistical-tests/StatisticalTests.jsx"
+HUB_PARAMETRIC = SRC / "components/statistical-analysis/statistical-tests/ParametricTests.jsx"
+HUB_RANK_TESTS = SRC / "components/statistical-analysis/statistical-tests/NonParametricTests.jsx"
+SQC_UPLOAD = SRC / "components/sqc/DataUploadStep.jsx"
+SQC_CHART = SRC / "components/sqc/ChartConfigurationStep.jsx"
+HUB_SERVICE = SRC / "components/statistical-analysis/utils/hubTestService.js"
+DEBUGGER = SRC / "components/statistical-debugger/utils/debuggerEngine.js"
+DEBUGGER_PANEL = SRC / "components/statistical-debugger/DebuggerPanel.jsx"
+CI_PAGE = SRC / "components/confidence_intervals/ConfidenceIntervalsPage.jsx"
+CI_DASHBOARD = SRC / "components/confidence_intervals/calculators/CalculatorDashboard.jsx"
+CI_DIFFERENCES = SRC / "components/confidence_intervals/calculators/DifferenceCalculator.jsx"
+VERIFY_REPORT = SRC / "components/manuscript/VerificationReport.jsx"
+LINKER = Path(settings.BASE_DIR) / "core/manuscript/claim_data_linker.py"
+RANK_TESTS = Path(settings.BASE_DIR) / "core/hp_nonparametric_comprehensive.py"
+ENGINE = Path(settings.BASE_DIR) / "core/services/cascade_engine.py"
+LOCK = Path(settings.BASE_DIR) / "requirements.txt"
+NAVIGATION = SRC / "components/SimpleNavigation.jsx"
+ROUTES = SRC / "routes/routeConfig.js"
+CAUSAL_PAGE = SRC / "modules/CausalInferenceModule.jsx"
+CAUSAL_GRAPH = SRC / "components/causal/DAGBuilder.jsx"
+REGRESSION_MODULE = SRC / "components/statistical/RegressionCalculator.jsx"
+REGRESSION_SERVICE = SRC / "services/RegressionAnalysisService.js"
+GENOMICS_PAGE = SRC / "pages/GenomicsAnalysisPage.jsx"
+ADVISOR_PANEL = SRC / "components/ai-advisor/AIAdvisorHub.jsx"
+ADVISOR_HOOK = SRC / "components/ai-advisor/hooks/useAIAdvisor.js"
+METHODS_WRITER = SRC / "components/ai-advisor/MethodsSectionGenerator.jsx"
+ADVISOR_SERVICE = Path(settings.BASE_DIR) / "ai_advisor/services/ai_service.py"
+QUESTIONS = Path(settings.BASE_DIR) / "core/services/autonomous_query_handler.py"
+HUB_PROFILING = SRC / "components/statistical-analysis/data-profiling/DataProfiling.jsx"
+HUB_UTILS = SRC / "components/statistical-analysis/utils/statisticalUtils.js"
+LANDING = SRC / "components/Landing/ProfessionalLanding.jsx"
+SQC_HELPER = SRC / "hooks/useSQCAnalysisAPI.js"
+SQC_LESSONS = SRC / "components/sqc/education/lessons"
+SQC_LESSON_HUB = SRC / "components/sqc/education/SQCEducationHub.jsx"
+BUNDLE_PAGE = SRC / "components/manuscript/BundleVerifier.jsx"
+OCR = Path(settings.BASE_DIR) / "core/manuscript/image_ocr.py"
+
+ENTRIES_OF_THE_PAGES = [
+    'The question box answers no question: this version cannot read one',
+    'The Guided Wizard runs no analysis',
+    'The report does not say that rows were left out',
+    'A reported "p < .001" is printed as "0.0010"',
+    'A figure image or a scanned PDF is not read',
+    'Mean difference, confidence interval and effect size read "N/A"',
+    'The guidelines tell the reader to choose a test from a normality test',
+    'The paired t-test shows no mean difference',
+    'The debugger of a paired test says that it has no numeric data',
+    'Of the four rank tests, Guardian is asked about the Mann-Whitney test only',
+    'The regression module ends every run with "performLinearRegression is not a function"',
+    'A file of 150,000 rows replaces the Data Profiling module with the error screen',
+    'The "Measurement Column" menu of a control chart is empty',
+    'In three lessons the button that asks the server ends in "is not a function"',
+    'Every calculator asks for a project, and none can be made',
+    'Analysing a graph replaces the page with the error screen, and two boxes of a result stay empty',
+    'The advisor answers from fixed templates',
+    'A regression with an exact fit is answered with status 500 and an empty message, or without an F test',
+    'The e-mail address, the saved projects and the receipts are kept',
+]
+# Entries that the list had on main and that left at the merge: version 1.3.0 repairs them, or an entry of
+# its own says what is so now.
+ENTRIES_THAT_WENT_AT_THE_MERGE = [
+    'Normality is checked on the two samples, not on their differences',
+    'The Friedman test leaves out a subject who has a value of 0',
+    'The result of every rank test is labelled "Normal approximation"',
+    'A signed-rank result changes with the unit in which the data are typed',
+    'A perfect rank correlation gets a p-value of 0, and the engine answers with the other rank correlation',
+    'A gene with the same value in every sample is listed as "NS"',
+    'A file with an empty cell is refused with "could not convert string to float"',
+    "A t-test is recomputed as Student's when its degrees of freedom are printed whole, whatever the sentence says",
+    'A Mann-Whitney test with one very small group is exact up to 1,000 values in the other group, and approximate above',
+    'The signed-rank route with `zero_method` "pratt" or "zsplit"',
+    'The genomics routes report fold changes in the wrong direction when the two groups are not named',
+    'A chi-square test of a 2 x 2 table gets two p-values on two routes',
+    'The Friedman route reads `groups` as one list for each subject',
+]
+FOUR_QUESTIONS = ("Is weight different between the two groups?", "Is there a relationship between weight and height?",
+                  "Can height predict weight?", "banana")
+WEIGHT = [5.1, 4.8, 6.0, 5.5, 4.9, 5.7, 6.2, 5.0, 5.3, 5.8, 4.7, 6.1, 6.9, 7.4, 6.6, 7.8, 7.1, 6.8, 7.5, 7.0, 7.3, 6.7, 7.9, 7.2]
+TWO_GROUPS_AND_TWO_COLUMNS = [{"group": "a" if i < 12 else "b", "weight": w, "height": 150 + 2.1 * i + (3 if i % 2 else -3)}
+                              for i, w in enumerate(WEIGHT)]
+BEFORE = [5.1, 6.3, 4.4, 8.0, 5.5, 7.7, 5.9, 6.6]
+AFTER = [5.4, 6.0, 4.7, 8.3, 5.2, 8.1, 6.3, 6.5]
+# seven pairs typed with one decimal: five values rise by 0.3 and two fall by 0.3
+SEVEN_BEFORE = [5.1, 6.3, 7.2, 4.4, 8.0, 5.5, 6.1]
+SEVEN_AFTER = [5.4, 6.0, 7.5, 4.7, 8.3, 5.2, 6.4]
+# eight values against sixty, no value twice
+EIGHT = [3.1, 14.2, 27.3, 41.4, 55.5, 62.6, 78.7, 91.8]
+SIXTY = [round(1.37 * k + 0.05, 2) for k in range(1, 61)]
+# eight low values, and eight lower ones, against the first values of one long series; no value twice
+EIGHT_LOW = [3.1, 5.2, 9.3, 14.4, 21.5, 30.6, 47.7, 58.8]
+EIGHT_LOWER = [1.1, 3.2, 6.3, 8.4, 12.5, 19.6, 27.7, 44.8]
+
+
+def series(n):
+    return [round(0.097 * k + 0.013, 3) for k in range(1, n + 1)]
+
+
+# three genes over eight samples: higher in the first four, alike in both halves, and one value everywhere
+GENE_ROWS = [[20.1, 22.4, 19.8, 21.7, 10.3, 9.6, 11.1, 10.4], [5.2, 4.9, 5.4, 5.1, 5.0, 5.3, 4.8, 5.2], [7.0] * 8]
+GENE_NAMES = ["gene_up", "gene_flat", "gene_const"]
+
+
+def read(path):
+    return path.read_text(encoding="utf-8")
+
+
+def one_line(text):
+    return " ".join(text.split())
+
+
+class TheEntriesOnThePagesTest(SimpleTestCase):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.text = read(FILE)
+        cls.flat = one_line(cls.text)
+
+    def test_the_entries_of_the_file(self):
+        found = re.findall(r"^### (.+)$", self.text, re.M)
+        self.assertEqual([entry for entry in found if entry in ENTRIES_OF_THE_PAGES], ENTRIES_OF_THE_PAGES)
+        for gone in ENTRIES_THAT_WENT_AT_THE_MERGE:
+            self.assertNotIn(gone, found)
+        for entry in self.text.split("\n### ")[1:]:
+            if entry.split("\n", 1)[0] in ENTRIES_OF_THE_PAGES:
+                for part in ("- **Where:**", "- **What happens:**", "- **Until it is fixed:**"):
+                    self.assertEqual(entry.split("\n## ")[0].count(part), 1, entry[:40])
+
+    def test_the_question_page_says_that_no_question_is_answered(self):
+        from api.v1.autonomous_views import THE_QUESTION_IS_NOT_READ
+
+        page = read(QUESTION_PAGE)
+        # before a file is uploaded, in the place of the line that invited a question
+        self.assertIn("'This version cannot read a question, so no question is answered here. Run the test you want on its own page.';", page)
+        self.assertEqual(page.count("{NO_QUESTION_IS_READ}"), 1)
+        self.assertNotIn("ask a question in plain English", page)
+        # where the answer would be: what the server said
+        self.assertIn("const said = typeof err === 'string' ? err : err?.error || err?.message;", page)
+        self.assertIn("{error && !queryResult && (", page)
+        self.assertNotIn(THE_QUESTION_IS_NOT_READ, page)
+        self.assertIn(f'It answers every request with status 501 and one sentence: "{THE_QUESTION_IS_NOT_READ}" The page shows '
+                      "that sentence where the answer would be, and says before a file is uploaded that no question is answered.",
+                      self.flat)
+        # the kind of question beside the box is found by the page and is not sent
+        bar = read(QUESTION_BAR)
+        self.assertIn("{ keywords: ['correlat', 'relationship'], label: 'Relationship', color: 'secondary' },", bar)
+        service = read(SRC / "services/AutonomousService.js")
+        ask = service[service.index("export const queryAnalysis"):service.index("export const executeCascade")]
+        self.assertEqual(re.findall(r"formData\.append\('(\w+)'", ask), ["file", "query", "mode", "alpha"])
+        self.assertIn("const payload = { query, data: dataSource, mode, alpha };", ask)
+        self.assertNotIn("intent", ask)
+        # what the entry says still describes a question as read, and the page it sends the reader to
+        self.assertIn("ask a question in plain English", read(ROOT / "README.md"))
+        self.assertIn("client.autonomous.query(", read(ROOT / "sdk/python/README.md"))
+        self.assertIn("sfs_query(", read(ROOT / "sdk/r/README.md"))
+        self.assertIn("'/statistical-analysis-tools'", read(ROUTES))
+
+    def test_the_wizard_of_the_question_page_runs_nothing(self):
+        page = read(QUESTION_PAGE)
+        # what the wizard calls to run an analysis: a function with no statement in it
+        self.assertIn("  const handleWizardRunAnalysis = useCallback((query, file) => {\n"
+                      "    // This will be handled by NaturalLanguageBar indirectly\n"
+                      "    // For now, set state so the query result flows through\n"
+                      "  }, []);\n", page)
+        self.assertIn("onRunAnalysis={handleWizardRunAnalysis}", page)
+        wizard = read(SRC / "components/autonomous/GuidedWizard.jsx")
+        self.assertIn("const result = await onRunAnalysis(query, dataFile);", wizard)
+        # it asks nothing of the server itself
+        self.assertNotIn("services/", wizard)
+        self.assertNotIn("apiClient", wizard)
+        said = one_line(wizard)
+        for shown in ("The Guardian system will validate statistical assumptions before running the analysis.",
+                      'No results yet. Go back to the Analysis step and click "Run Analysis".', "Run Analysis"):
+            self.assertIn(shown, said)
+        self.assertIn("Independent Samples t-test", wizard)
+        self.assertIn('The next step, "Results", then says "No results yet. Go back to the Analysis step and click "Run Analysis"."',
+                      self.flat)
+
+    def test_the_regression_page_shows_no_f_test(self):
+        page = read(SRC / "modules/CorrelationRegressionModuleReal.jsx")
+        # the two numbers are read from the answer and shown nowhere
+        self.assertEqual(page.count("fStatistic"), 1)
+        self.assertEqual(page.count("fPValue"), 1)
+        self.assertIn("fPValue: parseFloat(regression?.statistics?.f_p_value),", page)
+        self.assertIn("err.response?.data?.error || err.message || 'Could not fit the model.'", page)
+        self.assertIn("{ path: '/modules/correlation-regression', component: CorrelationRegressionModuleReal,", read(ROUTES))
+        self.assertIn('The page does not show the F test. For an exact line it shows "Request failed with status code 500".', self.flat)
+
+    def test_the_guidelines_of_the_hub(self):
+        hub = read(HUB_TESTS)
+        self.assertIn("<strong>Check Assumptions First:</strong> Use normality tests before parametric tests", hub)
+        self.assertIn("<strong>Choose Appropriate Tests:</strong> Parametric tests for normal data, non-parametric for others", hub)
+        self.assertIn('"Use normality tests before parametric tests" and "Parametric tests for normal data, '
+                      'non-parametric for others"', self.flat)
+
+    def test_the_control_chart_step_reads_the_column_types_in_another_form_than_the_upload_step_records(self):
+        upload, chart = read(SQC_UPLOAD), read(SQC_CHART)
+        # the upload step records a word for each column, for a file and for the example data
+        self.assertIn("columnTypes[header] = 'numeric';", upload)
+        self.assertIn("columnTypes[header] = 'categorical';", upload)
+        self.assertIn("? 'numeric'\n                : 'categorical'", upload)
+        self.assertNotIn("type: 'numeric'", upload)
+        # the chart step looks for the word inside an object, finds none, and offers no numeric column
+        self.assertIn("const columnType = dataset.columnTypes[header]?.type || 'unknown';", chart)
+        self.assertIn("{numericColumns.map(column => (", chart)
+        resolve("/api/v1/sqc-analysis/quick-control-chart/")
+
+    def test_the_calculators_have_no_project_and_no_way_to_make_one(self):
+        page, dashboard = read(CI_PAGE), read(CI_DASHBOARD)
+        self.assertIn("const [projects, setProjects] = useState([]);", page)
+        self.assertEqual(page.count("setProjects"), 1)                      # declared, and never called
+        self.assertIn('<Route path="calculators" element={<CalculatorDashboard projects={projects} />} />', page)
+        self.assertIn("Please select or create a project to start calculations.", dashboard)
+        self.assertIn("disabled={!Array.isArray(projects) || projects.length === 0}", dashboard)
+        # the address the "Differences" calculator posts to is not one the server has
+        self.assertIn("axios.post('/api/confidence-intervals/calculate-difference/', requestData)", read(CI_DIFFERENCES))
+        with self.assertRaises(Resolver404):
+            resolve("/api/confidence-intervals/calculate-difference/")
+        for part in ("mean", "proportion", "compare", "bootstrap"):
+            resolve(f"/api/v1/confidence-intervals/calculate/{part}/")
+
+    def test_the_report_of_the_manuscript_check(self):
+        report = read(VERIFY_REPORT)
+        # the server writes the note about rows into the claim's notes
+        self.assertIn("left out of both columns", read(LINKER))
+        self.assertIn("complete rows were tested", read(LINKER))
+        # the page reads a claim's notes in one place, and keeps those that speak of a conflict
+        # (a third place reads the note on which t-test was recomputed)
+        self.assertEqual(report.count("claim.notes"), 3)
+        self.assertIn("return (claim.notes || []).some((n) => String(n).toLowerCase().includes('conflict'));", report)
+        self.assertIn("const conflictNotes = (claim.notes || []).filter((n) =>\n"
+                      "              String(n).toLowerCase().includes('conflict')", report)
+        # and prints a p-value with four decimals, and 0 as "0"
+        format_p = report[report.index("export function formatP(value)"):report.index("export function formatStat(value)")]
+        self.assertIn("if (n === 0) return '0';", format_p)
+        self.assertIn("if (n < 0.0001) return n.toExponential(2);", format_p)
+        self.assertIn("return n.toFixed(4);", format_p)
+        self.assertIn("<TableCell>{formatP(claim.claimed && claim.claimed.p_value)}</TableCell>", report)
+        self.assertIn("<TableCell sx={{ fontWeight: 600 }}>Reported p</TableCell>", report)
+
+    def test_the_debugger_under_a_rank_test_without_a_group_column(self):
+        tab, panel, engine = read(HUB_RANK_TESTS), read(DEBUGGER_PANEL), read(DEBUGGER)
+        # one panel for the four tests of the tab; it is handed the groups, and there are none without a group column
+        self.assertEqual(tab.count("<DebuggerPanel"), 1)
+        hand_over = tab[tab.index("<DebuggerPanel"):]
+        self.assertIn("            data={{\n              groups: groupedData,\n", hand_over[:160])
+        self.assertIn("    if (!selectedColumn || !groupColumn || !data) return {};\n", tab)
+        # the signed-rank and the Friedman test take their columns from elsewhere
+        self.assertIn("    if (!selectedColumn || !selectedColumn2 || !data) return null;\n", tab)
+        self.assertIn("    } else if (testType === 'wilcoxon' && pairedData) {\n", tab)
+        self.assertIn("    } else if (testType === 'friedman' && friedmanData) {\n", tab)
+        self.assertIn("message: 'No numeric data available for analysis',", engine)
+        # the number under "Effect Size" is shown with its sign, and the word is chosen from the signed number
+        self.assertIn("{debugReport.powerAnalysis?.observedEffectSize?.toFixed(3) || 'N/A'}", panel)
+        self.assertIn("? (debugReport.powerAnalysis.observedEffectSize < 0.2 ? 'Small'", panel)
+        self.assertIn("  analysis.observedEffectSize = effectSize;\n", engine)
+        self.assertIn('a negative effect size reads "Small" whatever its size', self.flat)
+
+    def test_of_the_rank_tests_only_the_mann_whitney_test_gets_a_guardian_check(self):
+        tab, engine = read(HUB_RANK_TESTS), read(DEBUGGER)
+        check = tab[tab.index("      // Prepare data based on test type"):tab.index("        // Call Guardian service")]
+        self.assertEqual(one_line(check), one_line("""
+      // Prepare data based on test type
+      let dataToCheck = null;
+      let backendTestType = '';
+
+      try {
+        if (testType === 'mann-whitney') {
+          if (Object.keys(groupedData).length !== 2) return;
+          const groups = Object.values(groupedData);
+          if (groups[0].length < 2 || groups[1].length < 2) return;
+          dataToCheck = groupedData;
+          backendTestType = 'mann_whitney';
+        } else {
+          // For other non-parametric tests, we'll add support later
+          return;
+        }
+"""))
+        self.assertEqual(tab.count("guardianService.checkAssumptions("), 1)
+        # what the debugger then lists
+        self.assertIn("if (!assumptions || Object.keys(assumptions).length === 0) {", engine)
+        self.assertIn("message: 'No assumption checks were performed',", engine)
+        self.assertEqual(tab.count("assumptions={guardianReport || {}}"), 2)
+
+    def test_the_causal_page_has_no_link_and_reads_what_the_server_does_not_send(self):
+        self.assertNotIn("/modules/causal-inference", re.findall(r"path:\s*'([^']+)'", read(NAVIGATION)))
+        self.assertIn("{ path: '/modules/causal-inference', component: CausalInferenceModule,", read(ROUTES))
+        page = read(CAUSAL_PAGE)
+        self.assertIn("{dagAnalysis.adjustment_sets.map((set, i) => (", page)
+        self.assertIn("{analysisResults.adjustment_sets.map((set, i) => (", read(CAUSAL_GRAPH))
+        self.assertIn("{didResults.se?.toFixed(3)}", page)
+        self.assertIn("{didResults.t_stat?.toFixed(2)}", page)
+        for shown in ("{didResults.did_estimate?.toFixed(3)}", "{formatPValue(didResults.p_value)}",
+                      "95% CI: [{didResults.ci_lower?.toFixed(3)}, {didResults.ci_upper?.toFixed(3)}]"):
+            self.assertIn(shown, page)
+
+    def test_the_regression_module_calls_methods_its_service_does_not_have(self):
+        module, service = read(REGRESSION_MODULE), read(REGRESSION_SERVICE)
+        called = sorted(set(re.findall(r"regressionService\.(\w+)\(", module)))
+        self.assertEqual(called, ["makePrediction", "performElasticNetRegression", "performLassoRegression",
+                                  "performLinearRegression", "performLogisticRegression", "performPolynomialRegression",
+                                  "performRidgeRegression", "performRobustRegression"])
+        defined = set(re.findall(r"^  (?:async )?(\w+)\(", service, re.M))
+        self.assertEqual(set(called) & defined, set())
+        self.assertLessEqual({"linearRegression", "polynomialRegression", "ridgeRegression", "robustRegression"}, defined)
+        # the eight types of the menu, and what the module does with the error
+        self.assertEqual(re.findall(r"^    (\w+): \{\n      name: '", module, re.M),
+                         ["linear", "multiple", "polynomial", "logistic", "ridge", "lasso", "elasticnet", "robust"])
+        self.assertIn("    } catch (err) {\n      setError(err.message);\n      setResults(null);", module)
+        # the request of the service has no field `type`; and "Parse Data" asks the Guardian check
+        request = service[service.index("const requestData = {"):service.index("const response = await api.post('/regression/', requestData);")]
+        self.assertNotRegex(request, r"\btype\b")
+        self.assertIn("const result = await GuardianService.checkAssumptions(\n          formattedData,\n          'regression',", module)
+
+    def test_the_advisor_panel_answers_from_templates_and_the_model_that_the_server_names(self):
+        panel = one_line(read(ADVISOR_PANEL))
+        self.assertIn("<strong>AI service unavailable —</strong> showing offline template responses based on Guardian context. "
+                      "Connect to the backend (set <code>ANTHROPIC_API_KEY</code> and restart the server) for live AI guidance.", panel)
+        hook = read(ADVISOR_HOOK)
+        self.assertIn("    if (response.status === 503) {\n      throw new Error('AI_UNAVAILABLE');", hook)
+        self.assertIn("if (apiError.message === 'AI_UNAVAILABLE' || apiError.name === 'TypeError') {", hook)
+        self.assertIn("const lowerMessage = message.toLowerCase();", hook)
+        self.assertGreater(hook.count("lowerMessage.includes("), 5)
+        self.assertIn("Based on your query, here are some things I can assist with:", hook)
+        self.assertEqual(read(METHODS_WRITER).count("setGeneratedMethods(generateLocalMethods());"), 2)
+        service = read(ADVISOR_SERVICE)
+        self.assertIn('    DEFAULT_MODEL = "claude-sonnet-4-20250514"\n', service)
+        self.assertIn("                model=self.DEFAULT_MODEL,\n                max_tokens=self.MAX_TOKENS,\n"
+                      "                temperature=self.TEMPERATURE,\n", service)
+        self.assertRegex(read(LOCK), r"(?m)^anthropic==\d")
+        self.assertIn("Whether a key turns the advisor on was not tried: the request that the server then makes names the "
+                      "model `claude-sonnet-4-20250514`, which was retired on 15 June 2026.", self.flat)
+        # the sentence of the first update on the SDK is gone: the locked SDK takes the arguments of the request
+        import inspect
+
+        import anthropic
+        self.assertIn("temperature", inspect.signature(anthropic.Anthropic(api_key="not-a-key").messages.create).parameters)
+        self.assertNotIn("is refused by the installed SDK", self.flat)
+
+    def test_the_profiling_module_hands_a_whole_column_to_one_call(self):
+        utils = read(HUB_UTILS)
+        histogram = utils[utils.index("export const createHistogramBins = (data, numBins = 20) => {"):]
+        histogram = histogram[:histogram.index("\n};\n")]
+        self.assertIn("  const min = Math.min(...data);\n  const max = Math.max(...data);\n", histogram)
+        profiling = read(HUB_PROFILING)
+        # every numeric column goes to that function, whatever its length, and no file is refused for its size
+        self.assertIn("const numericData = columnData.filter(v => typeof v === 'number' && !isNaN(v));", profiling)
+        self.assertIn("const histogramBins = createHistogramBins(numericData, 20);", profiling)
+        self.assertNotIn("file.size", profiling)
+        self.assertIn("<strong>Max File Size:</strong> 10MB (recommended for browser performance)", profiling)
+        self.assertIn('"Max File Size: 10MB (recommended for browser performance)"', self.flat)
+        self.assertIn("`Math.min(...data)` and `Math.max(...data)`", self.flat)
+        # the landing page, which sends a visitor to this module, promises no size
+        self.assertNotIn("observations supported", read(LANDING))
+
+    def test_three_lessons_take_functions_their_helper_does_not_have(self):
+        helper = read(SQC_HELPER)
+        for name in ("quickControlChart", "quickAcceptanceSampling"):
+            self.assertNotIn(name, helper)
+            self.assertIn(f"`{name}`", self.flat)
+        taken = {"Lesson02_VariablesControlCharts.jsx": "quickControlChart", "Lesson03_AttributesControlCharts.jsx": "quickControlChart",
+                 "Lesson06_AcceptanceSampling.jsx": "quickAcceptanceSampling"}
+        for lesson, name in taken.items():
+            text = read(SQC_LESSONS / lesson)
+            self.assertIn(f"const {{ {name} }} = useSQCAnalysisAPI();", text)
+            self.assertIn(f"const response = await {name}({{", text)
+            # the call stands in a try, and what is caught is what the box shows
+            self.assertIn("setBackendError(error.message || 'Failed to connect to backend API');", text)
+            self.assertIn(f"import {lesson[:-4]} from './lessons/{lesson[:-4]}';", read(SQC_LESSON_HUB))
+        self.assertIn("<strong>Backend Error:</strong> {backendError}", read(SQC_LESSONS / "Lesson02_VariablesControlCharts.jsx"))
+        self.assertIn("<strong>Backend Error:</strong> {backendError}", read(SQC_LESSONS / "Lesson03_AttributesControlCharts.jsx"))
+        self.assertIn("📊 Perform Statistical Analysis", read(SQC_LESSONS / "Lesson02_VariablesControlCharts.jsx"))
+        self.assertIn("Generate Optimal Plan with Backend API", read(SQC_LESSONS / "Lesson06_AcceptanceSampling.jsx"))
+        # no other lesson of the hub takes anything from the helper
+        others = [path.name for path in sorted(SQC_LESSONS.glob("Lesson*.jsx")) if "useSQCAnalysisAPI" in read(path)]
+        self.assertEqual(others, sorted(taken))
+
+    def test_the_image_of_the_server_holds_no_program_that_reads_a_picture(self):
+        dockerfile = read(Path(settings.BASE_DIR) / "Dockerfile")
+        self.assertNotIn("tesseract", dockerfile.lower())
+        self.assertNotIn("poppler", dockerfile.lower())
+        self.assertIn('return "", ["OCR unavailable: the tesseract binary / pytesseract is not installed."]', read(OCR))
+        page = read(BUNDLE_PAGE)
+        self.assertIn("or click to browse — manuscript, supplements, raw-data tables, and figure images", page)
+        self.assertIn("PNG / JPEG / TIFF", page)
+        # the table of the files is closed in a report, until it is clicked
+        report = read(VERIFY_REPORT)
+        self.assertIn("export function IngestionReport({ ingestion, defaultExpanded = false }) {", report)
+        self.assertIn("<IngestionReport ingestion={report.ingestion} />", report)
+        self.assertIn("{ingestion.n_image_files} image", report)
+
+    def test_closing_an_account_keeps_the_address_the_projects_and_the_receipts(self):
+        erasure = read(ERASURE)
+        self.assertIn("Your email address stays in our database, because it is also your username.", erasure)
+        self.assertIn("Saved projects and receipts are not deleted. They stay linked to the deactivated account.", erasure)
+        self.assertEqual(erasure[erasure.index("export const ERASURE_KEEPS = ["):].split("];")[0].count("\n  "), 2)
+        self.assertIn("the e-mail address stays in the database, because it is also the username, and saved projects and "
+                      "receipts are not deleted and stay linked to the deactivated account.", self.flat)
+
+
+@override_settings(RATE_LIMIT_ENABLED=False)
+class WhatTheServerAnswersForTheEntriesOnThePagesTest(APITestCase):
+    def _t_test(self, test_type):
+        body = {"data1": BEFORE, "test_type": test_type, "options": {"check_assumptions": True}}
+        if test_type != "one_sample":
+            body["data2"] = AFTER
+        response = self.client.post("/api/v1/stats/ttest/", body, format="json", HTTP_X_FORWARDED_PROTO="https")
+        self.assertEqual(response.status_code, 200, response.content[:200])
+        return response.json()
+
+    def test_the_question_route_reads_no_question(self):
+        import pandas as pd
+
+        from api.v1.autonomous_views import THE_QUESTION_IS_NOT_READ
+        from core.services import autonomous_query_handler as handler
+
+        # The reader of questions is not loaded, and this is the line that fails.
+        self.assertIs(handler.QUERY_PARSER_AVAILABLE, False)
+        self.assertIn("    from ...ai_advisor.services.nlp_enhanced.query_parser import QueryParser\n", read(QUESTIONS))
+        # What the route answered until this version, at the handler it called: four questions, one test.
+        frame = pd.DataFrame(TWO_GROUPS_AND_TWO_COLUMNS)
+        ran = [handler.AutonomousQueryHandler().handle_query(question, frame).cascade_result["final_test"]
+               for question in FOUR_QUESTIONS]
+        self.assertEqual(ran, ["welch_t"] * 4)
+        text = " ".join(read(FILE).split())
+        for question in FOUR_QUESTIONS[1::2]:
+            self.assertIn(f'"{question}"', text)
+        # What it answers now, to the page's request and to the request of the two clients.
+        for body in ({"query": FOUR_QUESTIONS[1], "data": TWO_GROUPS_AND_TWO_COLUMNS, "mode": "plain_english", "alpha": 0.05},
+                     {"question": FOUR_QUESTIONS[1], "data": TWO_GROUPS_AND_TWO_COLUMNS, "alpha": 0.05}):
+            response = self.client.post("/api/v1/autonomous/query/", body, format="json", HTTP_X_FORWARDED_PROTO="https")
+            self.assertEqual((response.status_code, response.json()), (501, {"error": THE_QUESTION_IS_NOT_READ}))
+        self.assertIn(f'It answers every request with status 501 and one sentence: "{THE_QUESTION_IS_NOT_READ}"', text)
+        self.assertIn('            "question": question,\n', read(ROOT / "sdk/python/src/stickforstats/autonomous.py"))
+        self.assertIn("        question = question,\n", read(ROOT / "sdk/r/R/client.R"))
+        self.assertIn("Those two clients send the question under the name `question`, which the route never read", text)
+
+    def test_the_fields_the_t_test_page_reads(self):
+        page = read(T_TEST_PAGE)
+        for line in ("{results.mean_difference || 'N/A'}", "[{results.ci_lower || 'N/A'}, {results.ci_upper || 'N/A'}]",
+                     "{results.effect_size || 'N/A'}"):
+            self.assertIn(line, page)
+        reads = ("mean_difference", "ci_lower", "ci_upper", "effect_size")
+        for test_type in ("paired", "one_sample"):
+            result = self._t_test(test_type)["high_precision_result"]
+            self.assertEqual([name for name in reads if result.get(name) is not None], [], test_type)
+            for shown in ("t_statistic", "df", "p_value", "se"):
+                self.assertIsNotNone(result.get(shown), (test_type, shown))
+        independent = self._t_test("two_sample")["high_precision_result"]
+        self.assertEqual([name for name in reads if independent.get(name) is not None], list(reads))
+
+    def test_the_hub_looks_for_the_mean_difference_under_a_name_the_paired_answer_does_not_have(self):
+        self.assertIn("    meanDifference: num(hp.mean_diff),", read(HUB_SERVICE))
+        self.assertIn("<TableCell align=\"right\">{fmt(pairedResult.sampleMean, 4)}</TableCell>", read(HUB_PARAMETRIC))
+        result = self._t_test("paired")["high_precision_result"]
+        self.assertNotIn("mean_diff", result)
+        # the mean of the differences is there, under "mean", and it is the statistic times the standard error
+        mean, se, t = (float(result[name]) for name in ("mean", "se", "t_statistic"))
+        self.assertAlmostEqual(mean, sum(b - a for b, a in zip(BEFORE, AFTER)) / len(BEFORE), places=12)
+        self.assertAlmostEqual(mean, t * se, places=12)
+
+    def test_the_debugger_does_not_read_the_two_columns_it_is_handed(self):
+        engine = read(DEBUGGER)
+        extract = engine[engine.index("function extractNumericValues(data) {"):]
+        extract = extract[:extract.index("\n}\n") + 3]
+        for read_form in ("if (Array.isArray(data)) {", "if (data.values && Array.isArray(data.values)) {", "if (data.groups) {"):
+            self.assertIn(read_form, extract)
+        self.assertNotIn("values1", engine)
+        self.assertIn("message: 'No numeric data available for analysis',", engine)
+        # the paired result hands the debugger its two columns as values1 and values2
+        hub = read(HUB_PARAMETRIC)
+        panel = hub[hub.index('<DebuggerPanel\n            testType="paired_t_test"'):]
+        self.assertIn("values1: pairs.first,\n              values2: pairs.second,", panel[:400])
+
+    def _rank_test(self, name, body):
+        response = self.client.post(f"/api/v1/nonparametric/{name}/", body, format="json", HTTP_X_FORWARDED_PROTO="https")
+        self.assertEqual(response.status_code, 200, response.content[:200])
+        return response.json()["results"]
+
+    def _post(self, url, body):
+        """Status and JSON body (None when the answer is not JSON) of a request whose failure is answered, not raised."""
+        from rest_framework.test import APIClient
+
+        response = APIClient(raise_request_exception=False).post(url, body, format="json", HTTP_X_FORWARDED_PROTO="https")
+        try:
+            return response.status_code, response.json()
+        except ValueError:
+            return response.status_code, None
+
+    def test_the_graph_analysis_sends_an_object_and_the_difference_in_differences_other_names(self):
+        status, answer = self._post("/api/v1/core/causal/dag/analyze/",
+                                    {"edges": [["z", "t"], ["z", "y"], ["t", "y"]], "treatment": "t", "outcome": "y"})
+        self.assertEqual(status, 200, answer)
+        sets = answer["results"]["adjustment_sets"]
+        self.assertIsInstance(sets, dict)
+        self.assertIn("valid_adjustment_sets", sets)
+        rows = [{"y": round(10.0 + 0.5 * unit + post + 1.6 * (unit < 4) * post + (0.1 if (unit + post) % 2 else -0.1), 2),
+                 "treated": int(unit < 4), "post": post} for unit in range(8) for post in (0, 1)]
+        status, answer = self._post("/api/v1/core/causal/did/", {"data": rows, "outcome": "y", "treatment": "treated", "post": "post"})
+        self.assertEqual(status, 200, answer)
+        for key in ("did_estimate", "std_error", "t_statistic", "p_value", "ci_lower", "ci_upper"):
+            self.assertIsInstance(answer["results"][key], float, key)
+        for key in ("se", "t_stat"):
+            self.assertNotIn(key, answer["results"])
+        text = one_line(read(FILE))
+        self.assertIn("with a message that ends \"adjustment_sets.map is not a function\": the page reads the adjustment sets "
+                      "as a list, and the server sends an object.", text)
+        self.assertIn("the page looks for `se` and `t_stat`, and the server sends `std_error` and `t_statistic`.", text)
+        self.assertIn("(the sets are under `results.adjustment_sets.valid_adjustment_sets`)", text)
+
+    def test_the_regression_route_answers_a_direct_request_and_refuses_the_one_of_the_page(self):
+        import numpy as np
+
+        x = [1, 2, 3, 4, 5, 6, 7, 8]
+        y = [7.9, 5.05, 12.1, 8.7, 14.95, 8.45, 12.95, 18.2]
+        status, answer = self._post("/api/v1/regression/", {"type": "simple_linear", "X": x, "y": y})
+        self.assertEqual(status, 200, answer)
+        slope, intercept = np.polyfit(x, y, 1)
+        self.assertAlmostEqual(float(answer["coefficients"]["X1"]), slope, places=9)
+        self.assertAlmostEqual(float(answer["intercept"]), intercept, places=9)
+        status, answer = self._post("/api/v1/regression/", {"data": {"X": x, "y": y, "feature_names": []}, "method": "linear",
+                                                            "parameters": {"confidence_level": 0.95}, "options": {}})
+        self.assertEqual(status, 400)
+        self.assertEqual(list(answer), ["type"])
+        # what "Parse Data" asks of the Guardian check for those eight rows
+        status, answer = self._post("/api/guardian/check/", {"data": [x, y], "test_type": "regression", "alpha": 0.05})
+        self.assertEqual(status, 200, answer)
+        self.assertTrue(answer["can_proceed"])
+        self.assertEqual(answer["violations"], [])
+        text = one_line(read(FILE))
+        self.assertIn("for each of its eight regression types and for a prediction; the service has them under other names. "
+                      "The request the service would send is refused by the server as well, because it lacks the field `type`.", text)
+        self.assertIn("(\"All assumptions satisfied. Safe to proceed with analysis.\" for eight rows of two columns)", text)
+        self.assertIn('`POST /api/v1/regression/` with `{"type": "simple_linear", "X": [...], "y": [...]}` answers with the '
+                      "coefficients.", text)
+
+    def _genes_as_a_file(self, rows):
+        head = "gene,ctrl_1,ctrl_2,ctrl_3,ctrl_4,treat_1,treat_2,treat_3,treat_4"
+        return head + "\n" + "\n".join(name + "," + ",".join("" if v is None else str(v) for v in row)
+                                       for name, row in zip(GENE_NAMES, rows))
+
+    def _as_the_page_sends(self, rows):
+        return {"csv_data": self._genes_as_a_file(rows), "sample_groups": ["control"] * 4 + ["treatment"] * 4,
+                "group1_name": "control", "group2_name": "treatment", "alpha": 0.05, "input_scale": "linear"}
+
+    def test_the_advisor_routes_without_a_key(self):
+        import os
+        from unittest import mock
+
+        from ai_advisor.services import ai_service
+
+        with mock.patch.dict(os.environ), mock.patch.object(ai_service, "_service_instance", None):
+            os.environ.pop("ANTHROPIC_API_KEY", None)
+            status, answer = self._post("/api/v1/ai-advisor/chat/", {"message": "How do I compare means between two groups?",
+                                                                     "conversation_id": "known-issues-test"})
+            self.assertEqual((status, answer["error_type"]), (503, "configuration"))
+            for name, body in (("quick-recommend", {"research_question": "Do two groups differ?"}),
+                               ("interpret", {"test_name": "t-test", "p_value": 0.03}),
+                               ("methods-section", {"design": "Between-subjects", "tests_used": [{"name": "t-test", "purpose": "two groups"}]}),
+                               ("assumption-guidance", {"test_name": "t-test", "assumption": "normality"})):
+                status, answer = self._post(f"/api/v1/ai-advisor/{name}/", body)
+                self.assertEqual(status, 500, name)
+                self.assertTrue(answer["error"].startswith("AI Advisor is not available."), answer)
+        text = one_line(read(FILE))
+        self.assertIn("The server answers a question with status 503, and the panel then shows a text of its own under the line "
+                      "\"AI service unavailable — showing offline template responses based on Guardian context.\"", text)
+        self.assertIn("The routes `quick-recommend/`, `interpret/`, `methods-section/` and `assumption-guidance/` answer with "
+                      "status 500 and the sentence \"AI Advisor is not available.\";", text)
+
+    def _bundle(self, files):
+        # the server of the test may hold the program; the image does not, and this is what it then answers
+        with mock.patch("core.manuscript.image_ocr.tesseract_available", return_value=False):
+            return self.client.post("/api/v1/verify/bundle/", {"files": files}, format="multipart", HTTP_X_FORWARDED_PROTO="https")
+
+    def test_a_figure_in_a_bundle_is_skipped_and_the_report_is_made_without_it(self):
+        manuscript = SimpleUploadedFile(
+            "manuscript.txt", b"Results\n\nThe treatment group scored higher than the control group, t(28) = 2.10, p = .045.\n")
+        figure = SimpleUploadedFile("figure.png", b"\x89PNG\r\n\x1a\n" + b"0" * 64)
+        response = self._bundle([manuscript, figure])
+        self.assertEqual(response.status_code, 200, response.content[:300])
+        answer = response.json()
+        ingestion = answer["ingestion"]
+        self.assertEqual((ingestion["n_files"], ingestion["n_manuscript_files"], ingestion["n_image_files"], ingestion["ocr_used"]),
+                         (2, 1, 0, False))
+        listed = ingestion["files"][1]
+        self.assertEqual((listed["name"], listed["kind"], listed["role"], listed["ok"]), ("figure.png", "image", "skipped", False))
+        self.assertEqual(listed["error"], "no statistic could be extracted from the figure")
+        self.assertEqual(listed["warnings"], ["OCR unavailable: the tesseract binary / pytesseract is not installed."])
+        # the one claim of the report is the sentence of the text
+        self.assertEqual(answer["n_claims"], 1)
+
+    def test_a_scan_as_the_only_manuscript_is_refused(self):
+        scan = SimpleUploadedFile("scan.pdf", b"%PDF-1.4\n%%EOF\n")
+        response = self._bundle([scan])
+        self.assertEqual(response.status_code, 400, response.content[:300])
+        self.assertEqual(response.json()["error"],
+                         "No manuscript text could be extracted from the bundle (no readable manuscript or OCR'able figure was found).")
+
+    def _json(self, url, body):
+        response = self.client.post(url, body, format="json", HTTP_X_FORWARDED_PROTO="https")
+        self.assertEqual(response.status_code, 200, (url, response.content[:200]))
+        return response.json()
+
+    def test_the_answers_no_longer_advise_a_rank_test_after_their_normality_check(self):
+        flat = one_line(read(FILE))
+        skewed = [0.4, 0.5, 0.7, 0.9, 1.1, 1.4, 1.8, 2.6, 4.1, 7.5, 15.0, 41.0]
+        even = [3.6, 3.9, 4.1, 4.2, 4.4, 4.5, 4.7, 4.8, 5.0, 5.3, 5.6, 6.0]
+        third = [0.3, 0.6, 0.8, 1.0, 1.3, 1.7, 2.2, 3.0, 4.6, 8.0, 12.0, 30.0]
+        check = {"options": {"check_assumptions": True}}
+        t_test = self._json("/api/v1/stats/ttest/", dict(check, test_type="two_sample", data1=skewed, data2=even))
+        anova = self._json("/api/v1/stats/anova/", dict(check, anova_type="one_way", groups=[skewed, even, third]))
+        normality = self._json("/api/guardian/validate/normality/", {"data": skewed})
+        self.assertEqual((t_test["recommendations"], anova["recommendations"]), ([], []))
+        self.assertIs(normality["is_normal"], False)
+        self.assertNotIn("non-parametric", json.dumps(normality))
+        self.assertIn("Since version 1.3.0 the answers of `POST /api/v1/stats/ttest/`, `POST /api/v1/stats/anova/` and "
+                      "`POST /api/guardian/validate/normality/` no longer give this advice; the page still does.", flat)
+
+    def test_a_regression_with_an_exact_fit(self):
+        from api.v1.regression_views import HighPrecisionRegressionView
+
+        text = " ".join(read(FILE).split())
+        url = "/api/v1/stats/regression/"
+
+        def ask(kind, X, y):
+            response = self.client.post(url, {"type": kind, "X": X, "y": y}, format="json", HTTP_X_FORWARDED_PROTO="https")
+            return response.status_code, response.json()
+
+        x = list(range(1, 13))
+        # the p-value of the F test is computed in full now: it is the p-value of the slope
+        status, answer = ask("simple_linear", x, [2.1, 3.9, 6.2, 7.8, 10.1, 12.2, 13.8, 16.1, 18.0, 20.2, 22.1, 23.9])
+        self.assertEqual(status, 200)
+        self.assertEqual(f'{float(answer["statistics"]["f_p_value"]):.1e}', "3.6e-18")
+        self.assertEqual(f'{float(answer["p_values"]["X1"]):.1e}', "3.6e-18")
+        self.assertIn("Until version 1.3.0 the p-value of the F test was reported as 0 when it lay below about 1e-16; "
+                      "it is computed in full now.", text)
+        # an exact function of two predictors: one table is answered without an F test, another with status 500
+        rows = [[1, 2], [2, 1], [3, 5], [4, 3], [5, 8], [6, 2]]
+        status, answer = ask("multiple_linear", rows, [1 + 2 * a - b for a, b in rows])
+        self.assertEqual((status, answer["statistics"], answer["metrics"]["r_squared"]),
+                         (200, {"f_statistic": None, "f_p_value": None}, "1.0"))
+        other = [[1, 2], [2, 1], [3, 4], [4, 3], [5, 6], [6, 2]]
+        self.assertEqual(ask("multiple_linear", other, [1 + 2 * a - b for a, b in other]), (500, {"error": ""}))
+        self.assertIn("For a = 1, 2, ..., 6, b = 2, 1, 5, 3, 8, 2 and y = 1 + 2a - b the answer has an R squared of 1 and "
+                      "no F test (`f_statistic` and `f_p_value` are null); with b = 2, 1, 4, 3, 6, 2 the same request is "
+                      "answered with status 500 and an empty message.", text)
+        # what the page shows of the first answer: five decimals of the standard errors, two of the AIC
+        self.assertEqual([f'{float(answer["standard_errors"][name]):.5f}' for name in ("X1", "X2")], ["0.00000", "0.00000"])
+        self.assertEqual(f'{float(answer["metrics"]["aic"]):.2f}', "-1339.50")
+        self.assertIn("standard errors of 0.00000 and an AIC of -1339.50 in the first.", text)
+        self.assertIn("intercept", answer["standard_errors"])
+        self.assertIn("intercept", answer["p_values"])
+        self.assertIn("It shows a dash for the standard error and the p-value of the intercept, which the server sends.", text)
+        # an exact line, a response that does not vary, two rows
+        for X, y in (([1, 2, 3, 4, 5, 6], [3, 5, 7, 9, 11, 13]), ([1, 2, 3, 4, 5, 6], [4, 4, 4, 4, 4, 4]), ([1, 2], [3, 5])):
+            self.assertEqual(ask("simple_linear", X, y), (500, {"error": ""}))
+        self.assertIn("an exact line with one predictor, a response that does not vary and a request of two rows are "
+                      "answered with status 500 and an empty message.", text)
+        for path in ("/api/v1/regression/", "/api/v1/regression/linear/", "/api/v1/regression/multiple/", url):
+            self.assertIs(resolve(path).func.view_class, HighPrecisionRegressionView)

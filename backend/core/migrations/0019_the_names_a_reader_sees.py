@@ -35,7 +35,7 @@ def backwards(apps, schema_editor):
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("core", "0017_expert_mode_is_retired"),
+        ("core", "0018_expert_mode_is_retired"),
     ]
 
     operations = [

@@ -31,7 +31,6 @@ jest.mock('../../../../services/GuardianService', () => ({
 jest.mock('../../../Guardian/TransformationWizard', () => () => null);
 jest.mock('../../../VisualEvidence', () => () => <div />);
 
-jest.setTimeout(20000);
 
 const demoRows = fs
   .readFileSync(path.join(__dirname, 'fixtures', 'guardian_demo_long.csv'), 'utf8')

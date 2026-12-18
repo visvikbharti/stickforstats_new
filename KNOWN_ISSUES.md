@@ -1,7 +1,7 @@
 # Known issues
 
 This file lists results that StickForStats can return and that should not be relied on, and
-endpoints that do not work. It belongs to version 1.3.0. Each entry says what the code does today,
+pages and endpoints that do not work or do not do what they say. It belongs to version 1.3.0. Each entry says what the code does today,
 where, and what to do until it is fixed.
 
 ## The Wilcoxon signed-rank test and the Mann-Whitney test
@@ -575,28 +575,38 @@ This test is a Guardian procedure, and its route puts each request to Guardian b
 
 ## The question page (`/smart-analysis`)
 
-The tests this page runs are Guardian procedures.
-
-### The question page runs the first test the data suggest, whatever the question says
+### The question box answers no question: this version cannot read one
 
 - **Where:** `/smart-analysis` and its route, `POST /api/v1/autonomous/query/`.
-- **What happens:** the question is not read. The part of the server that reads a question has
-  never been loaded: it is imported by a path that does not exist
-  (`backend/core/services/autonomous_query_handler.py`), the failure is caught, and the route goes on
-  without it. The answer is the first test that the profile of the file suggests. For a file with a
-  column of two groups and a column of numbers that is a comparison of the two groups, whatever was
-  asked: four questions about one such file, among them "Is there a relationship between weight and
-  height?" and "banana", were each answered with the same Welch's t-test of the two groups. The
-  profile names a second test beside the first (for two groups the Mann-Whitney test); the page has
-  no way to ask for it.
-- **What the page shows:** while a question is typed, the page shows beside it the kind of question it
-  finds in the words, "Relationship" for example. The page finds that itself and does not send it.
-  The page does not say which question the answer belongs to. It names the test under "Why this
-  test?", which is closed until it is clicked; the answer of the route names it in
-  `cascade_result.final_test`. A click on another question under "Suggested Next Steps" scrolls
-  back to the question box and runs nothing.
-- **What to do:** open "Why this test?" and read the name of the test before the result. For
-  another question, use the page of that test.
+- **What happens:** a question is not read and nothing is analysed. The part of the server that
+  reads a question has never been loaded: it is imported by a path that does not exist, and the
+  failure is caught. Until this version the route went on without it and answered every question
+  with the first test that the profile of the file suggested. Four questions about one file with
+  a column of two groups and two columns of numbers, among them "Is there a relationship between
+  weight and height?" and "banana", were each answered with the same t-test of the two groups,
+  and the answer did not say which question it belonged to. The route now reads no file and runs
+  no test. It answers every request with status 501 and one sentence: "This version cannot read
+  a question, so nothing was analysed. Run the test you want on its own page." The page shows
+  that sentence where the answer would be, and says before a file is uploaded that no question
+  is answered. The upload and the summary of the variables work as before. While a question is
+  typed, the page still shows beside it the kind of question it finds in the words,
+  "Relationship" for example; the page finds that itself and does not send it. The README and
+  the documentation of the Python and R clients still describe a question in plain English as
+  read. Those two clients send the question under the name `question`, which the route never
+  read: they were answered 400, 'A "query" field is required.', and get the sentence now.
+- **Until it is fixed:** run the test you want on its own page, for example in the analysis hub
+  (`/statistical-analysis-tools`), or through the route of that test.
+
+### The Guided Wizard runs no analysis
+
+- **Where:** the tab "Guided Wizard" of `/smart-analysis`.
+- **What happens:** the wizard asks for a goal, a file and the variables, names a test
+  ("Independent Samples t-test" for a comparison of two groups) and says "The Guardian system
+  will validate statistical assumptions before running the analysis." The button "Run Analysis"
+  sends nothing to the server and runs nothing. The next step, "Results", then says "No results
+  yet. Go back to the Analysis step and click "Run Analysis"."
+- **Until it is fixed:** run the test on its own page, for example in the analysis hub
+  (`/statistical-analysis-tools`).
 
 ## The manuscript check (`/manuscript-verifier`)
 
@@ -637,6 +647,37 @@ Student's t-test, Welch's t-test and the paired t-test are Guardian procedures.
   t-test. For a paired t-test, give the table with one column of values and one column of the
   occasion, with the subjects in the same order in both occasions. Beside a VERIFIED or a
   DISCREPANT verdict of a t statistic, read `recomputed.determined_by`.
+
+### The report does not say that rows were left out
+
+- **Where:** the table of claims, for a test that was re-run on a data file with missing values.
+- **What happens:** the server re-runs the test on the complete rows and adds a note to the claim,
+  such as "2 of 40 rows have a missing value ... and were left out of both columns". The page
+  shows a claim's notes only when they report a conflict, so this note is not shown.
+- **Until it is fixed:** read the notes of each claim in the answer of the API (`claims[].notes`).
+
+### A reported "p < .001" is printed as "0.0010"
+
+- **Where:** the column "Reported p" of the table of claims.
+- **What happens:** the page prints the bound of an inequality as if it were the reported value,
+  with four decimals. A p-value of exactly 0 is printed as "0".
+- **Until it is fixed:** read the reported p-value in the manuscript itself.
+
+### A figure image or a scanned PDF is not read
+
+- **Where:** a bundle that holds a figure as an image (PNG, JPEG, TIFF and the like), or a
+  manuscript that is a scan without a text layer.
+- **What happens:** the page asks for "figure images" and names "PNG / JPEG / TIFF". The server
+  image holds no program that reads text from a picture, so no picture is read. With a figure
+  among the files, the report is made from the other files. The line "Ingestion report" counts
+  "0 image", and the table under it, which is closed until it is clicked, lists the figure as
+  "skipped", with "no statistic could be extracted from the figure" and "OCR unavailable: the
+  tesseract binary / pytesseract is not installed." A statistic that is printed only in a figure
+  is therefore not among the claims of the report. A scanned PDF as the only manuscript is
+  refused with "No manuscript text could be extracted from the bundle (no readable manuscript or
+  OCR'able figure was found)."
+- **Until it is fixed:** give the manuscript as a file with a text layer (a PDF with text, DOCX,
+  LaTeX or JATS-XML), and check by hand the statistics that stand only in a figure.
 
 ## The routes of the tests
 
@@ -695,6 +736,199 @@ The tests of this section are Guardian procedures.
   without a width, a letter with its accent written in two ways), and an identifier that is
   missing.
 - **What to do:** write every subject in one spelling and one case before sending.
+
+## The t-test page (`/modules/t-test-real`)
+
+### Mean difference, confidence interval and effect size read "N/A"
+
+- **Where:** the results of a paired test and of a one-sample test.
+- **What happens:** the three fields show "N/A". For these two tests the server answers with the
+  statistic, the degrees of freedom, the p-value and the standard error, and with no mean
+  difference, no confidence interval and no effect size. For two independent samples all three
+  are shown.
+- **Until it is fixed:** the answer of `POST /api/v1/stats/ttest/` holds the mean of the differences
+  of a paired test as `high_precision_result.mean`, next to its standard error (`se`).
+
+## The analysis hub (`/statistical-analysis-tools`)
+
+### The guidelines tell the reader to choose a test from a normality test
+
+- **Where:** "Guidelines for Statistical Testing" on the Statistical Tests page, before a category
+  of tests is chosen.
+- **What happens:** the text says "Use normality tests before parametric tests" and "Parametric
+  tests for normal data, non-parametric for others". Choosing between a test and its rank
+  counterpart from a normality test on the same data changes the error rate of the test that is
+  then run. Since version 1.3.0 the answers of `POST /api/v1/stats/ttest/`,
+  `POST /api/v1/stats/anova/` and `POST /api/guardian/validate/normality/` no longer give this
+  advice; the page still does.
+- **Until it is fixed:** choose the test from the design of the study and the kind of outcome, and
+  read the assumption checks as a report on that test.
+
+### The paired t-test shows no mean difference
+
+- **Where:** "Paired Samples t-test Results" on the Parametric Tests tab.
+- **What happens:** the row "Mean Difference" shows a dash. The standard error, the t-statistic, the
+  degrees of freedom and the p-value are shown. The server sends the mean of the differences under
+  one name and the tab looks for it under another.
+- **Until it is fixed:** the mean difference is the t-statistic times the standard error, both of
+  which the table shows.
+
+### The debugger of a paired test says that it has no numeric data
+
+- **Where:** "Debug Analysis" under the result of a paired t-test, of a Wilcoxon signed-rank test
+  and of a Friedman test.
+- **What happens:** the panel is marked "CRITICAL", shows "Data Quality POOR" and "n = N/A", and
+  lists the issue "No numeric data available for analysis". It is handed the columns in a form it
+  does not read. The word under "Effect Size" is chosen without regard to the sign: a negative
+  effect size reads "Small" whatever its size, so a signed-rank result with r = -1.000, the
+  largest there is, reads "Small".
+- **Until it is fixed:** disregard the "CRITICAL" mark, the data-quality line and the word under the
+  effect size of this panel for these tests.
+
+### Of the four rank tests, Guardian is asked about the Mann-Whitney test only
+
+- **Where:** the Non-Parametric Tests tab.
+- **What happens:** a Guardian check is requested for the Mann-Whitney test. For the
+  Kruskal-Wallis, the Wilcoxon signed-rank and the Friedman test none is requested: no Guardian
+  panel appears, and the debugger under the result lists "No assumption checks were performed".
+- **Until it is fixed:** for these three tests the absence of a Guardian panel says nothing about
+  their assumptions. Check them yourself.
+
+### The regression module ends every run with "performLinearRegression is not a function"
+
+- **Where:** Module 7, "Advanced Regression Analysis".
+- **What happens:** "Perform Regression" shows "Error" and a message that ends
+  "performLinearRegression is not a function", and nothing is sent to the server. The module calls
+  methods that its service does not have, for each of its eight regression types and for a
+  prediction; the service has them under other names. The request the service would send is
+  refused by the server as well, because it lacks the field `type`. Before that, "Parse Data"
+  shows a Guardian panel for the typed rows ("All assumptions satisfied. Safe to proceed with
+  analysis." for eight rows of two columns), although no regression follows.
+- **Until it is fixed:** ask the server directly. `POST /api/v1/regression/` with
+  `{"type": "simple_linear", "X": [...], "y": [...]}` answers with the coefficients.
+
+### A file of 150,000 rows replaces the Data Profiling module with the error screen
+
+- **Where:** Module 1, "Data Profiling", after a file is chosen.
+- **What happens:** a file of 100,000 rows is profiled. A file of 150,000 rows or more replaces
+  the whole page with "Something went wrong", "Application Error", "RangeError: Maximum call
+  stack size exceeded". Tried in Chrome with files of two columns, a group and a number: 100,000
+  rows (1.05 MB) were profiled; 150,000 rows (1.27 MB), 200,000 rows (1.7 MB) and 1,000,000 rows
+  (8.5 MB) gave the error screen. The note under the button says "Max File Size: 10MB
+  (recommended for browser performance)". The reason: for the histogram of a numeric column the
+  page takes the smallest and the largest value with `Math.min(...data)` and `Math.max(...data)`,
+  which hand every value of the column to one call, and a browser accepts only so many; where
+  the limit lies differs from browser to browser.
+- **Until it is fixed:** profile a file of at most 100,000 rows, or a sample of the rows. After
+  the error screen, open the hub again; the file has to be chosen again.
+
+## Statistical quality control (`/sqc-analysis`)
+
+### The "Measurement Column" menu of a control chart is empty
+
+- **Where:** step 2, "Configure Chart Parameters", after a file was uploaded or the example data
+  were loaded.
+- **What happens:** the menu offers no column, so no control chart can be asked for on this page.
+  The upload step records each column as numeric or categorical in one form, and the chart step
+  reads another.
+- **Until it is fixed:** ask for the chart through the API
+  (`POST /api/v1/sqc-analysis/quick-control-chart/`).
+
+## The quality-control lessons (`/sqc-learn`)
+
+### In three lessons the button that asks the server ends in "is not a function"
+
+- **Where:** lesson 2, "Variables Control Charts", and lesson 3, "Attributes Control Charts", the
+  button "Perform Statistical Analysis"; lesson 6, "Acceptance Sampling", the button "Generate
+  Optimal Plan with Backend API".
+- **What happens:** a red box appears under the button: "Backend Error: ie is not a function" in
+  lessons 2 and 3, "H is not a function" in lesson 6. The letters before "is not a function" are
+  the short names of one build and can differ in the next. No request is sent. The lesson stays
+  on the page, with the chart and the numbers that the browser computes. The reason: the three
+  lessons take `quickControlChart` and `quickAcceptanceSampling` from a helper
+  (`useSQCAnalysisAPI.js`) that has no function of either name.
+- **Until it is fixed:** go on with the lesson without that button.
+
+## Confidence intervals (`/confidence-intervals/calculators`)
+
+### Every calculator asks for a project, and none can be made
+
+- **Where:** the Calculators tab.
+- **What happens:** each calculator shows "Please select or create a project to start
+  calculations." The Project menu is disabled, and the page has no way to create a project. The
+  "Differences" calculator would send its request to an address that the server does not have.
+- **Until it is fixed:** use the API: `POST /api/v1/confidence-intervals/calculate/mean/`,
+  `.../calculate/proportion/`, `.../calculate/compare/` or `.../calculate/bootstrap/`.
+
+## The causal-inference page (`/modules/causal-inference`)
+
+### Analysing a graph replaces the page with the error screen, and two boxes of a result stay empty
+
+- **Where:** the page has no entry in the navigation; it answers at its address. Tab "DAG
+  Builder", and the result of the tab "Diff-in-Diff".
+- **What happens:** when a graph is analysed, the whole page is replaced by "Something went
+  wrong", with a message that ends "adjustment_sets.map is not a function": the page reads the
+  adjustment sets as a list, and the server sends an object. On the tab "Diff-in-Diff" the
+  estimate, its interval and its p-value are shown, and the boxes "Std. Error" and "t-statistic"
+  stay empty: the page looks for `se` and `t_stat`, and the server sends `std_error` and
+  `t_statistic`.
+- **Until it is fixed:** ask the server directly: `POST /api/v1/core/causal/dag/analyze/` for a
+  graph (the sets are under `results.adjustment_sets.valid_adjustment_sets`), and
+  `POST /api/v1/core/causal/did/` for the two missing numbers (`results.std_error`,
+  `results.t_statistic`).
+
+## The AI advisor (the button at the lower right of every page)
+
+### The advisor answers from fixed templates
+
+- **Where:** the panel "StickAI", and the routes under `/api/v1/ai-advisor/`.
+- **What happens:** no language model is connected. The server answers a question with status
+  503, and the panel then shows a text of its own under the line "AI service unavailable —
+  showing offline template responses based on Guardian context." The text is chosen by words of
+  the question and is not an answer to it: "How do I compare means between two groups?" got a
+  list of what the advisor can assist with. The same line tells the reader to set
+  `ANTHROPIC_API_KEY` and to restart the server. Whether a key turns the advisor on was not
+  tried: the request that the server then makes names the model `claude-sonnet-4-20250514`,
+  which was retired on 15 June 2026. The routes `quick-recommend/`,
+  `interpret/`, `methods-section/` and `assumption-guidance/` answer with status 500 and the
+  sentence "AI Advisor is not available."; the tab "Methods Writer" then writes its text from a
+  template of its own.
+- **Until it is fixed:** read a text of the panel as a general note. It was not written for your
+  question or for your data.
+
+## The regression routes
+
+### A regression with an exact fit is answered with status 500 and an empty message, or without an F test
+
+- **Where:** `POST /api/v1/regression/`, the routes under it and `POST /api/v1/stats/regression/`,
+  for ordinary least squares (`"type": "simple_linear"` or `"multiple_linear"`); and the tab
+  "Regression" of `/modules/correlation-regression`.
+- **What happens:** an exact line with one predictor, a response that does not vary and a request
+  of two rows are answered with status 500 and an empty message. When the response is an exact
+  function of two or more predictors, the answer depends on how the arithmetic rounds. For
+  a = 1, 2, ..., 6, b = 2, 1, 5, 3, 8, 2 and y = 1 + 2a - b the answer has an R squared of 1 and
+  no F test (`f_statistic` and `f_p_value` are null); with b = 2, 1, 4, 3, 6, 2 the same request
+  is answered with status 500 and an empty message. The page does not show the F test. For an
+  exact line it shows "Request failed with status code 500". For an exact fit with two
+  predictors it shows the same message in the second example, and standard errors of 0.00000
+  and an AIC of -1339.50 in the first. It shows a dash for the standard error and the p-value of
+  the intercept, which the server sends. Until version 1.3.0 the p-value of the F test was
+  reported as 0 when it lay below about 1e-16; it is computed in full now.
+- **Until it is fixed:** a status of 500 with an empty message from these routes can mean that
+  the fit is exact, that the response does not vary, or that there are two rows only. Look at the
+  data for that before sending the request again.
+
+## Closing an account
+
+### The e-mail address, the saved projects and the receipts are kept
+
+- **Where:** "Close my account" on `/privacy-settings`.
+- **What happens:** the account is closed and its data are deleted or anonymised as the dialog
+  lists. Two things are kept, and the dialog and the Privacy & data page say so: the e-mail
+  address stays in the database, because it is also the username, and saved projects and receipts
+  are not deleted and stay linked to the deactivated account.
+- **Until it is fixed:** the software has no tool that removes the address, the projects or the
+  receipts. One is planned for after version 1.3.0.
 
 ## What Guardian assesses, and what it does not
 

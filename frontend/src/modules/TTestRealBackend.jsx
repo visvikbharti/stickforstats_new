@@ -27,6 +27,7 @@ import { doesNotRun } from '../components/Guardian/theAnswer';
 import { RANK_TESTS_PAGE, handOverTo } from '../components/Guardian/whereATestRuns';
 import { isSignificant, formatPValue } from '../utils/formatStats';
 import { formatDegreesOfFreedom } from '../utils/degreesOfFreedom';
+import { pairedRows, leftOutSentence } from './pairedRows';
 
 /**
  * "N decimal places" for a 50-digit decimal STRING from the backend -- and an em dash when there
@@ -72,6 +73,8 @@ const TTestRealBackend = () => {
   // What Guardian is asked about the submitted samples, and its answer to it.
   const [guardianRequest, setGuardianRequest] = useState(null);
   const [guardianReport, setGuardianReport] = useState(null);
+  // The sentence on the rows of a paired test that were left out, when some were.
+  const [rowsNote, setRowsNote] = useState(null);
   const [animationKey, setAnimationKey] = useState(0);
 
   // Get dark mode state from local storage
@@ -107,11 +110,18 @@ const TTestRealBackend = () => {
     setResults(null);
     setTestName(null);
     setGuardianRequest(null);
+    setRowsNote(null);
 
     try {
-      const data1 = parseData(sample1);
-      const data2 = parseData(sample2);
+      // A paired test is computed on rows: entry i of sample 1 with entry i of sample 2. A row
+      // with one value only is left out as a whole, and the page says how many were.
+      const paired = testType === 'paired' ? pairedRows(sample1, sample2) : null;
+      const data1 = paired ? paired.data1 : parseData(sample1);
+      const data2 = paired ? paired.data2 : parseData(sample2);
 
+      if (paired && paired.data1.length < 2) {
+        throw new Error('A paired test needs at least 2 complete pairs: rows in which both samples have a value.');
+      }
       if (!data1 || data1.length < 2) {
         throw new Error('Sample 1 must have at least 2 values');
       }
@@ -136,6 +146,7 @@ const TTestRealBackend = () => {
       setResults(response.high_precision_result);
       // the answer names the test that ran: Welch's for two samples, unless it was asked otherwise
       setTestName(typeof response.test_name === 'string' ? response.test_name : null);
+      setRowsNote(paired ? leftOutSentence(paired) : null);
 
       // Show precision achieved
       // High precision results achieved
@@ -375,6 +386,7 @@ const TTestRealBackend = () => {
                   setTestName(null);
                   setError(null);
                   setGuardianRequest(null);
+                  setRowsNote(null);
                 }}
                 sx={{
                   borderWidth: 2,
@@ -402,6 +414,12 @@ const TTestRealBackend = () => {
         )}
 
         {/* Error display */}
+        {rowsNote && (
+          <Alert severity="info" sx={{ mt: 3 }}>
+            {rowsNote}
+          </Alert>
+        )}
+
         {error && (
           <Alert severity="error" sx={{ mt: 3 }}>
             {error}
