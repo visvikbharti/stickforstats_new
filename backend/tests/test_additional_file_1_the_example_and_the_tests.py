@@ -324,3 +324,21 @@ class WhichServerThePublishedClientServesTest(SimpleTestCase):
             self.assertTrue((folder / name).is_file(), name)
         for name in ("scope_of_the_client.py", "the_typed_summary.py"):
             self.assertIn(f"`paper/replication/python_client/{name}`", self.part)
+        # the second script puts the request of part S1.2.2 to the server, plainly and through the typed call of the client,
+        # and prints the two lines that the part shows
+        typed = (folder / "the_typed_summary.py").read_text(encoding="utf-8")
+        example = the_part("### S1.2.2 Guardian's answer over the API\n", "### S1.2.3 ")
+        for line in ("rng = np.random.default_rng(20260804)", "a = rng.exponential(scale=1.0, size=20).round(6).tolist()",
+                     "b = rng.exponential(scale=2.0, size=20).round(6).tolist()"):
+            self.assertIn(line, typed)
+        for line in ("a = rng.exponential(scale=1.0, size=20).round(6).tolist()", "b = rng.exponential(scale=2.0, size=20).round(6).tolist()",
+                     "SEED = 20260804"):
+            self.assertIn(line, example)
+        for line in ('sfs = StickForStats(base_url=sys.argv[1])',
+                     'raw = sfs.post("autonomous/cascade/", json={"data": {"a": a, "b": b}, "test": "t_test", "alpha": 0.05})',
+                     'typed = sfs.autonomous.cascade({"a": a, "b": b}, test="t_test")', 'print("the answer itself     : status =",',
+                     'print("the typed summary     : passed =", g.passed, "| confidence =", g.confidence,'):
+            self.assertIn(line, typed, line)
+        scope = (folder / "scope_of_the_client.py").read_text(encoding="utf-8")
+        calls = re.findall(r'(?m)^    \("([a-z_.]+)", lambda: sfs\.', scope)
+        self.assertEqual(calls, list(self.runs(1)))
