@@ -2,8 +2,9 @@
 
 This example takes one public RNA-seq study from its accession to the exported script of its analysis. It is the study of
 Case Study 2 of the article. Every step is carried out by `paper/replication/case_study_4/worked_example.py`, and the output shown
-is what that script printed on 15 December 2026 against a local server of this version of the software
-(`python worked_example.py http://127.0.0.1:8077`).
+is what that script printed on 18 December 2026 against the Docker Compose stack of this repository on one machine, whose
+backend image holds R and the packages of the article. The script was run from a container of the same image
+(`python worked_example.py http://backend:8000`), so that the exported script of step 6 was run by the same R.
 
 **What is needed.** A running StickForStats server (a local one is enough: `python manage.py runserver` in `backend/`, or the
 Docker Compose stack), Python for the example script, and, for steps 5 and 6, R with the packages edgeR, limma, DESeq2 and
@@ -61,8 +62,8 @@ the count model itself: not assessed by Guardian
 status 202; the engine edger_ql, the design paired, 35 samples of 10 patients
 the request has become a job. The files and the results of a job are removed 24 hours after it ends.
 the address of the job: status 200; done
-{'genes_read': 63677, 'genes_kept': 28141, 'genes_with_a_p_value': 28141, 'genes_without_a_p_value': 0, 'genes_called': 111}
-R version 4.4.1 (2024-06-14); edgeR 4.2.2; limma 3.60.6
+{'genes_read': 63677, 'genes_kept': 28136, 'genes_with_a_p_value': 28136, 'genes_without_a_p_value': 0, 'genes_called': 107}
+R version 4.4.1 (2024-06-14); edgeR 4.4.0; limma 3.62.0
 ```
 
 **6. The export.** The answer also holds the script of the analysis, `count_model_analysis.R`: the count-model runner of the
@@ -75,12 +76,21 @@ script writes `results.csv`, `diagnostics.json` and `session_info.txt`, outside 
 ```
 counts.csv: GSE271517_Sample_Counts.csv.gz as it was uploaded, still gzipped
 samples.csv: the sample sheet of the answer, with the columns sample,condition,subject and 35 samples
-Rscript --vanilla count_model_analysis.R: 28141 genes in results.csv
+Rscript --vanilla count_model_analysis.R: 28136 genes in results.csv
 The script gives the results of the job for every gene.
+results.csv is the stored file of this analysis, byte for byte (count_models/A_edger_paired/results.csv.gz).
+```
+
+The output above is that of a site with the image of the article (R 4.4.1, edgeR 4.4.0, limma 3.62.0): 28,136 genes kept and 107 called, the numbers of analysis A of the run of the article, and the results of the exported script are the stored file of that run, byte for byte. The first output of this example, of 15 December 2026, was made on a site with the packages of the first run of the four analyses (R 4.4.1, edgeR 4.2.2, limma 3.60.6). It is kept here beside the new one, in the lines in which the two differ:
+
+```
+{'genes_read': 63677, 'genes_kept': 28141, 'genes_with_a_p_value': 28141, 'genes_without_a_p_value': 0, 'genes_called': 111}
+R version 4.4.1 (2024-06-14); edgeR 4.2.2; limma 3.60.6
+Rscript --vanilla count_model_analysis.R: 28141 genes in results.csv
 results.csv is the stored file of this analysis, byte for byte (count_models_first_run/A_edger_paired/results.csv.gz).
 ```
 
-The output above was made on a site with the packages of the first run of the four analyses (R 4.4.1, edgeR 4.2.2, limma 3.60.6). With the environment of the article (edgeR 4.4.0, limma 3.62.0) the same request gives 28,136 genes kept and 107 called: the two runs are set side by side in Additional file 1, under the heading "The first run and the run of the article".
+The two runs are set side by side in Additional file 1, under the heading "The first run and the run of the article".
 
 **What runs where.** Guardian's design check, with its five checks, and the choice of the design run in the request, on the
 server. The model runs as a job of a worker with R, on a server that runs count models; the files and the results of a job are
@@ -91,7 +101,8 @@ genomics page of the web interface sends the same form to the same route and ask
 ### The same example through the genomics page
 
 The same study was taken through the genomics page of the web interface (`/genomics-analysis`) on 15 December 2026, in a
-browser, against a local server of this version that runs count models. Each step is given with what the page showed.
+browser, against a local server of this version that runs count models. That server had the packages of the first run
+of the four analyses, so the numbers of step 6 below are those of the first run. Each step is given with what the page showed.
 
 1. **The two files.** "Choose the count table": `GSE271517_Sample_Counts.csv.gz`, gzipped as it was downloaded. "Choose the
    sample sheet": `GSE271517_sample_assignment.csv`. The page reads the sheet and says: "Sample sheet:
