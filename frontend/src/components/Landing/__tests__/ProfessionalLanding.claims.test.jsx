@@ -264,6 +264,13 @@ test('the pitfalls: no line advises against a t-test for non-normal or small sam
     '❌ Choosing the test from a preliminary test of its assumptions',
     '❌ P-hacking by running multiple tests without correction',
   ]);
+  // the two lines of advice: the design decides the test, and no line sends the reader to a test that an answer names
+  expect(items.slice(4)).toEqual([
+    '✅ Decide the test from the design of the study, before you look at the data',
+    '✅ Apply Bonferroni correction for multiple comparisons',
+  ]);
+  expect(pageText()).not.toMatch(/Use Guardian recommendations/);
+  expect(pageText()).not.toMatch(/alternative tests/);
   expect(pageText()).not.toMatch(/Running parametric tests on non-normal data/);
   expect(pageText()).not.toMatch(/Using t-tests with sample sizes/);
   expect(pageText()).not.toMatch(/sample sizes\s*<\s*30/);

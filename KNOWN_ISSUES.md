@@ -753,19 +753,6 @@ The tests of this section are Guardian procedures.
 
 ## The analysis hub (`/statistical-analysis-tools`)
 
-### The guidelines tell the reader to choose a test from a normality test
-
-- **Where:** "Guidelines for Statistical Testing" on the Statistical Tests page, before a category
-  of tests is chosen.
-- **What happens:** the text says "Use normality tests before parametric tests" and "Parametric
-  tests for normal data, non-parametric for others". Choosing between a test and its rank
-  counterpart from a normality test on the same data changes the error rate of the test that is
-  then run. Since version 1.3.0 the answers of `POST /api/v1/stats/ttest/`,
-  `POST /api/v1/stats/anova/` and `POST /api/guardian/validate/normality/` no longer give this
-  advice; the page still does.
-- **Until it is fixed:** choose the test from the design of the study and the kind of outcome, and
-  read the assumption checks as a report on that test.
-
 ### The paired t-test shows no mean difference
 
 - **Where:** "Paired Samples t-test Results" on the Parametric Tests tab.

@@ -1874,7 +1874,6 @@ ENTRIES_OF_THE_PAGES = [
     'A reported "p < .001" is printed as "0.0010"',
     'A figure image or a scanned PDF is not read',
     'Mean difference, confidence interval and effect size read "N/A"',
-    'The guidelines tell the reader to choose a test from a normality test',
     'The paired t-test shows no mean difference',
     'The debugger of a paired test says that it has no numeric data',
     'Of the four rank tests, Guardian is asked about the Mann-Whitney test only',
@@ -1904,6 +1903,10 @@ ENTRIES_THAT_WENT_AT_THE_MERGE = [
     'The genomics routes report fold changes in the wrong direction when the two groups are not named',
     'A chi-square test of a 2 x 2 table gets two p-values on two routes',
     'The Friedman route reads `groups` as one list for each subject',
+]
+# An entry of the pages that left because the page was repaired.
+ENTRIES_THAT_WENT_WITH_A_REPAIR = [
+    'The guidelines tell the reader to choose a test from a normality test',
 ]
 FOUR_QUESTIONS = ("Is weight different between the two groups?", "Is there a relationship between weight and height?",
                   "Can height predict weight?", "banana")
@@ -1950,7 +1953,7 @@ class TheEntriesOnThePagesTest(SimpleTestCase):
     def test_the_entries_of_the_file(self):
         found = re.findall(r"^### (.+)$", self.text, re.M)
         self.assertEqual([entry for entry in found if entry in ENTRIES_OF_THE_PAGES], ENTRIES_OF_THE_PAGES)
-        for gone in ENTRIES_THAT_WENT_AT_THE_MERGE:
+        for gone in ENTRIES_THAT_WENT_AT_THE_MERGE + ENTRIES_THAT_WENT_WITH_A_REPAIR:
             self.assertNotIn(gone, found)
         for entry in self.text.split("\n### ")[1:]:
             if entry.split("\n", 1)[0] in ENTRIES_OF_THE_PAGES:
@@ -2017,12 +2020,27 @@ class TheEntriesOnThePagesTest(SimpleTestCase):
         self.assertIn("{ path: '/modules/correlation-regression', component: CorrelationRegressionModuleReal,", read(ROUTES))
         self.assertIn('The page does not show the F test. For an exact line it shows "Request failed with status code 500".', self.flat)
 
-    def test_the_guidelines_of_the_hub(self):
+    def test_the_guidelines_of_the_hub_and_the_line_of_the_landing_page(self):
+        """The two texts no longer let a check of the data choose the test, and the list has no entry on them."""
         hub = read(HUB_TESTS)
-        self.assertIn("<strong>Check Assumptions First:</strong> Use normality tests before parametric tests", hub)
-        self.assertIn("<strong>Choose Appropriate Tests:</strong> Parametric tests for normal data, non-parametric for others", hub)
-        self.assertIn('"Use normality tests before parametric tests" and "Parametric tests for normal data, '
-                      'non-parametric for others"', self.flat)
+        box = hub[hub.index("Guidelines for Statistical Testing"):]
+        self.assertEqual(re.findall(r"<strong>([^<]+):</strong>", box),
+                         ["Choose the Test from the Design", "Read the Assumption Checks as a Report", "Interpret p-values Carefully",
+                          "Multiple Comparisons", "Report Effect Sizes"])
+        self.assertIn("<strong>Choose the Test from the Design:</strong> The design of the study and the kind of outcome decide the test. "
+                      "Where you can, decide it before you look at the data", box)
+        self.assertIn("<strong>Read the Assumption Checks as a Report:</strong> A check of normality or of equal variances is shown beside "
+                      "the result and does not change which test runs. Choosing a test after its assumption check was seen can change its "
+                      "error rate", box)
+        landing = read(SRC / "components/Landing/ProfessionalLanding.jsx")
+        self.assertIn("<li>✅ Decide the test from the design of the study, before you look at the data</li>", landing)
+        for gone in ("Use normality tests before parametric tests", "Parametric tests for normal data", "non-parametric for others",
+                     "Check Assumptions First", "Choose Appropriate Tests", "Use Guardian recommendations for alternative tests"):
+            for name, text in (("the hub", box), ("the landing page", landing), ("the list", self.flat)):
+                self.assertNotIn(gone, text, name)
+        # the last sentence of the second line is the one that the panel shows under the tests it names
+        answer = read(SRC / "components/Guardian/theAnswer.js")
+        self.assertIn("'after its assumption check was seen can change its error rate: where you can, decide the test before you look at ' +", answer)
 
     def test_the_control_chart_step_reads_the_column_types_in_another_form_than_the_upload_step_records(self):
         upload, chart = read(SQC_UPLOAD), read(SQC_CHART)
@@ -2444,8 +2462,10 @@ class WhatTheServerAnswersForTheEntriesOnThePagesTest(APITestCase):
         self.assertEqual((t_test["recommendations"], anova["recommendations"]), ([], []))
         self.assertIs(normality["is_normal"], False)
         self.assertNotIn("non-parametric", json.dumps(normality))
-        self.assertIn("Since version 1.3.0 the answers of `POST /api/v1/stats/ttest/`, `POST /api/v1/stats/anova/` and "
-                      "`POST /api/guardian/validate/normality/` no longer give this advice; the page still does.", flat)
+        # The entry that said "the page still does" left when the guidelines of the hub were written again: neither the
+        # answers nor the page give the advice now.
+        self.assertNotIn("no longer give this advice; the page still does.", flat)
+        self.assertNotIn("Use normality tests before parametric tests", flat)
 
     def test_a_regression_with_an_exact_fit(self):
         from api.v1.regression_views import HighPrecisionRegressionView

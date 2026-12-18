@@ -244,11 +244,13 @@ const StatisticalTests = ({ data, setData, onComplete }) => {
           <Typography variant="h6" gutterBottom sx={{ color: 'primary.main' }}>
             Guidelines for Statistical Testing
           </Typography>
+          {/* The first two lines say what the article says under "Which test runs": the design decides the test, and a
+              check of an assumption is a report on that test and no way to choose another. */}
           <Typography variant="body2" paragraph>
-            • <strong>Check Assumptions First:</strong> Use normality tests before parametric tests
+            • <strong>Choose the Test from the Design:</strong> The design of the study and the kind of outcome decide the test. Where you can, decide it before you look at the data
           </Typography>
           <Typography variant="body2" paragraph>
-            • <strong>Choose Appropriate Tests:</strong> Parametric tests for normal data, non-parametric for others
+            • <strong>Read the Assumption Checks as a Report:</strong> A check of normality or of equal variances is shown beside the result and does not change which test runs. Choosing a test after its assumption check was seen can change its error rate
           </Typography>
           <Typography variant="body2" paragraph>
             • <strong>Interpret p-values Carefully:</strong> p &lt; 0.05 suggests statistical significance, but consider effect sizes

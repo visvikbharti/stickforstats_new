@@ -439,7 +439,7 @@ const ProfessionalLanding = ({ onEnter }) => {
                   <li>❌ Ignoring unequal variance warnings</li>
                   <li>❌ Choosing the test from a preliminary test of its assumptions</li>
                   <li>❌ P-hacking by running multiple tests without correction</li>
-                  <li>✅ Use Guardian recommendations for alternative tests</li>
+                  <li>✅ Decide the test from the design of the study, before you look at the data</li>
                   <li>✅ Apply Bonferroni correction for multiple comparisons</li>
                 </ul>
               </div>
