@@ -91,8 +91,11 @@ again, or ask for the test you mean.
   t-test is recommended." into `recommendations`, also when Welch's t-test was the test that ran.
 - Inside `parameters`, `equal_var` holds `true` or `false`. Version 1.2.0 read its value as Python
   does, so the text "no" asked for Student's t-test; such a request is answered 400 now.
-- On the site, the analysis hub offers the two t-tests under their own names and asks for each,
-  so its "Independent Samples t-test" is still Student's. `/modules/t-test-real` and
+- On the site, the analysis hub and `/statistics/advanced-tests` list Welch's t-test first and
+  Student's t-test beside it under its name of the registry, "Student's t-test (equal
+  variances)"; for three or more groups they list Welch's ANOVA first and the classical test as
+  "One-way ANOVA (equal variances)". `/modules/t-test` opens with its switch "Assume equal
+  variances" off and says which t-test runs. `/modules/t-test-real` and
   `/enhanced-analysis` send two groups and nothing else: they show Welch's t-test now, and name
   it. The lesson at `/modules/hypothesis-testing` sends two groups and nothing else as well.
 
@@ -144,8 +147,9 @@ version 1.2.0. Compute such results again, or name the test you mean.
   standard precision is made for the classical test only.
 - **Welch's ANOVA is not defined for a group without variation.** The answer then holds no F and
   no p-value, and says why (`not_defined`).
-- On the site, the analysis hub asks for the classical test by its name, so its tab still computes
-  what it says. `/modules/anova` sends a one-way request with Bonferroni comparisons: it shows
+- On the site, the analysis hub offers Welch's ANOVA first and the classical test beside it as
+  "One-way ANOVA (equal variances)", and asks for each by its name. `/modules/anova` sends a
+  one-way request with Bonferroni comparisons: it shows
   Welch's ANOVA now, names it, and shows the sentence about those comparisons.
 
 Three groups of eight values, 5.1, 4.8, 6.0, 5.5, 4.9, 5.7, 6.2, 5.0; 5.6, 5.9, 6.4, 5.2, 6.1,

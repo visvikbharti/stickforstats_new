@@ -433,7 +433,8 @@ class TheInterfaceTest(SimpleTestCase):
         # and somebody looks at it.
         self.assertEqual(calls, 9)
         self.assertEqual(sorted({name for _, name in sent}),
-                         ["chi_square", "mann_whitney", "one_sample_t", "one_way_anova", "paired_t", "regression", "repeated_measures"])
+                         ["chi_square", "mann_whitney", "one_sample_t", "one_way_anova", "paired_t", "regression", "repeated_measures",
+                          "student_t", "welch_anova", "welch_t_test"])
         for where, name in sent:
             normalised = name.strip().lower().replace(" ", "_").replace("-", "_")
             self.assertNotIn(normalised, outside, f"{where} asks the check about {name!r}")
@@ -446,8 +447,12 @@ class TheInterfaceTest(SimpleTestCase):
         # Two calls take their name from a helper in another file. A new call that this scan cannot read
         # fails here until somebody has looked at it.
         self.assertEqual(unread, [("components/Guardian/GuardiansAnswer.jsx", "body.testType"),
-                                  ("components/statistical-analysis/statistical-tests/CorrelationTests.jsx", "backendTestType"),
-                                  ("components/statistics/AdvancedStatisticalTests.jsx", "testType === 't-test' ? 'student_t' : 'one_way_anova'")])
+                                  ("components/statistical-analysis/statistical-tests/CorrelationTests.jsx", "backendTestType")])
+        # The page of the advanced tests takes the name from the list of its tests: the four that are Guardian procedures.
+        page = (self.SOURCES / "components/statistics/AdvancedStatisticalTests.jsx").read_text(encoding="utf-8")
+        of_the_page = set(re.findall(r"""guardian:\s*['"](\w+)['"]""", page))
+        self.assertEqual(of_the_page, {"welch_t_test", "student_t", "welch_anova", "one_way_anova"})
+        self.assertEqual((of_the_page & outside, of_the_page - procedures_by_name), (set(), set()))
         # The first of them asks for six pages. Each hands it the name of the test that it computes. (The page of the
         # correlation and the regression hands over the coefficient that was chosen: the value of its own menu.)
         self.assertEqual(self._names_asked_through_the_panel(), {

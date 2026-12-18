@@ -143,11 +143,11 @@ export const runTTest = async ({ testType, data1, data2, populationMean = 0, alt
 
 // ---------------------------------------------------------------- one-way ANOVA
 
-// The hub's tab computes the classical one-way F test and says so. The route computes Welch's ANOVA
-// for a request that names only the design ('one_way'), so the classical test is asked for by its name.
-export const runOneWayAnova = async (groups) => {
+// The hub's tab offers both one-way tests, each under its name in the registry: Welch's ANOVA, which
+// is the one offered first, and the classical F test. Each is asked for by its own name.
+export const runOneWayAnova = async (groups, test = 'welch_anova') => {
   const response = await post(endpoints.stats.anova, {
-    anova_type: 'one_way_anova',
+    anova_type: test === 'one_way_anova' ? 'one_way_anova' : 'welch_anova',
     groups,
     options: { check_assumptions: true, calculate_effect_sizes: true },
   });
@@ -165,6 +165,8 @@ export const runOneWayAnova = async (groups) => {
     etaSquared: num(hp.eta_squared),
     omegaSquared: num(hp.omega_squared),
     cohenF: num(hp.cohen_f),
+    // with Welch's ANOVA: what the sums of squares in the answer are, in the server's words
+    tableNote: hp.table_note || null,
     // the test that ran, as the answer names it: its name in the registry and its label
     procedure: response.procedure || null,
     procedureLabel: response.test_name || null,

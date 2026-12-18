@@ -108,9 +108,9 @@ const REQUESTS = [
   { name: 'the table of counts', Tab: CategoricalTests, rows: TABLE, testType: 'chi_square', asks: [ROWS],
     pick: () => { choose(0, 'treatment'); choose(1, 'outcome'); } },
   { name: 'the t-test of two groups', Tab: ParametricTests, rows: groups(['low', A], ['high', B]), testType: 'student_t', asks: [ROWS, OUTCOME],
-    pick: () => { choose(0, 'Independent Samples t-test'); choose(2, 'measurement'); choose(3, 'group'); } },
+    pick: () => { choose(0, "Student's t-test (equal variances)"); choose(2, 'measurement'); choose(3, 'group'); } },
   { name: 'the one-way ANOVA', Tab: ParametricTests, rows: groups(['low', A], ['middle', C], ['high', B]), testType: 'one_way_anova', asks: [ROWS, OUTCOME],
-    pick: () => { choose(0, 'One-way ANOVA'); choose(2, 'measurement'); choose(3, 'group'); } },
+    pick: () => { choose(0, 'One-way ANOVA (equal variances)'); choose(2, 'measurement'); choose(3, 'group'); } },
   { name: 'the paired t-test', Tab: ParametricTests, rows: A.map((before, index) => ({ before, after: B[index] })), testType: 'paired_t', asks: [OUTCOME],
     pick: () => { choose(0, 'Paired Samples t-test'); choose(2, 'before'); choose(3, 'after'); } },
 ];
@@ -241,7 +241,7 @@ describe('a declaration belongs to the test and the columns it was made for', ()
     await waitFor(() => expect(lastCheck().declared_independent).toBe(true));
     await screen.findByTestId('declaration');
     // (the tab forgets its columns when the test is changed; they are chosen again)
-    choose(0, "Welch's t-test (unequal variances)");
+    choose(0, "Welch's t-test");
     choose(2, 'measurement');
     choose(3, 'group');
     await waitFor(() => expect(lastCheck().test_type).toBe('welch_t_test'));

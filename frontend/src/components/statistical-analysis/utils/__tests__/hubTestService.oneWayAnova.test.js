@@ -30,8 +30,16 @@ afterEach(() => {
   delete global.fetch;
 });
 
-test('the classical one-way test is asked for by its name in the registry', async () => {
+test("a request that names no test asks for Welch's ANOVA, by its name in the registry", async () => {
   await runOneWayAnova(GROUPS);
+  expect(bodies).toHaveLength(1);
+  expect(bodies[0].body.anova_type).toBe('welch_anova');
+  await runOneWayAnova(GROUPS, 'welch_anova');
+  expect(bodies[1].body.anova_type).toBe('welch_anova');
+});
+
+test('the classical one-way test is asked for by its name in the registry', async () => {
+  await runOneWayAnova(GROUPS, 'one_way_anova');
   expect(bodies).toHaveLength(1);
   expect(bodies[0].url).toMatch(/\/stats\/anova\/$/);
   expect(bodies[0].body.anova_type).toBe('one_way_anova');
@@ -40,8 +48,9 @@ test('the classical one-way test is asked for by its name in the registry', asyn
 });
 
 test('the name of the test that ran is read from the answer, with the numbers of the table', async () => {
-  const result = await runOneWayAnova(GROUPS);
+  const result = await runOneWayAnova(GROUPS, 'one_way_anova');
   expect([result.procedure, result.procedureLabel]).toEqual(['one_way_anova', 'One-way ANOVA (equal variances)']);
+  expect(result.tableNote).toBeNull();
   expect([result.fStatistic, result.dfBetween, result.dfWithin, result.pValue]).toEqual([7.52, 2, 9, 0.012]);
 });
 

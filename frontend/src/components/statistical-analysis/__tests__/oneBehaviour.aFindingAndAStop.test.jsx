@@ -113,8 +113,8 @@ const long = Array.from({ length: 30 }, (_, i) => ({ dose: i + 1, response: 2 * 
 // Every page that computes a test and reads `can_proceed`: how it is brought to its result, what shows that the result is
 // there, and, for a page that computes at the press of a button, the button.
 const PAGES = [
-  { name: 'the parametric tests of the hub', Page: () => <ParametricTests data={groups} />, result: 'Independent Samples t-test Results',
-    go: async () => { choose(0, 'Independent Samples t-test'); choose(2, 'measurement'); choose(3, 'group'); } },
+  { name: 'the parametric tests of the hub', Page: () => <ParametricTests data={groups} />, result: "Student's t-test (equal variances) Results",
+    go: async () => { choose(0, "Student's t-test (equal variances)"); choose(2, 'measurement'); choose(3, 'group'); } },
   { name: 'the rank tests of the hub', Page: () => <NonParametricTests data={groups} />, result: 'Mann-Whitney U Test',
     go: async () => { choose(0, 'Mann-Whitney U Test (2 independent groups)'); choose(2, 'measurement'); choose(3, 'group'); } },
   { name: 'the correlation of the hub', Page: () => <CorrelationTests data={A.map((x, i) => ({ x, y: B[i] }))} />, result: '0.9000',
@@ -140,7 +140,7 @@ const PAGES = [
       fireEvent.change(screen.getByLabelText(/Enter Data/), { target: { value: long.slice(0, 12).map((row) => `${row.response + 1}, ${row.dose}`).join('\n') } });
       fireEvent.click(screen.getByRole('button', { name: 'Parse Data' }));
     } },
-  { name: 'the advanced tests', Page: () => <AdvancedStatisticalTests />, result: 'Test Results', button: 'Perform Test', stoppedButton: 'This test does not run',
+  { name: 'the advanced tests', Page: () => <AdvancedStatisticalTests />, result: "Welch's t-test: results", button: 'Perform Test', stoppedButton: 'This test does not run',
     go: async () => {} },
 ];
 

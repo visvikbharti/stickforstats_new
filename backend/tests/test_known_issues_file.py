@@ -1216,8 +1216,9 @@ class TheTTestOfTwoSamplesAndTheOneWayAnovaTest(TestCase):
     def test_the_pages_of_the_entry_and_the_hub(self):
         for needed in ("`POST /api/v1/stats/ttest/` with two samples, `POST /api/v1/stats/anova/` with a one-way design, and the pages "
                        "`/modules/t-test-real`, `/enhanced-analysis`, `/modules/hypothesis-testing` and `/modules/anova`.",
-                       "The analysis hub offers Student's t-test, Welch's t-test and the one-way ANOVA each under its own name and asks "
-                       "for each; they are computed as before."):
+                       "The analysis hub and `/statistics/advanced-tests` list Welch's t-test and Welch's ANOVA first, and Student's "
+                       "t-test and the one-way ANOVA with equal variances beside them under those names; each is computed when it is "
+                       "chosen. `/modules/t-test` opens with its switch \"Assume equal variances\" off and says which t-test runs."):
             self.assertIn(needed, self.flat)
         routes = (self.SRC / "routes/routeConfig.js").read_text(encoding="utf-8")
         for path in ("/modules/t-test-real", "/enhanced-analysis", "/modules/hypothesis-testing", "/modules/anova"):
@@ -1226,7 +1227,7 @@ class TheTTestOfTwoSamplesAndTheOneWayAnovaTest(TestCase):
         page = (self.SRC / "modules/ANOVACompleteModule.jsx").read_text(encoding="utf-8")
         self.assertIn("anovaType: 'one_way',", page)
         hub = (self.SRC / "components/statistical-analysis/utils/hubTestService.js").read_text(encoding="utf-8")
-        self.assertIn("anova_type: 'one_way_anova',", hub)
+        self.assertIn("anova_type: test === 'one_way_anova' ? 'one_way_anova' : 'welch_anova',", hub)
         self.assertIn("if (testType === 'independent') body.equal_variance = true;", hub)
         self.assertIn("if (testType === 'welch_t_test') body.equal_variance = false;", hub)
 

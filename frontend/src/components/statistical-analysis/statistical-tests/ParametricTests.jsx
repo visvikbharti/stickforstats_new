@@ -3,10 +3,11 @@
  *
  * Classical hypothesis tests assuming normal distribution:
  * - One-Sample t-test (compare mean to population value)
- * - Independent Samples t-test (compare two groups)
- * - Welch's t-test (compare two groups without assuming equal variances)
+ * - Welch's t-test (compare two groups; offered first, it does not assume equal variances)
+ * - Student's t-test (compare two groups with equal variances; offered beside it, under its name)
  * - Paired Samples t-test (compare before/after measurements)
- * - One-way ANOVA (compare three or more groups)
+ * - Welch's ANOVA (compare three or more groups; offered first)
+ * - One-way ANOVA with equal variances, the classical F test (offered beside it, under its name)
  */
 
 import React, { useState, useMemo, useEffect } from 'react';
@@ -83,6 +84,23 @@ const fmt = (value, digits = 4) =>
 
 /** The two two-group designs: same inputs, same group order. */
 const isTwoGroupTest = (testType) => testType === 'independent' || testType === 'welch_t_test';
+
+/** The two one-way tests of three or more groups: Welch's ANOVA and the classical F test. */
+const isOneWayTest = (testType) => testType === 'welch_anova' || testType === 'anova';
+
+/**
+ * The tests of the menu, in its order. For two independent groups and for three or more, Welch's test
+ * stands first; Student's t-test and the classical F test stand beside it under their names in the
+ * registry of procedures (backend/core/guardian/procedures.py), which the server's answers use too.
+ */
+export const TESTS_OF_THE_MENU = [
+  { value: 'one-sample', name: 'One-Sample t-test' },
+  { value: 'welch_t_test', name: "Welch's t-test" },
+  { value: 'independent', name: "Student's t-test (equal variances)" },
+  { value: 'paired', name: 'Paired Samples t-test' },
+  { value: 'welch_anova', name: "Welch's ANOVA" },
+  { value: 'anova', name: 'One-way ANOVA (equal variances)' },
+];
 
 /**
  * Main Parametric Tests Component
@@ -220,7 +238,7 @@ const ParametricTests = ({ data }) => {
         groups[0].length >= 2 &&
         groups[1].length >= 2) ||
       (testType === 'paired' && pairs.first.length >= 2) ||
-      (testType === 'anova' && groups.length >= 2 && groups.every((g) => g.length >= 2));
+      (isOneWayTest(testType) && groups.length >= 2 && groups.every((g) => g.length >= 2));
 
     if (!ready) {
       setTestResult(null);
@@ -230,8 +248,8 @@ const ParametricTests = ({ data }) => {
 
     const [column1, column2] = testType === 'paired' ? [pairs.first, pairs.second] : [columnData, columnData2];
     const request =
-      testType === 'anova'
-        ? runOneWayAnova(groups)
+      isOneWayTest(testType)
+        ? runOneWayAnova(groups, testType === 'anova' ? 'one_way_anova' : 'welch_anova')
         : runTTest({
             testType,
             data1: isTwoGroupTest(testType) ? groups[0] : column1,
@@ -348,9 +366,13 @@ const ParametricTests = ({ data }) => {
   }, [testResult, alpha]);
 
   const anovaResult = useMemo(() => {
-    const r = forType('anova');
+    const r = forType('anova') || forType('welch_anova');
     if (!r) return null;
     return {
+      // the test that ran, by the name the answer gives it; Welch's F has an estimated second df
+      name: r.procedureLabel || (testResult.testType === 'anova' ? 'One-way ANOVA (equal variances)' : "Welch's ANOVA"),
+      welch: testResult.testType === 'welch_anova',
+      tableNote: r.tableNote,
       fStatistic: r.fStatistic,
       pValue: r.pValue,
       dfb: r.dfBetween,
@@ -390,7 +412,7 @@ const ParametricTests = ({ data }) => {
       ];
     }
 
-    if ((isTwoGroupTest(testType) || testType === 'anova') && Object.keys(groupedData).length > 0) {
+    if ((isTwoGroupTest(testType) || isOneWayTest(testType)) && Object.keys(groupedData).length > 0) {
       return Object.entries(groupedData).map(([group, values]) => {
         const stats = calculateDescriptiveStats(values);
         const se = stats.std / Math.sqrt(stats.count);
@@ -483,13 +505,13 @@ const ParametricTests = ({ data }) => {
           dataToCheck = [pairs.first, pairs.second];
           backendTestType = 'paired_t';
           design = 'paired';
-        } else if (testType === 'anova') {
+        } else if (isOneWayTest(testType)) {
           if (Object.keys(groupedData).length < 2) return;
           const groups = Object.values(groupedData);
           if (groups.some(g => g.length < 2)) return;
           dataToCheck = groupedData;
-          // The classic one-way F test is what this tab computes ("anova" is Welch's ANOVA).
-          backendTestType = 'one_way_anova';
+          // Each is checked as itself: Welch's ANOVA, and the classical F test under its own name.
+          backendTestType = testType === 'anova' ? 'one_way_anova' : 'welch_anova';
           design = 'between';
         } else {
           return;
@@ -519,7 +541,7 @@ const ParametricTests = ({ data }) => {
 
   /**
    * A test that Guardian's answer names. The answer says which test, and why; this screen knows only
-   * how to run it: Welch's t-test here, on the same columns, and a rank test on the page of the rank
+   * how to run it: Welch's t-test and Welch's ANOVA here, on the same columns, and a rank test on the page of the rank
    * tests, which is handed these data. A test that it can run in neither way is shown by the panel
    * with the page that runs it.
    */
@@ -527,11 +549,16 @@ const ParametricTests = ({ data }) => {
 
   const handOver = (test) => handOverTo(test, theDataOfThisTab, guardianReport ? labelOf(guardianReport, guardianReport.procedure) : undefined);
 
-  const runsHere = (test) => (test === 'welch_t_test' && testType === 'independent') || Boolean(handOver(test));
+  const runsHere = (test) =>
+    (test === 'welch_t_test' && testType === 'independent') || (test === 'welch_anova' && testType === 'anova') || Boolean(handOver(test));
 
   const handleSelectAlternative = (test) => {
     if (test === 'welch_t_test' && testType === 'independent') {
       setTestType('welch_t_test');
+      return;
+    }
+    if (test === 'welch_anova' && testType === 'anova') {
+      setTestType('welch_anova');
       return;
     }
     const state = handOver(test);
@@ -611,11 +638,9 @@ const ParametricTests = ({ data }) => {
                 }}
               >
                 <MenuItem value=""><em>Choose a test...</em></MenuItem>
-                <MenuItem value="one-sample">One-Sample t-test</MenuItem>
-                <MenuItem value="independent">Independent Samples t-test</MenuItem>
-                <MenuItem value="welch_t_test">Welch's t-test (unequal variances)</MenuItem>
-                <MenuItem value="paired">Paired Samples t-test</MenuItem>
-                <MenuItem value="anova">One-way ANOVA</MenuItem>
+                {TESTS_OF_THE_MENU.map(({ value, name }) => (
+                  <MenuItem key={value} value={value}>{name}</MenuItem>
+                ))}
               </Select>
             </FormControl>
           </Grid>
@@ -748,7 +773,7 @@ const ParametricTests = ({ data }) => {
           )}
 
           {/* ANOVA fields */}
-          {testType === 'anova' && (
+          {isOneWayTest(testType) && (
             <>
               <Grid item xs={12} md={6}>
                 <FormControl fullWidth>
@@ -1005,7 +1030,7 @@ const ParametricTests = ({ data }) => {
         <>
           <Paper elevation={2} sx={{ p: 3, mb: 3 }}>
             <Typography variant="h6" gutterBottom>
-              Independent Samples t-test Results
+              Student's t-test (equal variances) Results
             </Typography>
             <Typography variant="caption" color="text.secondary" paragraph>
               H₀: μ₁ = μ₂ vs H₁: μ₁ ≠ μ₂
@@ -1496,7 +1521,7 @@ const ParametricTests = ({ data }) => {
         <>
           <Paper elevation={2} sx={{ p: 3, mb: 3 }}>
             <Typography variant="h6" gutterBottom>
-              One-way ANOVA Results
+              {anovaResult.name} Results
             </Typography>
             <Typography variant="caption" color="text.secondary" paragraph>
               H₀: All group means are equal vs H₁: At least one group mean differs
@@ -1526,7 +1551,7 @@ const ParametricTests = ({ data }) => {
                   <TableRow>
                     <TableCell>Within Groups</TableCell>
                     <TableCell align="right">{fmt(anovaResult.ssw, 4)}</TableCell>
-                    <TableCell align="right">{anovaResult.dfw}</TableCell>
+                    <TableCell align="right">{anovaResult.welch ? fmt(anovaResult.dfw, 4) : anovaResult.dfw}</TableCell>
                     <TableCell align="right">{fmt(anovaResult.msw, 4)}</TableCell>
                     <TableCell align="right">-</TableCell>
                     <TableCell align="right">-</TableCell>
@@ -1534,7 +1559,7 @@ const ParametricTests = ({ data }) => {
                   <TableRow>
                     <TableCell><strong>Total</strong></TableCell>
                     <TableCell align="right"><strong>{fmt(anovaResult.ssb + anovaResult.ssw, 4)}</strong></TableCell>
-                    <TableCell align="right"><strong>{Number.isFinite(anovaResult.dfb + anovaResult.dfw) ? anovaResult.dfb + anovaResult.dfw : '\u2014'}</strong></TableCell>
+                    <TableCell align="right"><strong>{!anovaResult.welch && Number.isFinite(anovaResult.dfb + anovaResult.dfw) ? anovaResult.dfb + anovaResult.dfw : '\u2014'}</strong></TableCell>
                     <TableCell align="right">-</TableCell>
                     <TableCell align="right">-</TableCell>
                     <TableCell align="right">-</TableCell>
@@ -1542,6 +1567,13 @@ const ParametricTests = ({ data }) => {
                 </TableBody>
               </Table>
             </TableContainer>
+
+            {/* With Welch's ANOVA the answer says what the sums of squares of this table are. */}
+            {anovaResult.welch && anovaResult.tableNote && (
+              <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 1 }} data-testid="welch-anova-table-note">
+                {anovaResult.tableNote}
+              </Typography>
+            )}
 
             <Box sx={{ mt: 2 }}>
               <Chip
@@ -1564,7 +1596,7 @@ const ParametricTests = ({ data }) => {
             {anovaResult.significant === null && (
               <Alert severity="warning" sx={{ mt: 2 }}>
                 <Typography variant="body2">
-                  <strong>The one-way ANOVA is undefined for these data.</strong>{' '}
+                  <strong>{anovaResult.name} is undefined for these data.</strong>{' '}
                   {anovaResult.interpretation ||
                     'The test statistic could not be computed, so there is no p-value and no conclusion to draw.'}
                 </Typography>
@@ -1603,59 +1635,64 @@ const ParametricTests = ({ data }) => {
             </Box>
           </Paper>
 
-          {/* R/Python Code Export */}
-          <CodeExportPanel
-            testType="one_way_anova"
-            data={{
-              groups: groupedData,
-              columnName: selectedColumn,
-              groupColumn: groupColumn
-            }}
-            results={{
-              fStatistic: anovaResult.fStatistic,
-              pValue: anovaResult.pValue,
-              dfb: anovaResult.dfb,
-              dfw: anovaResult.dfw,
-              ssb: anovaResult.ssb,
-              ssw: anovaResult.ssw,
-              msb: anovaResult.msb,
-              msw: anovaResult.msw,
-              etaSquared: anovaResult.etaSquared,
-              significant: anovaResult.significant
-            }}
-            assumptions={guardianReport || {}}
-            options={{
-              alpha
-            }}
-          />
+          {/* The exported code and the debugger are written for the classical F test: shown with it alone. */}
+          {!anovaResult.welch && (
+            <>
+            {/* R/Python Code Export */}
+            <CodeExportPanel
+              testType="one_way_anova"
+              data={{
+                groups: groupedData,
+                columnName: selectedColumn,
+                groupColumn: groupColumn
+              }}
+              results={{
+                fStatistic: anovaResult.fStatistic,
+                pValue: anovaResult.pValue,
+                dfb: anovaResult.dfb,
+                dfw: anovaResult.dfw,
+                ssb: anovaResult.ssb,
+                ssw: anovaResult.ssw,
+                msb: anovaResult.msb,
+                msw: anovaResult.msw,
+                etaSquared: anovaResult.etaSquared,
+                significant: anovaResult.significant
+              }}
+              assumptions={guardianReport || {}}
+              options={{
+                alpha
+              }}
+            />
 
-          {/* Statistical Debugger */}
-          <DebuggerPanel
-            testType="one_way_anova"
-            data={{
-              groups: groupedData,
-              columnName: selectedColumn,
-              groupColumn: groupColumn
-            }}
-            results={{
-              statistic: anovaResult.fStatistic,
-              pValue: anovaResult.pValue,
-              dfb: anovaResult.dfb,
-              dfw: anovaResult.dfw,
-              etaSquared: anovaResult.etaSquared,
-              significant: anovaResult.significant
-            }}
-            assumptions={guardianReport || {}}
-            options={{
-              alpha
-            }}
-          />
+            {/* Statistical Debugger */}
+            <DebuggerPanel
+              testType="one_way_anova"
+              data={{
+                groups: groupedData,
+                columnName: selectedColumn,
+                groupColumn: groupColumn
+              }}
+              results={{
+                statistic: anovaResult.fStatistic,
+                pValue: anovaResult.pValue,
+                dfb: anovaResult.dfb,
+                dfw: anovaResult.dfw,
+                etaSquared: anovaResult.etaSquared,
+                significant: anovaResult.significant
+              }}
+              assumptions={guardianReport || {}}
+              options={{
+                alpha
+              }}
+            />
+            </>
+          )}
 
           {anovaResult.significant && (
             <Alert severity="info" sx={{ mt: 2 }}>
               <Typography variant="body2">
                 <strong>Post-hoc Analysis Recommended:</strong> Since ANOVA is significant,
-                perform post-hoc tests (e.g., Tukey HSD) to determine which specific group
+                perform post-hoc tests (e.g., {anovaResult.welch ? 'the Games-Howell test, which does not assume equal variances' : 'Tukey HSD'}) to determine which specific group
                 pairs differ from each other.
               </Typography>
             </Alert>

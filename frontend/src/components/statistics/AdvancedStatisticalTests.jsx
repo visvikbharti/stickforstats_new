@@ -59,9 +59,100 @@ import { RANK_TESTS_PAGE, handOverTo } from '../Guardian/whereATestRuns';
 import { formatPValue } from '../../utils/formatStats';
 import { A_P_VALUE_IS, typedPValue } from '../../utils/typedNumber';
 
+/**
+ * The tests of the menu, in its order, each with the name under which Guardian is asked about it. For two
+ * independent samples Welch's test stands first and is the one that the page opens with; Student's t-test and
+ * the classical F test stand beside it under their names in the registry of procedures.
+ */
+export const TESTS_OF_THE_PAGE = [
+  { value: 'welch-t-test', name: "Welch's t-test", guardian: 'welch_t_test' },
+  { value: 't-test', name: "Student's t-test (equal variances)", guardian: 'student_t' },
+  { value: 'mann-whitney', name: 'Mann-Whitney U Test', guardian: null },
+  { value: 'welch-anova', name: "Welch's ANOVA", guardian: 'welch_anova' },
+  { value: 'anova', name: 'One-way ANOVA (equal variances)', guardian: 'one_way_anova' },
+  { value: 'chi-square', name: 'Chi-Square Test', guardian: null },
+];
+const theTest = (value) => TESTS_OF_THE_PAGE.find((test) => test.value === value);
+// Beside a finding on Student's t-test or the classical F test an answer may name Welch's test: it runs here.
+const WELCH_IN_PLACE_OF = {
+  't-test': { named: 'welch_t_test', value: 'welch-t-test' },
+  anova: { named: 'welch_anova', value: 'welch-anova' },
+};
+
+/**
+ * Welch's t-test of two samples. The variances are not pooled: the standard error is
+ * sqrt(s1^2/n1 + s2^2/n2), and the degrees of freedom are those of Welch and Satterthwaite.
+ */
+export const welchTTest = (data1, data2, hypothesisType = 'two-sided', alpha = 0.05) => {
+  const n1 = data1.length;
+  const n2 = data2.length;
+  const mean1 = jStat.mean(data1);
+  const mean2 = jStat.mean(data2);
+  const var1 = jStat.variance(data1, true);
+  const var2 = jStat.variance(data2, true);
+  const q1 = var1 / n1;
+  const q2 = var2 / n2;
+  const se = Math.sqrt(q1 + q2);
+  const t = (mean1 - mean2) / se;
+  const df = Math.pow(q1 + q2, 2) / (q1 * q1 / (n1 - 1) + q2 * q2 / (n2 - 1));
+
+  let pValue;
+  if (hypothesisType === 'two-sided') {
+    pValue = 2 * (1 - jStat.studentt.cdf(Math.abs(t), df));
+  } else if (hypothesisType === 'greater') {
+    pValue = 1 - jStat.studentt.cdf(t, df);
+  } else {
+    pValue = jStat.studentt.cdf(t, df);
+  }
+
+  // Cohen's d is a description of the two samples, with their pooled standard deviation
+  const pooledVar = ((n1 - 1) * var1 + (n2 - 1) * var2) / (n1 + n2 - 2);
+  const half = jStat.studentt.inv(1 - alpha / 2, df) * se;
+
+  return {
+    testStatistic: t,
+    pValue,
+    degreesOfFreedom: df,
+    mean1,
+    mean2,
+    difference: mean1 - mean2,
+    standardError: se,
+    confidenceInterval: [(mean1 - mean2) - half, (mean1 - mean2) + half],
+    effectSize: (mean1 - mean2) / Math.sqrt(pooledVar),
+    sampleSize1: n1,
+    sampleSize2: n2,
+  };
+};
+
+/**
+ * Welch's ANOVA of two or more groups (Welch 1951): each group is weighted by its size over its
+ * variance, and the second degrees of freedom are estimated from the data.
+ */
+export const welchAnova = (groups) => {
+  const k = groups.length;
+  const sizes = groups.map((group) => group.length);
+  const means = groups.map((group) => jStat.mean(group));
+  const weights = groups.map((group, i) => sizes[i] / jStat.variance(group, true));
+  const total = weights.reduce((sum, w) => sum + w, 0);
+  const weightedMean = weights.reduce((sum, w, i) => sum + w * means[i], 0) / total;
+  const between = weights.reduce((sum, w, i) => sum + w * Math.pow(means[i] - weightedMean, 2), 0) / (k - 1);
+  const lambda = weights.reduce((sum, w, i) => sum + Math.pow(1 - w / total, 2) / (sizes[i] - 1), 0);
+  const F = between / (1 + (2 * (k - 2) / (k * k - 1)) * lambda);
+  const dfBetween = k - 1;
+  const dfWithin = (k * k - 1) / (3 * lambda);
+
+  return {
+    testStatistic: F,
+    pValue: 1 - jStat.centralF.cdf(F, dfBetween, dfWithin),
+    dfBetween,
+    dfWithin,
+    groupMeans: means,
+  };
+};
+
 const AdvancedStatisticalTests = () => {
   const [activeTab, setActiveTab] = useState(0);
-  const [testType, setTestType] = useState('t-test');
+  const [testType, setTestType] = useState('welch-t-test');
   const [data1, setData1] = useState('5.1, 5.5, 4.9, 5.0, 5.2, 5.3, 4.8, 5.4, 5.1, 5.2');
   const [data2, setData2] = useState('5.7, 5.9, 6.1, 5.8, 6.0, 5.9, 6.2, 5.8, 6.1, 5.9');
   const [hypothesisType, setHypothesisType] = useState('two-sided');
@@ -112,9 +203,8 @@ const AdvancedStatisticalTests = () => {
   // Guardian Integration - Step 3: Validation Logic
   useEffect(() => {
     const validateTestData = async () => {
-      // Only validate for parametric tests (t-test, ANOVA)
-      const parametricTests = ['t-test', 'anova'];
-      if (!parametricTests.includes(testType)) {
+      // Only the four tests that are Guardian procedures are asked about
+      if (!theTest(testType)?.guardian) {
         setGuardianResult(null);
         return;
       }
@@ -131,11 +221,10 @@ const AdvancedStatisticalTests = () => {
       try {
         setIsCheckingAssumptions(true);
 
-        // This page computes Student's t-test with the pooled variance and the classical one-way
-        // ANOVA, and asks about them by those names ("t_test" and "anova" are Welch's tests).
+        // Guardian is asked about the test that the page computes, by that test's own name.
         const result = await GuardianService.checkAssumptions(
           [arr1, arr2],
-          testType === 't-test' ? 'student_t' : 'one_way_anova',
+          theTest(testType).guardian,
           alpha
         );
 
@@ -167,11 +256,17 @@ const AdvancedStatisticalTests = () => {
     let results = {};
     
     switch (testType) {
+      case 'welch-t-test':
+        results = welchTTest(arr1, arr2, hypothesisType, alpha);
+        break;
       case 't-test':
         results = performTTest(arr1, arr2);
         break;
       case 'mann-whitney':
         results = performMannWhitney(arr1, arr2);
+        break;
+      case 'welch-anova':
+        results = welchAnova([arr1, arr2]);
         break;
       case 'anova':
         results = performANOVA([arr1, arr2]);
@@ -183,10 +278,11 @@ const AdvancedStatisticalTests = () => {
         break;
     }
     
-    setTestResults(results);
+    // the result carries the name of the test that was computed
+    setTestResults({ ...results, testName: theTest(testType)?.name });
   };
 
-  // T-test implementation
+  // Student's t-test, with the pooled variance
   const performTTest = (data1, data2) => {
     const n1 = data1.length;
     const n2 = data2.length;
@@ -523,10 +619,9 @@ const AdvancedStatisticalTests = () => {
                     value={testType}
                     onChange={(e) => setTestType(e.target.value)}
                   >
-                    <MenuItem value="t-test">Two-Sample T-Test</MenuItem>
-                    <MenuItem value="mann-whitney">Mann-Whitney U Test</MenuItem>
-                    <MenuItem value="anova">One-Way ANOVA</MenuItem>
-                    <MenuItem value="chi-square">Chi-Square Test</MenuItem>
+                    {TESTS_OF_THE_PAGE.map(({ value, name }) => (
+                      <MenuItem key={value} value={value}>{name}</MenuItem>
+                    ))}
                   </Select>
                 </FormControl>
 
@@ -575,12 +670,17 @@ const AdvancedStatisticalTests = () => {
                 />
 
                 {/* Guardian Integration - Step 4: GuardianWarning Component */}
-                {guardianResult && ['t-test', 'anova'].includes(testType) && (
+                {guardianResult && theTest(testType)?.guardian && (
                   <Box sx={{ mb: 2 }}>
                     <GuardianWarning
                       guardianReport={guardianResult}
-                      onSelectAlternative={(test) => navigate(RANK_TESTS_PAGE, { state: handOver(test) })}
-                      runsHere={(test) => Boolean(handOver(test))}
+                      onSelectAlternative={(test) => {
+                        // Welch's tests run here; a rank test runs on the page of the rank tests
+                        const here = WELCH_IN_PLACE_OF[testType];
+                        if (here && here.named === test) setTestType(here.value);
+                        else navigate(RANK_TESTS_PAGE, { state: handOver(test) });
+                      }}
+                      runsHere={(test) => WELCH_IN_PLACE_OF[testType]?.named === test || Boolean(handOver(test))}
                       onViewEvidence={() => {
                         // Visual evidence requested
                       }}
@@ -622,8 +722,8 @@ const AdvancedStatisticalTests = () => {
             {testResults && (
               <Card>
                 <CardContent>
-                  <Typography variant="h6" gutterBottom>
-                    Test Results
+                  <Typography variant="h6" gutterBottom data-testid="title-of-the-result">
+                    {testResults.testName ? `${testResults.testName}: results` : 'Test Results'}
                   </Typography>
 
                   <TableContainer>
@@ -646,7 +746,11 @@ const AdvancedStatisticalTests = () => {
                         {testResults.degreesOfFreedom && (
                           <TableRow>
                             <TableCell>Degrees of Freedom</TableCell>
-                            <TableCell align="right">{testResults.degreesOfFreedom}</TableCell>
+                            <TableCell align="right">
+                              {Number.isInteger(testResults.degreesOfFreedom)
+                                ? testResults.degreesOfFreedom
+                                : testResults.degreesOfFreedom.toFixed(4)}
+                            </TableCell>
                           </TableRow>
                         )}
                         {testResults.effectSize && (

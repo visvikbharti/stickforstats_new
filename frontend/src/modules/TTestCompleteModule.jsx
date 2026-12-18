@@ -60,7 +60,9 @@ const TTestCompleteModule = () => {
   const [testType, setTestType] = useState('two-sample');
   const [alternative, setAlternative] = useState('two-sided');
   const [confidenceLevel, setConfidenceLevel] = useState(95);
-  const [equalVariance, setEqualVariance] = useState(true);
+  // Off when the page opens: the test of two samples that runs is Welch's t-test unless the
+  // reader asks for Student's by turning the switch on.
+  const [equalVariance, setEqualVariance] = useState(false);
   // α as the user set it. (100 - 95) / 100 is the number that prints as 0.05; 1 - 95 / 100,
   // used before, printed as 0.050000000000000044. (Not named `alpha`: that is MUI's colour helper.)
   const significanceLevel = (100 - confidenceLevel) / 100;
@@ -615,6 +617,13 @@ const TTestCompleteModule = () => {
                 }
                 label="Assume equal variances"
               />
+            )}
+            {testType === 'two-sample' && (
+              <Typography variant="caption" color="text.secondary" display="block" data-testid="the-test-of-two-samples">
+                {equalVariance
+                  ? "Student's t-test (equal variances) runs."
+                  : "Welch's t-test runs. Turn the switch on to ask for Student's t-test (equal variances)."}
+              </Typography>
             )}
 
             <Divider sx={{ my: 2 }} />

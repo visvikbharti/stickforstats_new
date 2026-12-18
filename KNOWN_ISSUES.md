@@ -288,8 +288,10 @@ what is not finished.
     p-value, and says why.
 - **What to do:** compute again any two-sample t-test or one-way ANOVA of version 1.2.0 that came
   from these routes or pages without a word on the variances, or name the test you mean. The
-  analysis hub offers Student's t-test, Welch's t-test and the one-way ANOVA each under its own
-  name and asks for each; they are computed as before.
+  analysis hub and `/statistics/advanced-tests` list Welch's t-test and Welch's ANOVA first, and
+  Student's t-test and the one-way ANOVA with equal variances beside them under those names; each
+  is computed when it is chosen. `/modules/t-test` opens with its switch "Assume equal variances"
+  off and says which t-test runs.
 
 ### The comparisons of the Tukey and the Games-Howell test hold no p-value
 

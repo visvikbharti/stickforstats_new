@@ -100,7 +100,7 @@ beforeEach(() => {
 });
 
 test('the independent t-test: the group coded 0 is sent as it is, and the rows without a dose are sent nowhere', async () => {
-  await open(TWO_DOSES, 'Independent Samples t-test');
+  await open(TWO_DOSES, "Student's t-test (equal variances)");
   const { data1, data2 } = lastAsked('t-test');
   expect(data1).toEqual(ZERO);
   expect(data2).toEqual(HIGH);
@@ -108,7 +108,7 @@ test('the independent t-test: the group coded 0 is sent as it is, and the rows w
 });
 
 test('the independent t-test: Guardian is asked about the groups "0" and "high"', async () => {
-  await open(TWO_DOSES, 'Independent Samples t-test');
+  await open(TWO_DOSES, "Student's t-test (equal variances)");
   expect(mockChecked.length).toBeGreaterThan(0);
   const groups = mockChecked[mockChecked.length - 1][0];
   expect(Object.keys(groups)).toEqual(['0', 'high']);
@@ -117,34 +117,34 @@ test('the independent t-test: Guardian is asked about the groups "0" and "high"'
 });
 
 test("Welch's t-test takes the same two groups", async () => {
-  await open(TWO_DOSES, "Welch's t-test (unequal variances)");
+  await open(TWO_DOSES, "Welch's t-test");
   const { data1, data2 } = lastAsked('t-test');
   expect([data1, data2]).toEqual([ZERO, HIGH]);
   expect(saidOfRows()).toBe(THREE_LEFT_OUT);
 });
 
 test('the one-way ANOVA: three groups, none of them made of rows without a dose', async () => {
-  await open(THREE_DOSES, 'One-way ANOVA');
+  await open(THREE_DOSES, 'One-way ANOVA (equal variances)');
   expect(lastAsked('anova')).toEqual([ZERO, LOW, HIGH]);
   expect(saidOfRows()).toBe('3 of 21 rows take no part in this analysis: their cell in the column "dose" is empty.');
 });
 
 test('with the dose written "none" in the place of 0, the same three groups are sent', async () => {
   const rows = [...rowsOf('none', ZERO), ...rowsOf('low', LOW), ...rowsOf('high', HIGH), ...rowsOf('', NO_DOSE)];
-  await open(rows, 'One-way ANOVA');
+  await open(rows, 'One-way ANOVA (equal variances)');
   expect(lastAsked('anova')).toEqual([ZERO, LOW, HIGH]);
 });
 
 test('with the dose written "none", the independent t-test finds two groups and runs', async () => {
   const rows = [...rowsOf('none', ZERO), ...rowsOf('high', HIGH), ...rowsOf('', NO_DOSE)];
-  await open(rows, 'Independent Samples t-test');
+  await open(rows, "Student's t-test (equal variances)");
   const { data1, data2 } = lastAsked('t-test');
   expect([data1, data2]).toEqual([ZERO, HIGH]);
 });
 
 test('a cell of spaces, and a cell that the file leaves out, are empty cells too', async () => {
   const rows = [...rowsOf(0, ZERO), ...rowsOf('high', HIGH), { dose: '   ', response: 9.1 }, { dose: null, response: 8.7 }, { response: 9.4 }];
-  await open(rows, 'Independent Samples t-test');
+  await open(rows, "Student's t-test (equal variances)");
   const { data1, data2 } = lastAsked('t-test');
   expect([data1, data2]).toEqual([ZERO, HIGH]);
   expect(saidOfRows()).toBe(THREE_LEFT_OUT);
@@ -156,18 +156,18 @@ test('one row left out is said in the singular, and no row left out is not said 
       <ParametricTests data={[...rowsOf(0, ZERO), ...rowsOf('high', HIGH), ...rowsOf('', [9.1])]} />
     </MemoryRouter>
   );
-  choose(0, 'Independent Samples t-test');
+  choose(0, "Student's t-test (equal variances)");
   choose(2, 'response');
   choose(3, 'dose');
   await settle();
   expect(saidOfRows()).toBe('1 of 13 rows takes no part in this analysis: its cell in the column "dose" is empty.');
   unmount();
-  await open([...rowsOf(0, ZERO), ...rowsOf('high', HIGH)], 'Independent Samples t-test');
+  await open([...rowsOf(0, ZERO), ...rowsOf('high', HIGH)], "Student's t-test (equal variances)");
   expect(saidOfRows()).toBeNull();
 });
 
 test('choosing a test that uses no group column takes the sentence away with the group column', async () => {
-  await open(TWO_DOSES, 'Independent Samples t-test');
+  await open(TWO_DOSES, "Student's t-test (equal variances)");
   expect(saidOfRows()).toBe(THREE_LEFT_OUT);
   // choosing another test clears the group column, and the one-sample test has none
   choose(0, 'One-Sample t-test');
