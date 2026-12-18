@@ -161,6 +161,8 @@ aPage('/modules/t-test', {
     fireEvent.click(screen.getByRole('tab', { name: /Analysis/ }));
     type(/Sample 1 \(Control/, A);
     type(/Sample 2 \(Treatment/, B);
+    // the page opens with the switch off, and Welch's t-test would run: here Student's t-test is asked for by its switch
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Assume equal variances' }));
     press(/Perform Analysis/);
   },
   given: () => caseOf('/modules/t-test', 'two samples, equal variances assumed'),
@@ -297,6 +299,9 @@ test('/modules/t-test: Welch\'s t-test, named by the answer, runs on the same sa
   fireEvent.click(screen.getByRole('tab', { name: /Analysis/ }));
   type(/Sample 1 \(Control/, A);
   type(/Sample 2 \(Treatment/, B);
+  // Student's t-test is asked for by its switch, which is off when the page opens
+  expect(screen.getByRole('checkbox', { name: 'Assume equal variances' })).not.toBeChecked();
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Assume equal variances' }));
   press(/Perform Analysis/);
   // the finding is critical, and the result stands all the same
   expect(await screen.findByText('T-Statistic')).toBeInTheDocument();
