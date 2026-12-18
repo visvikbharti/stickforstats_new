@@ -61,7 +61,7 @@ class TheMainText(unittest.TestCase):
 
     def test_one_sentence_names_the_study_that_moved_and_says_where_it_is(self):
         sentence = ("One further case study is in Additional file 1 (section S1.6): the correlation of alcohol content with an ordinal quality "
-                    "rating in 1,599 red wines of the UCI Wine Quality data [31].")
+                    "rating in 1,599 red wines of the UCI Wine Quality data [26].")
         self.assertEqual(self.read.count(sentence), 1)
         # the meta-analysis of the magnesium trials showed another part of the platform, and it left the article
         for gone in ("magnesium", "meta-analysis of 16 trials", "funnel plot", "Supplementary Case Study 2"):
@@ -74,8 +74,8 @@ class TheMainText(unittest.TestCase):
     def test_the_reference_of_the_study_that_stays_is_cited_and_those_of_the_one_that_left_are_gone(self):
         references = self.text[self.text.index("## References"):]
         body = self.read[:self.read.index("## References")]
-        self.assertRegex(references, r"(?m)^31\. Cortez P")
-        self.assertRegex(body, r"\[(?:[0-9]+,)*31(?:,[0-9]+)*\]")
+        self.assertRegex(references, r"(?m)^26\. Cortez P")
+        self.assertRegex(body, r"\[(?:[0-9]+, ?)*26(?:, ?[0-9]+)*\]")
         for name in ("Egger M", "Sterne JAC", "Viechtbauer W"):
             self.assertNotRegex(references, rf"(?m)^[0-9]+\. {name}", name)
 
@@ -83,8 +83,8 @@ class TheMainText(unittest.TestCase):
         self.assertIn("**Table 6. Summary of the findings of the two case studies.**", self.text)
         table = self.text[self.text.index("**Table 6. Summary of the findings of the two case studies.**"):]
         rows = [line for line in table.split("\n\n")[1].splitlines() if line.startswith("|")]
-        self.assertEqual([row.split("|")[1].strip() for row in rows], ["Dataset", "---", "CRISPR strategies", "Synovial sarcoma RNA-seq [33]"])
-        self.assertTrue(rows[3].startswith("| Synovial sarcoma RNA-seq [33] | Repeated units: 91 samples of 55 patients, 10 of them with both tissues |"), rows[3])
+        self.assertEqual([row.split("|")[1].strip() for row in rows], ["Dataset", "---", "CRISPR strategies", "Synovial sarcoma RNA-seq [28]"])
+        self.assertTrue(rows[3].startswith("| Synovial sarcoma RNA-seq [28] | Repeated units: 91 samples of 55 patients, 10 of them with both tissues |"), rows[3])
 
     def test_fig_5_is_case_study_1_alone(self):
         captions = re.findall(r"!\[\*\*Fig\. 3\. (.*?)\]\((figures/[^)]*)\)", self.text)

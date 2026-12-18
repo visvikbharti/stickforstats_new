@@ -1,0 +1,32 @@
+# What two scripts of this folder printed, for the paragraph "Comparison with alternative approaches" of the manuscript.
+#
+# 1. t_test_default.R, run with Rscript on 18 December 2026:
+
+R version 4.4.1 (2024-06-14) 
+t.test(x, y):                   method = "Welch Two Sample t-test"; t = -5.40182; df = 8.33352; p = 0.0005615
+t.test(x, y, var.equal = TRUE): method = "Two Sample t-test"; t = -5.40182; df = 14; p = 9.331e-05
+the default of the argument: var.equal = FALSE
+
+# 2. a_design_that_cannot_be_estimated.R, run on 18 December 2026 with the Rscript of the image of the backend that
+#    holds the count models (R and the three packages in the builds of paper/replication/case_study_4/environment.linux-64.lock):
+
+R version 4.4.1 (2024-06-14); edgeR 4.4.0; DESeq2 1.46.0; limma 3.62.0
+
+== (1) a design that cannot be estimated: four subjects with two samples each, and every subject under one condition only; design ~ subject + condition
+the design has 5 columns and rank 4, for 8 samples
+edgeR, estimateDisp(y, design): ERROR: Design matrix not of full rank.  The following coefficients not estimable:  conditionb
+edgeR, glmQLFit(y, design, dispersion = 0.1): ERROR: Design matrix not of full rank.  The following coefficients not estimable:  conditionb
+DESeq2, DESeqDataSetFromMatrix(counts, sheet, ~ subject + condition): ERROR: the model matrix is not full rank, so the model cannot be fit as specified.   One or more variables or interaction terms in the design formula are linear   combinations of the others and must be removed.    Please read the vignette section 'Model matrix not full rank':    vignette('DESeq2')
+Coefficients not estimable: conditionb 
+limma, voom(y, design): no error
+limma, voom(y, design): WARNING: Partial NA coefficients for 300 probe(s)
+Coefficients not estimable: conditionb 
+limma, lmFit: columns whose coefficient is NA for every gene: conditionb
+limma, lmFit(log2 counts per million, design): no error
+limma, lmFit(log2 counts per million, design): WARNING: Partial NA coefficients for 300 probe(s)
+
+== (2) three patients, each with two samples (one under each condition); the sheet names the condition alone, design ~ condition
+edgeR, estimateDisp and glmQLFit on ~ condition: no error
+DESeq2, DESeq on ~ condition: no error
+limma, voom, lmFit and eBayes on ~ condition: no error
+None of the three calls was given the patient, and none said anything about it.

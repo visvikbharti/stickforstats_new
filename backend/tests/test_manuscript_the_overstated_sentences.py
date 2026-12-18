@@ -55,12 +55,12 @@ WENT = {
     "ssumptions are checked automatically before every statistical test": None,
     "reroutes to an appropriate nonparametric alternative": None,
     "All computations are validated against SciPy and R": None,
-    "confirming the absence of publication bias": "without always examining small-study effects [3].",
+    "confirming the absence of publication bias": None,     # the sentence on meta-analyses left when the Background was written again
     "The shape-similarity check is graded warning at most and never critical":
         "A finding of the check of similar shapes never stops a rank test: it is reported with the result (Table 2), so it informs the "
         "interpretation of the test without blocking it.",
     "normality and variance validators recommend exactly these rank tests": None,
-    "critical for validation studies and extreme-value computations": "An optional high-precision mode computes with 50 decimal digits (mpmath 1.3 [29]).",
+    "critical for validation studies and extreme-value computations": "An optional high-precision mode computes with 50 decimal digits (mpmath 1.4.1 [24]).",
     "computed by the real backend at 50-decimal precision": "A two-sample t-test on strongly right-skewed data. Before reporting results,",
     "were cross-validated against": None,                      # the comparison of the meta-analysis left with the narrowing of the article
     "all AI-suggested code was reviewed by the authors": None,
@@ -69,7 +69,7 @@ WENT = {
     "Optional 50-digit precision mode": None,
     "All statistical calculations were validated against": "The calculations listed in Table 3 were compared with SciPy and statsmodels by calling "
                                                            "StickForStats' own API endpoints on fixed datasets",
-    "against the exact solution StickForStats is correct to": "| 440 ULP vs statsmodels (13.1 significant digits) |",
+    "against the exact solution StickForStats is correct to": "| 440 ULP (13.1 significant digits) |",
     "A Design Contract ensures": "A design contract states the aim that \"no statistical result may exist without an explicit, traceable assumption "
                                  "context\". It is not met everywhere yet:",
     "Guardian ensures valid analyses": None,                    # the paragraph on the Advisor and the Parser left with the narrowing
@@ -125,12 +125,15 @@ class WhereGuardianIsAsked(Texts):
         abstract = self.manuscript[self.manuscript.index("**Results:**"):self.manuscript.index("**Conclusions:**")]
         self.once("We present StickForStats, an open-source web platform for statistical analysis. Its Guardian system " + sentence, abstract)
         self.assertNotIn("Table ", abstract)                                # an abstract points to no table
-        self.once("through the Guardian system. Guardian " + sentence + " This represents a shift from optional validation")
+        self.once("by a part of the platform that we call Guardian. Guardian " + sentence
+                  + " The check is thus made by default and not on the analyst's initiative.")
         self.once("\nGuardian " + sentence + " On those routes the request is put to Guardian's router before the test is computed;")
         # nothing in the section contradicts it: no middleware intercepts a request
         for gone in ("the Guardian middleware intercepts the request", "When a user requests a statistical test"):
             self.assertNotIn(gone, self.manuscript)
-        self.assertEqual(self.manuscript.count("on the routes that ask it"), 3)
+        # a fourth place says it of the comparison with other software, in words of its own
+        self.assertEqual(self.manuscript.count("on the routes that ask it"), 4)
+        self.once("Guardian makes its checks with the request, on the routes that ask it, and reports the findings with the result;")
         self.assertEqual(self.manuscript.count(sentence), 3)
         for gone in ("before every", "every analysis", "every statistical test"):
             self.assertNotIn(gone, self.manuscript)
@@ -176,7 +179,7 @@ class WhereGuardianIsAsked(Texts):
 
     def test_the_routes_that_do_not_ask_are_counted_from_their_list_and_the_known_issues_name_them(self):
         self.once(f"It is not met everywhere yet: {len(routes.NOT_YET)} routes compute a procedure of the registry without asking Guardian themselves, "
-                  "and KNOWN_ISSUES.md lists them. The contract is tested by 160 Guardian-specific backend tests: ")
+                  "and KNOWN_ISSUES.md lists them. Zero lint errors across all codebases;")
         known = (ROOT / "KNOWN_ISSUES.md").read_text(encoding="utf-8")
         entry = known[known.index("### Routes that compute a procedure of the registry and do not ask Guardian themselves"):]
         entry = entry[:entry.index("\n### ", 5)] if "\n### " in entry[5:] else entry
@@ -204,7 +207,7 @@ class TheListOfTheChecks(Texts):
         # the list stands where the list of seven methods stood: under the paragraph on the registry's count, before Table 1
         before, after = self.raw.split(self.rendered)
         self.assertTrue(without_marks(before).rstrip().endswith("they are not among the 21."))
-        self.assertTrue(after.lstrip().startswith("Table 1 shows which"))
+        self.assertTrue(without_marks(after).lstrip().startswith("Table 1 shows, for each of the 18 procedures of the registry"))
 
     def test_every_method_is_a_name_that_an_answer_of_the_router_gives(self):
         found = self.script.methods()
@@ -229,7 +232,7 @@ class TheListOfTheChecks(Texts):
     def test_normality_is_named_by_the_shapiro_wilk_test_up_to_its_largest_n_and_by_another_statistic_above(self):
         largest, above = self.script.above_the_shapiro_wilk_test()
         self.assertEqual((largest, above), (router.SHAPIRO_WILK_LARGEST_N, "Anderson-Darling"))
-        self.assertIn(f"**Normality.** Computed from the values: Shapiro-Wilk [19] up to {largest:,} values and Anderson-Darling [20] above.", self.rendered)
+        self.assertIn(f"**Normality.** Computed from the values: Shapiro-Wilk [14] up to {largest:,} values and Anderson-Darling [15] above.", self.rendered)
         rng = np.random.default_rng(3)
         for values, name in ((largest, "Shapiro-Wilk"), (largest + 1, "Anderson-Darling")):
             decision = router.route("welch_t", router.make_context([rng.normal(0, 1, values), rng.normal(0, 1, values)],
@@ -247,8 +250,8 @@ class TheListOfTheChecks(Texts):
             for number, author in zip(numbers, authors[method]):
                 self.assertTrue(numbered[number].startswith(author), (method, number))
             self.assertIn(f"{method} {cited}", self.rendered)
-        self.assertIn("it is not the Durbin-Watson statistic [23]", self.rendered)
-        self.assertTrue(numbered["23"].startswith("Durbin"))
+        self.assertIn("it is not the Durbin-Watson statistic [18]", self.rendered)
+        self.assertTrue(numbered["18"].startswith("Durbin"))
 
     def test_the_lag_1_check_is_made_only_for_rows_declared_to_be_in_sequence(self):
         self.assertEqual(list(self.script.ONLY_WHEN), ["serial_independence"])
@@ -341,8 +344,8 @@ class TheNumberOfTheCalculations(Texts):
         rows = [Row("POST /a/"), Row("POST /b/"), Row("POST /b/"), Row("POST /c/")]
         self.assertEqual(scope["calculations"](rows), ["POST /a/", "POST /b/", "POST /c/"])
         self.assertIn('f"Calculations compared with a reference implementation: {len(counted)} "', source)
-        # the meta-analysis is the calculation that the script compares twice: its two rows have one code path
-        self.assertEqual(len(re.findall(r'"Meta-analysis \((?:identical inputs|CSV as shipped)\)"', source)), 2)
+        # the meta-analysis, which the script compared twice, has no row in the table any more, and the script does not measure it
+        self.assertNotIn("Meta-analysis", source)
         self.assertIn("The calculations listed in Table 3 were compared with SciPy and statsmodels by calling", self.manuscript)
 
 
@@ -386,8 +389,9 @@ class TheWordsThatWent(Texts):
     def test_every_changed_place_has_a_mark_that_names_the_decision(self):
         marks = re.findall(MARK, self.raw, flags=re.S)
         with_it = [mark for mark in marks if "D8)" in mark]
-        # 17 marks on 15 December; five of them left with their sentences on 17 December, and one sentence was marked that day
-        self.assertEqual(len(with_it), 12)
+        # 17 marks on 15 December; five of them left with their sentences on 17 December, and one sentence was marked that day;
+        # two more left on 18 December, with the Background's first paragraph and with the paragraph on the tests
+        self.assertEqual(len(with_it), 10)
         self.assertEqual(len([mark for mark in re.findall(MARK, self.raw_supplement, flags=re.S) if "D8)" in mark]), 1)
         self.assertEqual(sorted({day for mark in with_it for day in re.findall(r"1[57] Dec 2026", mark)}), ["15 Dec 2026", "17 Dec 2026"])
         self.assertEqual(len([mark for mark in with_it if "17 Dec 2026, D8" in mark]), 1)

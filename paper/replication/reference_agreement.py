@@ -12,12 +12,11 @@ replaces those unsourced claims with measured ones.
 
 What it measures
 ----------------
-For each of the ten rows of the manuscript's validation table it
+For each row of the manuscript's validation table it
 
   1. POSTs a fixed dataset to the REAL production endpoint (Django test client, in-process,
      same URLconf, serializers, services and cache decorators that the deployed server uses),
-  2. computes the same statistic with the reference implementation (SciPy / statsmodels /
-     R `metafor` via Rscript),
+  2. computes the same statistic with the reference implementation (SciPy or statsmodels),
   3. reports the StickForStats value, the reference value, the absolute difference, the
      relative difference, the number of AGREEING SIGNIFICANT DECIMAL DIGITS, and the
      distance in float64 ULPs between the two,
@@ -39,8 +38,6 @@ Data
 ----
 * Fisher's Iris -- `sklearn.datasets.load_iris()` (bundled with scikit-learn; the UCI copy).
 * UCI Wine Quality, red -- `paper/replication/data/winequality-red.csv` (1,599 rows).
-* IV-magnesium meta-analysis -- `paper/replication/data/iv_magnesium_meta_analysis.csv`
-  (16 trials, Egger 1997 / Sterne 2001; `metafor::dat.egger2001`).
 
 There is no randomness anywhere in this script: every input is a fixed, shipped dataset and
 every row is deterministic. A seed is still set and printed so that the claim "no random
@@ -64,7 +61,6 @@ import platform
 import struct
 import subprocess
 import sys
-import tempfile
 from decimal import Decimal, getcontext
 from fractions import Fraction
 
@@ -193,7 +189,8 @@ class Agreement:
 class Row:
     """One row of the manuscript validation table."""
 
-    def __init__(self, name, metric, reference, code_path, delegated, dataset, agreements, notes=""):
+    def __init__(self, name, metric, reference, code_path, delegated, dataset, agreements, notes="", provenance=None):
+        self.provenance = provenance  # in the place of the two standard sentences, where neither is true of the row
         self.name = name
         self.metric = metric
         self.reference = reference
@@ -208,7 +205,7 @@ class Row:
         return min(self.agreements, key=lambda a: a.sig_digits)
 
     def report(self) -> str:
-        kind = (
+        kind = self.provenance or (
             "DELEGATED to the reference library -- agreement is exact by construction"
             if self.delegated
             else "COMPUTED independently by StickForStats (own Decimal/mpmath arithmetic)"
@@ -271,13 +268,6 @@ def check_iris_provenance() -> str:
     )
 
 
-def magnesium_studies():
-    path = os.path.join(DATA, "iv_magnesium_meta_analysis.csv")
-    with open(path, newline="") as fh:
-        rows = list(csv.DictReader(fh))
-    return rows
-
-
 # --------------------------------------------------------------------------------------
 # The ten rows
 # --------------------------------------------------------------------------------------
@@ -300,7 +290,7 @@ def row_ttest_independent():
     sfs = body["high_precision_result"]["t_statistic"]
     ref = stats.ttest_ind(a, b, equal_var=True).statistic
     return Row(
-        "t-test (independent)",
+        "Student's t-test (equal variances)",
         "t-statistic",
         "scipy.stats.ttest_ind(equal_var=True)",
         "POST /api/v1/stats/ttest/ -> HighPrecisionCalculator.t_statistic_two_sample "
@@ -308,6 +298,38 @@ def row_ttest_independent():
         False,
         "Iris sepal length, setosa (n=50) vs versicolor (n=50)",
         [Agreement("t", sfs, ref)],
+    )
+
+
+def row_ttest_welch():
+    """The route's default for two samples: a request that says nothing of the variances."""
+    X, y = iris_arrays()
+    a = X[y == 0, 0].tolist()  # setosa sepal length, n=50
+    b = X[y == 1, 0].tolist()  # versicolor sepal length, n=50
+    body = post(
+        "/api/v1/stats/ttest/",
+        {
+            "test_type": "two_sample",
+            "data1": a,
+            "data2": b,
+            "options": {"compare_standard": False, "check_assumptions": False},
+        },
+    )
+    if body.get("procedure") != "welch_t":
+        raise RuntimeError(f"the route's default for two samples is {body.get('procedure')!r}, not Welch's t-test")
+    sfs = body["high_precision_result"]["t_statistic"]
+    reference = stats.ttest_ind(a, b, equal_var=False)
+    # The two groups have one size, so Welch's t is the t of the pooled test here. What is Welch's own are
+    # the degrees of freedom of Welch and Satterthwaite, and they are compared as well.
+    return Row(
+        "Welch's t-test (the route's default)",
+        "t-statistic and degrees of freedom",
+        "scipy.stats.ttest_ind(equal_var=False)",
+        "POST /api/v1/stats/ttest/ -> HighPrecisionCalculator.t_statistic_two_sample(equal_var=False) "
+        "(backend/core/high_precision_calculator.py:275)",
+        False,
+        "Iris sepal length, setosa (n=50) vs versicolor (n=50)",
+        [Agreement("t", sfs, reference.statistic), Agreement("df", body["high_precision_result"]["df"], reference.df)],
     )
 
 
@@ -327,7 +349,7 @@ def row_ttest_paired():
     sfs = body["high_precision_result"]["t_statistic"]
     ref = stats.ttest_rel(a, b).statistic
     return Row(
-        "t-test (paired)",
+        "Paired t-test",
         "t-statistic",
         "scipy.stats.ttest_rel",
         "POST /api/v1/stats/ttest/ (test_type=paired; differences formed at "
@@ -345,6 +367,41 @@ def row_anova():
     body = post(
         "/api/v1/stats/anova/",
         {
+            "anova_type": "one_way_anova",
+            "groups": groups,
+            "options": {
+                "check_assumptions": False,
+                "compare_standard": False,
+                "generate_visualizations": False,
+                "calculate_effect_sizes": False,
+            },
+        },
+    )
+    if body.get("procedure") != "one_way_anova":
+        raise RuntimeError(f"asked for the classical one-way ANOVA by its name, answered with {body.get('procedure')!r}")
+    sfs = body["high_precision_result"]["f_statistic"]
+    ref = stats.f_oneway(*groups).statistic
+    return Row(
+        "One-way ANOVA (equal variances)",
+        "F-statistic",
+        "scipy.stats.f_oneway",
+        "POST /api/v1/stats/anova/ -> HighPrecisionANOVA.one_way_anova "
+        "(backend/core/hp_anova_comprehensive.py:200)",
+        False,
+        "Iris sepal length by species (3 groups of 50)",
+        [Agreement("F", sfs, ref)],
+    )
+
+
+def row_anova_welch():
+    """The route's default for a one-way design: a request that names the design and no test."""
+    from statsmodels.stats.oneway import anova_oneway
+
+    X, y = iris_arrays()
+    groups = [X[y == k, 0].tolist() for k in (0, 1, 2)]
+    body = post(
+        "/api/v1/stats/anova/",
+        {
             "anova_type": "one_way",
             "groups": groups,
             "options": {
@@ -355,17 +412,20 @@ def row_anova():
             },
         },
     )
+    if body.get("procedure") != "welch_anova":
+        raise RuntimeError(f"the route's default for a one-way design is {body.get('procedure')!r}, not Welch's ANOVA")
     sfs = body["high_precision_result"]["f_statistic"]
-    ref = stats.f_oneway(*groups).statistic
+    ref = float(anova_oneway(groups, use_var="unequal", welch_correction=True).statistic)
     return Row(
-        "ANOVA (one-way)",
+        "Welch's ANOVA (the route's default)",
         "F-statistic",
-        "scipy.stats.f_oneway",
-        "POST /api/v1/stats/anova/ -> HighPrecisionANOVA.one_way_anova "
-        "(backend/core/hp_anova_comprehensive.py:200)",
+        'statsmodels.stats.oneway.anova_oneway(use_var="unequal")',
+        "POST /api/v1/stats/anova/ -> core.services.cascade_engine.welch_anova "
+        "(backend/core/services/cascade_engine.py)",
         False,
         "Iris sepal length by species (3 groups of 50)",
         [Agreement("F", sfs, ref)],
+        provenance="COMPUTED independently by StickForStats, in double precision (not in 50 digits)",
     )
 
 
@@ -453,8 +513,9 @@ def row_mann_whitney():
         "Iris sepal length, setosa (n=50) vs versicolor (n=50)",
         [Agreement("U", sfs, ref)],
         notes="U is a half-integer here (ties), exactly representable, so the difference is "
-        "exactly zero rather than merely small. The p-value IS delegated to scipy "
-        "(backend/core/hp_nonparametric_comprehensive.py:404).",
+        "exactly zero rather than merely small. The p-value is not SciPy's: StickForStats counts it "
+        f"itself (the answer names the method: {body['high_precision_result'].get('p_value_method')!r}). "
+        "It is not compared in this row.",
     )
 
 
@@ -574,120 +635,12 @@ def row_regression(cols, n):
     return row
 
 
-def _rscript_metafor(use_se_squared: bool):
-    """Run R metafor rma(method='DL') on the shipped CSV; return dict of float values."""
-    vi = "d$se^2" if use_se_squared else "d$variance"
-    src = f"""
-suppressPackageStartupMessages(library(metafor))
-d <- read.csv({json.dumps(os.path.join(DATA, 'iv_magnesium_meta_analysis.csv'))})
-res <- rma(yi = d$log_or, vi = {vi}, method = "DL")
-eg  <- regtest(res, model = "lm", predictor = "sei")
-cat(sprintf("R_version=%s\\n", R.version.string))
-cat(sprintf("metafor=%s\\n", as.character(packageVersion("metafor"))))
-cat(sprintf("pooled=%.17g\\n", res$beta[1]))
-cat(sprintf("se=%.17g\\n", res$se))
-cat(sprintf("ci_lb=%.17g\\n", res$ci.lb))
-cat(sprintf("ci_ub=%.17g\\n", res$ci.ub))
-cat(sprintf("tau2=%.17g\\n", res$tau2))
-cat(sprintf("I2=%.17g\\n", res$I2))
-cat(sprintf("Q=%.17g\\n", res$QE))
-cat(sprintf("Q_p=%.17g\\n", res$QEp))
-cat(sprintf("egger_t=%.17g\\n", eg$zval))
-cat(sprintf("egger_p=%.17g\\n", eg$pval))
-cat(sprintf("k=%d\\n", res$k))
-"""
-    with tempfile.NamedTemporaryFile("w", suffix=".R", delete=False) as fh:
-        fh.write(src)
-        path = fh.name
-    try:
-        out = subprocess.run([RSCRIPT, path], capture_output=True, text=True, check=True).stdout
-    finally:
-        os.unlink(path)
-    d = {}
-    for line in out.strip().splitlines():
-        if "=" in line:
-            k, v = line.split("=", 1)
-            d[k] = v
-    return d
-
-
-def rows_meta():
-    """Two rows: the CSV as shipped, and the same CSV with inputs made identical."""
-    rows = magnesium_studies()
-    studies = [
-        {
-            "study_name": f"{r['author']} {r['year']}",
-            "effect_size": float(r["log_or"]),
-            "standard_error": float(r["se"]),
-        }
-        for r in rows
-    ]
-    body = post(
-        "/api/v1/meta-analysis/",
-        {"studies": studies, "model": "random", "method": "DL", "alpha": 0.05},
-    )
-    het = body["heterogeneity"]
-    # keys are the names emitted by the R helper below
-    sfs_vals = {
-        "pooled": body["pooled_effect"],
-        "se": body["pooled_se"],
-        "ci_lb": body["pooled_ci"][0],
-        "ci_ub": body["pooled_ci"][1],
-        "tau2": het["tau_squared"],
-        "I2": het["i_squared"],
-        "Q": het["q"],
-        "egger_t": body["publication_bias"]["eggers_test"]["t_statistic"],
-    }
-
-    out = []
-    for use_sq, label, note in (
-        (
-            True,
-            "Meta-analysis (identical inputs)",
-            "R is given vi = se^2, i.e. EXACTLY the standard errors StickForStats was given. "
-            "This isolates the algorithms from the data file.",
-        ),
-        (
-            False,
-            "Meta-analysis (CSV as shipped)",
-            "R is given the CSV's own `variance` column while StickForStats is given the CSV's "
-            "`se` column. Both columns are rounded to 6 decimals in the CSV and se^2 != variance "
-            "at that rounding, so this row measures the CSV's rounding, not the two engines.",
-        ),
-    ):
-        r = _rscript_metafor(use_sq)
-        ags = [
-            Agreement(k, repr(sfs_vals[k]), float(r[k]), sfs_is_float=True) for k in sfs_vals
-        ]
-        out.append(
-            Row(
-                label,
-                "pooled log OR (+ SE, CI, tau^2, I^2, Q, Egger t)",
-                f"R {r['R_version']} / metafor {r['metafor']}, rma(method='DL')",
-                "POST /api/v1/meta-analysis/ -> MetaAnalysisEngine.analyze "
-                "(backend/core/meta_analysis.py:81; DerSimonian-Laird at :240, random-effects "
-                "pooling at :182 -- numpy float64, not Decimal)",
-                False,
-                f"IV magnesium, k={r['k']} trials (Egger 1997 / Sterne 2001)",
-                ags,
-                notes=note,
-            )
-        )
-    return out
-
-
-# --------------------------------------------------------------------------------------
-# Main
-# --------------------------------------------------------------------------------------
-
-
 def calculations(rows) -> list:
     """The calculations of StickForStats that the rows compare with a reference implementation.
 
-    A calculation is named by its code path, so one that is compared twice is counted once: the
-    meta-analysis is compared with R on identical inputs and again on the file as it is shipped.
-    The manuscript's validation table has a row for each calculation, and its abstract gives their
-    number."""
+    A calculation is named by its code path, so one that is compared twice would be counted once.
+    The manuscript's validation table has a row for each calculation, and its abstract gives the
+    number of those that StickForStats computes with its own code."""
     return list(dict.fromkeys(row.code_path for row in rows))
 
 
@@ -702,16 +655,6 @@ def main() -> int:
     print(f"statsmodels : {statsmodels.__version__}")
     print(f"scikit-learn: {sklearn.__version__}   (source of Fisher's Iris)")
     print(f"django      : {django.get_version()}")
-    try:
-        rv = subprocess.run(
-            [RSCRIPT, "-e", 'cat(R.version.string, as.character(packageVersion("metafor")))'],
-            capture_output=True,
-            text=True,
-            check=True,
-        ).stdout.strip()
-        print(f"R / metafor : {rv}")
-    except Exception as exc:  # pragma: no cover - environment dependent
-        print(f"R / metafor : UNAVAILABLE ({exc})")
     print()
     print("float64 reference ceiling: 53-bit mantissa = 15.95 significant decimal digits.")
     print("No agreement measured against a float64 reference can exceed that; a measured")
@@ -727,8 +670,10 @@ def main() -> int:
 
     builders = [
         row_ttest_independent,
+        row_ttest_welch,
         row_ttest_paired,
         row_anova,
+        row_anova_welch,
         lambda: row_pearson(cols, n_wine),
         lambda: row_spearman(cols, n_wine),
         lambda: row_chi_square(cols, n_wine),
@@ -752,15 +697,6 @@ def main() -> int:
         if getattr(r, "reg_payload", None) is not None:
             sfs_strs, sm_params = r.reg_payload
             report_regression_adjudication(wine_rows, sfs_strs, sm_params)
-
-    try:
-        for r in rows_meta():
-            measured.append(r)
-            print(r.report())
-            print()
-    except Exception as exc:
-        failures.append(f"rows_meta: {exc}")
-        print(f"!! FAILED: rows_meta: {exc}\n")
 
     # ---------------- markdown summary ----------------
     print("=" * 100)

@@ -36,7 +36,8 @@ NOTE = re.compile(r"<!--.*?-->", re.S)
 THE_PARAGRAPH = ("Guardian is one part of StickForStats, a web platform for statistical analysis with a client in the browser, a server and a worker "
                  "for long-running jobs. The platform has other parts: teaching modules, further analysis modules, and two tools for manuscripts, "
                  "the Analyzer and the Verifier. This article makes no claim about them and does not evaluate them. They are named here so that a "
-                 "reader who opens the site knows what belongs to the article and what does not.")
+                 "reader who opens the site knows what belongs to the article and what does not. Neither of the two tools for manuscripts has "
+                 "been evaluated on independent manuscripts, and their output is not to be read as a verification of a manuscript.")
 # The words by which the article named the other parts of the platform, their tools and what was shown with them.
 THE_OTHER_PARTS = ("teaching module", "further analysis module", "Analyzer", "Verifier", "Statistical Quality Score", "Paper Parser", "Statistical Advisor",
                    "AI advisor", "SmartProfiler", "manuscript review", "manuscript-review", "manuscript module", "manuscript validator", "survival analysis",
@@ -94,9 +95,8 @@ class TheOtherPartsOfThePlatform(Narrowed):
             self.assertNotIn(name.lower(), elsewhere.lower(), name)
         for name in NAMED_IN_THE_PARAGRAPH:
             self.assertEqual(self.main.lower().count(name.lower()), 1, name)
-        # the Background speaks of meta-analyses as a practice of the field, once, and of statcheck as a tool of others, once
-        self.assertEqual(elsewhere.count("Meta-analyses aggregate heterogeneous trial effects"), 1)
-        self.assertEqual(elsewhere.lower().count("meta-analys"), 1)
+        # the Background speaks of statcheck as a tool of others, once; its sentence on meta-analyses as a practice of the field has left
+        self.assertEqual(elsewhere.lower().count("meta-analys"), 0)
         self.assertEqual(elsewhere.count("statcheck"), 1)
 
     def test_what_described_or_evaluated_them_is_gone(self):
@@ -149,15 +149,18 @@ class TheNumbersInOrder(Narrowed):
     def test_the_references_are_numbered_in_order_and_each_is_cited(self):
         numbers = [int(n) for n in re.findall(r"(?m)^(\d+)\. ", self.references)]
         self.assertEqual(numbers, list(range(1, len(numbers) + 1)))
-        self.assertEqual(len(numbers), 48)
+        self.assertEqual(len(numbers), 46)
         cited = cited_in(self.main)
         self.assertEqual(sorted(set(numbers) - cited), [])                        # none stands without a sentence that cites it
         self.assertEqual(sorted(cited - set(numbers)), [])                        # and no sentence cites a reference that is not there
         entry = dict(re.findall(r"(?m)^(\d+)\. (.+)$", self.references))
         # those of the parts that left are gone, and three that no sentence cited
-        for gone in ("Egger M", "Sterne JAC", "Viechtbauer W", "Faul F", "Wald A", "Cohen J. Statistical Power", "Tomczak M"):
+        for gone in ("Egger M", "Sterne JAC", "Viechtbauer W", "Faul F", "Wald A", "Cohen J. Statistical Power", "Tomczak M",
+                     # five more lost their last citation when the Background was written again
+                     "DerSimonian R", "Baker M", "Open Science Collaboration", "Ioannidis JPA", "Nickerson RS"):
             self.assertFalse(any(text.startswith(gone) for text in entry.values()), gone)
-        for number, begins in ((3, "DerSimonian R"), (25, "Breusch TS"), (31, "Cortez P"), (33, "Chen Y"), (37, "Delacre M"), (45, "Robinson MD"), (48, "Smyth GK")):
+        for number, begins in ((3, "Zimmerman DW"), (20, "Breusch TS"), (26, "Cortez P"), (28, "Chen Y"), (32, "Delacre M"), (40, "Robinson MD"),
+                               (43, "Smyth GK"), (44, "Lund SP"), (45, "Chen Y, Chen L"), (46, "Ritchie ME")):
             self.assertTrue(entry[str(number)].startswith(begins), (number, entry[str(number)][:40]))
 
     def test_the_list_of_abbreviations_holds_those_that_the_text_uses_and_no_other(self):

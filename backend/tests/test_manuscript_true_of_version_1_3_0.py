@@ -1,0 +1,374 @@
+"""What the manuscript says of the software is true of version 1.3.0, and it claims no more than it shows.
+
+Several paragraphs of the manuscript still described version 1.2.0, or said more than the article shows. They were
+written again: the Background, the paragraph "Guardian evaluation", the paragraph on the tests, the comparison with
+other software, and the limitation on independence. This file holds what can be held without a reader: the numbers of
+the evaluation paragraph to Guardian's own answers, the versions to the two lock files, the count of Guardian's tests
+to its script, the validation table to the script that measures it, the statements about other software to what the
+two scripts printed, and the list of references to the citations of the text.
+"""
+import ast
+import importlib.util
+import json
+import re
+from pathlib import Path
+
+from django.conf import settings
+from django.test import SimpleTestCase
+
+from core.guardian.guardian_core import GuardianCore, GuardianInputError
+from tests.test_every_route_is_sorted import ASKS_GUARDIAN, NOT_YET
+
+ROOT = Path(settings.BASE_DIR).parent
+PAPER = ROOT / "paper" / "bmc_bioinformatics"
+REPLICATION = ROOT / "paper" / "replication"
+MANUSCRIPT = PAPER / "manuscript.md"
+
+
+def without_notes(text):
+    """The text without the notes for the reader of the drafts."""
+    return re.sub(r"<!--.*?-->", "", text, flags=re.S)
+
+
+def the_script(name):
+    spec = importlib.util.spec_from_file_location(name, REPLICATION / f"{name}.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class Texts(SimpleTestCase):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.whole = MANUSCRIPT.read_text(encoding="utf-8")
+        cls.text = without_notes(cls.whole)
+        cls.body, rest = cls.text.split("\n## References\n", 1)
+        cls.references, cls.after = rest.split("\n## Additional files\n", 1)
+        cls.flat = " ".join(cls.body.split())
+
+    def paragraph(self, begins):
+        found = [p for p in self.body.split("\n") if p.startswith(begins)]
+        self.assertEqual(len(found), 1, begins)
+        return found[0]
+
+
+class TheBackgroundTest(Texts):
+    def test_what_it_no_longer_says(self):
+        background = self.body[self.body.index("\n## Background\n"):self.body.index("\n## Implementation\n")]
+        for gone in ("applied unchecked", "rarely checked", "stops to ask", "reproducibility crisis", "Clinical trials", "Meta-analyses",
+                     "advisory, not mandatory", "cognitive biases", "confirmation bias", "fundamentally different approach",
+                     "a nonparametric alternative is required", "optional validation"):
+            self.assertNotIn(gone, background, gone)
+        self.assertNotIn("reproducibility crisis", self.body)
+
+    def test_the_survey_is_given_with_its_years_and_its_two_counts(self):
+        self.assertIn("surveyed 293 gene-expression papers published from 2003 to 2005 and found that 5 of the 141 application papers "
+                      "among them (3.5%) stated any variance-homogeneity assumption", self.flat)
+        self.assertEqual(round(100 * 5 / 141, 1), 3.5)
+
+    def test_what_it_says_of_the_design(self):
+        first = self.paragraph("A statistical analysis rests on two things that its result does not show")
+        for said in ("which observations belong to one unit", "the counts do not show that", "has the variant as its unit"):
+            self.assertIn(said, first)
+
+
+class TheEvaluationParagraphTest(Texts):
+    """The paragraph "Guardian evaluation" gives what its script prints. The three scenarios, the ten seeds and the three
+    refusals are computed again here; the timing of a million values is not."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.script = the_script("guardian_validator_evidence")
+        cls.paragraph_ = [p for p in cls.body.split("\n") if p.startswith("Three of Guardian's checks were exercised")][0]
+
+    def check(self, builder, seed):
+        payload, test_type, _description = builder(seed)
+        return GuardianCore().check(data=payload, test_type=test_type, **self.script.DECLARED)
+
+    def found(self, report, assumption):
+        return [v for v in report.violations if v.assumption == assumption]
+
+    def test_the_three_scenarios(self):
+        said = self.paragraph_
+        by_name = {name: builder for name, _assumption, builder in self.script.SCENARIOS}
+        self.assertEqual((self.script.SEED, self.script.N_PER_GROUP), (20260804, 50))
+        self.assertIn("seed (20260804)", said)
+        self.assertEqual(self.script.DECLARED, {"declared_independent": True, "outcome_type": "continuous"})
+        self.assertIn("each request declares what the scenario is, every value another unit and a continuous outcome", said)
+
+        normality = self.check(by_name["normality"], self.script.SEED)
+        (finding,) = self.found(normality, "normality")
+        self.assertIn(f"Shapiro-Wilk W = {finding.statistic:.4f}, p = 1.77 x 10^-6^", said)
+        self.assertEqual(f"{finding.p_value:.2e}", "1.77e-06")
+        self.assertEqual((str(finding.severity), normality.can_proceed, round(normality.confidence_score, 3)), ("warning", True, 0.444))
+        self.assertEqual(list(normality.alternative_tests or []), [])
+        self.assertIn("Consider a transformation, or a rank-based test if a rank-based question is acceptable", finding.recommendation)
+        self.assertIn('"Consider a transformation, or a rank-based test if a rank-based question is acceptable" and names no test', said)
+
+        variance = self.check(by_name["variance homogeneity"], self.script.SEED)
+        (finding,) = self.found(variance, "variance_homogeneity")
+        self.assertIn(f"gave F = {finding.statistic:.4f}, p = {finding.p_value:.4f} in the Brown-Forsythe (median-centred Levene) test", said)
+        self.assertEqual((str(finding.severity), variance.can_proceed, round(variance.confidence_score, 3)), ("warning", True, 0.444))
+        self.assertEqual(list(variance.alternative_tests or []), [])
+        self.assertIn("realised sample ratio 2.55", said)
+        self.assertIn("(ratio 2.55,", finding.message)
+
+        linearity = self.check(by_name["linearity"], self.script.SEED)
+        (finding,) = self.found(linearity, "linearity")
+        self.assertIn(f"gave F = {finding.statistic:.2f} on 1 and 47 degrees of freedom for a squared term (p = 2.14 x 10^-24^", said)
+        self.assertEqual(f"{finding.p_value:.2e}", "2.14e-24")
+        self.assertIn("on 1 and 47 degrees of freedom", finding.message)
+        self.assertEqual((str(finding.severity), linearity.can_proceed, round(linearity.confidence_score, 3)), ("critical", True, 0.167))
+        self.assertEqual(list(linearity.alternative_tests), ["spearman"])
+        self.assertIn("rises or falls throughout", finding.recommendation)
+        self.assertIn("the score of the first two answers is 0.444 and that of the third 0.167", said)
+        self.assertIn("the third names Spearman's correlation, for a relation that rises or falls throughout", said)
+        self.assertIn("In all three the requested test runs and the finding stands beside its result", said)
+        for gone in ("context-downgraded", "0.583", "recommended", "blocked the requested Pearson correlation", "IndexError", "NaN p-value"):
+            self.assertNotIn(gone, said, gone)
+
+    def test_the_ten_seeds(self):
+        said = self.paragraph_
+        by_name = {name: (assumption, builder) for name, assumption, builder in self.script.SCENARIOS}
+        self.assertEqual(list(self.script.SEED_SWEEP), list(range(20260804, 20260814)))
+        seen = {}
+        for name, (assumption, builder) in by_name.items():
+            statistics = [finding.statistic for seed in self.script.SEED_SWEEP for finding in self.found(self.check(builder, seed), assumption)]
+            seen[name] = (len(statistics), min(statistics), max(statistics))
+        self.assertIn(f"W = {seen['normality'][1]:.3f}-{seen['normality'][2]:.3f} (a finding in {seen['normality'][0]} of 10 seeds)", said)
+        self.assertIn(f"Brown-Forsythe F = {seen['variance homogeneity'][1]:.2f}-{seen['variance homogeneity'][2]:.2f} "
+                      f"({seen['variance homogeneity'][0]} of 10)", said)
+        self.assertIn(f"F = {seen['linearity'][1]:.2f}-{seen['linearity'][2]:.2f} for the squared term ({seen['linearity'][0]} of 10;", said)
+
+    def test_the_three_refusals_and_the_check_that_has_no_p_value(self):
+        said = self.paragraph_
+        refusals = {
+            "at least 2 are required": ({"group1": [], "group2": []}, {"group1": [1.0], "group2": [2.0]}),
+            "there is no within-group variation to test": ({"group1": [5.0] * 50, "group2": [5.0] * 50},),
+            "infinite values in the data; no assumption can be assessed": ({"group1": [float("inf"), 1.0, 2.0], "group2": [1.0, 2.0, 3.0]},),
+        }
+        for sentence, payloads in refusals.items():
+            self.assertIn(f'"{sentence}"', said)
+            for payload in payloads:
+                with self.assertRaises(GuardianInputError) as refused:
+                    GuardianCore().check(data=payload, test_type="t_test", **self.script.DECLARED)
+                self.assertIn(sentence, str(refused.exception))
+        self.assertIn('A check whose p-value is not a number is reported as not assessed: the result then reads "unverified" and carries no '
+                      "score", said)
+        # that sentence is held by tests/test_an_assumption_that_nothing_checks_is_not_reported_as_met.py
+        self.assertTrue((Path(settings.BASE_DIR) / "tests/test_an_assumption_that_nothing_checks_is_not_reported_as_met.py").is_file())
+
+
+class TheVersionsTest(Texts):
+    def test_the_versions_of_the_text_are_those_of_the_two_lock_files(self):
+        lock = {}
+        for line in (Path(settings.BASE_DIR) / "requirements.txt").read_text(encoding="utf-8").splitlines():
+            pin = re.match(r"^([A-Za-z0-9_.\-]+)==([^\s;\\]+)", line.strip())
+            if pin:
+                lock[pin.group(1).lower()] = pin.group(2)
+        client = json.loads((ROOT / "frontend/package-lock.json").read_text(encoding="utf-8"))["packages"]
+        node = {name: client[f"node_modules/{name}"]["version"] for name in ("react", "@mui/material", "recharts", "jstat")}
+        implementation = self.paragraph("The backend is implemented in Python 3.11")
+        for said in (f"Django {lock['django']} and Django REST Framework {lock['djangorestframework']}", f"NumPy {lock['numpy']} [",
+                     f"SciPy {lock['scipy']} [", f"statsmodels {lock['statsmodels']} [", f"(mpmath {lock['mpmath']} [",
+                     f"React {node['react']} with Material-UI {node['@mui/material']}", f"Recharts {node['recharts']} for",
+                     f"jStat {node['jstat']} for", f"Celery {lock['celery']} with Redis 7"):
+            self.assertIn(said, implementation, said)
+        libraries = f"NumPy {lock['numpy']}, SciPy {lock['scipy']}, statsmodels {lock['statsmodels']}, mpmath {lock['mpmath']}"
+        self.assertEqual(self.body.count(libraries), 2)                   # "Availability and requirements", and the declaration
+        for old in ("NumPy 1.25", "SciPy 1.11", "SciPy >= 1.11", "NumPy >= 1.24", "Python >= 3.10", "mpmath 1.3)", "Celery 5.3", "Framework 3.14"):
+            self.assertNotIn(old, self.body, old)
+        self.assertIn("On the pages and routes that ask Guardian, its checks are shown beside the result (Fig. 2).", implementation)
+        self.assertNotIn("alongside every result", self.body)
+
+    def test_the_versions_of_r_and_of_the_three_packages_are_those_of_the_lock_of_the_image(self):
+        lock = (REPLICATION / "case_study_4" / "environment.linux-64.lock").read_text(encoding="utf-8")
+        versions = {}
+        for name, package in (("R", "r-base"), ("edgeR", "bioconductor-edger"), ("DESeq2", "bioconductor-deseq2"), ("limma", "bioconductor-limma")):
+            versions[name] = re.search(rf"/{re.escape(package)}-(\d[\d.]*)-", lock).group(1)
+        said = f"R {versions['R']} with edgeR {versions['edgeR']}, DESeq2 {versions['DESeq2']} and limma {versions['limma']}"
+        self.assertEqual(self.body.count(said), 2, said)
+        self.assertIn("This article describes version 1.3.0; its git tag and its version DOI are entered here when it is released.", self.body)
+
+
+class TheTestsAndTheRoutesTest(Texts):
+    def test_the_count_of_guardians_tests_is_the_count_of_the_script(self):
+        script = the_script("guardian_tests_counted")
+        counted = script.count()
+        paragraph = self.paragraph("Guardian's own tests are those of the backend's test files that import Guardian's package")
+        self.assertIn(script.sentence(counted), paragraph,
+                      "the numbers have changed: python paper/replication/guardian_tests_counted.py --write")
+        self.assertEqual(len(script.IN_THE_MANUSCRIPT.findall(self.whole)), 1)
+        self.assertEqual(script.sentence({"tests": 1234, "files": 56}),
+                         "1,234 test functions in 56 files, counted by `paper/replication/guardian_tests_counted.py`")
+        # a test is counted once where it is written: a class that inherits the tests of another adds none
+        self.assertEqual(script.tests_of(ast.parse("class A:\n    def test_a(self): pass\n    def other(self): pass\n"
+                                                   "class B(A):\n    def test_b(self): pass\n")), 2)
+        self.assertTrue(script.imports_guardian(ast.parse("from core.guardian import router\n")))
+        self.assertTrue(script.imports_guardian(ast.parse("from core import guardian\n")))
+        self.assertTrue(script.imports_guardian(ast.parse("import core.guardian.procedures\n")))
+        self.assertFalse(script.imports_guardian(ast.parse("from core.manuscript import why_not\nimport core.guardians\n")))
+        self.assertIn("tests/test_manuscript_true_of_version_1_3_0.py", counted["by_file"])      # this file imports Guardian, and is counted
+        self.assertGreater(counted["by_file"]["tests/test_every_route_is_sorted.py"], 0)
+        for gone in ("2,400", "1,427", "1,031", "160 Guardian-specific", "on every commit"):
+            self.assertNotIn(gone, self.body, gone)
+
+    def test_the_routes_that_do_not_ask_guardian_are_counted_in_two_places(self):
+        said = f"{len(NOT_YET)} routes compute a procedure of the registry without asking Guardian themselves"
+        self.assertEqual(self.body.count(said), 1)
+        self.assertIn(f"{len(NOT_YET)} routes of the server compute a procedure of the registry without putting the request to Guardian "
+                      "themselves", self.body)
+        self.assertFalse(ASKS_GUARDIAN & NOT_YET)
+
+
+class TheValidationTableTest(Texts):
+    def rows(self):
+        table = self.body[self.body.index("**Table 3. "):]
+        table = table[:table.index("\n\n", table.index("\n| "))]
+        return [[cell.strip() for cell in line.strip("|").split("|")] for line in table.splitlines()
+                if line.startswith("| ") and not line.startswith("| Test |")]
+
+    def test_every_row_bears_the_name_under_which_the_script_measures_it(self):
+        source = (REPLICATION / "reference_agreement.py").read_text(encoding="utf-8")
+        named = re.findall(r'\bRow\(\n\s+"([^"]+)",', source)
+        self.assertEqual([row[0] for row in self.rows()], named)
+        self.assertEqual(len(named), 11)
+        # each test is asked for by its name or its option, and the two rows of the default ask for nothing
+        self.assertIn('"anova_type": "one_way_anova",', source)
+        self.assertIn('"parameters": {"equal_var": True},', source)
+        self.assertEqual(source.count('"anova_type": "one_way",'), 1)
+        self.assertIn('if body.get("procedure") != "welch_t":', source)
+        self.assertIn('if body.get("procedure") != "welch_anova":', source)
+        for gone in ("metafor", "magnesium", "Meta-analysis"):
+            self.assertNotIn(gone, source, gone)
+
+    def test_what_the_rows_say_of_the_reference_and_of_the_code(self):
+        rows = {row[0]: row for row in self.rows()}
+        self.assertEqual(rows["Linear regression"][2], "statsmodels OLS")
+        self.assertEqual(rows["Welch's ANOVA (the route's default)"][2:4],
+                         ['statsmodels `anova_oneway(use_var="unequal")`', "independent, in double precision"])
+        self.assertEqual(rows["Welch's t-test (the route's default)"][2], "SciPy `ttest_ind(equal_var=False)`")
+        self.assertEqual(rows["Student's t-test (equal variances)"][2], "SciPy `ttest_ind(equal_var=True)`")
+        self.assertEqual(rows["Mann-Whitney U"][3],
+                         "statistic independent; the p-value is counted by StickForStats itself and is not compared here")
+        self.assertNotIn("p-values of the chi-square and Mann-Whitney tests", self.body)
+        self.assertEqual(self.flat.count("Reproducibility scripts are provided in the repository"), 0)
+
+
+class TheOtherSoftwareTest(Texts):
+    def test_what_is_said_of_r_and_of_the_three_packages_is_what_the_two_scripts_printed(self):
+        printed = (REPLICATION / "other_software" / "what_they_printed.txt").read_text(encoding="utf-8")
+        paragraph = self.paragraph("R [")
+        self.assertIn('t.test(x, y):                   method = "Welch Two Sample t-test"', printed)
+        self.assertIn('t.test(x, y, var.equal = TRUE): method = "Two Sample t-test"', printed)
+        self.assertIn("R version 4.4.1", printed.split("\n# 2.")[0])
+        self.assertIn('(R 4.4.1: called with two samples and nothing else, it answers "Welch Two Sample t-test")', paragraph)
+        versions = re.search(r"R version 4\.4\.1 \(2024-06-14\); edgeR (\S+); DESeq2 (\S+); limma (\S+)", printed).groups()
+        self.assertIn(f"edgeR {versions[0]} and DESeq2 {versions[1]} stop", paragraph)
+        self.assertIn(f"limma {versions[2]} fits the model", paragraph)
+        for quoted in ("Design matrix not of full rank", "the model matrix is not full rank", "Coefficients not estimable: conditionb"):
+            self.assertIn(quoted, printed)
+            self.assertIn(f'"{quoted}"', paragraph)
+        self.assertIn("limma, lmFit: columns whose coefficient is NA for every gene: conditionb", printed)
+        self.assertEqual(len(re.findall(r"on ~ condition: no error", printed)), 3)
+        self.assertIn("each fitted its model and said nothing", paragraph)
+        for script in ("t_test_default.R", "a_design_that_cannot_be_estimated.R"):
+            self.assertTrue((REPLICATION / "other_software" / script).is_file(), script)
+
+    def test_every_statement_about_another_program_names_what_it_rests_on(self):
+        paragraph = self.paragraph("R [")
+        self.assertIn("in the versions that we looked at on 4 August 2026 (0.98.1 and 2.7.30)", paragraph)
+        self.assertRegex(self.references, r"JASP Team\. JASP \(Version 0\.98\.1\)\. 2026\..*accessed 4 August 2026")
+        self.assertRegex(self.references, r"The jamovi project\. jamovi \(Version 2\.7\.30\)\. 2026\..*accessed 4 August 2026")
+        self.assertIn("a request can switch off the checks of the distribution (`check_assumptions`), and not those of the design", paragraph)
+        self.assertNotIn("unless it is switched off", self.body)
+
+
+class TheReferencesTest(Texts):
+    def test_the_list_is_numbered_without_a_gap_and_every_reference_is_cited(self):
+        numbers = [int(n) for n in re.findall(r"(?m)^(\d+)\. ", self.references)]
+        self.assertEqual(numbers, list(range(1, 47)))
+        cited = {int(n) for group in re.findall(r"\[(\d+(?:\s*,\s*\d+)*)\]", self.body) for n in re.split(r"\s*,\s*", group)}
+        self.assertEqual(cited, set(numbers))
+
+    def test_the_three_that_came_and_the_five_that_left(self):
+        for doi in ("10.1515/1544-6115.1826", "10.1093/nar/gkaf018", "10.1093/nar/gkv007"):
+            self.assertEqual(self.references.count(f"doi:{doi}"), 1, doi)
+        for gone in ("DerSimonian", "Baker M.", "Open Science Collaboration", "Ioannidis", "Nickerson"):
+            self.assertNotIn(gone, self.references, gone)
+        self.assertIn("A Simple Test for Heteroscedasticity and Random Coefficient Variation.", self.references)
+        self.assertIn("R: A Language and Environment for Statistical Computing. Version 4.4.1.", self.references)
+        self.assertIn("R package version 0.1.5. 2026. doi:10.32614/CRAN.package.papaja", self.references)
+
+    def test_what_the_engines_fit_stands_with_its_references(self):
+        number = {key: int(re.search(rf"(?m)^(\d+)\. [^\n]*{re.escape(doi)}", self.references).group(1))
+                  for key, doi in (("quasi-likelihood", "10.1515/1544-6115.1826"), ("edgeR 4", "10.1093/nar/gkaf018"),
+                                   ("limma", "10.1093/nar/gkv007"), ("edgeR", "10.1093/bioinformatics/btp616"),
+                                   ("DESeq2", "10.1186/s13059-014-0550-8"), ("voom", "10.1186/gb-2014-15-2-r29"))}
+        first = int(re.search(r"(?m)^(\d+)\. Benjamini Y, Hochberg Y\.", self.references).group(1))
+        paragraph = self.paragraph("**Count models for RNA-seq counts.**")
+        self.assertIn(f"edgeR [{number['edgeR']}, {number['edgeR 4']}] and DESeq2 [{number['DESeq2']}] fit negative binomial generalized "
+                      f"linear models, edgeR by its quasi-likelihood method [{number['quasi-likelihood']}]; limma-voom [{number['voom']}, "
+                      f"{number['limma']}] fits a linear model to the log counts per million, with precision weights from the mean-variance "
+                      "trend, is the default where the subject is a random block, and is offered for the other two designs as well.", paragraph)
+        self.assertIn(f"p-values are adjusted by the Benjamini-Hochberg method [{first}].", paragraph)
+
+
+class TheRuleOnTheChoiceOfATestTest(Texts):
+    def test_what_the_article_on_the_test_of_normality_found_is_given_whole(self):
+        number = int(re.search(r"(?m)^(\d+)\. Rochon J, Gondan M, Kieser M\.", self.references).group(1))
+        self.assertIn("A preliminary test of normality seriously alters the conditional Type I error rates of the test that it selects, "
+                      "parametric or rank-based, while the overall Type I error rate of the whole two-stage procedure stayed within "
+                      f"acceptable limits in the examples that were studied [{number}]", self.flat)
+
+    def test_the_choice_by_hand_is_said_in_the_rule_in_the_limitations_and_under_the_names_of_the_panel(self):
+        self.assertIn("A user who requests the named test because of the finding has made the two-stage choice by hand, and Guardian's panel "
+                      "says so: under the tests that it names beside a reported finding stands that choosing a test after its assumption "
+                      "check was seen can change its error rate.", self.flat)
+        self.assertIn("has made the two-stage choice by hand, which can change its error rate.", self.flat)
+        panel = (ROOT / "frontend/src/components/Guardian/theAnswer.js").read_text(encoding="utf-8")
+        sentence = " ".join(re.findall(r"'([^']*)'", panel[panel.index("export const CHOOSING_AFTER_THE_CHECK ="):].split(";")[0]))
+        self.assertIn("Choosing a test after its assumption check was seen can change its error rate", " ".join(sentence.split()))
+        self.assertNotIn("does not keep", self.flat)
+
+    def test_the_principle_names_no_recommendation(self):
+        principles = self.paragraph("Guardian is designed around four principles")
+        self.assertIn("(3) *Naming without choosing*---an answer names another test in two cases and runs it in neither: after a stop, the "
+                      "test that fits the design; beside a finding that is reported, the test that does not make the assumption in question",
+                      principles)
+        self.assertNotIn("recommendation", principles)
+        self.assertNotIn("Actionability", self.body)
+
+
+class WhatTheArticleShowsTest(Texts):
+    def test_the_limitations_say_what_guardian_does_not_do(self):
+        limits = self.paragraph("We acknowledge several limitations.")
+        for said in ("*The unit of analysis is declared, not tested:* Guardian does not test from the values whether observations are "
+                     "independent.", "*Routes that do not ask Guardian:*", "*The named test:*", "*The count model itself:*",
+                     "*What the article does not show:* we have not studied whether Guardian changes what analysts do, or how often an "
+                     "analysis that it lets pass is right."):
+            self.assertIn(said, limits, said)
+        self.assertNotIn("the independence validator tests only lag-1 autocorrelation", self.body)
+
+    def test_the_two_tools_for_manuscripts_and_the_two_things_that_the_article_shows(self):
+        self.assertIn("Neither of the two tools for manuscripts has been evaluated on independent manuscripts, and their output is not to be "
+                      "read as a verification of a manuscript.", self.flat)
+        contributions = self.paragraph("The article shows two things.")
+        self.assertIn("The second is the declaration of the unit of analysis", contributions)
+        self.assertNotIn("primary contribution", self.body)
+        self.assertIn("This case study shows a check of the design of such an analysis", self.flat)
+        self.assertNotIn("statistical validation layer", self.body)
+
+    def test_the_text_does_not_say_that_guardian_validates_ensures_or_verifies(self):
+        places = re.findall(r"(?i)[^.]*\b(?:validat\w*|ensur\w*|verif\w*)[^.]*", self.body)
+        allowed = ("automated statistical assumption validation for reproducible computational biology",     # the title
+                   "does not verify an analysis", "the Analyzer and the Verifier", "not to be read as a verification",
+                   "does not validate the t-test that passes it", '"declared, read from the requested test, not verified"',
+                   "Guardian assumption validation in the StickForStats web interface",                    # the caption of the old picture
+                   "### Validation methodology", "### Validation against reference implementations",
+                   "Validation summary against reference implementations",                                  # the head of Table 3
+                   "were verified against exhaustive enumeration")
+        for place in places:
+            self.assertTrue(any(kept in place for kept in allowed), place.strip()[:160])
