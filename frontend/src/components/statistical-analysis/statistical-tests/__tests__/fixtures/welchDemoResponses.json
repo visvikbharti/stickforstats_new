@@ -129,7 +129,8 @@
       "level": "info",
       "message": "2 assumptions could not be assessed, so the assumptions are not verified. No violation was found in the checks that ran.",
       "emoji": "\ud83d\udd0d"
-    }
+    },
+    "passed": false
   },
   "guardian_t_test": {
     "test_type": "student_t",
@@ -237,6 +238,7 @@
       "level": "danger",
       "message": "The test runs. A critical finding was reported for: variance_homogeneity. Read it with the result.",
       "emoji": "\u26d4"
-    }
+    },
+    "passed": false
   }
 }

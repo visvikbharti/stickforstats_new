@@ -35,7 +35,7 @@ class CategoricalModule:
         Parameters
         ----------
         observed : list of list of int
-            Contingency table as a 2-D list.
+            Contingency table as a 2-D list, sent as ``contingency_table``.
         alpha : float
             Significance level.
 
@@ -43,7 +43,7 @@ class CategoricalModule:
         -------
         CategoricalResult
         """
-        payload: dict[str, Any] = {"observed": observed, "alpha": alpha, **kwargs}
+        payload: dict[str, Any] = {"contingency_table": observed, "alpha": alpha, **kwargs}
         resp = self._client.post("categorical/chi-square/independence/", json=payload)
         return CategoricalResult.model_validate(resp)
 

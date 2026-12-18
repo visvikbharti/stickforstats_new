@@ -469,11 +469,12 @@ class StickForStatsMagics(Magics):
             data_dict = _df_to_dict(data)
             client = self._get_client()
 
-            result = client.autonomous.query(
-                question=question,
-                data=data_dict,
-                alpha=float(alpha),
-                **kwargs,
+            # The Python client has no call for a question since its version 1.3.0: the route
+            # reads none and answers 501 with one sentence. The request is sent as it was, so
+            # that the sentence of the server is what is shown.
+            result = client.post(
+                "autonomous/query/",
+                json={"question": question, "data": data_dict, "alpha": float(alpha), **kwargs},
             )
 
             # Build rich HTML output

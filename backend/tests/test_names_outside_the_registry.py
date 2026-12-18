@@ -93,7 +93,9 @@ class EveryNameOutsideTheRegistryTest(SimpleTestCase):
 
     def test_the_marker_says_what_was_not_done_and_names_the_analysis(self):
         marker = self._post(CHECK, {"data": [A, B], "test_type": "Bayesian T-Test"}).json()["guardian"]
-        self.assertEqual(set(marker), {"assessed", "status", "analysis", "message"})
+        # the four fields of the marker, and "passed": false for the Python client that is published
+        self.assertEqual(set(marker), {"assessed", "status", "analysis", "message", "passed"})
+        self.assertIs(marker["passed"], False)
         self.assertEqual(marker["analysis"], "bayesian_t_test")          # however the name was spelled
         self.assertEqual(marker["message"], "Guardian did not assess this analysis. It is not one of the procedures Guardian has "
                                             "rules for, so none of its assumptions was checked.")

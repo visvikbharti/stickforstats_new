@@ -418,14 +418,6 @@ print(f"t = {result.t_statistic}, p = {result.p_value}")
 print(f"Cohen's d = {result.effect_size.cohens_d}")
 print(f"Guardian confidence: {result.guardian.confidence_score}")
 
-# Autonomous analysis -- describe your question in plain English
-# This version does not read the question: the route answers that it cannot. See KNOWN_ISSUES.md.
-analysis = client.autonomous.query(
-    data=my_dataframe,
-    question="Is there a significant difference in test scores between the treatment and control groups?"
-)
-print(analysis.plain_language_summary)
-
 # Manuscript validation
 report = client.manuscript.analyze(file_path="manuscript.pdf", discipline="psychology")
 print(f"Consistency issues: {len(report.inconsistencies)}")

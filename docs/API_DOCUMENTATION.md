@@ -559,6 +559,7 @@ Send the data and the name of the test. The answer says whether the test runs on
 | `notes` | what is shown next to the result, and for a stopped request the reason |
 | `design` | what was declared about the design, and where each declaration came from |
 | `confidence_score` | see "The score" above; `null` when a check that applies was not made |
+| `passed`, `confidence` | two fields for the Python client of PyPI, version 0.4.0, which reads these names and no other: `passed` is `true` only when the requested test runs, every assumption was assessed and none was violated, and `false` in every other case; `confidence` is `confidence_score` where the answer has a score, and is left out where it has none. Read `status`, `assumptions_satisfied` and `confidence_score` |
 | `check_assumptions` | `false` when the distributional checks were skipped on request |
 | `ruleset` | the fingerprint of the rules that made this decision; the two exports carry the same value |
 | `guardian_status` | one sentence on the decision (`message`), with a `level` and an `emoji` for the display |
@@ -631,7 +632,9 @@ POST /api/guardian/check/
     "level": "success",
     "message": "Every assumption was assessed and none was violated.",
     "emoji": "🛡️"
-  }
+  },
+  "passed": true,
+  "confidence": 1.0
 }
 ```
 
@@ -713,7 +716,8 @@ POST /api/guardian/check/
     "level": "info",
     "message": "2 assumptions could not be assessed, so the assumptions are not verified. No violation was found in the checks that ran.",
     "emoji": "🔍"
-  }
+  },
+  "passed": false
 }
 ```
 
@@ -796,7 +800,9 @@ POST /api/guardian/check/
     "level": "danger",
     "message": "The test runs. A critical finding was reported for: variance_homogeneity. Read it with the result.",
     "emoji": "⛔"
-  }
+  },
+  "passed": false,
+  "confidence": 0.167
 }
 ```
 
@@ -853,7 +859,8 @@ POST /api/guardian/check/
     "level": "danger",
     "message": "Paired t-test does not run: Matching was not assessed: the design was not declared as matched and no identifiers were supplied.",
     "emoji": "⛔"
-  }
+  },
+  "passed": false
 }
 ```
 
@@ -872,7 +879,8 @@ POST /api/guardian/check/
     "assessed": false,
     "status": "not assessed by Guardian",
     "analysis": "manova",
-    "message": "Guardian did not assess this analysis. It is not one of the procedures Guardian has rules for, so none of its assumptions was checked."
+    "message": "Guardian did not assess this analysis. It is not one of the procedures Guardian has rules for, so none of its assumptions was checked.",
+    "passed": false
   }
 }
 ```

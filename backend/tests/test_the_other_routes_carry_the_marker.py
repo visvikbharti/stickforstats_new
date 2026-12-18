@@ -233,7 +233,9 @@ class TheAnswersCarryTheMarkerTest(TestCase):
         answer = response.json()
         route = next(callback for found, callback in of_the_families()
                      if "/" + found.replace("\\.(?P<format>[a-z0-9]+)/?", "/") == path)
-        self.assertEqual(set(answer["guardian"]), {"assessed", "status", "analysis", "message"}, path)
+        # the four fields of the marker, and "passed": false for the Python client that is published
+        self.assertEqual(set(answer["guardian"]), {"assessed", "status", "analysis", "message", "passed"}, path)
+        self.assertIs(answer["guardian"]["passed"], False, path)
         self.assertEqual((answer["guardian"]["assessed"], answer["guardian"]["status"]), (False, "not assessed by Guardian"), path)
         if scope.marked_analysis(route):
             self.assertEqual(answer["guardian"], scope.not_assessed(scope.marked_analysis(route))["guardian"], path)

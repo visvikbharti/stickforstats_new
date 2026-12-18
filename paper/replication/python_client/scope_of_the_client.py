@@ -41,7 +41,6 @@ CALLS = [
     ("nonparametric.wilcoxon", lambda: sfs.nonparametric.wilcoxon(a, b)),
     ("autonomous.cascade", lambda: sfs.autonomous.cascade({"a": a, "b": b}, test="t_test")),
     ("autonomous.profile", lambda: sfs.autonomous.profile({"a": a, "b": b})),
-    ("autonomous.query", lambda: sfs.autonomous.query({"a": a, "b": b}, "is a different from b?")),
 ]
 for name, call in CALLS:
     try:

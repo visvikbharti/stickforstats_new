@@ -258,12 +258,14 @@ class TheExampleOfPartS123Test(APITestCase):
             self.assertNotIn(gone, without_notes(self.part))
 
 
-class WhichServerThePublishedClientServesTest(SimpleTestCase):
+class TheCallsOfTheClientTest(SimpleTestCase):
+    """Part S1.2.4 is written for the client of the repository, version 1.3.0, and says in one sentence what the client
+    of PyPI does against a server of version 1.3.0. Both are held to what the two scripts printed with both clients."""
 
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
-        cls.part = without_notes(the_part("### S1.2.4 Which server the published client serves\n", "## S1.3 "))
+        cls.part = without_notes(the_part("### S1.2.4 The calls of the client, and the client that is on PyPI\n", "## S1.3 "))
         cls.flat = " ".join(cls.part.split())
         cls.printed = (ROOT / "paper" / "replication" / "python_client" / "what_they_printed.txt").read_text(encoding="utf-8")
 
@@ -272,51 +274,87 @@ class WhichServerThePublishedClientServesTest(SimpleTestCase):
         block = self.printed.split(f"# {number}. scope_of_the_client.py")[1].split("\n# ")[0]
         return {line[:38].strip(): (line[39:46].strip(), line[47:].strip()) for line in block.splitlines()[1:] if line.strip()}
 
-    def test_the_table_is_what_the_two_clients_printed(self):
-        published, ours = self.runs(1), self.runs(2)
-        self.assertEqual({call: kind for call, (kind, _rest) in published.items()}, {call: kind for call, (kind, _rest) in ours.items()})
+    def test_the_table_is_what_the_client_of_the_repository_printed(self):
+        ours, published = self.runs(1), self.runs(2)
+        self.assertIn("# 1. scope_of_the_client.py, with the client of the repository:", self.printed)
+        self.assertIn("# 2. scope_of_the_client.py, with the client of PyPI:", self.printed)
+        self.assertEqual(list(ours), list(published))
         rows = dict(re.findall(r"(?m)^\| `([a-z_.]+)` \| (.+) \|$", self.part))
-        self.assertEqual(sorted(rows), sorted(published))
-        for call, (kind, rest) in published.items():
-            if kind == "RUNS":
-                self.assertEqual(rows[call], "runs", call)
-            else:
-                self.assertEqual(rows[call], "refused: " + rest.split(": ", 1)[1], call)
+        self.assertEqual(sorted(rows), sorted(ours))
+        self.assertEqual(len(ours), 13)
+        for call, (kind, _rest) in ours.items():
+            self.assertEqual((kind, rows[call]), ("RUNS", "runs"), call)
+        # the two subcommands of the command line that take a data file
+        self.assertIn("| `sfs analyze --file … --test ttest` | runs |", self.part)
+        self.assertIn("| `sfs profile --file …` | runs |", self.part)
+        self.assertIn("with the client of the repository it printed the answer of the # route (Welch's t-test) and ended with status 0",
+                      " ".join(self.printed.split()))
+        # the typed fields of the result of a test are empty: the numbers stand in the answer itself
+        for call in ("stats.ttest", "stats.anova", "stats.correlation", "categorical.chi_square_independence", "categorical.fishers_exact",
+                     "nonparametric.kruskal_wallis", "nonparametric.mann_whitney", "nonparametric.wilcoxon"):
+            self.assertIn('"p_value": null', ours[call][1], call)
+        self.assertIn("The typed fields of the result of a test (`statistic`, `t_statistic`, `p_value`) are empty: the numbers stand in the "
+                      "answer itself", self.flat)
+        # the call of a question has left the client, its command and the table
+        self.assertNotIn("autonomous.query", self.part)
+        self.assertNotIn("autonomous.query", self.printed)
+        client = ROOT / "sdk" / "python" / "src" / "stickforstats"
+        self.assertNotIn("def query(", (client / "autonomous.py").read_text(encoding="utf-8"))
+        self.assertNotIn("def query(", (client / "cli.py").read_text(encoding="utf-8"))
+        self.assertIn("The client has no call for a question in plain English: the route `autonomous/query/` reads none in version 1.3.0 "
+                      "and answers 501.", self.flat)
+
+    def test_what_each_client_shows_of_guardians_answer(self):
+        ours = self.printed.split("# 3. the_typed_summary.py, with the client of the repository:")[1].split("\n# ")[0].strip().splitlines()
+        published = self.printed.split("# 4. the_typed_summary.py, with the client of PyPI:")[1].split("\n# ")[0].strip().splitlines()
+        the_answer = "the answer itself     : status = caveats | assumptions_satisfied = False | confidence_score = None"
+        self.assertEqual(ours, [the_answer, "the typed summary     : passed = False | confidence = None | status = caveats"])
+        # the client of PyPI no longer shows a passed check; where the answer has no score it shows the 1.0 it starts from
+        self.assertEqual(published, [the_answer, "the typed summary     : passed = False | confidence = 1.0 | status = caveats"])
+        block = re.search(r"```\n(the answer itself .*?)\n```", self.part, flags=re.S)
+        self.assertEqual(block.group(1).splitlines(), ours)
+        # the client of the repository reads the server's own two names, and is numbered as the server
+        models = (ROOT / "sdk" / "python" / "src" / "stickforstats" / "models.py").read_text(encoding="utf-8")
+        self.assertIn('validation_alias=AliasChoices("confidence_score", "confidence")', models)
+        self.assertIn('validation_alias=AliasChoices("assumptions_satisfied", "passed")', models)
+        project = (ROOT / "sdk" / "python" / "pyproject.toml").read_text(encoding="utf-8")
+        self.assertIn('version = "1.3.0"', project)
+        installation = without_notes(the_part("### S1.2.1 Installation\n", "### S1.2.2 "))
+        self.assertIn('$ python -m venv venv && ./venv/bin/pip install "./sdk/python[cli]"\n'
+                      '$ ./venv/bin/python -c "import stickforstats; print(stickforstats.__version__)"\n1.3.0\n'
+                      "$ ./venv/bin/sfs --version\nsfs, version 1.3.0\n", installation)
+        self.assertIn("it goes to PyPI with the release of version 1.3.0, and what is on PyPI until then is version 0.4.0",
+                      " ".join(installation.split()))
+
+    def test_the_one_sentence_on_the_client_of_pypi(self):
+        published = self.runs(2)
+        refused = [call for call, (kind, _rest) in published.items() if kind == "FAILS"]
+        self.assertEqual((len(refused), len(published)), (8, 13))
         self.assertEqual(sorted(call for call, (kind, _rest) in published.items() if kind == "RUNS"),
                          ["autonomous.cascade", "autonomous.profile", "categorical.fishers_exact", "nonparametric.mann_whitney",
                           "nonparametric.wilcoxon"])
-        # the typed fields of the three tests that run were empty with both clients
-        for run in (published, ours):
-            for call in ("categorical.fishers_exact", "nonparametric.mann_whitney", "nonparametric.wilcoxon"):
-                self.assertIn('"statistic": null, "p_value": null', run[call][1], call)
-        self.assertIn("the typed fields `statistic` and `p_value` of the result were empty with both clients", self.flat)
+        self.assertIn('with the client of PyPI it printed "Error: Invalid input" and ended # with status 1', " ".join(self.printed.split()))
+        sentence = ("The client that is on PyPI, version 0.4.0, was written for version 1.2.0 of the server: against a server of version "
+                    "1.3.0 eight of the thirteen calls of the table, and `sfs analyze`, are refused, because it sends what the routes do "
+                    "not read, and its typed summary of Guardian's answer shows `passed = False` wherever a check found something or an "
+                    "assumption was not assessed, and a confidence of 1.0 where the answer has no score, which is the value that this "
+                    "client starts from: the score is read from `confidence_score` of the answer itself.")
+        self.assertEqual(self.flat.count(sentence), 1)
+        self.assertTrue(self.flat.endswith(sentence + " ---"))          # it is the last sentence of the part
+        # what the server sends for that client is held by tests/test_the_published_client_reads_a_true_summary.py
+        self.assertTrue((Path(settings.BASE_DIR) / "tests/test_the_published_client_reads_a_true_summary.py").is_file())
 
-    def test_what_the_published_client_shows_of_guardians_answer(self):
-        published = self.printed.split("# 3. the_typed_summary.py, with the client of PyPI:")[1].split("\n# ")[0].strip().splitlines()
-        ours = self.printed.split("# 4. the_typed_summary.py, with the client of the repository:")[1].split("\n# ")[0].strip().splitlines()
-        self.assertEqual(published, ["the answer itself     : status = caveats | assumptions_satisfied = False | confidence_score = None",
-                                     "the typed summary     : passed = True | confidence = 1.0 | status = caveats"])
-        self.assertEqual(ours, [published[0], "the typed summary     : passed = False | confidence = None | status = caveats"])
-        block = re.search(r"```\n# the client of PyPI, version 0\.4\.0\n(.*?)\n\n# the client of the repository\n(.*?)\n```", self.part, flags=re.S)
-        self.assertEqual((block.group(1).splitlines(), block.group(2).splitlines()), (published, ours))
-        self.assertIn("**The typed summary of Guardian's answer in the published client is not to be read against a server of version "
-                      "1.3.0.**", self.flat)
-        # why: the client of the repository reads the two names of version 1.3.0, and its numbering is that of PyPI
-        models = (ROOT / "sdk" / "python" / "src" / "stickforstats" / "models.py").read_text(encoding="utf-8")
-        self.assertIn('validation_alias=AliasChoices("confidence", "confidence_score")', models)
-        self.assertIn('validation_alias=AliasChoices("passed", "assumptions_satisfied")', models)
-        project = (ROOT / "sdk" / "python" / "pyproject.toml").read_text(encoding="utf-8")
-        self.assertIn('version = "0.4.0"', project)
-        self.assertIn("The client on PyPI is version 0.4.0, and it was written for version 1.2.0 of the server.", self.flat)
-        self.assertIn("carries the same version number and differs from it in one file", self.flat)
-
-    def test_the_main_text_says_which_server_the_published_client_serves(self):
+    def test_the_main_text_speaks_of_the_client_of_the_repository_and_says_what_the_published_one_does(self):
         text = re.sub(r"<!--.*?-->", "", MANUSCRIPT.read_text(encoding="utf-8"), flags=re.S)
-        self.assertIn("A Python client SDK is available on PyPI (`pip install stickforstats`, version 0.4.0); it connects to a StickForStats "
-                      "backend---a local Docker deployment or a hosted instance---through its REST API. The published client was written for "
-                      "version 1.2.0 of the server: against version 1.3.0 its plain requests run, and its typed summary of Guardian's answer is "
-                      "not to be read, because it does not read the names under which version 1.3.0 gives the score and the verdict (Additional "
-                      "file 1, part S1.2.4); a client that does is in the repository (`sdk/python`) and is not published.", text)
+        self.assertIn("A Python client is in the repository (`sdk/python`, version 1.3.0); it connects to a StickForStats "
+                      "backend---a local Docker deployment or a hosted instance---through its REST API, and it goes to PyPI when version "
+                      "1.3.0 is released (Additional file 1, part S1.2). The client that is on PyPI until then, version 0.4.0 (`pip install "
+                      "stickforstats`), was written for version 1.2.0 of the server: against a server of version 1.3.0 eight of the "
+                      "thirteen calls that were tried are refused, and its typed summary of Guardian's answer shows a check as passed only "
+                      "where nothing was found and every assumption was assessed, with a confidence of 1.0 where the answer has no score "
+                      "(Additional file 1, part S1.2.4).", text)
+        for gone in ("its typed summary of Guardian's answer is not to be read", "A Python client SDK is available on PyPI"):
+            self.assertNotIn(gone, text)
 
     def test_the_two_scripts_are_in_the_repository(self):
         folder = ROOT / "paper" / "replication" / "python_client"

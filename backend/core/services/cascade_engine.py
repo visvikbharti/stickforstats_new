@@ -27,7 +27,7 @@ from ..guardian.guardian_core import (
     UnknownTestTypeError,
     read_groups,
 )
-from ..guardian import procedures, router
+from ..guardian import procedures, published_client, router
 from ..guardian.outcomes import Status
 from ..guardian.router import GuardianExecutionError, GuardianInputError
 
@@ -400,7 +400,8 @@ class AutonomousCascadeEngine:
                     "reason": outcome.reason.value,
                     "message": outcome.message,
                 })
-        return {
+        # "passed" and "confidence" are put beside these for the client that is published (published_client).
+        return published_client.with_its_fields({
             "test_type": requested_name,
             "requested": decision.requested,
             "selected": decision.selected,
@@ -421,7 +422,7 @@ class AutonomousCascadeEngine:
             "design": design,
             "check_assumptions": decision.check_assumptions,
             "ruleset": decision.ruleset,
-        }
+        })
 
     @staticmethod
     def _prepare_data(data: Any) -> List[np.ndarray]:

@@ -1502,7 +1502,8 @@ class TheFriedmanRouteTest(TestCase):
         statistic, _p = route.friedman_of_rows(route.SUBJECTS)
         self.assertEqual(status, 200)
         self.assertAlmostEqual(float(answer["results"]["test_statistic"]), statistic, places=9)
-        self.assertIn("The Python client 0.4.0 sends `data` and is refused, as it was in version 1.2.0; call the route directly.", self.flat)
+        self.assertIn("The Python client (0.4.0 of PyPI, and 1.3.0 of this repository) sends `data` and is refused, as it was in version "
+                      "1.2.0; call the route directly.", self.flat)
         client = (root / "sdk/python/src/stickforstats/nonparametric.py").read_text(encoding="utf-8")
         sends = client[client.index("    def friedman("):]
         self.assertIn('payload: dict[str, Any] = {"data": data, "alpha": alpha, **kwargs}\n        resp = self._client.post("nonparametric/friedman/", '
@@ -1985,7 +1986,9 @@ class TheEntriesOnThePagesTest(SimpleTestCase):
         self.assertNotIn("intent", ask)
         # what the entry says still describes a question as read, and the page it sends the reader to
         self.assertIn("Describe your research question in plain English", read(ROOT / "README.md"))
-        self.assertIn("client.autonomous.query(", read(ROOT / "sdk/python/README.md"))
+        # the Python client of the repository has no call for a question any more, and its README shows none
+        self.assertNotIn("autonomous.query(", read(ROOT / "sdk/python/README.md"))
+        self.assertNotIn("def query(", read(ROOT / "sdk/python/src/stickforstats/autonomous.py"))
         self.assertIn("sfs_query(", read(ROOT / "sdk/r/README.md"))
         self.assertIn("'/statistical-analysis-tools'", read(ROUTES))
 
@@ -2280,9 +2283,16 @@ class WhatTheServerAnswersForTheEntriesOnThePagesTest(APITestCase):
             response = self.client.post("/api/v1/autonomous/query/", body, format="json", HTTP_X_FORWARDED_PROTO="https")
             self.assertEqual((response.status_code, response.json()), (501, {"error": THE_QUESTION_IS_NOT_READ}))
         self.assertIn(f'It answers every request with status 501 and one sentence: "{THE_QUESTION_IS_NOT_READ}"', text)
-        self.assertIn('            "question": question,\n', read(ROOT / "sdk/python/src/stickforstats/autonomous.py"))
+        self.assertNotIn("question", read(ROOT / "sdk/python/src/stickforstats/autonomous.py"))
         self.assertIn("        question = question,\n", read(ROOT / "sdk/r/R/client.R"))
-        self.assertIn("Those two clients send the question under the name `question`, which the route never read", text)
+        self.assertIn("The R client, and the Python client of PyPI (version 0.4.0), send the question under the name `question`, "
+                      "which the route never read", text)
+        self.assertIn("The Python client of this repository (version 1.3.0) no longer has the call.", text)
+        # the two Jupyter packages send the request themselves, so that the sentence of the server is what they show
+        for package in ("sdk/jupyter", "extensions/jupyter"):
+            magics = read(ROOT / package / "src/stickforstats_jupyter/magics.py")
+            self.assertNotIn("autonomous.query(", magics, package)
+            self.assertEqual(magics.count('"autonomous/query/"'), 1, package)
 
     def test_the_fields_the_t_test_page_reads(self):
         page = read(T_TEST_PAGE)

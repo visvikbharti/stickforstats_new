@@ -313,7 +313,8 @@
    "assessed": false,
    "status": "not assessed by Guardian",
    "analysis": "mixed_model",
-   "message": "Guardian did not assess this analysis. It is not one of the procedures Guardian has rules for, so none of its assumptions was checked."
+   "message": "Guardian did not assess this analysis. It is not one of the procedures Guardian has rules for, so none of its assumptions was checked.",
+   "passed": false
   }
  },
  "fit_with_slope": {
@@ -413,7 +414,8 @@
    "assessed": false,
    "status": "not assessed by Guardian",
    "analysis": "mixed_model",
-   "message": "Guardian did not assess this analysis. It is not one of the procedures Guardian has rules for, so none of its assumptions was checked."
+   "message": "Guardian did not assess this analysis. It is not one of the procedures Guardian has rules for, so none of its assumptions was checked.",
+   "passed": false
   }
  },
  "random_effects": {
@@ -491,7 +493,8 @@
    "assessed": false,
    "status": "not assessed by Guardian",
    "analysis": "mixed_model",
-   "message": "Guardian did not assess this analysis. It is not one of the procedures Guardian has rules for, so none of its assumptions was checked."
+   "message": "Guardian did not assess this analysis. It is not one of the procedures Guardian has rules for, so none of its assumptions was checked.",
+   "passed": false
   }
  },
  "random_effects_with_slope": {
@@ -581,7 +584,8 @@
    "assessed": false,
    "status": "not assessed by Guardian",
    "analysis": "mixed_model",
-   "message": "Guardian did not assess this analysis. It is not one of the procedures Guardian has rules for, so none of its assumptions was checked."
+   "message": "Guardian did not assess this analysis. It is not one of the procedures Guardian has rules for, so none of its assumptions was checked.",
+   "passed": false
   }
  }
 }

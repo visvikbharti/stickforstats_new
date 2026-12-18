@@ -16,7 +16,7 @@ score. It said nothing about the model the endpoint had fitted.
 import functools
 from typing import Any, Callable, Dict, Optional
 
-from . import procedures
+from . import procedures, published_client
 from .guardian_core import GuardianCore, NotAssessedByGuardian, UnknownTestTypeError
 
 __all__ = ["NOT_ASSESSED", "GUARDIAN_FIELDS", "NotAssessedByGuardian", "is_procedure", "not_assessed",
@@ -48,9 +48,12 @@ def is_procedure(test_type: Any) -> bool:
 
 
 def not_assessed(analysis: str) -> Dict[str, Any]:
-    """The marker for the answer of an analysis that is not a procedure of the registry."""
+    """The marker for the answer of an analysis that is not a procedure of the registry.
+
+    Its last field, "passed": false, is for the Python client that is published: that client reads a passed check
+    from an answer that does not say otherwise (published_client)."""
     return {
-        "guardian": {
+        "guardian": published_client.with_its_fields({
             "assessed": False,
             "status": NOT_ASSESSED,
             "analysis": analysis,
@@ -58,7 +61,7 @@ def not_assessed(analysis: str) -> Dict[str, Any]:
                 "Guardian did not assess this analysis. It is not one of the procedures Guardian has rules for, "
                 "so none of its assumptions was checked."
             ),
-        }
+        })
     }
 
 

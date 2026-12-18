@@ -15,15 +15,21 @@ REST API; it does not perform the statistics locally.
 
 ## Installation
 
+This is version 1.3.0 of the client, for a server of version 1.3.0. It is not on PyPI; install
+it from a copy of the repository, from the root of that copy:
+
 ```bash
-pip install stickforstats
+pip install ./sdk/python
 ```
 
 With CLI support (adds the `sfs` command):
 
 ```bash
-pip install stickforstats[cli]
+pip install "./sdk/python[cli]"
 ```
+
+Version 0.4.0 is on PyPI (`pip install stickforstats`). It was written for an earlier version of
+the server.
 
 ## Configuration
 
@@ -175,14 +181,6 @@ profile = client.autonomous.profile(
 )
 print(profile.recommendations)
 
-# Natural-language query
-# This version does not read the question: the route answers that it cannot. See KNOWN_ISSUES.md.
-answer = client.autonomous.query(
-    question="Is there a significant difference between groups?",
-    data={"group1": [1, 2, 3], "group2": [4, 5, 6]},
-)
-print(answer.narrative)
-
 # Guardian cascade (auto-fallback to nonparametric if assumptions violated)
 cascade = client.autonomous.cascade(
     data={"control": [1, 1, 2], "treatment": [10, 50, 100]},
@@ -283,10 +281,6 @@ sfs analyze --file data.csv --test regression --dependent y --predictors "x1,x2"
 
 # Smart profiling
 sfs profile --file data.csv
-
-# Natural-language query
-# This version does not read the question: the route answers that it cannot. See KNOWN_ISSUES.md.
-sfs query "compare groups" --file data.csv
 
 # Manuscript review (internal-consistency, no data needed)
 sfs manuscript --file paper.pdf --field psychology

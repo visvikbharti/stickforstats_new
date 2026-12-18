@@ -15,7 +15,7 @@ import numpy as np
 from typing import Dict, Any
 import traceback
 
-from . import procedures
+from . import procedures, published_client
 from . import scope as guardian_scope
 from .guardian_core import (
     GuardianCore,
@@ -168,7 +168,8 @@ def report_as_json(report: GuardianReport) -> Dict[str, Any]:
     """A Guardian report as the check answers it. A route that puts its request to Guardian itself
     returns the decision in this form, so that it is the answer the check gives for that request."""
     said = report.verdict()
-    return {
+    # "passed" and "confidence" are put beside these for the client that is published (published_client).
+    return published_client.with_its_fields({
         "test_type": report.test_type,
         "data_summary": report.data_summary,
         "assumptions_checked": report.assumptions_checked,
@@ -206,7 +207,7 @@ def report_as_json(report: GuardianReport) -> Dict[str, Any]:
         "check_assumptions": report.check_assumptions,
         "ruleset": report.ruleset,
         "guardian_status": {**said, "emoji": GuardianCheckView._EMOJI[said["level"]]},
-    }
+    })
 
 
 class GuardianValidateNormalityView(APIView):

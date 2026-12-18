@@ -110,13 +110,6 @@ sfs profile -f data.csv
 Runs the Autonomous Intelligence Layer's profiler (data shape, types, distribution flags, and
 suggested next analyses).
 
-### `sfs query` — ask a question in plain language
-```bash
-sfs query "Is the treatment group different from control?" -f data.csv --alpha 0.05
-```
-The autonomous pipeline picks an appropriate test, runs it under Guardian, and returns a
-plain-language answer alongside the numbers. This version does not read the question: the route answers that it cannot. See KNOWN_ISSUES.md.
-
 ### `sfs manuscript` — verify a paper's statistics
 ```bash
 # full statistical-correctness analysis of a manuscript

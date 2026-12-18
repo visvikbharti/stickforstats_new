@@ -514,8 +514,8 @@ This test is a Guardian procedure, and its route puts each request to Guardian b
     400. `data` does not say which way its lists run.
 - **What to do:** compute again a Friedman test of version 1.2.0 that was sent as `groups` with one
   list per condition. Send `measurements` or `groups`, and not `data`. For two conditions request
-  the Wilcoxon signed-rank test. The Python client 0.4.0 sends `data` and is refused, as it was
-  in version 1.2.0; call the route directly.
+  the Wilcoxon signed-rank test. The Python client (0.4.0 of PyPI, and 1.3.0 of this
+  repository) sends `data` and is refused, as it was in version 1.2.0; call the route directly.
 
 ## The Kruskal-Wallis test
 
@@ -593,9 +593,11 @@ This test is a Guardian procedure, and its route puts each request to Guardian b
   is answered. The upload and the summary of the variables work as before. While a question is
   typed, the page still shows beside it the kind of question it finds in the words,
   "Relationship" for example; the page finds that itself and does not send it. The README and
-  the documentation of the Python and R clients still describe a question in plain English as
-  read. Those two clients send the question under the name `question`, which the route never
-  read: they were answered 400, 'A "query" field is required.', and get the sentence now.
+  the documentation of the R client still describe a question in plain English as read. The R
+  client, and the Python client of PyPI (version 0.4.0), send the question under the name
+  `question`, which the route never read: they were answered 400, 'A "query" field is required.',
+  and get the sentence now. The Python client of this repository (version 1.3.0) no longer has
+  the call.
 - **Until it is fixed:** run the test you want on its own page, for example in the analysis hub
   (`/statistical-analysis-tools`), or through the route of that test.
 

@@ -113,7 +113,8 @@ class TheOtherPartsOfThePlatform(Narrowed):
     def test_additional_file_1_lost_the_parts_on_them(self):
         parts = re.findall(r"(?m)^### (S1\.2\.\d) (.+)$", self.supplement)
         self.assertEqual(parts, [("S1.2.1", "Installation"), ("S1.2.2", "Guardian's answer over the API"),
-                                 ("S1.2.3", "A rank test, beside R's"), ("S1.2.4", "Which server the published client serves")])
+                                 ("S1.2.3", "A rank test, beside R's"),
+                                 ("S1.2.4", "The calls of the client, and the client that is on PyPI")])
         for gone in ("Command-line manuscript checking", "High-precision descriptive statistics", "Supplementary Case Study 2", "Fig. S1", "magnesium",
                      "Egger", "Viechtbauer"):
             self.assertNotIn(gone, self.supplement, gone)
@@ -121,7 +122,7 @@ class TheOtherPartsOfThePlatform(Narrowed):
         self.assertIn("Section S1.6 holds one supplementary case study, as it was written for version 1.2.0 of the platform.", self.supplement)
         # the description of the file at the end of the manuscript follows
         description = self.the_paragraph("**Additional file 1")
-        for says in ("(S1.2) Programmatic access: usage examples of the Python SDK (`pip install stickforstats`);",
+        for says in ("(S1.2) Programmatic access: usage examples of the Python client of the repository (`sdk/python`, version 1.3.0);",
                      "(S1.6) A supplementary case study: the correlation analysis of the UCI Wine Quality data, given in full (Supplementary Case Study 1, "
                      "Table S1);", "with the table of the two runs of the four analyses of Case Study 2 (Table S2)."):
             self.assertIn(says, description)
@@ -171,12 +172,13 @@ class TheNumbersInOrder(Narrowed):
             return re.search(rf"(?<![A-Za-z0-9-]){re.escape(short)}s?(?![A-Za-z0-9])", text) is not None
 
         names = [item.split(":")[0].strip() for item in listed.rstrip(".").split(";")]
-        self.assertEqual(names, ["ABE", "ANOVA", "CI", "CONSORT", "DSB", "GEO", "GLM", "HDR", "iPSC", "JARS-Quant", "PE", "RNA-seq", "SD", "SDK", "TOPSIS",
+        self.assertEqual(names, ["ABE", "ANOVA", "CI", "CONSORT", "DSB", "GEO", "GLM", "HDR", "iPSC", "JARS-Quant", "PE", "RNA-seq", "SD", "TOPSIS",
                                  "cssDNA", "ssODN"])
         for short in names:
             self.assertTrue(used(short), short)
         # those that the list of the submitted version held beside them left with the last sentence that used them
-        for gone in ("APC", "BH", "CPM", "FDR", "FWER", "ICH-E9", "IQR", "log2FC", "MI", "OR", "RCT", "REML", "STROBE"):
+        # ("SDK" with the sentence on the Python client, which the text now calls a client)
+        for gone in ("APC", "BH", "CPM", "FDR", "FWER", "ICH-E9", "IQR", "log2FC", "MI", "OR", "RCT", "REML", "SDK", "STROBE"):
             self.assertNotIn(gone, names)
             self.assertFalse(used(gone), gone)
         self.assertIn("for regression diagnostics and GLMs.", text)                # the one place of that abbreviation: in the plural

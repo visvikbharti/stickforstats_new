@@ -4,6 +4,7 @@ Statistics module — wraps ``/api/v1/stats/*`` endpoints.
 
 from __future__ import annotations
 
+import warnings
 from typing import TYPE_CHECKING, Any
 
 from stickforstats.models import (
@@ -16,6 +17,14 @@ from stickforstats.models import (
 
 if TYPE_CHECKING:
     from stickforstats.client import StickForStats
+
+
+def _named_groups(data: dict[str, list[float]], names: list[str]) -> list[list[float]]:
+    """The values of the named groups of *data*, in the order of *names*."""
+    unknown = [name for name in names if name not in data]
+    if unknown:
+        raise ValueError(f"No group named {unknown[0]!r} in data; it holds {list(data)}.")
+    return [data[name] for name in names]
 
 
 class StatsModule:
@@ -45,13 +54,19 @@ class StatsModule:
         """
         Perform an independent or paired-samples t-test.
 
+        The route reads two samples, ``data1`` and ``data2``, and the kind of test in
+        ``test_type``. The two groups are sent as ``data1`` and ``data2`` in the order in
+        which they are named; ``paired`` is sent as ``test_type`` ``"paired"``, and a test
+        of two independent groups as ``"two_sample"``, which the server computes as
+        Welch's t-test.
+
         Parameters
         ----------
         data : dict
             Mapping of group names to numeric lists, e.g.
             ``{"control": [1.2, 3.4], "treatment": [5.6, 7.8]}``.
         groups : list of str, optional
-            Explicit group names to compare.  Defaults to the first two keys
+            The names of the two groups to compare.  Defaults to the first two keys
             of *data*.
         paired : bool
             Whether to run a paired-samples t-test.
@@ -63,16 +78,27 @@ class StatsModule:
         Returns
         -------
         TTestResult
+
+        Raises
+        ------
+        ValueError
+            If two groups cannot be read from *data* and *groups*.
         """
+        names = list(groups) if groups is not None else list(data)[:2]
+        if len(names) != 2:
+            raise ValueError(
+                f"A t-test compares two groups, and {len(names)} could be read. Give data "
+                "with two groups, or name two of them in groups."
+            )
+        data1, data2 = _named_groups(data, names)
         payload: dict[str, Any] = {
-            "data": data,
-            "paired": paired,
+            "test_type": "paired" if paired else "two_sample",
+            "data1": data1,
+            "data2": data2,
             "alpha": alpha,
             "alternative": alternative,
             **kwargs,
         }
-        if groups is not None:
-            payload["groups"] = groups
 
         resp = self._client.post("stats/ttest/", json=payload)
         return TTestResult.model_validate(resp)
@@ -88,11 +114,15 @@ class StatsModule:
         groups: list[str] | None = None,
         alpha: float = 0.05,
         anova_type: str = "one-way",
-        post_hoc: str = "tukey",
+        post_hoc: str | None = "tukey",
         **kwargs: Any,
     ) -> ANOVAResult:
         """
         Perform a one-way (or repeated-measures / MANOVA) ANOVA.
+
+        The route reads the groups as a list of lists, without names. They are sent in the
+        order of *groups*, or of the keys of *data*, and the answer numbers them in that
+        order (``Group_1``, ``Group_2``, ...).
 
         Parameters
         ----------
@@ -101,25 +131,38 @@ class StatsModule:
         groups : list of str, optional
             Subset of groups to compare.
         alpha : float
-            Significance level.
+            Not sent. The route reads no significance level and computes at 0.05; a
+            warning is given for another value.
         anova_type : str
-            ``"one-way"``, ``"repeated-measures"``, or ``"manova"``.
-        post_hoc : str
-            Post-hoc method (``"tukey"``, ``"bonferroni"``, ``"scheffe"``).
+            ``"one-way"``, ``"repeated-measures"``, or ``"manova"``. The server computes
+            a one-way request as Welch's ANOVA.
+        post_hoc : str or None
+            Post-hoc method (``"tukey"``, ``"bonferroni"``, ``"scheffe"``,
+            ``"games_howell"``), or ``None`` for no post-hoc test. The route refuses a
+            post-hoc test of fewer than three groups.
 
         Returns
         -------
         ANOVAResult
+
+        Raises
+        ------
+        ValueError
+            If *groups* names a group that *data* does not hold.
         """
+        if alpha != 0.05:
+            warnings.warn(
+                "The ANOVA route reads no significance level and computes at 0.05: "
+                f"alpha={alpha!r} is not sent.",
+                stacklevel=2,
+            )
+        names = list(groups) if groups is not None else list(data)
         payload: dict[str, Any] = {
-            "data": data,
-            "alpha": alpha,
+            "groups": _named_groups(data, names),
             "anova_type": anova_type,
             "post_hoc": post_hoc,
             **kwargs,
         }
-        if groups is not None:
-            payload["groups"] = groups
 
         resp = self._client.post("stats/anova/", json=payload)
         return ANOVAResult.model_validate(resp)
@@ -194,7 +237,9 @@ class StatsModule:
         method : str
             ``"pearson"``, ``"spearman"``, or ``"kendall"``.
         alpha : float
-            Significance level for confidence interval.
+            Significance level for confidence interval. The route reads the level of
+            the interval as ``confidence_level``, so ``1 - alpha`` is sent under that
+            name.
 
         Returns
         -------
@@ -204,7 +249,7 @@ class StatsModule:
             "x": x,
             "y": y,
             "method": method,
-            "alpha": alpha,
+            "confidence_level": 1 - alpha,
             **kwargs,
         }
         resp = self._client.post("stats/correlation/", json=payload)

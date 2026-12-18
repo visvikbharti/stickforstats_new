@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 
+import httpx
 import pytest
 
 pytest.importorskip("click")
@@ -14,7 +15,8 @@ pytest.importorskip("rich")
 
 from click.testing import CliRunner  # noqa: E402
 
-from stickforstats import cli  # noqa: E402
+from stickforstats import StickForStats, cli  # noqa: E402
+from stickforstats._version import __version__  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
@@ -72,7 +74,7 @@ def test_read_data_file_unsupported(tmp_path):
 def test_cli_version():
     result = CliRunner().invoke(cli.main, ["--version"])
     assert result.exit_code == 0
-    assert "0." in result.output  # prints the package version
+    assert __version__ in result.output  # prints the package version
 
 
 def test_config_show_empty():
@@ -106,6 +108,58 @@ def test_analyze_smoke_with_mocked_client(tmp_path, monkeypatch):
     result = CliRunner().invoke(cli.main, ["analyze", "-f", str(f), "-t", "ttest"])
     assert result.exit_code == 0
     assert "t_statistic" in result.output
+
+
+def test_analyze_ttest_sends_the_two_columns_of_the_file(tmp_path, monkeypatch):
+    """``sfs analyze --test ttest`` through the client itself: the one request it makes."""
+    f = tmp_path / "d.csv"
+    f.write_text("control,treatment\n1,4\n2,5\n3,7\n")
+    requests = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append((request.method, request.url.path, json.loads(request.content)))
+        return httpx.Response(200, json={"test_type": "two_sample", "procedure": "welch_t"})
+
+    monkeypatch.setattr(
+        cli,
+        "_make_client",
+        lambda **kw: StickForStats(
+            base_url="http://testserver/api/v1", transport=httpx.MockTransport(handler)
+        ),
+    )
+    result = CliRunner().invoke(cli.main, ["analyze", "-f", str(f), "-t", "ttest"])
+    assert result.exit_code == 0, result.output
+    assert requests == [(
+        "POST",
+        "/api/v1/stats/ttest/",
+        {"test_type": "two_sample", "data1": [1.0, 2.0, 3.0], "data2": [4.0, 5.0, 7.0],
+         "alpha": 0.05, "alternative": "two-sided"},
+    )]
+    assert "welch_t" in result.output
+
+
+def test_analyze_ttest_sends_the_columns_named_in_groups(tmp_path, monkeypatch):
+    f = tmp_path / "d.csv"
+    f.write_text("a,b,c\n1,4,7\n2,5,8\n3,6,10\n")
+    bodies = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        return httpx.Response(200, json={})
+
+    monkeypatch.setattr(
+        cli,
+        "_make_client",
+        lambda **kw: StickForStats(
+            base_url="http://testserver/api/v1", transport=httpx.MockTransport(handler)
+        ),
+    )
+    result = CliRunner().invoke(
+        cli.main, ["analyze", "-f", str(f), "-t", "ttest", "--groups", "c, a", "--alpha", "0.01"]
+    )
+    assert result.exit_code == 0, result.output
+    assert bodies == [{"test_type": "two_sample", "data1": [7.0, 8.0, 10.0],
+                       "data2": [1.0, 2.0, 3.0], "alpha": 0.01, "alternative": "two-sided"}]
 
 
 def test_analyze_reports_error_with_exit_1(tmp_path, monkeypatch):

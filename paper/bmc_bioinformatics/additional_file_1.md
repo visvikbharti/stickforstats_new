@@ -192,24 +192,28 @@ A request for one of the 18 procedures of the registry is assessed by Guardian o
 
 ## S1.2 Programmatic access
 
-*Reproduced by the commands quoted below. All transcripts are verbatim output, captured against a
-locally running backend: those of parts S1.2.2 to S1.2.4 against a server of version 1.3.0, on
-18 December 2026; the installation of part S1.2.1 does not ask the server, and gave the same
-output on that day.*
+*Reproduced by the commands quoted below. All transcripts are verbatim output, captured on
+18 December 2026 with the Python client of the repository, version 1.3.0: those of parts S1.2.2 to
+S1.2.4 against a locally running server of version 1.3.0; the installation of part S1.2.1 does not
+ask the server.*
 
 ### S1.2.1 Installation
 
-The Python SDK and its `sfs` command-line entry point are published on PyPI:
+<!-- DRAFT, to be read by V.B. (18 Dec 2026): the installation is that of the client of the repository, version 1.3.0, from a copy of the repository. It was that of the client of PyPI, version 0.4.0 (`pip install "stickforstats[cli]"`). The sentence that the client goes to PyPI with the release is new, and it is yours to confirm. -->
+The Python client and its `sfs` command-line entry point are in the repository (`sdk/python`), in
+version 1.3.0. It is installed from a copy of the repository, in the folder of that copy; it goes to
+PyPI with the release of version 1.3.0, and what is on PyPI until then is version 0.4.0 (part
+S1.2.4):
 
 ```
-$ python -m venv venv && ./venv/bin/pip install "stickforstats[cli]"
+$ python -m venv venv && ./venv/bin/pip install "./sdk/python[cli]"
 $ ./venv/bin/python -c "import stickforstats; print(stickforstats.__version__)"
-0.4.0
+1.3.0
 $ ./venv/bin/sfs --version
-sfs, version 0.4.0
+sfs, version 1.3.0
 ```
 
-The SDK is a thin REST client: it requires a reachable StickForStats backend (a local
+The client is a thin REST client: it requires a reachable StickForStats backend (a local
 `docker compose` deployment, a `manage.py runserver` instance, or a hosted instance). The
 target is set by the `base_url` argument, the `STICKFORSTATS_BASE_URL` environment
 variable, or persistently with `sfs config`:
@@ -295,7 +299,11 @@ on normality is reported with the result of the test, and the Mann-Whitney test 
 and is not run. The request declares nothing about its units, so independence is reported as not
 assessed and the answer carries no score. With version 1.2.0 the same request was rerouted to the
 Mann-Whitney test; version 1.3.0 chooses no test by a preliminary test of its assumptions (main
-text, the paragraph "Which test runs").
+text, the paragraph "Which test runs"). <!-- DRAFT, to be read by V.B. (18 Dec 2026): the next sentence is new. It says why a route called "cascade" and fields called `n_cascades`, `cascade_path` and `rerouted` stand in an answer of a version that chooses no test. -->The route `autonomous/cascade/` and its fields
+`n_cascades`, `cascade_path` and `rerouted` keep the names that they had in version 1.2.0, so that
+existing callers go on working; in version 1.3.0 another computation takes the place of the
+requested test in one case only, Fisher's exact test for a table of two rows and two columns whose
+expected counts are too small, and there `n_cascades` is 1 and `rerouted` is `True`.
 
 ### S1.2.3 A rank test, beside R's
 
@@ -335,62 +343,49 @@ methodology"). R 4.4.1, `wilcox.test(len ~ supp, data = ToothGrowth)`, returns t
 with the warning "cannot compute exact p-value with ties". Version 1.2.0 of the platform returned
 `0.0644906721338357`, which was that approximation.
 
-### S1.2.4 Which server the published client serves
+### S1.2.4 The calls of the client, and the client that is on PyPI
 
-<!-- DRAFT, to be read by V.B. (18 Dec 2026): this part is written again, from runs of 18 Dec 2026 against a server of version 1.3.0 with both clients. Its heading was "Scope of the client at version 0.4.0". The last paragraph is new: the published client shows a passed check where the server of version 1.3.0 reported a finding. -->
-The client on PyPI is version 0.4.0, and it was written for version 1.2.0 of the server. The client
-in the repository (`sdk/python`) carries the same version number and differs from it in one file,
-in which the summary of Guardian's answer is read as version 1.3.0 gives it; it is not published.
+<!-- DRAFT, to be read by V.B. (18 Dec 2026): this part is written again for the client of the repository, version 1.3.0. Its heading was "Which server the published client serves", and its table showed ten calls as refused. Nine of them now send what the routes of version 1.3.0 read; the tenth, the call of a question in plain English, has left the client. The last paragraph says in one sentence what the client of PyPI does against a server of version 1.3.0: since version 1.3.0 the server sends the two fields that this client reads, so it no longer shows a passed check where something was found. -->
+The calls of the client were each tried once against a server of version 1.3.0, by
+`paper/replication/python_client/scope_of_the_client.py`, and the two subcommands of the command
+line that take a data file were run on a table of two columns:
 
-Against a server of version 1.3.0 the plain request of S1.2.2 (`sfs.post`) and the call of S1.2.3
-run with both clients. The other calls were each tried once, by
-`paper/replication/python_client/scope_of_the_client.py`, and both clients gave the same:
-
-| Call of the client | With both clients |
+| Call of the client | With the client of the repository, version 1.3.0 |
 |---|---|
-| `stats.ttest` | refused: Invalid input |
-| `stats.anova` | refused: Invalid input |
-| `stats.correlation` | refused: Invalid input |
-| `power.ttest` | refused: Missing required parameter: sample_size |
-| `power.anova` | refused: Missing required parameter: n_per_group |
-| `power.correlation` | refused: Missing required parameter: sample_size |
-| `categorical.chi_square_independence` | refused: Missing required parameter: contingency_table |
+| `stats.ttest` | runs |
+| `stats.anova` | runs |
+| `stats.correlation` | runs |
+| `power.ttest` | runs |
+| `power.anova` | runs |
+| `power.correlation` | runs |
+| `categorical.chi_square_independence` | runs |
 | `categorical.fishers_exact` | runs |
-| `nonparametric.kruskal_wallis` | refused: Missing required parameter: groups |
+| `nonparametric.kruskal_wallis` | runs |
 | `nonparametric.mann_whitney` | runs |
 | `nonparametric.wilcoxon` | runs |
 | `autonomous.cascade` | runs |
 | `autonomous.profile` | runs |
-| `autonomous.query` | refused: [HTTP 501] This version cannot read a question, so nothing was analysed. Run the test you want on its own page. |
-| `sfs analyze --file … --test ttest` | refused: Invalid input |
+| `sfs analyze --file … --test ttest` | runs |
 | `sfs profile --file …` | runs |
 
-A call that is refused sends a body that the serializers of the server do not accept, as it did
-with version 1.2.0; the route of the question answers 501 in version 1.3.0, which reads no question.
-For a route whose call is refused, send the request itself, as S1.2.2 does. For the three tests
-whose call runs (`categorical.fishers_exact`, `nonparametric.mann_whitney`,
-`nonparametric.wilcoxon`) the typed fields `statistic` and `p_value` of the result were empty with
-both clients: the numbers stand in the fields of the answer itself, as S1.2.3 reads them from
-`high_precision_result`.
-
-**The typed summary of Guardian's answer in the published client is not to be read against a
-server of version 1.3.0.** That server gives the score and the verdict under the names
-`confidence_score` and `assumptions_satisfied`. The published client looks for `confidence` and
-`passed`, finds neither, and shows the values it starts from: a confidence of 1.0 and a passed
-check, whatever the server answered. For the request of S1.2.2
-(`paper/replication/python_client/the_typed_summary.py`):
+The client has no call for a question in plain English: the route `autonomous/query/` reads none
+in version 1.3.0 and answers 501. The typed fields of the result of a test (`statistic`,
+`t_statistic`, `p_value`) are empty: the numbers stand in the answer itself, which the result
+keeps, as S1.2.3 reads them from `high_precision_result`. The typed summary of Guardian's answer
+holds what the server gave under `confidence_score` and `assumptions_satisfied`. For the request
+of S1.2.2 (`paper/replication/python_client/the_typed_summary.py`):
 
 ```
-# the client of PyPI, version 0.4.0
-the answer itself     : status = caveats | assumptions_satisfied = False | confidence_score = None
-the typed summary     : passed = True | confidence = 1.0 | status = caveats
-
-# the client of the repository
 the answer itself     : status = caveats | assumptions_satisfied = False | confidence_score = None
 the typed summary     : passed = False | confidence = None | status = caveats
 ```
 
-With the published client, read the answer itself.
+The client that is on PyPI, version 0.4.0, was written for version 1.2.0 of the server: against a
+server of version 1.3.0 eight of the thirteen calls of the table, and `sfs analyze`, are refused,
+because it sends what the routes do not read, and its typed summary of Guardian's answer shows `passed = False` wherever
+a check found something or an assumption was not assessed, and a confidence of 1.0 where the answer
+has no score, which is the value that this client starts from: the score is read from
+`confidence_score` of the answer itself.
 
 ---
 
@@ -593,6 +588,7 @@ Guardian's own tests are counted here as the manuscript counts them. A test file
 | `backend/tests/test_the_landing_pages_checks_are_the_registrys.py` | 13 |
 | `backend/tests/test_the_mann_whitney_route_asks_guardian_first.py` | 15 |
 | `backend/tests/test_the_other_routes_carry_the_marker.py` | 14 |
+| `backend/tests/test_the_published_client_reads_a_true_summary.py` | 5 |
 | `backend/tests/test_the_question_path_does_not_choose_by_a_normality_test.py` | 20 |
 | `backend/tests/test_the_readme_names_the_checks_of_the_registry.py` | 10 |
 | `backend/tests/test_the_shapes_of_two_case_studies.py` | 13 |
@@ -602,7 +598,7 @@ Guardian's own tests are counted here as the manuscript counts them. A test file
 | `backend/tests/test_values_as_on_paper_whole_numbers_and_linearity.py` | 26 |
 | `backend/tests/test_welch_t_test.py` | 11 |
 | `backend/tests/test_welchs_tests_are_offered_first.py` | 5 |
-| **All 76 files** | **1,579** |
+| **All 77 files** | **1,584** |
 <!-- Section S1.4 ends. -->
 
 ---

@@ -155,7 +155,9 @@
      "level": "success",
      "message": "Every assumption was assessed and none was violated.",
      "emoji": "\ud83d\udee1\ufe0f"
-    }
+    },
+    "passed": true,
+    "confidence": 1.0
    },
    "export": {
     "report_metadata": {
@@ -439,7 +441,9 @@
      "level": "danger",
      "message": "The test runs. A critical finding was reported for: variance_homogeneity. Read it with the result.",
      "emoji": "\u26d4"
-    }
+    },
+    "passed": false,
+    "confidence": 0.167
    },
    "export": {
     "report_metadata": {
@@ -667,7 +671,8 @@
      "level": "danger",
      "message": "Welch's t-test does not run: This test needs two groups of observations. It was given 1 group(s) of observations (n = 12). For one sample request the one-sample t-test.",
      "emoji": "\u26d4"
-    }
+    },
+    "passed": false
    },
    "export": {
     "report_metadata": {
@@ -828,7 +833,9 @@
      "level": "warning",
      "message": "Chi-square test of independence was not used: Smallest expected count is 2.00. Fisher's exact test is an exact computation of the same hypothesis.",
      "emoji": "\ud83d\udd0d"
-    }
+    },
+    "passed": false,
+    "confidence": 1.0
    },
    "export": {
     "report_metadata": {
@@ -1068,7 +1075,9 @@
      "level": "danger",
      "message": "The test runs. A critical finding was reported for: normality. Read it with the result.",
      "emoji": "\u26d4"
-    }
+    },
+    "passed": false,
+    "confidence": 0.167
    },
    "export": {
     "report_metadata": {
@@ -1359,7 +1368,8 @@
      "level": "info",
      "message": "2 assumptions could not be assessed, so the assumptions are not verified. No violation was found in the checks that ran.",
      "emoji": "\ud83d\udd0d"
-    }
+    },
+    "passed": false
    },
    "export": {
     "report_metadata": {

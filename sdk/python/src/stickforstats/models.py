@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, model_validator
 
 # ---------------------------------------------------------------------------
 # Guardian models
@@ -37,16 +37,35 @@ class GuardianReport(BaseModel):
     made. ``passed`` is the server's ``assumptions_satisfied``: ``True`` or ``False`` where
     every assumption was assessed, ``None`` where one was not. ``status`` is "clear",
     "caveats", "unverified" or "blocked", and ``can_proceed`` says whether the test runs.
+
+    An answer may hold ``confidence`` and ``passed`` beside the server's own two names: a
+    server of version 1.3.0 sends them for the client of version 0.4.0, with a coarser meaning
+    (``passed`` is ``False`` there wherever something was found or was not assessed). Such an
+    answer is read from ``confidence_score`` and ``assumptions_satisfied`` alone, and the two
+    other names are not kept. An analysis that Guardian did not assess (``assessed`` is
+    ``False``) has no verdict: its ``passed`` is ``None``.
     """
 
     model_config = ConfigDict(extra="allow")
 
+    @model_validator(mode="before")
+    @classmethod
+    def _the_servers_own_names_alone(cls, answer: Any) -> Any:
+        if not isinstance(answer, dict):
+            return answer
+        answer = dict(answer)
+        if "confidence_score" in answer:
+            answer.pop("confidence", None)
+        if "assumptions_satisfied" in answer or answer.get("assessed") is False:
+            answer.pop("passed", None)
+        return answer
+
     confidence: float | None = Field(
-        default=None, validation_alias=AliasChoices("confidence", "confidence_score")
+        default=None, validation_alias=AliasChoices("confidence_score", "confidence")
     )
     violations: list[GuardianViolation] = Field(default_factory=list)
     passed: bool | None = Field(
-        default=None, validation_alias=AliasChoices("passed", "assumptions_satisfied")
+        default=None, validation_alias=AliasChoices("assumptions_satisfied", "passed")
     )
     status: str | None = None
     can_proceed: bool | None = None
@@ -220,17 +239,6 @@ class ProfileResult(BaseModel):
     distributions: dict[str, Any] | None = None
     recommendations: list[str] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
-
-
-class QueryResult(BaseModel):
-    """Response from ``/api/v1/autonomous/query/``."""
-
-    model_config = ConfigDict(extra="allow")
-
-    interpretation: str | None = None
-    test_used: str | None = None
-    results: dict[str, Any] | None = None
-    narrative: str | None = None
 
 
 class CascadeResult(BaseModel):

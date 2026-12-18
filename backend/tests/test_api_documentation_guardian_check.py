@@ -101,6 +101,13 @@ class TheCheckIsDocumentedAsItAnswersTest(SimpleTestCase):
         self.assertEqual(len(named), len(set(named)))
         answer = self._post(self.examples[0][0]).json()
         self.assertEqual(set(named), set(answer))
+        # "confidence" stands only in an answer that has a score, and the table says so
+        without_a_score = [answer for _, status, _, answer in self.examples if status == 200 and answer.get("confidence_score", 0) is None]
+        self.assertTrue(without_a_score)
+        for each in without_a_score:
+            self.assertNotIn("confidence", each)
+            self.assertIs(each["passed"], False)
+        self.assertIn("`confidence` is `confidence_score` where the answer has a score, and is left out where it has none", table)
         self.assertLessEqual(set(LEFT_OUT), set(named))
         # and the three statements of the table that a request can decide
         sparse = self._post({"test_type": "chi_square", "data": {"observed": [[3, 1], [1, 3]]}, "declared_independent": True}).json()
