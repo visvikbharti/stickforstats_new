@@ -321,7 +321,8 @@ class OneWordForOneStatus(Narrowed):
         self.assertEqual(statuses, ["clear", "caveats", "unverified", "blocked"])
 
     def test_no_other_word_stands_in_the_place_of_unverified(self):
-        self.assertIn('It is reported as not assessed, the result reads "unverified", and no confidence score is shown.', self.manuscript)
+        self.assertIn('It is reported as not assessed and no confidence score is shown; the result reads "unverified", or "caveats" '
+                      "where another check found something.", self.manuscript)
         # one quotation of an answer speaks of a declaration, not of a result
         quoted = '"declared, read from the requested test, not verified"'
         self.assertEqual(self.manuscript.count(quoted), 1)

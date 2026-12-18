@@ -124,7 +124,12 @@ class TheEvaluationParagraphTest(Texts):
         self.assertEqual(list(linearity.alternative_tests), ["spearman"])
         self.assertIn("rises or falls throughout", finding.recommendation)
         self.assertIn("the score of the first two answers is 0.444 and that of the third 0.167", said)
-        self.assertIn("the third names Spearman's correlation, for a relation that rises or falls throughout", said)
+        self.assertIn("The third finding is critical, and its answer names Spearman's correlation, for a relation that rises or falls "
+                      "throughout.", said)
+        # why two answers name no test: a test is named beside a critical finding, and these two are warnings
+        self.assertIn("A test is named beside a finding only where the finding is critical (Table 2). The first two findings are "
+                      "warnings: the first answer adds the sentence", said)
+        self.assertIn("and names no test, and the second names none.", said)
         self.assertIn("In all three the requested test runs and the finding stands beside its result", said)
         for gone in ("context-downgraded", "0.583", "recommended", "blocked the requested Pearson correlation", "IndexError", "NaN p-value"):
             self.assertNotIn(gone, said, gone)
@@ -137,9 +142,20 @@ class TheEvaluationParagraphTest(Texts):
         for name, (assumption, builder) in by_name.items():
             statistics = [finding.statistic for seed in self.script.SEED_SWEEP for finding in self.found(self.check(builder, seed), assumption)]
             seen[name] = (len(statistics), min(statistics), max(statistics))
-        self.assertIn(f"W = {seen['normality'][1]:.3f}-{seen['normality'][2]:.3f} (a finding in {seen['normality'][0]} of 10 seeds)", said)
+        # nine of the ten samples have a finding of normality; the tenth has none, because its test does not reject
+        self.assertEqual(seen["normality"][0], 9)
+        assumption, builder = by_name["normality"]
+        without = [(seed, self.check(builder, seed)) for seed in self.script.SEED_SWEEP
+                   if not self.found(self.check(builder, seed), assumption)]
+        self.assertEqual([seed for seed, _report in without], [20260809])
+        (entry,) = [each for each in without[0][1].audit_trail if each.assumption == assumption]
+        self.assertEqual((entry.test_performed, entry.result), ("Shapiro-Wilk", "pass"))
+        self.assertGreater(entry.p_value, 0.05)
+        self.assertIn(f"the nine samples with a finding of normality span W = {seen['normality'][1]:.3f}-{seen['normality'][2]:.3f}, and the "
+                      f"tenth (seed 20260809) has none, because its test does not reject normality (p = {entry.p_value:.3f})", said)
+        self.assertNotIn("9 of 10", said)
         self.assertIn(f"Brown-Forsythe F = {seen['variance homogeneity'][1]:.2f}-{seen['variance homogeneity'][2]:.2f} "
-                      f"({seen['variance homogeneity'][0]} of 10)", said)
+                      f"(a finding in {seen['variance homogeneity'][0]} of 10 seeds)", said)
         self.assertIn(f"F = {seen['linearity'][1]:.2f}-{seen['linearity'][2]:.2f} for the squared term ({seen['linearity'][0]} of 10;", said)
 
     def test_the_three_refusals_and_the_check_that_has_no_p_value(self):
@@ -155,10 +171,102 @@ class TheEvaluationParagraphTest(Texts):
                 with self.assertRaises(GuardianInputError) as refused:
                     GuardianCore().check(data=payload, test_type="t_test", **self.script.DECLARED)
                 self.assertIn(sentence, str(refused.exception))
-        self.assertIn('A check whose p-value is not a number is reported as not assessed: the result then reads "unverified" and carries no '
-                      "score", said)
+        self.assertIn('A check whose p-value is not a number is reported as not assessed: the result then carries no score and reads '
+                      '"unverified", or "caveats" where another check found something (rule 4 of *Which test runs*).', said)
         # that sentence is held by tests/test_an_assumption_that_nothing_checks_is_not_reported_as_met.py
         self.assertTrue((Path(settings.BASE_DIR) / "tests/test_an_assumption_that_nothing_checks_is_not_reported_as_met.py").is_file())
+
+
+class TheWordOfAResultTest(Texts):
+    """Which of the four words a result reads, and when a test is named beside a finding: the manuscript says it as
+    Guardian answers. The requests are computed here."""
+
+    WIDE = {"group1": [9.6, 10.1, 9.9, 10.4, 10.0, 9.8, 10.2, 10.3, 9.7, 10.0, 10.1, 9.9],
+            "group2": [4.0, 16.5, 9.1, 21.0, 1.5, 12.8, 18.2, 6.3, 14.9, 0.7, 23.4, 8.6]}
+    ALIKE = {"group1": [9.6, 10.1, 9.9, 10.4, 10.0, 9.8, 10.2, 10.3, 9.7, 10.0, 10.1, 9.9],
+             "group2": [10.3, 9.8, 10.6, 10.1, 9.9, 10.4, 10.0, 10.5, 9.7, 10.2, 10.3, 10.1]}
+    DECLARED = {"declared_independent": True, "outcome_type": "continuous"}
+
+    def answer(self, data, **declared):
+        return GuardianCore().check(data=data, test_type="student_t", **declared)
+
+    def test_a_finding_outranks_a_check_that_was_not_made(self):
+        with_both = self.answer(self.WIDE)
+        self.assertEqual((with_both.status, with_both.can_proceed, with_both.confidence_score), ("caveats", True, None))
+        self.assertTrue(with_both.violations)
+        self.assertEqual(sorted(each["assumption"] for each in with_both.not_evaluable), ["independence", "outcome_type"])
+        nothing_found = self.answer(self.ALIKE)
+        self.assertEqual((nothing_found.status, nothing_found.confidence_score, list(nothing_found.violations)), ("unverified", None, []))
+        self.assertEqual(self.answer(self.ALIKE, **self.DECLARED).status, "clear")
+        declared = self.answer(self.WIDE, **self.DECLARED)
+        self.assertEqual(declared.status, "caveats")
+        self.assertIsNotNone(declared.confidence_score)
+        # the sentence where the four words are introduced
+        self.assertIn('or it does not run ("blocked"). A finding outranks a check that was not made: a result with a finding and with an '
+                      'assumption that was not assessed reads "caveats", lists what was not assessed and has no score.', self.flat)
+        # rule (4), and the sentence on what is declared
+        self.assertIn('It is reported as not assessed and no confidence score is shown; the result reads "unverified", or "caveats" where '
+                      "another check found something.", self.flat)
+        self.assertIn('With nothing declared the result of each of the six is never "clear": where the test runs it reads "unverified", '
+                      'or "caveats" where a check found something, and a result that reads "clear" names what was declared.', self.flat)
+        for gone in ('the result reads "unverified", and no confidence score', 'of the six reads "unverified", never "clear"'):
+            self.assertNotIn(gone, self.flat)
+
+    def test_a_test_is_named_beside_a_critical_finding_and_not_beside_a_warning(self):
+        critical = self.answer(self.WIDE, **self.DECLARED)
+        self.assertEqual(list(critical.critical_findings), ["variance_homogeneity"])
+        self.assertEqual(list(critical.alternative_tests), ["welch_t_test"])
+        script = the_script("guardian_validator_evidence")
+        payload, test_type, _description = dict((name, builder) for name, _a, builder in script.SCENARIOS)["variance homogeneity"](script.SEED)
+        warning = GuardianCore().check(data=payload, test_type=test_type, **script.DECLARED)
+        self.assertEqual([(str(v.assumption), str(v.severity)) for v in warning.violations], [("variance_homogeneity", "warning")])
+        self.assertEqual((list(warning.critical_findings), list(warning.alternative_tests or [])), ([], []))
+        # the note under Table 2 says it, and so does the paragraph of the evaluation
+        note = ("beside a finding that is reported, where the finding is critical, or its check could not be computed, and the named test "
+                "would itself run on the same data with no critical finding and with each of its checks computed. A finding of a lower "
+                "severity is reported and names no test.")
+        self.assertIn(note, self.flat)
+        self.assertIn(note, the_script("table_2_from_the_registry").the_named_tests(the_script("table_2_from_the_registry").the_registry()))
+        self.assertNotIn("where it can be used at the sample size", self.flat)
+
+    def test_a_table_of_counts_whose_expected_counts_are_too_small(self):
+        script = the_script("table_2_from_the_registry")
+
+        def answer(table):
+            report = GuardianCore().check(data={"table": table}, test_type="chi_square", declared_independent=True)
+            return report.status, report.procedure, bool(report.can_proceed)
+
+        self.assertEqual(answer(script.A_SMALL_TABLE), ("clear", "fisher_exact", False))
+        self.assertEqual(answer(script.A_LARGER_TABLE), ("caveats", "chi_square_independence", True))
+        self.assertEqual(answer(script.A_LARGER_TABLE_BELOW_ONE), ("blocked", "chi_square_independence", False))
+        # the three tables are of the kinds that the sentences name
+        import numpy as np
+
+        def expected(table):
+            t = np.array(table, dtype=float)
+            return t.sum(axis=1, keepdims=True) @ t.sum(axis=0, keepdims=True) / t.sum()
+
+        small, larger, below_one = (expected(t) for t in (script.A_SMALL_TABLE, script.A_LARGER_TABLE, script.A_LARGER_TABLE_BELOW_ONE))
+        self.assertEqual((small.shape, bool(small.min() < 5)), ((2, 2), True))
+        self.assertEqual((larger.shape, bool(larger.min() >= 1), bool((larger < 5).mean() > 0.2)), ((3, 2), True, True))
+        self.assertEqual((below_one.shape, bool(below_one.min() < 1)), ((3, 2), True))
+        sentences = script.the_tables_with_small_expected_counts()
+        self.assertEqual(sentences, "Fisher's exact test is computed for a table of two rows and two columns. On a larger table it cannot "
+                                    "take the place of the chi-square test: where an expected count is below 1 the chi-square test does "
+                                    "not run, and where more than a fifth of the expected counts are below 5 and none is below 1 it runs, "
+                                    "and the finding is reported with its result.")
+        self.assertEqual(self.text.count(sentences), 1)
+
+    def test_the_note_under_table_1_says_which_check_is_made_for_information(self):
+        script = the_script("table_1_from_the_registry")
+        procedures = script.the_guardian()
+        sentence = script.made_for_information(procedures.REGISTRY, procedures.BOUND)
+        self.assertEqual(sentence, "For Welch's t-test and Welch's ANOVA the check of equal variances is made for information: neither test "
+                                   "assumes equal variances (Table 2). ")
+        self.assertEqual(self.text.count(sentence.strip()), 1)
+        informed = sorted(spec.key for spec in procedures.REGISTRY.values()
+                          for assumption in spec.assumptions if assumption.on_violation == "inform" and assumption.diagnostic)
+        self.assertEqual(informed, ["welch_anova", "welch_t"])
 
 
 class TheVersionsTest(Texts):

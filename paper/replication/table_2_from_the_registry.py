@@ -83,6 +83,50 @@ def the_chi_square_test():
             f"a result names the method \"{router.CHI_SQUARE_METHOD}\".")
 
 
+# Three tables of counts whose expected counts are too small, for the sentences of the note: the answer for each is
+# computed when the note is written, and the note is written only if the answers are what its sentences say.
+A_SMALL_TABLE = [[3, 1], [1, 4]]                    # two rows and two columns; the smallest expected count is below 5
+A_LARGER_TABLE = [[3, 1], [1, 4], [2, 2]]           # more than a fifth of the expected counts are below 5, none below 1
+A_LARGER_TABLE_BELOW_ONE = [[10, 0], [1, 9], [0, 1]]  # an expected count is below 1
+
+
+def the_tables_with_small_expected_counts():
+    """The sentences of the note on a table whose expected counts are too small for the chi-square approximation."""
+    sys.path.insert(0, str(ROOT / "backend"))
+    from core.guardian.guardian_core import GuardianCore
+
+    def answer(table):
+        report = GuardianCore().check(data={"table": table}, test_type="chi_square", declared_independent=True)
+        found = [str(violation.severity) for violation in report.violations if violation.assumption == "expected_frequencies"]
+        return report.status, report.procedure, bool(report.can_proceed), found
+
+    answers = [answer(table) for table in (A_SMALL_TABLE, A_LARGER_TABLE, A_LARGER_TABLE_BELOW_ONE)]
+    as_the_note_says = [("clear", "fisher_exact", False, []), ("caveats", "chi_square_independence", True, ["warning"]),
+                        ("blocked", "chi_square_independence", False, ["critical"])]
+    if answers != as_the_note_says:
+        raise ValueError(f"the three tables of the note are answered otherwise than its sentences say: {answers}")
+    return ("Fisher's exact test is computed for a table of two rows and two columns. On a larger table it cannot take the place of "
+            "the chi-square test: where an expected count is below 1 the chi-square test does not run, and where more than a fifth "
+            "of the expected counts are below 5 and none is below 1 it runs, and the finding is reported with its result.")
+
+
+def the_named_tests(registry):
+    """The sentences of the note on the test in parentheses, and on when a test is named beside a reported finding.
+
+    The registry gives each assumption the severity from which its finding counts; it is "critical" for every one, and
+    the sentences are written only for a registry of which that is true."""
+    severities = {assumption.gate_at for spec in registry.values() for assumption in spec.assumptions}
+    if severities != {"critical"}:
+        raise ValueError(f"an assumption counts from another severity than critical: write the note again ({sorted(severities)})")
+    return ("A test in parentheses is the one that the message names: after a stop, where the design or the outcome fits it; "
+            "beside a finding that is reported, where the finding is critical, or its check could not be computed, and the named "
+            "test would itself run on the same data with no critical finding and with each of its checks computed. A finding of "
+            "a lower severity is reported and names no test. A named test is for the user to request, and it is not run in place "
+            "of the requested test. Only under \"Computed exactly instead\" does the test in parentheses run: it is an exact "
+            "computation of the hypothesis that the requested test approximates. An assumption under \"No diagnostic\" is one "
+            "that Guardian cannot check; it is reported as not assessed on every result.")
+
+
 def entry(assumption, named, registry):
     words = ASSUMPTION[assumption.name]
     return f"{words} ({registry[named].label})" if named else words
@@ -147,13 +191,9 @@ def render(registry=None):
     lines += ["| " + " | ".join(cells(spec, registry)) + " |" for spec in registry.values()]
     lines += [
         "",
-        "A test in parentheses is the one that the message names: after a stop, where the design or the outcome fits it; "
-        "beside a violation that is reported, where it can be used at the sample size. It is named for the user to request, "
-        "and it is not run in place of the requested test. Only under \"Computed exactly instead\" does the test in "
-        "parentheses run: it is an exact computation of the hypothesis that the requested test approximates. An assumption "
-        "under \"No diagnostic\" is one that Guardian cannot check; it is reported as not assessed on every result.",
+        the_named_tests(registry),
         "",
-        the_chi_square_test(),
+        the_chi_square_test() + " " + the_tables_with_small_expected_counts(),
         "",
         the_outcome_type(registry),
         ENDS,

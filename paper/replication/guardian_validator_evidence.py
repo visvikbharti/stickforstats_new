@@ -369,6 +369,7 @@ def run_seed_sweep() -> None:
         stat_vals: List[float] = []
         p_vals: List[float] = []
         severities: List[str] = []
+        without_a_finding: List[str] = []
         for s in SEED_SWEEP:
             payload, test_type, _ = builder(s)
             report = guardian.check(data=payload, test_type=test_type, **DECLARED)
@@ -383,12 +384,18 @@ def run_seed_sweep() -> None:
             else:
                 if entry is not None and entry.p_value is not None:
                     p_vals.append(float(entry.p_value))
+                    without_a_finding.append(f"seed {s} (p = {float(entry.p_value):.3g}: the check does not reject)")
+                else:
+                    without_a_finding.append(f"seed {s}")
                 severities.append("none")
 
         print(f"\n--- {label} ---")
         print(f"detected as a violation in {sum(1 for s in severities if s != 'none')}"
               f"/{len(SEED_SWEEP)} seeds")
         print(f"severities across seeds : {severities}")
+        if without_a_finding:
+            print(f"without a finding       : {'; '.join(without_a_finding)}")
+            print("                          (the statistics below are those of the seeds with a finding)")
         if stat_vals:
             print(f"statistic: min={min(stat_vals):.4f}  "
                   f"median={float(np.median(stat_vals)):.4f}  "

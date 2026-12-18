@@ -572,7 +572,7 @@ Guardian's own tests are counted here as the manuscript counts them. A test file
 | `backend/tests/test_manuscript_table_2.py` | 8 |
 | `backend/tests/test_manuscript_the_genomics_page.py` | 4 |
 | `backend/tests/test_manuscript_the_overstated_sentences.py` | 18 |
-| `backend/tests/test_manuscript_true_of_version_1_3_0.py` | 23 |
+| `backend/tests/test_manuscript_true_of_version_1_3_0.py` | 27 |
 | `backend/tests/test_names_outside_the_registry.py` | 26 |
 | `backend/tests/test_no_power_analysis_is_advised_after_a_result_that_is_not_significant.py` | 6 |
 | `backend/tests/test_no_route_chooses_by_a_preliminary_test.py` | 29 |
@@ -602,7 +602,7 @@ Guardian's own tests are counted here as the manuscript counts them. A test file
 | `backend/tests/test_values_as_on_paper_whole_numbers_and_linearity.py` | 26 |
 | `backend/tests/test_welch_t_test.py` | 11 |
 | `backend/tests/test_welchs_tests_are_offered_first.py` | 5 |
-| **All 76 files** | **1,575** |
+| **All 76 files** | **1,579** |
 <!-- Section S1.4 ends. -->
 
 ---

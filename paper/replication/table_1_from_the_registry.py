@@ -69,6 +69,25 @@ def kinds_of_check(registry, bound):
     return {name: list(dict.fromkeys(keys)) for name, keys in kinds.items()}
 
 
+def made_for_information(registry, bound):
+    """The sentence of the note on a check that is made for a test which does not make the assumption.
+
+    Such a check has a mark in the table like every other. In the registry it is the check of equal variances of the
+    tests that do not assume them, and the sentence is written only for a registry of which that is true."""
+    informed = [(spec.label, bound.get(assumption.diagnostic, assumption.name)) for spec in registry.values()
+                for assumption in spec.assumptions if assumption.on_violation == "inform" and assumption.diagnostic is not None]
+    if not informed:
+        return ""
+    if {HEAD[kind][1] for _label, kind in informed} != {"equal variances"}:
+        raise ValueError(f"another check than that of equal variances is made for information: write the sentence again ({informed})")
+    labels = [label for label, _kind in informed]
+    if len(labels) == 1:
+        return f"For {labels[0]} the check of equal variances is made for information: the test does not assume equal variances (Table 2). "
+    which = "neither test assumes" if len(labels) == 2 else "none of these tests assumes"
+    return (f"For {', '.join(labels[:-1])} and {labels[-1]} the check of equal variances is made for information: "
+            f"{which} equal variances (Table 2). ")
+
+
 def render(registry=None, bound=None, design_checks=None):
     """The table with its heading and its note, between the two marker lines."""
     if registry is None or bound is None:
@@ -94,7 +113,7 @@ def render(registry=None, bound=None, design_checks=None):
         "| *Procedures with the check* | " + " | ".join(str(len(keys)) for keys in kinds.values()) + " |",
         "",
         "The columns: " + "; ".join(f"{HEAD[name][0]}, {HEAD[name][1]}" for name in kinds) + ". "
-        "A column says that the check is made for the test. What follows from a finding (the test stops, an exact computation takes its "
+        "A column says that the check is made for the test. " + made_for_information(registry, bound) + "What follows from a finding (the test stops, an exact computation takes its "
         "place, or the finding is reported with the result) is in Table 2, and so are the assumptions that have no check. "
         "Guardian's design check for count models is no procedure of the registry and has no row here: its "
         f"{IN_WORDS[len(design_checks)]} checks are given under *Count models for RNA-seq counts*.",
