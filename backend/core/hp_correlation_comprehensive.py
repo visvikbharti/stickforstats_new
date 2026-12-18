@@ -2,7 +2,7 @@
 High-Precision Correlation Analysis Module
 ==========================================
 Implements Pearson, Spearman, and Kendall's Tau correlations with 50 decimal precision.
-Includes automatic test selection based on data distribution analysis.
+The caller names the method; nothing here chooses one from the data.
 
 Author: StickForStats Development Team
 Date: September 2025
@@ -10,7 +10,7 @@ Version: 1.0.0
 """
 
 from decimal import Decimal, getcontext
-from typing import Dict, List, Optional, Union, Any
+from typing import Dict, List, Optional, Union
 from dataclasses import dataclass
 from enum import Enum
 import numpy as np
@@ -31,7 +31,6 @@ class CorrelationType(Enum):
     PEARSON = "pearson"
     SPEARMAN = "spearman"
     KENDALL = "kendall"
-    AUTO = "auto"  # Automatically select based on data
 
 
 class DataDistribution(Enum):
@@ -78,31 +77,22 @@ class CorrelationResult:
     r_squared: Optional[Decimal] = None
     standard_error: Optional[Decimal] = None
 
+    # How the p-value of a rank correlation was computed ("exact", "exact, given the ties",
+    # "t approximation", "normal approximation", ...), and whether a value occurs more than once.
+    p_value_method: Optional[str] = None
+    tied_values: Optional[bool] = None
+
     # Distribution analysis
     x_distribution: Optional[str] = None
     y_distribution: Optional[str] = None
     relationship_type: Optional[str] = None
 
-    # Recommendation
-    recommended_test: Optional[str] = None
-    alternative_tests: Optional[List[str]] = None
     interpretation: Optional[str] = None
-
-
-@dataclass
-class TestRecommendation:
-    """Recommendation for which correlation test to use"""
-
-    recommended_test: CorrelationType
-    confidence: float
-    reasoning: List[str]
-    alternative_tests: List[CorrelationType]
-    warnings: List[str]
 
 
 class HighPrecisionCorrelation:
     """
-    High-precision correlation calculator with automatic test selection.
+    High-precision correlation calculator.
     Implements Pearson, Spearman, and Kendall's Tau with 50 decimal precision.
     """
 
@@ -118,240 +108,6 @@ class HighPrecisionCorrelation:
     def _to_decimal_array(self, arr: Union[List, np.ndarray]) -> List[Decimal]:
         """Convert array to Decimal array"""
         return [self._to_decimal(x) for x in arr]
-
-    def analyze_distribution(self, data: Union[List, np.ndarray]) -> Dict[str, Any]:
-        """
-        Analyze data distribution to recommend appropriate correlation test.
-
-        Returns:
-            Dictionary with distribution characteristics
-        """
-        arr = np.array(data)
-        n = len(arr)
-
-        analysis = {
-            "sample_size": n,
-            "mean": float(np.mean(arr)),
-            "median": float(np.median(arr)),
-            "std": float(np.std(arr, ddof=1)),
-            "skewness": float(stats.skew(arr)),
-            "kurtosis": float(stats.kurtosis(arr)),
-            "outliers": self._detect_outliers(arr),
-            "normality": self._test_normality(arr),
-            "monotonicity": self._test_monotonicity(arr),
-            "linearity_score": 0.0,  # Will be calculated with both variables
-            "data_type": self._infer_data_type(arr),
-        }
-
-        # Determine distribution type
-        if analysis["normality"]["is_normal"]:
-            analysis["distribution"] = DataDistribution.NORMAL
-        else:
-            analysis["distribution"] = DataDistribution.NON_NORMAL
-
-        return analysis
-
-    def _test_normality(self, data: np.ndarray) -> Dict[str, Any]:
-        """Test for normality using multiple methods"""
-        n = len(data)
-
-        results = {"is_normal": False, "tests": {}}
-
-        # Shapiro-Wilk test (best for small samples)
-        if n <= 5000:
-            stat, p_value = stats.shapiro(data)
-            results["tests"]["shapiro_wilk"] = {
-                "statistic": float(stat),
-                "p_value": float(p_value),
-                "normal": p_value > 0.05,
-            }
-
-        # Anderson-Darling test
-        result = stats.anderson(data)
-        results["tests"]["anderson_darling"] = {
-            "statistic": float(result.statistic),
-            "critical_values": result.critical_values.tolist(),
-            "normal": result.statistic < result.critical_values[2],  # 5% level
-        }
-
-        # Kolmogorov-Smirnov test
-        stat, p_value = stats.kstest(data, "norm", args=(np.mean(data), np.std(data)))
-        results["tests"]["kolmogorov_smirnov"] = {
-            "statistic": float(stat),
-            "p_value": float(p_value),
-            "normal": p_value > 0.05,
-        }
-
-        # Overall decision (majority vote)
-        normal_votes = sum(1 for test in results["tests"].values() if test.get("normal", False))
-        results["is_normal"] = normal_votes >= len(results["tests"]) / 2
-
-        return results
-
-    def _detect_outliers(self, data: np.ndarray) -> Dict[str, Any]:
-        """Detect outliers using IQR and Z-score methods"""
-        # IQR method
-        Q1 = np.percentile(data, 25)
-        Q3 = np.percentile(data, 75)
-        IQR = Q3 - Q1
-        lower_bound = Q1 - 1.5 * IQR
-        upper_bound = Q3 + 1.5 * IQR
-
-        iqr_outliers = np.where((data < lower_bound) | (data > upper_bound))[0]
-
-        # Z-score method
-        z_scores = np.abs(stats.zscore(data))
-        z_outliers = np.where(z_scores > 3)[0]
-
-        return {
-            "has_outliers": len(iqr_outliers) > 0 or len(z_outliers) > 0,
-            "iqr_count": len(iqr_outliers),
-            "z_score_count": len(z_outliers),
-            "outlier_percentage": max(len(iqr_outliers), len(z_outliers)) / len(data) * 100,
-        }
-
-    def _test_monotonicity(self, data: np.ndarray) -> Dict[str, Any]:
-        """Test if data shows monotonic relationship"""
-        diffs = np.diff(data)
-        increasing = np.sum(diffs > 0)
-        decreasing = np.sum(diffs < 0)
-        total = len(diffs)
-
-        monotonic_score = max(increasing, decreasing) / total if total > 0 else 0
-
-        return {
-            "is_monotonic": monotonic_score > 0.8,
-            "monotonic_score": float(monotonic_score),
-            "direction": "increasing" if increasing > decreasing else "decreasing",
-        }
-
-    def _infer_data_type(self, data: np.ndarray) -> str:
-        """Infer the type of data (continuous, ordinal, etc.)"""
-        unique_values = len(np.unique(data))
-        n = len(data)
-
-        # Check if data appears to be ordinal (limited unique values)
-        if unique_values < 10 and unique_values < n / 3:
-            return "ordinal"
-
-        # Check if data is likely continuous
-        if unique_values > n / 2:
-            return "continuous"
-
-        return "mixed"
-
-    def recommend_correlation_test(self, x: Union[List, np.ndarray], y: Union[List, np.ndarray]) -> TestRecommendation:
-        """
-        Recommend the most appropriate correlation test based on data characteristics.
-
-        Returns:
-            TestRecommendation with detailed reasoning
-        """
-        # Analyze both variables
-        x_analysis = self.analyze_distribution(x)
-        y_analysis = self.analyze_distribution(y)
-
-        # Check linearity between variables
-        linearity_score = self._assess_linearity(np.array(x), np.array(y))
-
-        reasoning = []
-        warnings = []
-        alternatives = []
-
-        # Decision logic
-        both_normal = x_analysis["normality"]["is_normal"] and y_analysis["normality"]["is_normal"]
-        has_outliers = x_analysis["outliers"]["has_outliers"] or y_analysis["outliers"]["has_outliers"]
-        both_continuous = x_analysis["data_type"] == "continuous" and y_analysis["data_type"] == "continuous"
-        either_ordinal = x_analysis["data_type"] == "ordinal" or y_analysis["data_type"] == "ordinal"
-        small_sample = x_analysis["sample_size"] < 30
-
-        # Recommendation logic
-        if both_normal and both_continuous and linearity_score > 0.7 and not has_outliers:
-            recommended = CorrelationType.PEARSON
-            reasoning.append("Both variables are normally distributed")
-            reasoning.append("Linear relationship detected")
-            reasoning.append("No significant outliers present")
-            alternatives = [CorrelationType.SPEARMAN]
-
-        elif either_ordinal or not both_continuous:
-            recommended = CorrelationType.SPEARMAN
-            reasoning.append("At least one variable appears to be ordinal")
-            reasoning.append("Spearman is appropriate for ranked data")
-            alternatives = [CorrelationType.KENDALL]
-
-        elif has_outliers and both_continuous:
-            recommended = CorrelationType.SPEARMAN
-            reasoning.append(f"Outliers detected ({x_analysis['outliers']['outlier_percentage']:.1f}% of data)")
-            reasoning.append("Spearman is more robust to outliers than Pearson")
-            alternatives = [CorrelationType.KENDALL, CorrelationType.PEARSON]
-            warnings.append("Consider removing outliers for Pearson correlation")
-
-        elif not both_normal and both_continuous:
-            recommended = CorrelationType.SPEARMAN
-            reasoning.append("At least one variable is not normally distributed")
-            reasoning.append("Non-parametric test recommended")
-            alternatives = [CorrelationType.KENDALL]
-
-        elif small_sample:
-            recommended = CorrelationType.KENDALL
-            reasoning.append(f"Small sample size (n={x_analysis['sample_size']})")
-            reasoning.append("Kendall's Tau is more reliable for small samples")
-            alternatives = [CorrelationType.SPEARMAN]
-
-        else:
-            # Default to Spearman as it's most versatile
-            recommended = CorrelationType.SPEARMAN
-            reasoning.append("Mixed data characteristics detected")
-            reasoning.append("Spearman is a safe, versatile choice")
-            alternatives = [CorrelationType.PEARSON, CorrelationType.KENDALL]
-
-        # Calculate confidence in recommendation
-        confidence = self._calculate_recommendation_confidence(x_analysis, y_analysis, linearity_score, recommended)
-
-        return TestRecommendation(
-            recommended_test=recommended,
-            confidence=confidence,
-            reasoning=reasoning,
-            alternative_tests=alternatives,
-            warnings=warnings,
-        )
-
-    def _assess_linearity(self, x: np.ndarray, y: np.ndarray) -> float:
-        """Assess the linearity of relationship between two variables"""
-        # Simple R-squared from linear regression
-        from scipy import stats
-
-        slope, intercept, r_value, p_value, std_err = stats.linregress(x, y)
-        return abs(r_value)  # Return absolute correlation as linearity measure
-
-    def _calculate_recommendation_confidence(
-        self, x_analysis: Dict, y_analysis: Dict, linearity_score: float, recommended: CorrelationType
-    ) -> float:
-        """Calculate confidence in test recommendation"""
-        confidence = 0.5  # Base confidence
-
-        if recommended == CorrelationType.PEARSON:
-            if x_analysis["normality"]["is_normal"] and y_analysis["normality"]["is_normal"]:
-                confidence += 0.2
-            if linearity_score > 0.8:
-                confidence += 0.2
-            if not x_analysis["outliers"]["has_outliers"]:
-                confidence += 0.1
-
-        elif recommended == CorrelationType.SPEARMAN:
-            if x_analysis["distribution"] == DataDistribution.NON_NORMAL:
-                confidence += 0.2
-            if x_analysis["outliers"]["has_outliers"]:
-                confidence += 0.15
-            confidence += 0.15  # Spearman is generally safe
-
-        elif recommended == CorrelationType.KENDALL:
-            if x_analysis["sample_size"] < 30:
-                confidence += 0.3
-            if x_analysis["data_type"] == "ordinal":
-                confidence += 0.2
-
-        return min(confidence, 1.0)
 
     def pearson_correlation(
         self, x: Union[List, np.ndarray], y: Union[List, np.ndarray], confidence_level: float = 0.95
@@ -467,28 +223,52 @@ class HighPrecisionCorrelation:
         Returns:
             CorrelationResult with detailed statistics
         """
+        from core.guardian import router
+
         # Convert to numpy arrays for ranking
         x_arr = np.array(x)
         y_arr = np.array(y)
 
-        # Calculate ranks
-        x_ranks = self._calculate_ranks(x_arr)
-        y_ranks = self._calculate_ranks(y_arr)
+        # rho, the p-value and its method are the ones the engine reports for the same data, from
+        # one place (router.spearman_test). rho is computed from the ranks in whole numbers. The
+        # p-value counts every ordering up to 9 pairs, ties included, and with tied values up to 49
+        # pairs where the orderings that differ can be listed; everywhere else it is the t
+        # approximation, never below the smallest value an exact p-value of these data can take.
+        # The t distribution alone gives 0 for a perfect correlation of 8 pairs, where the exact
+        # value is 2 / 8!.
+        # It is asked first, as Kendall's tau is below: what it refuses (fewer than three rows, a
+        # variable that takes a single value, as its values are counted or as a rank test reads
+        # them) is refused here in its sentence, and nothing is computed from ranks that are all one.
+        rho, p, how = router.spearman_test(x_arr, y_arr)
 
-        # Now calculate Pearson correlation on the ranks
+        # The values are ranked as a rank test ranks them, by the router: 0.1 + 0.2 and 0.3
+        # are one value and one rank, as 3 and 3 are when the same data are written in tenths.
+        x_ranks = self._calculate_ranks(router.as_ranked(x_arr)[0])
+        y_ranks = self._calculate_ranks(router.as_ranked(y_arr)[0])
+
+        # Pearson's correlation of the ranks gives the test statistic
         result = self.pearson_correlation(x_ranks, y_ranks, confidence_level)
 
         # Update the correlation type
         result.correlation_type = "Spearman"
 
-        # For Spearman, use t-distribution (same as Pearson), matching R's cor.test(method="spearman")
-        n = len(x)
-        if n > 20 and result.correlation_coefficient is not None:
-            rs = result.correlation_coefficient
-            if abs(rs) < 1:
-                t_stat = rs * ((Decimal(n - 2)) / (Decimal(1) - rs**2)).sqrt()
-                result.test_statistic = t_stat
-                result.p_value = hp_t_sf_two_sided(t_stat, n - 2)
+        result.correlation_coefficient = Decimal(repr(rho))
+        result.r_squared = result.correlation_coefficient ** 2
+        result.p_value = Decimal(repr(p))
+        result.p_value_method = how["method"]
+        result.tied_values = bool(how["tied_values"])
+        result.interpretation = self._interpret_correlation(result.correlation_coefficient, result.p_value)
+
+        # The interval is computed from the coefficient that the answer shows, on Fisher's scale, with
+        # the variance of Bonett and Wright (Psychometrika 2000, 65: 23-28): (1 + rho^2 / 2) / (n - 3).
+        # The variance of Pearson's r on that scale, 1 / (n - 3), is too small for a coefficient of
+        # ranks, and the more so the stronger the correlation. For more than 3 pairs and a rho that
+        # is neither 1 nor -1; no interval otherwise.
+        rho_shown = result.correlation_coefficient
+        result.confidence_interval_lower, result.confidence_interval_upper = self._interval_on_fishers_scale(
+            rho_shown, 1 + rho_shown ** 2 / 2, len(x_ranks) - 3, confidence_level,
+            self._in_perfect_order(x_ranks, y_ranks),
+        )
 
         return result
 
@@ -501,45 +281,23 @@ class HighPrecisionCorrelation:
         Returns:
             CorrelationResult with detailed statistics
         """
+        from core.guardian import router
+
         x_arr = np.array(x)
         y_arr = np.array(y)
         n = len(x_arr)
 
-        # Count concordant and discordant pairs
-        concordant = Decimal(0)
-        discordant = Decimal(0)
-        ties_x = Decimal(0)
-        ties_y = Decimal(0)
-        ties_xy = Decimal(0)
-
-        for i in range(n):
-            for j in range(i + 1, n):
-                x_diff = self._to_decimal(x_arr[j] - x_arr[i])
-                y_diff = self._to_decimal(y_arr[j] - y_arr[i])
-
-                if x_diff == 0 and y_diff == 0:
-                    ties_xy += 1
-                elif x_diff == 0:
-                    ties_x += 1
-                elif y_diff == 0:
-                    ties_y += 1
-                elif x_diff * y_diff > 0:
-                    concordant += 1
-                else:
-                    discordant += 1
-
-        # Calculate Tau-b (handles ties)
-        total_pairs = Decimal(n * (n - 1) / 2)
-        denominator = ((total_pairs - ties_x) * (total_pairs - ties_y)).sqrt()
-
-        if denominator == 0:
-            tau = Decimal(0)
-        else:
-            tau = (concordant - discordant) / denominator
-
-        # Use scipy's kendalltau for correct tie-adjusted p-value
-        tau_scipy, p_scipy = stats.kendalltau(x_arr, y_arr)
-        p_value = Decimal(str(p_scipy))
+        # tau, the p-value and its method are the ones the engine reports for the same data, from
+        # one place (router.kendall_test). tau-b is computed from the ranks of the values as they
+        # are on paper, so no value is subtracted from another: the difference of 1.7e308 and
+        # -1.7e308 is not a number in double precision, and 0.1 + 0.2 and 0.3 are one value. The
+        # p-value is exact below 50 pairs without ties, and with ties where the orderings that
+        # differ can be listed; the normal approximation otherwise, never below the smallest exact
+        # value. SciPy's own choice between the two depends on the data and on its version.
+        tau_router, p_router, how = router.kendall_test(x_arr, y_arr)
+        tau = Decimal(repr(tau_router))
+        p_value = Decimal(repr(p_router))
+        x_arr, y_arr = router.as_ranked(x_arr)[0], router.as_ranked(y_arr)[0]   # the tied groups below are counted so
 
         # Tie-corrected variance for Kendall's tau-b (Hollander & Wolfe, 1999)
         # Group ties in x and y
@@ -567,10 +325,14 @@ class HighPrecisionCorrelation:
         # Z-statistic for reporting
         z_stat = tau / se if se > 0 else Decimal(0)
 
-        # Confidence interval
-        z_critical = Decimal(str(stats.norm.ppf((1 + confidence_level) / 2)))
-        ci_lower = tau - z_critical * se
-        ci_upper = tau + z_critical * se
+        # The interval is computed from tau on Fisher's scale, with the variance of Fieller, Hartley
+        # and Pearson (Biometrika 1957, 44: 470-481): 0.437 / (n - 4). For more than 4 pairs and a
+        # tau that is neither 1 nor -1; no interval otherwise. The standard error above is the one
+        # under no association. It belongs to the test statistic: an interval of tau plus and minus
+        # a multiple of it is as wide at tau = 0.95 as at tau = 0, and its upper limit lay above 1.
+        ci_lower, ci_upper = self._interval_on_fishers_scale(
+            tau, Decimal("0.437"), n - 4, confidence_level, self._in_perfect_order(x_arr, y_arr)
+        )
 
         result = CorrelationResult(
             correlation_coefficient=tau,
@@ -582,67 +344,47 @@ class HighPrecisionCorrelation:
             sample_size=n,
             correlation_type="Kendall's Tau",
             standard_error=se,
+            p_value_method=how["method"],
+            tied_values=bool(how["tied_values"]),
             interpretation=self._interpret_correlation(tau, p_value),
         )
 
         return result
 
-    def auto_correlation(
-        self, x: Union[List, np.ndarray], y: Union[List, np.ndarray], confidence_level: float = 0.95
-    ) -> Dict[str, Any]:
-        """
-        Automatically select and perform the most appropriate correlation test.
+    def _interval_on_fishers_scale(
+        self, coefficient: Decimal, numerator, denominator, confidence_level: float, in_perfect_order: bool
+    ):
+        """The limits tanh(atanh(c) - z * se) and tanh(atanh(c) + z * se) of a rank correlation c.
 
-        Returns:
-            Dictionary containing recommendation, all results, and guidance
-        """
-        # Get recommendation
-        recommendation = self.recommend_correlation_test(x, y)
+        se is the square root of numerator / denominator, the variance of atanh(c), and z is the
+        normal quantile of the confidence level. There is no interval, and (None, None) is returned,
+        when the denominator is not positive (too few pairs for this variance) or when the rows are
+        in perfect order, where c is 1 or -1 and atanh has no value. A limit computed so cannot
+        leave -1 to 1, and the two hold c between them."""
+        if in_perfect_order or denominator <= 0:
+            return None, None
+        z = self._fisher_z_transform(coefficient)
+        z_critical = Decimal(str(stats.norm.ppf((1 + confidence_level) / 2)))
+        half_width = z_critical * (Decimal(numerator) / Decimal(denominator)).sqrt()
+        return self._back_from_fishers_scale(z - half_width), self._back_from_fishers_scale(z + half_width)
 
-        # Perform all three correlations for comparison
-        results = {}
+    @staticmethod
+    def _back_from_fishers_scale(z: Decimal) -> Decimal:
+        """tanh(z) to the precision of this module, without a step: (exp(2z) - 1) / (exp(2z) + 1)."""
+        doubled = (2 * z).exp()
+        return (doubled - 1) / (doubled + 1)
 
-        # Pearson
-        try:
-            results["pearson"] = self.pearson_correlation(x, y, confidence_level)
-        except Exception as e:
-            logger.warning(f"Pearson correlation failed: {e}")
-            results["pearson"] = None
+    @staticmethod
+    def _in_perfect_order(x: np.ndarray, y: np.ndarray) -> bool:
+        """Whether a rank correlation of x and y is 1 or -1, read from the values and not from the coefficient.
 
-        # Spearman
-        try:
-            results["spearman"] = self.spearman_correlation(x, y, confidence_level)
-        except Exception as e:
-            logger.warning(f"Spearman correlation failed: {e}")
-            results["spearman"] = None
-
-        # Kendall
-        try:
-            results["kendall"] = self.kendall_tau(x, y, confidence_level)
-        except Exception as e:
-            logger.warning(f"Kendall correlation failed: {e}")
-            results["kendall"] = None
-
-        # Get the recommended result
-        recommended_result = results.get(recommendation.recommended_test.value)
-
-        # Prepare comprehensive output
-        output = {
-            "recommendation": {
-                "test": recommendation.recommended_test.value,
-                "confidence": recommendation.confidence,
-                "reasoning": recommendation.reasoning,
-                "alternatives": [t.value for t in recommendation.alternative_tests],
-                "warnings": recommendation.warnings,
-            },
-            "primary_result": recommended_result,
-            "all_results": results,
-            "comparison": self._compare_correlations(results),
-            "interpretation_guide": self._generate_interpretation_guide(recommended_result),
-            "visualization_data": self._prepare_visualization_data(x, y, results),
-        }
-
-        return output
+        It is 1 when every row has the same place among the distinct values of x as among those of y,
+        and -1 when it has the opposite place. Kendall's tau is a quotient of two square roots, and
+        for rows in perfect order the division returns 0.9999999999999999 at some sizes (5 and 6
+        pairs among them), so the coefficient does not say it."""
+        place_x = np.unique(np.asarray(x), return_inverse=True)[1]
+        place_y = np.unique(np.asarray(y), return_inverse=True)[1]
+        return bool(np.array_equal(place_x, place_y) or np.array_equal(place_x, place_y.max() - place_y))
 
     def _calculate_ranks(self, data: np.ndarray) -> np.ndarray:
         """Calculate ranks for Spearman correlation, handling ties"""
@@ -718,141 +460,6 @@ class HighPrecisionCorrelation:
             significance = "not significant (p ≥ 0.05)"
 
         return f"A {strength} {direction} correlation that is {significance}"
-
-    def _compare_correlations(self, results: Dict[str, CorrelationResult]) -> Dict[str, Any]:
-        """Compare results from different correlation methods"""
-        comparison = {"agreement": None, "max_difference": None, "consistent_significance": None, "details": {}}
-
-        valid_results = {k: v for k, v in results.items() if v is not None}
-
-        if len(valid_results) < 2:
-            return comparison
-
-        coefficients = {k: float(v.correlation_coefficient) for k, v in valid_results.items()}
-        p_values = {k: float(v.p_value) for k, v in valid_results.items()}
-
-        # Check agreement
-        all_positive = all(c > 0 for c in coefficients.values())
-        all_negative = all(c < 0 for c in coefficients.values())
-        comparison["agreement"] = "strong" if (all_positive or all_negative) else "weak"
-
-        # Maximum difference
-        if len(coefficients) > 1:
-            comparison["max_difference"] = max(coefficients.values()) - min(coefficients.values())
-
-        # Consistent significance
-        all_significant = all(p < 0.05 for p in p_values.values())
-        none_significant = all(p >= 0.05 for p in p_values.values())
-        comparison["consistent_significance"] = all_significant or none_significant
-
-        # Detailed comparison
-        for method, result in valid_results.items():
-            comparison["details"][method] = {
-                "coefficient": str(result.correlation_coefficient)[:20],
-                "p_value": str(result.p_value)[:20],
-                "significant": float(result.p_value) < 0.05,
-            }
-
-        return comparison
-
-    def _generate_interpretation_guide(self, result: Optional[CorrelationResult]) -> Dict[str, str]:
-        """Generate user-friendly interpretation guide"""
-        if result is None:
-            return {"error": "No result available for interpretation"}
-
-        guide = {
-            "what_it_means": "",
-            "strength_interpretation": "",
-            "practical_significance": "",
-            "next_steps": "",
-            "cautions": [],
-        }
-
-        r = float(result.correlation_coefficient)
-        p = float(result.p_value)
-
-        # What it means
-        if result.correlation_type == "Pearson":
-            guide["what_it_means"] = "Measures linear relationship between continuous variables"
-        elif result.correlation_type == "Spearman":
-            guide["what_it_means"] = "Measures monotonic relationship, robust to outliers"
-        else:  # Kendall
-            guide["what_it_means"] = "Measures ordinal association, good for small samples"
-
-        # Strength interpretation
-        abs_r = abs(r)
-        if abs_r < 0.1:
-            guide["strength_interpretation"] = "Variables are essentially uncorrelated"
-        elif abs_r < 0.3:
-            guide["strength_interpretation"] = "Weak correlation - minimal practical relationship"
-        elif abs_r < 0.5:
-            guide["strength_interpretation"] = "Moderate correlation - noticeable relationship"
-        elif abs_r < 0.7:
-            guide["strength_interpretation"] = "Strong correlation - substantial relationship"
-        else:
-            guide["strength_interpretation"] = "Very strong correlation - variables highly related"
-
-        # Practical significance
-        r_squared = r**2
-        guide["practical_significance"] = f"{r_squared*100:.1f}% of variance in one variable is explained by the other"
-
-        # Next steps
-        if p < 0.05:
-            if abs_r > 0.5:
-                guide["next_steps"] = "Consider regression analysis to model the relationship"
-            else:
-                guide["next_steps"] = "Relationship exists but is weak - investigate other factors"
-        else:
-            guide[
-                "next_steps"
-            ] = "No significant relationship found - consider different variables or non-linear methods"
-
-        # Cautions
-        guide["cautions"] = [
-            "Correlation does not imply causation",
-            "Check for confounding variables",
-            "Verify assumptions are met for the test used",
-        ]
-
-        return guide
-
-    def _prepare_visualization_data(
-        self, x: Union[List, np.ndarray], y: Union[List, np.ndarray], results: Dict[str, CorrelationResult]
-    ) -> Dict[str, Any]:
-        """Prepare data for visualization"""
-        x_arr = np.array(x)
-        y_arr = np.array(y)
-
-        viz_data = {
-            "scatter_plot": {
-                "x": x_arr.tolist(),
-                "y": y_arr.tolist(),
-                "x_label": "Variable X",
-                "y_label": "Variable Y",
-            },
-            "regression_line": None,
-            "confidence_bands": None,
-            "distribution_plots": {
-                "x_histogram": np.histogram(x_arr, bins="auto"),
-                "y_histogram": np.histogram(y_arr, bins="auto"),
-            },
-            "correlation_matrix": None,
-            "qq_plots": {"x": stats.probplot(x_arr), "y": stats.probplot(y_arr)},
-        }
-
-        # Add regression line for Pearson correlation
-        if "pearson" in results and results["pearson"] is not None:
-            slope, intercept, _, _, _ = stats.linregress(x_arr, y_arr)
-            x_line = np.array([x_arr.min(), x_arr.max()])
-            y_line = slope * x_line + intercept
-
-            viz_data["regression_line"] = {
-                "x": x_line.tolist(),
-                "y": y_line.tolist(),
-                "equation": f"y = {slope:.3f}x + {intercept:.3f}",
-            }
-
-        return viz_data
 
 
 def create_correlation_comparison_table(results: Dict[str, CorrelationResult]) -> str:

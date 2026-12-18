@@ -87,24 +87,6 @@ def test_correlation():
     return True
 
 
-def test_auto_selector():
-    """Test automatic test selector"""
-    from core.automatic_test_selector import AutomaticTestSelector, ResearchQuestion
-    import numpy as np
-
-    selector = AutomaticTestSelector()
-    data = np.random.normal(0, 1, 100)
-
-    profile = selector.analyze_data(data)
-    print(f"  Sample size: {profile.sample_size}")
-    print(f"  Normality: {list(profile.normality.values())[0]}")
-
-    recommendation = selector.recommend_test(profile, ResearchQuestion.DIFFERENCE)
-    print(f"  Recommended test: {recommendation.primary_test}")
-    print(f"  Confidence: {recommendation.confidence_score:.2f}")
-    return True
-
-
 def test_assumption_checker():
     """Test assumption checker"""
     from core.assumption_checker import AssumptionChecker
@@ -149,7 +131,6 @@ def main():
         ("High Precision Calculator", "core.high_precision_calculator", test_high_precision_calculator),
         ("ANOVA Comprehensive", "core.hp_anova_comprehensive", test_anova),
         ("Correlation Comprehensive", "core.hp_correlation_comprehensive", test_correlation),
-        ("Automatic Test Selector", "core.automatic_test_selector", test_auto_selector),
         ("Assumption Checker", "core.assumption_checker", test_assumption_checker),
         ("API Views", "api.v1.views", test_api_views),
         ("Serializers", "api.v1.serializers", test_serializers),

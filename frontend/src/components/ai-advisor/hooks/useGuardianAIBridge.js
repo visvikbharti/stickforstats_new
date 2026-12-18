@@ -255,15 +255,6 @@ export const useGuardianAIBridge = (options = {}) => {
   }, [latestGuardianReport]);
 
   /**
-   * Check if there are any critical violations that should block the test
-   *
-   * @returns {boolean} True if test should be blocked
-   */
-  const shouldBlockTest = useCallback(() => {
-    return warningStatus.violations > 0;
-  }, [warningStatus]);
-
-  /**
    * Get recommended alternative tests based on Guardian findings
    *
    * @returns {Array} List of alternative test names
@@ -306,7 +297,6 @@ export const useGuardianAIBridge = (options = {}) => {
     // Query methods
     getAIPromptContext,
     getSummaryCard,
-    shouldBlockTest,
     getAlternativeTests,
     getViolations,
     getWarnings,

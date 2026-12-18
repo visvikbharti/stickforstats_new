@@ -1111,7 +1111,8 @@ function DesignBuilder() {
                               size="small"
                               type="number"
                               sx={{ width: 80 }}
-                              value={experimentData[idx]?.[response.name] || ''}
+                              // A response of 0 is a response: only a run without one has an empty cell.
+                              value={experimentData[idx]?.[response.name] ?? ''}
                               onChange={(e) => {
                                 const newData = [...experimentData];
                                 if (!newData[idx]) {

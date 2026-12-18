@@ -31,6 +31,7 @@ import { getApiUrl, endpoints } from '../../../config/apiConfig';
 const NORMALITY_URL = '/v1/stats/normality/';
 const CORRELATION_URL = '/v1/stats/correlation/';
 const CHI_SQUARE_URL = '/v1/categorical/chi-square/independence/';
+const FISHER_URL = '/v1/categorical/fishers/';
 
 const post = async (path, body) => {
   const response = await fetch(getApiUrl(path), {
@@ -72,11 +73,15 @@ export const runNormalityTests = async (data, alpha = 0.05) => {
     isNormal: response.is_normal,
     summary: response.summary,
     descriptives: response.descriptives,
+    // the server's statement that these tests are not assessed by Guardian; the page shows it under their table
+    guardian: response.guardian ?? null,
     tests: (response.tests || []).map((test) => ({
       name: test.name,
       statistic: num(test.statistic),
       statisticLabel: test.statistic_label,
       pValue: num(test.p_value),
+      // true: pValue is the smallest value the approximation returns, and the p-value lies below it
+      pValueIsUpperBound: test.p_value_is_upper_bound === true,
       normal: test.normal,
       note: test.note,
       criticalValues: test.critical_values || null,
@@ -101,14 +106,20 @@ export const runTTest = async ({ testType, data1, data2, populationMean = 0, alt
     parameters: { mu: populationMean },
   };
   if (testType !== 'one-sample') body.data2 = data2;
-  // Welch's t-test: the backend's two-sample test with Welch-Satterthwaite df.
+  // The backend's two-sample test is Welch's unless the request asks for equal variances. The hub
+  // offers both tests by name and asks for each: Welch's with its Welch-Satterthwaite df, and
+  // Student's pooled test for "independent".
   if (testType === 'welch_t_test') body.equal_variance = false;
+  if (testType === 'independent') body.equal_variance = true;
 
   const response = await post(endpoints.stats.ttest, body);
   const hp = response.high_precision_result || {};
 
   return {
     testName: response.test_type || testType,
+    // the test that ran, as the answer names it: its name in the registry and its label
+    procedure: response.procedure || null,
+    procedureLabel: response.test_name || null,
     // A null t-statistic means the test is UNDEFINED for this input (e.g. both groups are
     // constant, so t = 0/0). It stays null all the way to the screen.
     statistic: num(hp.t_statistic),
@@ -132,9 +143,11 @@ export const runTTest = async ({ testType, data1, data2, populationMean = 0, alt
 
 // ---------------------------------------------------------------- one-way ANOVA
 
-export const runOneWayAnova = async (groups) => {
+// The hub's tab offers both one-way tests, each under its name in the registry: Welch's ANOVA, which
+// is the one offered first, and the classical F test. Each is asked for by its own name.
+export const runOneWayAnova = async (groups, test = 'welch_anova') => {
   const response = await post(endpoints.stats.anova, {
-    anova_type: 'one_way',
+    anova_type: test === 'one_way_anova' ? 'one_way_anova' : 'welch_anova',
     groups,
     options: { check_assumptions: true, calculate_effect_sizes: true },
   });
@@ -152,6 +165,11 @@ export const runOneWayAnova = async (groups) => {
     etaSquared: num(hp.eta_squared),
     omegaSquared: num(hp.omega_squared),
     cohenF: num(hp.cohen_f),
+    // with Welch's ANOVA: what the sums of squares in the answer are, in the server's words
+    tableNote: hp.table_note || null,
+    // the test that ran, as the answer names it: its name in the registry and its label
+    procedure: response.procedure || null,
+    procedureLabel: response.test_name || null,
     assumptions: response.assumptions || null,
     raw: response,
   };
@@ -203,10 +221,35 @@ export const runChiSquareIndependence = async (contingencyTable, alpha = 0.05) =
     // to come back as 1 ("no association") from a table with no information in it.
     oddsRatio: num(hp.odds_ratio),
     yatesCorrection: hp.yates_correction ?? null,
+    // the name that the server gives the method: which chi-square test this is
+    method: hp.method || null,
     expected: hp.expected_frequencies || null,
     assumptionsMet: hp.assumptions_met || null,
     recommendations: hp.recommendations || [],
     interpretation: hp.interpretation || null,
+    raw: response,
+  };
+};
+
+/**
+ * Fisher's exact test of a 2 x 2 table, from its own route. The route puts the table to Guardian
+ * before it computes; where it does not compute (a table that is not 2 x 2, a row or a column of
+ * zeros) it answers with the reason, and `post` throws that sentence.
+ */
+export const runFishersExact = async (table, alpha = 0.05) => {
+  const response = await post(FISHER_URL, { table, alpha });
+  const hp = response.results || {};
+  const interval = Array.isArray(hp.odds_ratio_ci) ? hp.odds_ratio_ci.map(num) : null;
+
+  return {
+    testName: response.test_name || hp.test_name || "Fisher's exact test",
+    pValue: num(hp.p_value),
+    oddsRatio: num(hp.odds_ratio),
+    oddsRatioLower: interval ? interval[0] : null,
+    oddsRatioUpper: interval ? interval[1] : null,
+    oddsRatioLevel: num(hp.odds_ratio_ci_level),
+    method: hp.method || null,
+    alternative: hp.alternative || null,
     raw: response,
   };
 };

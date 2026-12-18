@@ -48,6 +48,8 @@ from .discipline_profiles import (
     ChecklistResult,
 )
 
+from core.sqs_rules import CHECKLIST_SCORE, CHECKLIST_SCORE_MEANS
+
 try:
     from core.sqs_scoring import SQSScorer
 
@@ -152,6 +154,8 @@ class ManuscriptReviewReport:
             "word_count": self.word_count,
             "sections_found": self.sections_found,
             "sqs_score": self.sqs_score,
+            "sqs_score_name": CHECKLIST_SCORE,
+            "sqs_score_means": CHECKLIST_SCORE_MEANS,
             "sqs_grade": self.sqs_grade,
             "consistency_rate": self.consistency_rate,
             "claims_found": self.claims_found,
@@ -241,15 +245,18 @@ class ManuscriptReviewReport:
         }
 
     def generate_editor_summary(self) -> str:
-        """Generate a concise summary for journal editors."""
+        """A short summary of what the checks found, for an editor. It gives no verdict on the manuscript: no
+        assessment, no grade and no word on its quality. (`overall_assessment` and `sqs_grade` are fields of the
+        answer still.)"""
         lines = [
-            f"STATISTICAL QUALITY REVIEW — {self.title or 'Untitled'}",
+            f"REPORT OF THE AUTOMATED CHECKS — {self.title or 'Untitled'}",
             "=" * 60,
             "",
         ]
 
         if self.sqs_score is not None:
-            lines.append(f"Statistical Quality Score: {self.sqs_score:.1f}/100 " f"(Grade: {self.sqs_grade})")
+            lines.append(f"{CHECKLIST_SCORE}: {self.sqs_score:.1f}/100")
+            lines.append(f"  {CHECKLIST_SCORE_MEANS}")
 
         lines.append(f"Statistical Claims Found: {self.claims_found}")
 
@@ -267,24 +274,25 @@ class ManuscriptReviewReport:
                 lines.append(f"** GROSS ERRORS: {self.gross_errors} claim(s) with " f"large p-value discrepancies **")
 
         lines.append("")
-        lines.append(f"Overall Assessment: {self.overall_assessment.upper()}")
-        lines.append("")
 
-        # Major findings
+        # The findings of the two highest severities, each under the severity that its rule gives it
         blocking = [f for f in self.findings if f.severity == "blocking"]
         major = [f for f in self.findings if f.severity == "major"]
 
         if blocking:
-            lines.append("BLOCKING ISSUES:")
+            lines.append("FINDINGS OF SEVERITY BLOCKING:")
             for f in blocking:
                 lines.append(f"  - {f.title}: {f.description}")
         if major:
-            lines.append("MAJOR ISSUES:")
+            lines.append("FINDINGS OF SEVERITY MAJOR:")
             for f in major:
                 lines.append(f"  - {f.title}: {f.description}")
 
         if not blocking and not major:
-            lines.append("No blocking or major issues identified.")
+            lines.append("No finding of severity blocking or major.")
+        lines.append("")
+        lines.append("A finding is a rule of the checks that matched the text, or a reported number that the other "
+                     "reported numbers do not reproduce. The findings are no verdict on the manuscript.")
 
         return "\n".join(lines)
 
@@ -442,7 +450,7 @@ class ManuscriptGuardian:
                 sqs_grade = sqs_report.grade
             except Exception as exc:
                 logger.warning("SQS scoring failed: %s", exc)
-                warnings.append(f"SQS scoring issue: {exc}")
+                warnings.append(f"The reporting checklist score could not be computed: {exc}")
 
         # ---- Stage 5: Advanced validators (7 manuscript-level validators) ----
         advanced_findings: List[ValidatorFinding] = []
@@ -750,7 +758,7 @@ class ManuscriptGuardian:
                             category="sqs",
                             title=f"Poor {name} score ({pct:.0f}%)",
                             description=(
-                                f"The manuscript scores {pct:.0f}% in the " f'"{name}" category of statistical quality.'
+                                f"The manuscript scores {pct:.0f}% in the " f'"{name}" category of the reporting checklist.'
                             ),
                             recommendation=f"Improve {name.lower()} reporting.",
                         )

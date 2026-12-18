@@ -13,6 +13,7 @@
  */
 
 import axios from 'axios';
+import { flattenEnvelope } from './flattenEnvelope';
 import jStat from 'jstat';
 
 /**
@@ -87,10 +88,7 @@ class MixedModelsService {
         // { success, method, results: {...} } envelope, but callers read the
         // fields directly (e.g. iccResults.icc_value). Flatten `results` into
         // response.data so those reads resolve instead of returning undefined.
-        const d = response.data;
-        if (d && typeof d === 'object' && d.results && typeof d.results === 'object') {
-          response.data = { ...d.results, success: d.success, method: d.method };
-        }
+        response.data = flattenEnvelope(response.data);
         return response;
       },
       error => {
@@ -110,7 +108,8 @@ class MixedModelsService {
   /**
    * Calculate Intraclass Correlation Coefficient
    * @param {Object} data - Data matrix or DataFrame
-   * @param {string} iccType - ICC type ('ICC(1)', 'ICC(2,1)', etc.)
+   * @param {string} iccType - ICC form as the server names it: 'ICC(1,1)', 'ICC(2,1)', 'ICC(3,1)',
+   *   'ICC(1,k)', 'ICC(2,k)' or 'ICC(3,k)'
    * @param {Object} options - Additional options
    */
   async calculateICC(data, iccType = 'ICC(2,1)', options = {}) {
@@ -127,7 +126,7 @@ class MixedModelsService {
    * @param {Object} data - Data matrix
    */
   async calculateAllICCs(data) {
-    const iccTypes = ['ICC(1)', 'ICC(2)', 'ICC(3)', 'ICC(1,k)', 'ICC(2,k)', 'ICC(3,k)'];
+    const iccTypes = ['ICC(1,1)', 'ICC(2,1)', 'ICC(3,1)', 'ICC(1,k)', 'ICC(2,k)', 'ICC(3,k)'];
     const results = {};
 
     for (const iccType of iccTypes) {

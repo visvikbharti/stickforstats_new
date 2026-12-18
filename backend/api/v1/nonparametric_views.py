@@ -11,6 +11,7 @@ Version: 1.1.0
 
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
+from core.guardian import scope as guardian_scope
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 import numpy as np
@@ -23,6 +24,11 @@ from core.hp_nonparametric_comprehensive import (
     canonical_alternative,
     canonical_ordered_alternative,
 )
+from core.guardian.guardian_core import GuardianInputError
+from core.utils.rank_tests import NotOffered
+from .guardian_first import ask as ask_guardian
+from .guardian_first import columns_as_ranked
+from .guardian_first import stopped as stopped_by_guardian
 from .parameter_adapter import parameter_adapter
 
 # Set up logging
@@ -30,6 +36,9 @@ logger = logging.getLogger(__name__)
 
 # Initialize calculator
 nonparametric_calculator = HighPrecisionNonParametric()
+
+#: What a request can say of a missing value among the groups of the Kruskal-Wallis route.
+NAN_POLICIES = ("omit", "raise", "propagate")
 
 
 class InvalidAlternative(ValueError):
@@ -46,7 +55,7 @@ def pop_alternative(data: Dict[str, Any], default: str = "two-sided", ordered: b
 
     Every view must go through here. Previously two views hand-patched the underscore spelling
     back to scipy's hyphen and the other two did not, so Mann-Whitney 500'd on every request that
-    supplied `alternative` -- the very test the Guardian recommends when it blocks a t-test.
+    supplied `alternative` -- the rank test that Guardian names beside a t-test of two groups.
     """
     raw = data.get("alternative", default)
     try:
@@ -99,13 +108,8 @@ def adapt_nonparametric_params(data: Dict[str, Any], original_data: Dict[str, An
         elif isinstance(adapted.get("samples"), list):
             adapted["groups"] = adapted.get("samples")
 
-    # For Friedman Test
-    # Map data, groups to measurements (list payloads only, same reasoning as above)
-    if "measurements" not in adapted:
-        if isinstance(adapted.get("data"), list):
-            adapted["measurements"] = adapted.get("data")
-        elif isinstance(adapted.get("groups"), list):
-            adapted["measurements"] = adapted.get("groups")
+    # The Friedman route reads its two fields itself ("measurements", "groups"): a matrix cannot say
+    # which way it runs, so no other name is turned into one of them here.
 
     return adapted
 
@@ -114,16 +118,28 @@ def adapt_nonparametric_params(data: Dict[str, Any], original_data: Dict[str, An
 @permission_classes([AllowAny])
 def mann_whitney_u_test(request):
     """
-    Perform Mann-Whitney U test with 50 decimal precision.
+    The Mann-Whitney U test, with 50 decimal precision.
 
     Expected JSON payload:
     {
         "group1": [12.5, 14.2, 11.8, 15.3, 13.7],
         "group2": [10.2, 9.8, 11.1, 8.9, 10.5],
-        "alternative": "two-sided",
-        "use_continuity": true,
-        "calculate_effect_size": true
+        "alternative": "two-sided"
     }
+
+    The route puts the request to Guardian before it computes, as POST /api/guardian/check/ would be
+    asked for the Mann-Whitney test of the two groups. "unit_ids" (one list for each group),
+    "matched", "declared_independent", "outcome_type" and "alpha" are read as the check reads them.
+    The values are read by Guardian: numbers and missing values. A missing value is left out, and
+    the decision says so; a text or a true or false in the place of a number is answered 400.
+
+    Returns, when the test ran, what it returned before ("results", "high_precision_result",
+    "precision", "method", "metadata") and with it "procedure", "test_name" and "guardian": the
+    decision, as the check answers it.
+
+    When Guardian's decision is that the test does not run (the design was declared as matched, for
+    example), the status is 422: "error" holds the sentence of the decision, "results" is null and
+    "guardian" holds the decision.
     """
     try:
         # Apply parameter adapter for flexibility
@@ -135,13 +151,18 @@ def mann_whitney_u_test(request):
                 {"error": "Missing required parameters: group1 and group2"}, status=status.HTTP_400_BAD_REQUEST
             )
 
-        group1 = np.array(data.get("group1"))
-        group2 = np.array(data.get("group2"))
         alternative = pop_alternative(data)
         use_continuity = data.get("use_continuity", True)
-        data.get("calculate_effect_size", True)
 
-        # Perform calculation with 50 decimal precision
+        # Guardian reads the two groups as they were sent, and is asked before anything is computed.
+        asked = ask_guardian("mann_whitney_u", [data.get("group1"), data.get("group2")], request.data)
+        if not asked.runs:
+            body, code = stopped_by_guardian(asked, method="mann_whitney_u")
+            return Response(body, status=code)
+
+        # Perform calculation with 50 decimal precision, on the groups as Guardian read them and as a
+        # rank test ranks them: values that are written alike with 12 significant digits are one value
+        group1, group2 = columns_as_ranked(asked)
         result = nonparametric_calculator.mann_whitney_u(
             group1, group2, alternative=alternative, use_continuity=use_continuity
         )
@@ -155,17 +176,43 @@ def mann_whitney_u_test(request):
                 "results": result.to_dict(),
                 "precision": "50 decimal places",
                 "method": "mann_whitney_u",
+                "procedure": asked.procedure,
+                "test_name": asked.test_name,
                 "metadata": {"precision": 50, "algorithm": "high_precision_decimal", "version": "1.0.0"},
+                "guardian": asked.report,
             },
             status=status.HTTP_200_OK,
         )
 
-    except InvalidAlternative as e:
+    except (InvalidAlternative, NotOffered) as e:
         return Response({"error": str(e)}, status=status.HTTP_400_BAD_REQUEST)
+
+    except GuardianInputError as e:
+        return Response({"error": str(e), "error_type": type(e).__name__}, status=status.HTTP_400_BAD_REQUEST)
 
     except Exception as e:
         logger.error(f"Error in Mann-Whitney U test: {str(e)}")
         return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+def ask_about_one_or_two_columns(procedure, data, body):
+    """Put a request of the Wilcoxon route or the sign route to Guardian: "x" and "y", or "x" alone.
+
+    Two columns are the statement that row i is one unit in both: the decision says that this was
+    read from the requested test and was neither declared nor verified. One column has nothing to
+    match, and no design is read from the request: what the request declares of its rows decides,
+    as for a one-sample t-test.
+    """
+    if data.get("y") is None:
+        return ask_guardian(procedure, [data.get("x")], body)
+    return ask_guardian(procedure, [data.get("x"), data.get("y")], body, design="paired")
+
+
+def columns_as_guardian_read_them(asked):
+    """The one column, or the two columns of complete pairs, as arrays for the calculator."""
+    x = np.asarray(asked.groups[0], dtype=float)
+    y = np.asarray(asked.groups[1], dtype=float) if len(asked.groups) > 1 else None
+    return x, y
 
 
 @api_view(["POST"])
@@ -178,13 +225,28 @@ def wilcoxon_signed_rank_test(request):
     {
         "x": [1.2, 2.3, 3.4, 4.5],
         "y": [1.5, 2.1, 3.6, 4.2],
-        "alternative": "two-sided",
-        "zero_method": "wilcox",
-        "correction": false
+        "alternative": "two-sided"
     }
 
-    zero_method says what happens to a pair that does not differ. Without it the test is computed
-    on the pairs that differ ("wilcox"), which is Wilcoxon's own method.
+    "y" may be left out: "x" is then one column of differences, or of values tested against 0.
+
+    The test is computed on the pairs that differ. "zero_method" may be sent as "wilcox" and
+    "correction" as false, which is what is computed; another value is answered 400 with the reason.
+    The answer names how the p-value was computed ("p_value_method").
+
+    The route puts the request to Guardian before it computes, as POST /api/guardian/check/ would be
+    asked for the signed-rank test. A request with "x" and "y" is read as the statement that the
+    i-th value of "x" and the i-th value of "y" come from one unit. A request with one column has
+    nothing to match: unless it declares its rows independent or sends identifiers, it runs with the
+    note that independence was not assessed, as a one-sample t-test does. "unit_ids", "matched",
+    "declared_independent", "outcome_type" and "alpha" are read as the check reads them. The values
+    are read by Guardian: numbers and missing values. A pair with a missing value is left out, and
+    the decision says so; a text or a true or false in the place of a number is answered 400.
+
+    Returns, when the test ran, what it returned before and with it "procedure", "test_name" and
+    "guardian": the decision, as the check answers it. When Guardian's decision is that the test
+    does not run, the status is 422: "error" holds the sentence of the decision, "results" is null
+    and "guardian" holds the decision.
     """
     try:
         # For Wilcoxon, we need x/y specifically, so handle this specially
@@ -211,8 +273,6 @@ def wilcoxon_signed_rank_test(request):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        x = np.array(data.get("x"))
-        y = data.get("y", None)
         alternative = pop_alternative(data)
         # A pair that does not differ says nothing about the direction of a change, and Wilcoxon's
         # test leaves it out. The default was "pratt": the function then ranks the zero differences
@@ -222,10 +282,14 @@ def wilcoxon_signed_rank_test(request):
         zero_method = data.get("zero_method", "wilcox")
         correction = data.get("correction", False)
 
-        if y is not None:
-            y = np.array(y)
+        # Guardian reads the columns as they were sent, and is asked before anything is computed.
+        asked = ask_about_one_or_two_columns("wilcoxon_signed_rank", data, request.data)
+        if not asked.runs:
+            body, code = stopped_by_guardian(asked, method="wilcoxon_signed_rank")
+            return Response(body, status=code)
 
-        # Perform calculation
+        # Perform calculation, on the columns as Guardian read them: the pairs that are complete
+        x, y = columns_as_guardian_read_them(asked)
         result = nonparametric_calculator.wilcoxon_signed_rank(
             x, y, alternative=alternative, zero_method=zero_method, correction=correction
         )
@@ -239,13 +303,19 @@ def wilcoxon_signed_rank_test(request):
                 "results": result.to_dict(),
                 "precision": "50 decimal places",
                 "method": "wilcoxon_signed_rank",
+                "procedure": asked.procedure,
+                "test_name": asked.test_name,
                 "metadata": {"precision": 50, "algorithm": "high_precision_decimal", "version": "1.0.0"},
+                "guardian": asked.report,
             },
             status=status.HTTP_200_OK,
         )
 
-    except InvalidAlternative as e:
+    except (InvalidAlternative, NotOffered) as e:
         return Response({"error": str(e)}, status=status.HTTP_400_BAD_REQUEST)
+
+    except GuardianInputError as e:
+        return Response({"error": str(e), "error_type": type(e).__name__}, status=status.HTTP_400_BAD_REQUEST)
 
     except Exception as e:
         logger.error(f"Error in Wilcoxon test: {str(e)}")
@@ -256,14 +326,33 @@ def wilcoxon_signed_rank_test(request):
 @permission_classes([AllowAny])
 def kruskal_wallis_test(request):
     """
-    Perform Kruskal-Wallis test with 50 decimal precision.
+    The Kruskal-Wallis test, with 50 decimal precision.
 
     Expected JSON payload:
     {
         "groups": [[12, 14, 11], [15, 17, 16], [9, 10, 8]],
-        "nan_policy": "omit",
-        "calculate_effect_size": true
+        "nan_policy": "omit"
     }
+    "groups" holds one list for each group, or the groups by name.
+
+    The route puts the request to Guardian before it computes, as POST /api/guardian/check/ would be
+    asked for the Kruskal-Wallis test of these groups. "unit_ids" (one list for each group),
+    "matched", "declared_independent", "outcome_type" and "alpha" are read as the check reads them.
+    The values are read by Guardian: numbers and missing values; a text or a true or false in the
+    place of a number is answered 400.
+
+    A missing value is left out, and the decision says so: that is "nan_policy" "omit", which is also
+    what a request gets that names no policy. With "raise", a request whose groups hold a missing
+    value is answered 400. "propagate" is not offered for such a request: a result that is no number
+    is not returned.
+
+    Returns, when the test ran, what it returned before ("results", "high_precision_result",
+    "precision", "method", "metadata") and with it "procedure", "test_name" and "guardian": the
+    decision, as the check answers it.
+
+    When Guardian's decision is that the test does not run (one group; the design was declared as
+    matched), the status is 422: "error" holds the sentence of the decision, "results" is null and
+    "guardian" holds the decision.
     """
     try:
         # Apply parameter adapter for flexibility
@@ -273,12 +362,34 @@ def kruskal_wallis_test(request):
         if "groups" not in data:
             return Response({"error": "Missing required parameter: groups"}, status=status.HTTP_400_BAD_REQUEST)
 
-        groups = [np.array(g) for g in data.get("groups")]
         nan_policy = data.get("nan_policy", "omit")
-        data.get("calculate_effect_size", True)
+        if nan_policy not in NAN_POLICIES:
+            return Response({"error": '"nan_policy" must be "omit", "raise" or "propagate".'}, status=status.HTTP_400_BAD_REQUEST)
 
-        # Perform calculation
-        result = nonparametric_calculator.kruskal_wallis(*groups, nan_policy=nan_policy)
+        # Guardian reads the groups as they were sent, and is asked before anything is computed.
+        sent = data.get("groups")
+        asked = ask_guardian("kruskal_wallis", sent, request.data)
+
+        # Guardian leaves a missing value out. A request that asked for another policy is told so.
+        missing = sum(len(group) for group in (sent.values() if isinstance(sent, dict) else sent)) - sum(len(group) for group in asked.groups)
+        if missing and nan_policy == "raise":
+            return Response(
+                {"error": f'The groups hold {missing} missing value(s), and "nan_policy" is "raise".'}, status=status.HTTP_400_BAD_REQUEST
+            )
+        if missing and nan_policy == "propagate":
+            return Response(
+                {"error": f'The groups hold {missing} missing value(s). "nan_policy" "propagate" is not offered for them: a result that is '
+                          'no number is not returned. Send "omit" to have them left out, or "raise" to have such a request refused.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if not asked.runs:
+            body, code = stopped_by_guardian(asked, method="kruskal_wallis")
+            return Response(body, status=code)
+
+        # Perform calculation, on the groups as Guardian read them (they hold no missing value) and as
+        # a rank test ranks them: values that are written alike with 12 significant digits are one value
+        result = nonparametric_calculator.kruskal_wallis(*columns_as_ranked(asked), nan_policy="omit")
 
         logger.info(f"Kruskal-Wallis test completed for user {request.user.id}")
 
@@ -289,52 +400,126 @@ def kruskal_wallis_test(request):
                 "results": result.to_dict(),
                 "precision": "50 decimal places",
                 "method": "kruskal_wallis",
+                "procedure": asked.procedure,
+                "test_name": asked.test_name,
                 "metadata": {"precision": 50, "algorithm": "high_precision_decimal", "version": "1.0.0"},
+                "guardian": asked.report,
             },
             status=status.HTTP_200_OK,
         )
+
+    except GuardianInputError as e:
+        return Response({"error": str(e), "error_type": type(e).__name__}, status=status.HTTP_400_BAD_REQUEST)
 
     except Exception as e:
         logger.error(f"Error in Kruskal-Wallis test: {str(e)}")
         return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
+class NotAFriedmanRequest(ValueError):
+    """A request to the Friedman route whose data cannot be read. Answered 400 with its sentence."""
+
+
+def conditions_of_a_friedman_request(body):
+    """The data of a request to the Friedman route: one list per condition, and the field they came in.
+
+    "measurements" holds one row per subject. "groups" holds one list per condition, and the i-th
+    value of each list belongs to the i-th subject. A matrix cannot say which way it runs, so the
+    name of the field says it, and a request sends one of the two. "data" names neither: the route
+    read it as rows, and Guardian's own routes read a field of that name as columns.
+    """
+    one_of = '"measurements" (one row per subject) or "groups" (one list per condition)'
+    if "data" in body:
+        raise NotAFriedmanRequest(f'"data" does not say whether its lists are subjects or conditions. Send {one_of}.')
+    sent = [name for name in ("measurements", "groups") if name in body]
+    if len(sent) == 2:
+        raise NotAFriedmanRequest(f"Send {one_of}, not both.")
+    if not sent:
+        raise NotAFriedmanRequest(f"Missing required parameter: {one_of}.")
+    name = sent[0]
+    lists = body[name]
+    if not isinstance(lists, list) or not lists or not all(isinstance(one, list) for one in lists):
+        raise NotAFriedmanRequest(f'"{name}" must be a list of lists of numbers.')
+    if name == "groups":
+        return lists, name
+    lengths = sorted({len(row) for row in lists})
+    if len(lengths) != 1:
+        raise NotAFriedmanRequest(
+            'Every row of "measurements" holds one value for each condition. The rows of this request have '
+            f"{' and '.join(str(length) for length in lengths)} values."
+        )
+    return [list(condition) for condition in zip(*lists)], name
+
+
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def friedman_test(request):
     """
-    Perform Friedman test with 50 decimal precision.
+    The Friedman test, with 50 decimal precision.
 
-    Expected JSON payload:
+    The data are sent in one of two fields:
     {
-        "measurements": [[1, 2, 3], [4, 5, 6], [7, 8, 9]],
-        "calculate_effect_size": true
+        "measurements": [[7.0, 5.3, 4.9], [9.9, 5.7, 7.6], ...]   // one row per subject
     }
+    or
+    {
+        "groups": [[7.0, 9.9, ...], [5.3, 5.7, ...], [4.9, 7.6, ...]]   // one list per condition;
+                                                                      // the i-th value of each list
+                                                                      // belongs to the i-th subject
+    }
+    A request that sends both is answered 400, and so is "data".
+
+    The route puts the request to Guardian before it computes, as POST /api/guardian/check/ would be
+    asked for the Friedman test. The request to this route is read as the statement that the values
+    of one subject stand in one row; "unit_ids" (one list per condition), "matched",
+    "declared_independent", "outcome_type" and "alpha" are read as the check reads them.
+
+    Returns, when the test ran:
+    {
+        "success": true, "results": {...}, "precision": "50 decimal places", "method": "friedman",
+        "procedure": "friedman", "test_name": "Friedman test",
+        "read": {"field": "groups", "conditions": 3, "subjects": 6},
+        "guardian": {...}        // the decision, as the check answers it
+    }
+    The test is computed on the subjects that Guardian read: one with a missing value is left out,
+    and the decision says so.
+
+    When Guardian's decision is that the test does not run (two conditions, no subject whose values
+    differ), the status is 422: "error" holds the sentence of the decision, "results" is null and
+    "guardian" holds the decision. A request that cannot be read (a text among the values,
+    conditions of unlike length, no variation at all) is answered 400.
     """
     try:
-        # Apply parameter adapter for flexibility
-        data = adapt_nonparametric_params(request.data, request.data)
-
-        # Validate required parameters
-        if "measurements" not in data:
-            return Response({"error": "Missing required parameter: measurements"}, status=status.HTTP_400_BAD_REQUEST)
-
-        measurements = np.array(data.get("measurements"))
-        data.get("calculate_effect_size", True)
-
-        # Perform calculation
-        result = nonparametric_calculator.friedman(measurements)
-
-        logger.info(f"Friedman test completed for user {request.user.id}")
-
-        return Response(
-            {"success": True, "results": result.to_dict(), "precision": "50 decimal places", "method": "friedman"},
-            status=status.HTTP_200_OK,
-        )
-
+        conditions, field = conditions_of_a_friedman_request(request.data)
+        asked = ask_guardian("friedman", conditions, request.data, design="repeated")
+    except (NotAFriedmanRequest, GuardianInputError) as e:
+        return Response({"error": str(e), "error_type": type(e).__name__}, status=status.HTTP_400_BAD_REQUEST)
     except Exception as e:
         logger.error(f"Error in Friedman test: {str(e)}")
         return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    named = {"method": "friedman", "procedure": asked.procedure, "test_name": asked.test_name}
+    if not asked.runs:
+        body, code = stopped_by_guardian(asked, method="friedman")
+        return Response(body, status=code)
+    try:
+        # One row per subject, as Guardian read them (the units that are complete) and as a rank test
+        # ranks them: values that are written alike with 12 significant digits are one value.
+        measurements = np.column_stack([np.asarray(condition, dtype=float) for condition in columns_as_ranked(asked)])
+        result = nonparametric_calculator.friedman(measurements)
+    except Exception as e:
+        logger.error(f"Error in Friedman test: {str(e)}")
+        return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    logger.info(f"Friedman test completed for user {request.user.id}")
+    return Response(
+        {
+            "success": True, "results": result.to_dict(), "precision": "50 decimal places", **named,
+            "read": {"field": field, "conditions": int(measurements.shape[1]), "subjects": int(measurements.shape[0])},
+            "guardian": asked.report,
+        },
+        status=status.HTTP_200_OK,
+    )
 
 
 @api_view(["POST"])
@@ -349,6 +534,14 @@ def sign_test(request):
         "y": [1.5, 2.1, 3.6, 4.2],
         "alternative": "two-sided"
     }
+    "y" may be left out: "x" is then one column of differences, or of values tested against 0.
+
+    The route puts the request to Guardian before it computes, as POST /api/guardian/check/ would be
+    asked for the sign test, and reads the request as the Wilcoxon route does: two columns are the
+    statement that their i-th values come from one unit; one column runs with the note that
+    independence was not assessed unless the request declares its rows independent or sends
+    identifiers. The answer holds "procedure", "test_name" and "guardian", the decision; a request
+    that the decision stops is answered 422, and one that cannot be read 400.
     """
     try:
         # For Sign test, we need x/y specifically, handle like Wilcoxon
@@ -372,31 +565,40 @@ def sign_test(request):
         if "x" not in data:
             return Response({"error": "Missing required parameter: x"}, status=status.HTTP_400_BAD_REQUEST)
 
-        x = np.array(data.get("x"))
-        y = data.get("y", None)
         alternative = pop_alternative(data)
 
-        if y is not None:
-            y = np.array(y)
+        # Guardian reads the columns as they were sent, and is asked before anything is computed.
+        asked = ask_about_one_or_two_columns("sign_test", data, request.data)
+        if not asked.runs:
+            body, code = stopped_by_guardian(asked, method="sign_test")
+            return Response(body, status=code)
 
-        # Perform calculation
+        # Perform calculation, on the columns as Guardian read them: the pairs that are complete
+        x, y = columns_as_guardian_read_them(asked)
         result = nonparametric_calculator.sign_test(x, y, alternative=alternative)
 
         logger.info(f"Sign test completed for user {request.user.id}")
 
         return Response(
-            {"success": True, "results": result.to_dict(), "precision": "50 decimal places", "method": "sign_test"},
+            {
+                "success": True, "results": result.to_dict(), "precision": "50 decimal places", "method": "sign_test",
+                "procedure": asked.procedure, "test_name": asked.test_name, "guardian": asked.report,
+            },
             status=status.HTTP_200_OK,
         )
 
     except InvalidAlternative as e:
         return Response({"error": str(e)}, status=status.HTTP_400_BAD_REQUEST)
 
+    except GuardianInputError as e:
+        return Response({"error": str(e), "error_type": type(e).__name__}, status=status.HTTP_400_BAD_REQUEST)
+
     except Exception as e:
         logger.error(f"Error in sign test: {str(e)}")
         return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
+@guardian_scope.not_assessed_view("mood_median_test")
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def moods_median_test(request):
@@ -437,6 +639,7 @@ def moods_median_test(request):
         return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
+@guardian_scope.not_assessed_view("jonckheere_terpstra_test")
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def jonckheere_terpstra_test(request):
@@ -483,6 +686,7 @@ def jonckheere_terpstra_test(request):
         return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
+@guardian_scope.not_assessed_view("page_trend_test")
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def pages_trend_test(request):
@@ -528,6 +732,7 @@ def pages_trend_test(request):
         return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
+@guardian_scope.not_assessed_view("nonparametric_post_hoc")
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def nonparametric_post_hoc(request):
@@ -583,6 +788,7 @@ def nonparametric_post_hoc(request):
         return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
+@guardian_scope.not_assessed_view("effect_size")
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def nonparametric_effect_sizes(request):

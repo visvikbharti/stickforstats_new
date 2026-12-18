@@ -54,7 +54,6 @@ def main():
         "core/api/workflow_navigation_views.py",
         "core/services/visualization/visualization_service.py",
         "core/services/auth/auth_service.py",
-        "core/services/profiling_service.py",
         "core/services/data_processing/statistical_utils.py",
         "core/services/workflow/workflow_service.py",
         "core/services/report/report_service.py",

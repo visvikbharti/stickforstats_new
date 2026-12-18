@@ -9,6 +9,9 @@ import {
   Slider, Switch, FormControlLabel, TextField, Divider,
 } from '@mui/material';
 import { usePlotConfig } from '../../context/PlotConfigContext';
+import TypedNumberField from '../../../common/TypedNumberField';
+
+export const NO_PLACE_ON_A_LOGARITHMIC_AXIS = 'A logarithmic axis has no place for a value of 0 or below: the null line is not drawn.';
 
 const Section = ({ label, children }) => (
   <Box sx={{ mb: 1.5 }}>
@@ -231,12 +234,15 @@ const ChartSpecificPanel = () => {
     return (
       <Box>
         <Section label="Reference">
-          <TextField
+          {/* The field holds what was typed: a 0 is the null value 0, and a field that holds no number changes nothing. */}
+          <TypedNumberField
             label="Null Effect Value"
             value={fp.referenceValue}
-            onChange={(e) => update({ referenceValue: +e.target.value || 1 })}
+            onNumber={(number) => {
+              if (number !== null) update({ referenceValue: number });
+            }}
+            helperText={fp.logScale && !(fp.referenceValue > 0) ? NO_PLACE_ON_A_LOGARITHMIC_AXIS : undefined}
             size="small"
-            type="number"
             fullWidth
             sx={{ mb: 1 }}
           />

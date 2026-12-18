@@ -77,8 +77,11 @@ const D3ForestPlot = ({ svgRef, onScalesReady }) => {
 
     // X scale (effect size)
     const allVals = studies.flatMap(s => [s.ciLower, s.ciUpper]);
-    const xMin = Math.min(...allVals, fp.referenceValue);
-    const xMax = Math.max(...allVals, fp.referenceValue);
+    // The null value of the effect. A logarithmic axis has no place for a value of 0 or below:
+    // the line is then not drawn, and the axis is that of the studies alone.
+    const reference = fp.logScale && !(fp.referenceValue > 0) ? null : fp.referenceValue;
+    const xMin = Math.min(...allVals, ...(reference === null ? [] : [reference]));
+    const xMax = Math.max(...allVals, ...(reference === null ? [] : [reference]));
     const xPad = (xMax - xMin) * 0.15 || 0.5;
 
     const xScale = (fp.logScale
@@ -94,14 +97,16 @@ const D3ForestPlot = ({ svgRef, onScalesReady }) => {
       .padding(0.3);
 
     // Reference line
-    g.append('line')
-      .attr('x1', xScale(fp.referenceValue))
-      .attr('x2', xScale(fp.referenceValue))
-      .attr('y1', 0)
-      .attr('y2', studies.length * rowHeight)
-      .attr('stroke', '#333')
-      .attr('stroke-width', 1)
-      .attr('stroke-dasharray', '4,3');
+    if (reference !== null) {
+      g.append('line')
+        .attr('x1', xScale(reference))
+        .attr('x2', xScale(reference))
+        .attr('y1', 0)
+        .attr('y2', studies.length * rowHeight)
+        .attr('stroke', '#333')
+        .attr('stroke-width', 1)
+        .attr('stroke-dasharray', '4,3');
+    }
 
     // Weight scale for square size
     const maxWeight = d3.max(studies, s => s.weight) || 1;

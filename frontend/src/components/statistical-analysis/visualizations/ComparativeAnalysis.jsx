@@ -43,6 +43,7 @@ import {
   Cell
 } from 'recharts';
 import CompareIcon from '@mui/icons-material/Compare';
+import { classOfCell } from '../utils/groupCells';
 
 /**
  * Main Comparative Analysis Component
@@ -112,7 +113,8 @@ const ComparativeAnalysis = ({ data }) => {
     const grouped = {};
 
     data.forEach(row => {
-      const category = String(row[categoryColumn] || 'Unknown');
+      // A category coded 0 is the class "0". Rows with an empty cell are a class of their own, whose label says so.
+      const category = classOfCell(row[categoryColumn]);
       const value = parseFloat(row[valueColumn]);
 
       if (isNaN(value)) return;

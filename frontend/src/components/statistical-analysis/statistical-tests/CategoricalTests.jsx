@@ -8,7 +8,7 @@
  * - Expected vs Observed frequencies
  */
 
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   Box,
   Typography,
@@ -53,12 +53,15 @@ import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
 import CancelOutlinedIcon from '@mui/icons-material/CancelOutlined';
 import CircularProgress from '@mui/material/CircularProgress';
 import guardianService from '../../../services/GuardianService';
+import { useDeclaration, declaredOptions } from '../../Guardian/declaration';
 import GuardianWarning from '../../Guardian/GuardianWarning';
+import TheTestDoesNotRun from '../../Guardian/TheTestDoesNotRun';
+import { doesNotRun } from '../../Guardian/theAnswer';
 import VisualEvidence from '../../VisualEvidence';
 import { CodeExportPanel } from '../../common';
 import { DebuggerPanel } from '../../statistical-debugger';
-import { useSettings } from '../../../context/SettingsContext';
-import { runChiSquareIndependence } from '../utils/hubTestService';
+import { runChiSquareIndependence, runFishersExact } from '../utils/hubTestService';
+import { groupName, leftOutSentence, rowsThatTakePart } from '../utils/groupCells';
 import { formatPValue, formatNumber, formatPClause } from '../../../utils/formatStats';
 
 // The chi-square upper tail used to be implemented right here, in the browser: a Lanczos
@@ -73,7 +76,6 @@ import { formatPValue, formatNumber, formatPClause } from '../../../utils/format
 const CategoricalTests = ({ data }) => {
   const theme = useTheme();
   const isDarkMode = theme.palette.mode === 'dark';
-  const { expertMode } = useSettings();
 
   const [variable1, setVariable1] = useState('');
   const [variable2, setVariable2] = useState('');
@@ -83,20 +85,50 @@ const CategoricalTests = ({ data }) => {
   const [guardianReport, setGuardianReport] = useState(null);
   const [guardianLoading, setGuardianLoading] = useState(false);
   const [guardianError, setGuardianError] = useState(null);
-  const [isTestBlocked, setIsTestBlocked] = useState(false);
+  // True only when the answer says that the test does not run. A finding stops nothing.
+  const stopped = doesNotRun(guardianReport);
   const [showVisualEvidence, setShowVisualEvidence] = useState(false);
+  // What the user declares about these data, for these two variables.
+  const [declared, declare] = useDeclaration(data, [variable1, variable2].join('|'));
 
   /**
    * Guardian Action Handlers
    */
-  const handleGuardianProceed = () => {
-    setIsTestBlocked(false);
+  // Fisher's exact test is the test this tab names for a 2 x 2 table whose expected counts are
+  // too small. The chi-square route does not run it: it computes the chi-square test and names
+  // Fisher's in its words. So the tab sends the same table to Fisher's route when the user asks
+  // for the test, here and in Guardian's panel, and shows the answer under the chi-square result:
+  // the p-value, the odds ratio, and the route's own sentence where it does not compute.
+  const [fisherResult, setFisherResult] = useState(null);
+  const [fisherLoading, setFisherLoading] = useState(false);
+  const [fisherError, setFisherError] = useState(null);
+  const fisherAsked = useRef(0);
+
+  const runFisher = async (counts) => {
+    const asked = ++fisherAsked.current;
+    setFisherLoading(true);
+    setFisherError(null);
+    setFisherResult(null);
+    try {
+      const result = await runFishersExact(counts, alpha);
+      if (asked !== fisherAsked.current) return;
+      setFisherResult({
+        ...result,
+        // `null < alpha` is true in JavaScript. A missing p-value is not a significant one.
+        significant: result.pValue === null ? null : result.pValue < alpha,
+      });
+    } catch (error) {
+      if (asked !== fisherAsked.current) return;
+      setFisherError(error.message || "Fisher's exact test could not be computed.");
+    } finally {
+      if (asked === fisherAsked.current) setFisherLoading(false);
+    }
   };
 
-  // Guardian's alternative for a sparse contingency table is Fisher's exact test, which the
-  // backend runs automatically when the expected counts are too small. There is nothing for the
-  // user to go and select, so there is nothing to pop an alert about.
-  const handleSelectAlternative = () => {};
+  // A test that Guardian's answer names and this tab runs: Fisher's exact test, on the same table.
+  const handleSelectAlternative = (test) => {
+    if (test === 'fisher_exact' && contingencyMatrix) runFisher(contingencyMatrix);
+  };
 
   const handleViewEvidence = () => {
     setShowVisualEvidence(true);
@@ -148,12 +180,16 @@ const CategoricalTests = ({ data }) => {
    * Extract categorical data for Guardian export
    * For categorical tests, we encode categories as numeric indices for statistical validation
    */
+  // A row with an empty cell in either variable takes no part: no category is made for it. A category coded 0 is the category "0".
+  const partaking = useMemo(() => rowsThatTakePart(data, [variable1, variable2]), [data, variable1, variable2]);
+  const rowsLeftOut = variable1 && variable2 ? leftOutSentence(partaking) : null;
+
   const categoryData = useMemo(() => {
     if (!variable1 || !variable2 || !data || data.length === 0) return [];
 
     // Extract both categorical variables and encode them as numeric indices
-    const var1Values = data.map(row => String(row[variable1] || 'Missing'));
-    const var2Values = data.map(row => String(row[variable2] || 'Missing'));
+    const var1Values = partaking.rows.map(row => groupName(row[variable1]));
+    const var2Values = partaking.rows.map(row => groupName(row[variable2]));
 
     // Create category-to-index mapping
     const uniqueVar1 = [...new Set(var1Values)];
@@ -167,7 +203,7 @@ const CategoricalTests = ({ data }) => {
     const encoded2 = var2Values.map(v => var2Map[v]);
 
     return [...encoded1, ...encoded2];
-  }, [data, variable1, variable2]);
+  }, [data, variable1, variable2, partaking]);
 
   /**
    * Build contingency table
@@ -181,8 +217,8 @@ const CategoricalTests = ({ data }) => {
     let grandTotal = 0;
 
     // Get unique categories
-    const categories1 = [...new Set(data.map(row => String(row[variable1] || 'Missing')))].sort();
-    const categories2 = [...new Set(data.map(row => String(row[variable2] || 'Missing')))].sort();
+    const categories1 = [...new Set(partaking.rows.map(row => groupName(row[variable1])))].sort();
+    const categories2 = [...new Set(partaking.rows.map(row => groupName(row[variable2])))].sort();
 
     // Initialize table
     categories1.forEach(cat1 => {
@@ -195,9 +231,9 @@ const CategoricalTests = ({ data }) => {
     });
 
     // Count observations
-    data.forEach(row => {
-      const val1 = String(row[variable1] || 'Missing');
-      const val2 = String(row[variable2] || 'Missing');
+    partaking.rows.forEach(row => {
+      const val1 = groupName(row[variable1]);
+      const val2 = groupName(row[variable2]);
 
       if (table[val1] && table[val1][val2] !== undefined) {
         table[val1][val2]++;
@@ -215,7 +251,23 @@ const CategoricalTests = ({ data }) => {
       categories1,
       categories2
     };
-  }, [data, variable1, variable2]);
+  }, [data, variable1, variable2, partaking]);
+
+  // The table as rows of counts, as the two routes take it.
+  const contingencyMatrix = useMemo(() => {
+    if (!contingencyTable) return null;
+    const { table, categories1, categories2 } = contingencyTable;
+    return categories1.map((cat1) => categories2.map((cat2) => table[cat1][cat2]));
+  }, [contingencyTable]);
+  const isTwoByTwo = Boolean(contingencyMatrix) && contingencyMatrix.length === 2 && contingencyMatrix[0].length === 2;
+
+  // An answer of Fisher's route belongs to the table and the level it was asked for.
+  useEffect(() => {
+    fisherAsked.current += 1;
+    setFisherResult(null);
+    setFisherError(null);
+    setFisherLoading(false);
+  }, [contingencyMatrix, alpha]);
 
   /**
    * The chi-square test is run by the backend.
@@ -264,7 +316,11 @@ const CategoricalTests = ({ data }) => {
         };
 
         setChiSquareResult({
+          // the table and the level this answer is for
+          forTable: contingencyTable,
+          forAlpha: alpha,
           chiSquare: result.statistic,
+          method: result.method,
           df: result.df,
           pValue: result.pValue,
           // `null < alpha` is true in JavaScript. A missing p-value is not a significant one.
@@ -324,7 +380,6 @@ const CategoricalTests = ({ data }) => {
       // Reset previous Guardian state
       setGuardianReport(null);
       setGuardianError(null);
-      setIsTestBlocked(false);
 
       // Only check if we have both variables and contingency table
       if (!variable1 || !variable2 || !contingencyTable || !data || data.length === 0) {
@@ -353,24 +408,22 @@ const CategoricalTests = ({ data }) => {
         const report = await guardianService.checkAssumptions(
           dataToCheck,
           backendTestType,
-          alpha
+          alpha,
+          declaredOptions(backendTestType, declared)
         );
 
         setGuardianReport(report);
-        setIsTestBlocked(!expertMode && !report.can_proceed);
         setGuardianLoading(false);
 
       } catch (error) {
         console.error('Guardian check failed:', error);
         setGuardianError(error.message || 'Failed to validate assumptions');
         setGuardianLoading(false);
-        // Don't block test if Guardian service fails
-        setIsTestBlocked(false);
       }
     };
 
     checkGuardianAssumptions();
-  }, [variable1, variable2, contingencyTable, alpha, data, expertMode]);
+  }, [variable1, variable2, contingencyTable, alpha, data, declared]);
 
   /**
    * Prepare visualization data
@@ -426,6 +479,14 @@ const CategoricalTests = ({ data }) => {
       </Paper>
     );
   }
+
+  // A result belongs to the table and the level it was computed for. Between the choice of another
+  // variable and the answer for the new table, the result of the old table is still in the state.
+  // It is not shown: its numbers are not those of the table on the screen, and the heat map of the
+  // residuals, which looked up a category that the old result does not hold, ended in an error.
+  const chiSquareShown = chiSquareResult && chiSquareResult.forTable === contingencyTable && chiSquareResult.forAlpha === alpha
+    ? chiSquareResult
+    : null;
 
   return (
     <Box>
@@ -492,6 +553,12 @@ const CategoricalTests = ({ data }) => {
         </Alert>
       </Paper>
 
+      {rowsLeftOut && (
+        <Alert severity="info" sx={{ mb: 3 }} data-testid="rows-left-out">
+          {rowsLeftOut}
+        </Alert>
+      )}
+
       {/* Guardian Loading State */}
       {guardianLoading && (
         <Paper elevation={2} sx={{ p: 3, mb: 3, textAlign: 'center' }}>
@@ -520,26 +587,15 @@ const CategoricalTests = ({ data }) => {
           guardianReport={guardianReport}
           data={categoryData}
           alpha={alpha}
-          onProceed={handleGuardianProceed}
+          declaration={{ declared, onDeclare: declare }}
           onSelectAlternative={handleSelectAlternative}
+          runsHere={(test) => test === 'fisher_exact' && Boolean(contingencyMatrix)}
           onViewEvidence={handleViewEvidence}
         />
       )}
 
-      {/* Test Blocked Notice */}
-      {isTestBlocked && (
-        <Paper elevation={3} sx={{ p: 3, mb: 3, bgcolor: isDarkMode ? theme.palette.warning.dark + '20' : theme.palette.warning.light + '30', border: `2px solid ${theme.palette.warning.main}` }}>
-          <Typography variant="h6" gutterBottom sx={{ color: theme.palette.warning.dark, display: 'flex', alignItems: 'center', gap: 1 }}>
-            🚫 Test Execution Blocked
-          </Typography>
-          <Typography variant="body2" paragraph>
-            This chi-square test cannot proceed due to critical assumption violations detected by the Guardian system.
-          </Typography>
-          <Typography variant="body2">
-            <strong>Recommendation:</strong> Review the violations above and use the suggested alternative tests or address the data issues.
-          </Typography>
-        </Paper>
-      )}
+      {/* In the place of a result whose test does not run: the answer's own reason */}
+      <TheTestDoesNotRun report={guardianReport} />
 
       {/* Results */}
       {testLoading && (
@@ -558,25 +614,93 @@ const CategoricalTests = ({ data }) => {
         </Alert>
       )}
 
-      {/* The chi-square approximation needs expected counts of about 5. Say so when it fails. */}
-      {chiSquareResult && chiSquareResult.expectedFrequenciesOk === false && (
-        <Alert severity="warning" sx={{ mb: 3 }}>
+      {/* The chi-square approximation needs expected counts of about 5. Say so when it fails, and
+          offer the test that is named: Fisher's route computes it for a 2 x 2 table. */}
+      {chiSquareShown && chiSquareShown.expectedFrequenciesOk === false && (
+        <Alert
+          severity="warning"
+          sx={{ mb: 3 }}
+          action={isTwoByTwo ? (
+            <Button color="inherit" size="small" disabled={fisherLoading} onClick={() => runFisher(contingencyMatrix)}>
+              Run Fisher's exact test
+            </Button>
+          ) : null}
+        >
           <Typography variant="body2">
             Some expected cell counts are below 5, so the chi-square approximation is unreliable
-            on this table. Fisher's exact test is the appropriate test here.
+            on this table.{' '}
+            {isTwoByTwo
+              ? "Fisher's exact test is the appropriate test here."
+              : "Fisher's exact test is computed here for 2 x 2 tables only, and this table is larger."}
           </Typography>
         </Alert>
       )}
 
-      {contingencyTable && chiSquareResult && !isTestBlocked && (
+      {fisherLoading && (
+        <Paper elevation={2} sx={{ p: 3, mb: 3, textAlign: 'center' }}>
+          <CircularProgress size={24} />
+          <Typography variant="body2" sx={{ mt: 1 }}>Running Fisher's exact test...</Typography>
+        </Paper>
+      )}
+
+      {fisherError && !fisherLoading && (
+        <Alert severity="error" sx={{ mb: 3 }}>
+          <Typography variant="body2" fontWeight={600} gutterBottom>
+            Fisher's exact test was not computed.
+          </Typography>
+          <Typography variant="body2">{fisherError}</Typography>
+        </Alert>
+      )}
+
+      {fisherResult && !fisherLoading && (
+        <Paper elevation={2} sx={{ p: 3, mb: 3 }} data-testid="fisher-result">
+          <Typography variant="h6" gutterBottom>{fisherResult.testName}</Typography>
+          <Grid container spacing={2}>
+            <Grid item xs={12} sm={4}>
+              <Typography variant="caption" color="text.secondary">p-value</Typography>
+              <Typography variant="h6">{formatPValue(fisherResult.pValue)}</Typography>
+              <Typography variant="caption" color="text.secondary">
+                {fisherResult.significant === null
+                  ? 'Undefined'
+                  : fisherResult.significant ? 'Significant' : 'Not Significant'}
+              </Typography>
+            </Grid>
+            <Grid item xs={12} sm={4}>
+              <Typography variant="caption" color="text.secondary">Odds ratio</Typography>
+              <Typography variant="h6">{formatNumber(fisherResult.oddsRatio, 4)}</Typography>
+            </Grid>
+            <Grid item xs={12} sm={4}>
+              <Typography variant="caption" color="text.secondary">
+                {fisherResult.oddsRatioLevel === null ? 'Interval' : `${Math.round(fisherResult.oddsRatioLevel * 100)}% interval`} of the odds ratio
+              </Typography>
+              <Typography variant="h6">
+                {formatNumber(fisherResult.oddsRatioLower, 4)} to {formatNumber(fisherResult.oddsRatioUpper, 4)}
+              </Typography>
+            </Grid>
+          </Grid>
+          {fisherResult.method && (
+            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>
+              Method: {fisherResult.method}
+            </Typography>
+          )}
+        </Paper>
+      )}
+
+      {contingencyTable && chiSquareShown && !stopped && (
         <>
+          {/* Which chi-square test this is, in the server's words */}
+          {chiSquareShown.method && (
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }} data-testid="the-method-of-the-chi-square-test">
+              Method: {chiSquareShown.method}
+            </Typography>
+          )}
           {/* Test Statistics */}
           <Grid container spacing={2} sx={{ mb: 3 }}>
             <Grid item xs={12} sm={6} md={3}>
               <Card>
                 <CardContent>
                   <Typography variant="caption" color="text.secondary">χ² Statistic</Typography>
-                  <Typography variant="h6">{formatNumber(chiSquareResult.chiSquare, 4)}</Typography>
+                  <Typography variant="h6">{formatNumber(chiSquareShown.chiSquare, 4)}</Typography>
                 </CardContent>
               </Card>
             </Grid>
@@ -584,7 +708,7 @@ const CategoricalTests = ({ data }) => {
               <Card>
                 <CardContent>
                   <Typography variant="caption" color="text.secondary">Degrees of Freedom</Typography>
-                  <Typography variant="h6">{chiSquareResult.df}</Typography>
+                  <Typography variant="h6">{chiSquareShown.df}</Typography>
                 </CardContent>
               </Card>
             </Grid>
@@ -592,11 +716,11 @@ const CategoricalTests = ({ data }) => {
               <Card>
                 <CardContent>
                   <Typography variant="caption" color="text.secondary">p-value</Typography>
-                  <Typography variant="h6">{formatPValue(chiSquareResult.pValue)}</Typography>
+                  <Typography variant="h6">{formatPValue(chiSquareShown.pValue)}</Typography>
                   <Typography variant="caption" color="text.secondary">
-                    {chiSquareResult.significant === null
+                    {chiSquareShown.significant === null
                       ? 'Undefined'
-                      : chiSquareResult.significant ? 'Significant' : 'Not Significant'}
+                      : chiSquareShown.significant ? 'Significant' : 'Not Significant'}
                   </Typography>
                 </CardContent>
               </Card>
@@ -605,9 +729,9 @@ const CategoricalTests = ({ data }) => {
               <Card>
                 <CardContent>
                   <Typography variant="caption" color="text.secondary">Cramer's V</Typography>
-                  <Typography variant="h6">{formatNumber(chiSquareResult.cramersV, 4)}</Typography>
+                  <Typography variant="h6">{formatNumber(chiSquareShown.cramersV, 4)}</Typography>
                   <Typography variant="caption" color="text.secondary">
-                    {getEffectSize(chiSquareResult.cramersV)}
+                    {getEffectSize(chiSquareShown.cramersV)}
                   </Typography>
                 </CardContent>
               </Card>
@@ -634,24 +758,24 @@ const CategoricalTests = ({ data }) => {
                 <TableBody>
                   <TableRow>
                     <TableCell>Chi-square (χ²)</TableCell>
-                    <TableCell align="right">{formatNumber(chiSquareResult.chiSquare, 4)}</TableCell>
+                    <TableCell align="right">{formatNumber(chiSquareShown.chiSquare, 4)}</TableCell>
                   </TableRow>
                   <TableRow>
                     <TableCell>Degrees of Freedom</TableCell>
-                    <TableCell align="right">{chiSquareResult.df}</TableCell>
+                    <TableCell align="right">{chiSquareShown.df}</TableCell>
                   </TableRow>
                   <TableRow>
                     <TableCell>p-value</TableCell>
-                    <TableCell align="right">{formatPValue(chiSquareResult.pValue)}</TableCell>
+                    <TableCell align="right">{formatPValue(chiSquareShown.pValue)}</TableCell>
                   </TableRow>
                   <TableRow>
                     <TableCell>Cramer's V (Effect Size)</TableCell>
-                    <TableCell align="right">{formatNumber(chiSquareResult.cramersV, 4)}</TableCell>
+                    <TableCell align="right">{formatNumber(chiSquareShown.cramersV, 4)}</TableCell>
                   </TableRow>
                   <TableRow>
                     <TableCell><strong>Result (α = {alpha})</strong></TableCell>
                     <TableCell align="right">
-                      {chiSquareResult.significant ? (
+                      {chiSquareShown.significant ? (
                         <Chip icon={<CancelOutlinedIcon />} label="Reject H₀" color="error" size="small" />
                       ) : (
                         <Chip icon={<CheckCircleOutlineIcon />} label="Fail to Reject H₀" color="success" size="small" />
@@ -667,18 +791,18 @@ const CategoricalTests = ({ data }) => {
               <Typography variant="subtitle2" gutterBottom>
                 Interpretation:
               </Typography>
-              <Alert severity={chiSquareResult.significant ? "warning" : "info"}>
+              <Alert severity={chiSquareShown.significant ? "warning" : "info"}>
                 <Typography variant="body2">
-                  {chiSquareResult.significant ? (
+                  {chiSquareShown.significant ? (
                     <>
                       There is a <strong>significant association</strong> between {variable1} and {variable2}
-                      (χ² = {formatNumber(chiSquareResult.chiSquare, 2)}, df = {chiSquareResult.df}, {formatPClause(chiSquareResult.pValue)} {'<'} {alpha}).
-                      Effect size is <strong>{getEffectSize(chiSquareResult.cramersV).toLowerCase()}</strong> (V = {formatNumber(chiSquareResult.cramersV, 3)}).
+                      (χ² = {formatNumber(chiSquareShown.chiSquare, 2)}, df = {chiSquareShown.df}, {formatPClause(chiSquareShown.pValue)} {'<'} {alpha}).
+                      Effect size is <strong>{getEffectSize(chiSquareShown.cramersV).toLowerCase()}</strong> (V = {formatNumber(chiSquareShown.cramersV, 3)}).
                     </>
                   ) : (
                     <>
                       There is <strong>no significant association</strong> between {variable1} and {variable2}
-                      (χ² = {formatNumber(chiSquareResult.chiSquare, 2)}, df = {chiSquareResult.df}, {formatPClause(chiSquareResult.pValue)} {'>='} {alpha}).
+                      (χ² = {formatNumber(chiSquareShown.chiSquare, 2)}, df = {chiSquareShown.df}, {formatPClause(chiSquareShown.pValue)} {'>='} {alpha}).
                       The variables appear to be independent.
                     </>
                   )}
@@ -788,7 +912,7 @@ const CategoricalTests = ({ data }) => {
                             color: theme.palette.text.primary
                           }}
                         >
-                          {formatNumber(chiSquareResult.expected?.[row]?.[col], 2)}
+                          {formatNumber(chiSquareShown.expected?.[row]?.[col], 2)}
                         </td>
                       ))}
                     </tr>
@@ -827,7 +951,7 @@ const CategoricalTests = ({ data }) => {
                         {row}
                       </td>
                       {contingencyTable.categories2.map((col) => {
-                        const residual = chiSquareResult.residuals?.[row]?.[col] ?? null;
+                        const residual = chiSquareShown.residuals?.[row]?.[col] ?? null;
                         const isSignificant = Math.abs(residual) > 2;
                         return (
                           <td
@@ -909,11 +1033,11 @@ const CategoricalTests = ({ data }) => {
               n: contingencyTable.grandTotal
             }}
             results={{
-              chiSquare: chiSquareResult.chiSquare,
-              df: chiSquareResult.df,
-              pValue: chiSquareResult.pValue,
-              cramersV: chiSquareResult.cramersV,
-              significant: chiSquareResult.significant
+              chiSquare: chiSquareShown.chiSquare,
+              df: chiSquareShown.df,
+              pValue: chiSquareShown.pValue,
+              cramersV: chiSquareShown.cramersV,
+              significant: chiSquareShown.significant
             }}
             assumptions={guardianReport || {}}
             options={{
@@ -931,15 +1055,15 @@ const CategoricalTests = ({ data }) => {
               categories1: contingencyTable.categories1,
               categories2: contingencyTable.categories2,
               n: contingencyTable.grandTotal,
-              expected: chiSquareResult.expected
+              expected: chiSquareShown.expected
             }}
             results={{
-              statistic: chiSquareResult.chiSquare,
-              df: chiSquareResult.df,
-              pValue: chiSquareResult.pValue,
-              cramersV: chiSquareResult.cramersV,
-              effectSize: chiSquareResult.cramersV,
-              significant: chiSquareResult.significant
+              statistic: chiSquareShown.chiSquare,
+              df: chiSquareShown.df,
+              pValue: chiSquareShown.pValue,
+              cramersV: chiSquareShown.cramersV,
+              effectSize: chiSquareShown.cramersV,
+              significant: chiSquareShown.significant
             }}
             assumptions={guardianReport || {}}
             options={{

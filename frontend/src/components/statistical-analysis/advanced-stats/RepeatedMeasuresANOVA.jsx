@@ -17,6 +17,7 @@
  */
 
 import React, { useState, useMemo, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { endpoints, getApiUrl } from '../../../config/apiConfig';
 import {
   Box,
@@ -66,17 +67,17 @@ import InfoIcon from '@mui/icons-material/Info';
 import WarningIcon from '@mui/icons-material/Warning';
 import guardianService from '../../../services/GuardianService';
 import GuardianWarning from '../../Guardian/GuardianWarning';
+import TheTestDoesNotRun from '../../Guardian/TheTestDoesNotRun';
+import { doesNotRun } from '../../Guardian/theAnswer';
+import { RANK_TESTS_PAGE, handOverTo } from '../../Guardian/whereATestRuns';
 import VisualEvidence from '../../VisualEvidence';
-import { useSettings } from '../../../context/SettingsContext';
 import { fSf, tSfTwoSided } from '../../../utils/tails';
 import { isSignificant, formatPValue, formatPClause } from '../../../utils/formatStats';
 
 const RepeatedMeasuresANOVA = ({ data }) => {
+  const navigate = useNavigate();
   const theme = useTheme();
   const isDarkMode = theme.palette.mode === 'dark';
-
-  // Get Expert Mode from context
-  const { expertMode } = useSettings();
 
   // UI State
   const [conditionColumns, setConditionColumns] = useState([]);
@@ -94,7 +95,8 @@ const RepeatedMeasuresANOVA = ({ data }) => {
   const [guardianReport, setGuardianReport] = useState(null);
   const [guardianLoading, setGuardianLoading] = useState(false);
   const [guardianError, setGuardianError] = useState(null);
-  const [isTestBlocked, setIsTestBlocked] = useState(false);
+  // True only when the answer says that the test does not run. A finding stops nothing.
+  const stopped = doesNotRun(guardianReport);
   const [showVisualEvidence, setShowVisualEvidence] = useState(false);
 
   /**
@@ -174,7 +176,6 @@ const RepeatedMeasuresANOVA = ({ data }) => {
     const checkGuardianAssumptions = async () => {
       setGuardianReport(null);
       setGuardianError(null);
-      setIsTestBlocked(false);
 
       if (!preparedData || conditionColumns.length < 2) return;
 
@@ -194,25 +195,23 @@ const RepeatedMeasuresANOVA = ({ data }) => {
         );
 
         setGuardianReport(report);
-        setIsTestBlocked(!expertMode && !report.can_proceed);
         setGuardianLoading(false);
 
       } catch (error) {
         console.error('Guardian check failed:', error);
         setGuardianError(error.message || 'Failed to validate assumptions');
         setGuardianLoading(false);
-        setIsTestBlocked(false);
       }
     };
 
     checkGuardianAssumptions();
-  }, [preparedData, conditionColumns, alpha, expertMode]);
+  }, [preparedData, conditionColumns, alpha]);
 
   /**
    * Run Repeated Measures ANOVA
    */
   const runRepeatedMeasuresANOVA = async () => {
-    if (!preparedData || isTestBlocked) return;
+    if (!preparedData || stopped) return;
 
     setLoading(true);
     setError(null);
@@ -500,17 +499,14 @@ const RepeatedMeasuresANOVA = ({ data }) => {
   /**
    * Guardian handlers
    */
-  const handleProceed = () => {
-    setIsTestBlocked(false);
-  };
+  // A test that Guardian's answer names: the Friedman test runs on the page of the rank tests, on these conditions.
+  const handOver = (test) => handOverTo(test, {
+    groups: preparedData ? Object.fromEntries(conditionColumns.map((col) => [col, preparedData.conditionData[col]])) : {},
+  }, 'repeated-measures ANOVA');
 
-  const handleSelectAlternative = (alternative) => {
-    const alternatives = {
-      'friedman': 'Friedman Test',
-      'wilcoxon': 'Wilcoxon Signed-Rank Test'
-    };
-    const name = alternatives[alternative] || alternative;
-    alert(`Alternative Selected: ${name}\n\nNavigate to Non-Parametric Tests to use this alternative.`);
+  const handleSelectAlternative = (test) => {
+    const state = handOver(test);
+    if (state) navigate(RANK_TESTS_PAGE, { state });
   };
 
   const handleViewEvidence = () => {
@@ -660,7 +656,7 @@ const RepeatedMeasuresANOVA = ({ data }) => {
               variant="contained"
               size="large"
               onClick={runRepeatedMeasuresANOVA}
-              disabled={loading || isTestBlocked}
+              disabled={loading || stopped}
             >
               {loading ? <CircularProgress size={24} /> : 'Run Analysis'}
             </Button>
@@ -701,23 +697,13 @@ const RepeatedMeasuresANOVA = ({ data }) => {
       {guardianReport && (
         <GuardianWarning
           guardianReport={guardianReport}
-          onProceed={handleProceed}
           onSelectAlternative={handleSelectAlternative}
+          runsHere={(test) => Boolean(handOver(test))}
           onViewEvidence={handleViewEvidence}
         />
       )}
 
-      {isTestBlocked && (
-        <Paper elevation={3} sx={{ p: 3, mb: 3, bgcolor: isDarkMode ? theme.palette.warning.dark + '20' : theme.palette.warning.light + '30', border: `2px solid ${theme.palette.warning.main}` }}>
-          <Typography variant="h6" gutterBottom sx={{ color: theme.palette.warning.dark }}>
-            Test Execution Blocked
-          </Typography>
-          <Typography variant="body2">
-            Repeated Measures ANOVA cannot proceed due to assumption violations.
-            Consider using the Friedman test (non-parametric alternative) or enable Expert Mode.
-          </Typography>
-        </Paper>
-      )}
+      <TheTestDoesNotRun report={guardianReport} />
 
       {error && (
         <Alert severity="error" sx={{ mb: 3 }}>
@@ -726,7 +712,7 @@ const RepeatedMeasuresANOVA = ({ data }) => {
       )}
 
       {/* Results Section */}
-      {results && !isTestBlocked && (
+      {results && !stopped && (
         <>
           {/* The in-browser fallback is LABELLED. It used to be substituted silently on any
               backend failure and rendered identically to the real thing, so the user had no

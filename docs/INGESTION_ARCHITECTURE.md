@@ -5,12 +5,15 @@ real editor/publisher submissions — Word, PDF, LaTeX, JATS-XML, CSV/Excel/SPSS
 and figure images (TIFF/PNG/JPEG) — uploaded **together as a bundle**, and how it routes,
 parses, OCRs, and verifies the statistics in them._
 
-This document records both the **design** and **what is implemented today** (Phase 1 +
-the multi-file bundle), and the **roadmap** for the rest.
+This document is for developers. It has two parts: **what exists**, and **what is planned and is not
+implemented**. A guide for researchers, with the rules of the match and with worked examples, is
+[VERIFIER_GUIDE.md](VERIFIER_GUIDE.md).
 
 ---
 
-## 1. The core mental model: an upload does one of two jobs
+## Part 1: What exists
+
+### 1. The core mental model: an upload does one of two jobs
 
 A submission file is never "just a file." It plays one of two roles, with very different
 maturity and requirements:
@@ -18,13 +21,13 @@ maturity and requirements:
 | Job | Input formats | What we do | Tier |
 |---|---|---|---|
 | **A. Read the reported statistics** | manuscript: PDF, DOCX, LaTeX, **JATS-XML**, TXT; figure **images** | extract every reported stat (t/F/r/χ²/p…) and check internal consistency (statcheck-style) | **always available, no data needed** |
-| **B. Re-run the analysis** | data: CSV, TSV, **XLSX/XLS**, **SPSS/SAS/Stata**, JSON | link each claim to the right columns and re-compute → VERIFIED / DISCREPANT / ASSUMPTION_VIOLATED | needs the authors' raw data |
+| **B. Re-run the analysis** | data: CSV, TSV, **XLSX/XLS**, **SPSS/SAS/Stata**, JSON | link each claim to the right columns and re-compute → `VERIFIED` (named "Statistic reproduced") / DISCREPANT / ASSUMPTION_VIOLATED | needs the authors' raw data |
 
 CSV/Excel are **data** (Job B), not manuscript text. A figure image is a **picture of a
 result** — its numbers feed Job A via OCR, but it is not raw data. The bundle endpoint
 accepts everything at once and routes each file to the correct job automatically.
 
-## 2. Two design principles
+### 2. Two design principles
 
 1. **Fidelity tiers — always prefer the most structured source.**
    `JATS-XML  >  DOCX (structured)  >  born-digital PDF  >  OCR (images / scanned PDF)`.
@@ -35,10 +38,10 @@ accepts everything at once and routes each file to the correct job automatically
    Low extraction coverage or OCR-sourced text must *lower* confidence, never inflate it.
    Claims that cannot be reliably extracted resolve to `UNVERIFIABLE_EXTRACTION`; claims
    with no linkable data resolve to `INSUFFICIENT_DATA` (a first-class, honest outcome —
-   most papers land here). A calibrated single confidence number stays withheld until the
-   human double-coding (κ) study (see `verdicts.py` `calibrated_confidence`).
+   most papers land here). No calibrated confidence number is given: `calibrated_confidence` in
+   `verdicts.py` is empty.
 
-## 3. Pipeline
+### 3. Pipeline
 
 ```
             ┌─────────────── upload bundle (N files) ───────────────┐
@@ -69,7 +72,7 @@ accepts everything at once and routes each file to the correct job automatically
 Orchestration code: `core/manuscript/bundle_ingest.py` (Django-free) → `verification_service.run_verification`.
 HTTP boundary: `api/v1/verify_views.py: VerifyBundleView` (`POST /api/v1/verify/bundle/`).
 
-## 4. Format support matrix (after the 2026-06-27 change)
+### 4. Format support matrix (since 27 June 2026)
 
 | Upload | Role | Handler | Status |
 |---|---|---|---|
@@ -84,7 +87,7 @@ HTTP boundary: `api/v1/verify_views.py: VerifyBundleView` (`POST /api/v1/verify/
 | `.png .jpg .jpeg .tif .tiff .bmp .gif .webp` | image | **tesseract OCR** | ✅ if tesseract present |
 | other | unknown | reported + skipped (never fatal) | ✅ |
 
-## 5. What was implemented in this change
+### 5. What was implemented on 27 June 2026
 
 - **Parser table extraction** (`core/manuscript/parser.py`): DOCX `doc.tables` cells; PDF
   `page.extract_tables()` with a dedup guard so cleanly-extracted tables aren't double-counted;
@@ -106,9 +109,9 @@ HTTP boundary: `api/v1/verify_views.py: VerifyBundleView` (`POST /api/v1/verify/
   optional OCR libs.
 - **Tests**: `core/tests/test_ingestion_bundle.py` (13 tests; DOCX/PDF tables, JATS,
   OCR graceful-degrade + recovery, bundle service, and the end-to-end bundle API). Full
-  manuscript/verify suite (125 tests) green; flake8 clean.
+  manuscript/verify suite (125 tests on that day) green; flake8 clean.
 
-## 6. API: `POST /api/v1/verify/bundle/`
+### 6. API: `POST /api/v1/verify/bundle/`
 
 `multipart/form-data`:
 - send every file under the repeated field name **`files`** (other file field names are
@@ -128,37 +131,26 @@ coverage, `certify_note`) + per-claim verdicts + `run_id`/`report_token`, **plus
 }
 ```
 
+Each claim has `verdict`, a code, and `verdict_name`, the name that a reader sees. The code `VERIFIED` is
+named "Statistic reproduced". The reported test statistic was computed again from the uploaded data and agrees with the report, within its rounding or 2%; this does not say that the analysis was the right one, and the p-value and the effect size are not compared.
+
+What was not computed again is said in `not_computed`, a list: one entry for each case that occurred, with
+`case`, `message`, `what_to_do` and the `claims` it holds for. A claim has the code of its case under the same
+name. A request that could not be processed is answered with `error` and the last case.
+
+| `case` | What happened | What the user can do |
+|---|---|---|
+| `no_claim_found` | No statistical claim was found in the text. | Check that the file holds the full text of the results, and that a result stands there with its test statistic, as in t(38) = 2.41, p = 0.021: a p-value without one is not read as a claim. |
+| `no_data_matched` | A claim was found, and no uploaded data could be matched to it. | Upload the table that the result was computed from, with one row for each observation and with the columns named as they are in the sentence of the claim. Of a workbook only the first sheet is read. |
+| `analysis_not_supported` | The claim is of a kind of analysis that the verifier does not support. | Compute this result again in the software that the authors used: the verifier computes t-tests of two groups, the Mann-Whitney test, one-way ANOVA, the Kruskal-Wallis test, and Pearson's, Spearman's and Kendall's correlations. |
+| `processing_failed` | The processing failed. | Correct what the reason names, and send the files again: a text is read most reliably as .docx or .txt, and a table as .csv. |
+
 Bounds: ≤ 50 files/bundle; per-file ≤ 25 MB (`MAX_FILE_UPLOAD_MB`); tables bounded to
 1,000,000 rows × 10,000 cols; `.xlsx` rejected if it decompresses past 200 MB.
 Privacy: no external egress — only the uploaded files are read.
 
-## 7. Known limitations & roadmap
+### 7. Figures: optical character recognition, and a vision tier that is off unless an operator turns it on
 
-> **Cross-reference resolution** (mapping the author's "Supplementary Table S3" / "Fig 2" /
-> "Additional File 1" pointers to the right artifact and data file across the bundle) has its
-> own design + work plan: see **`docs/manuscript_verifier/`** (`XREF_RESOLUTION_DESIGN.md`,
-> `XREF_RESOLUTION_WORKPLAN.md`, `DECISIONS.md`). It supersedes the "heuristic linker" bullet
-> below as the planned path to robust claim↔data binding.
-
-**Phase 2 — robustness for messy real uploads**
-- **Claim→column linking is heuristic** (`claim_data_linker.py`): matches column names
-  mentioned in the claim's sentence; works on tidy, well-named tables, else degrades to
-  `INSUFFICIENT_DATA`. Multi-table linking tries every uploaded table but does not yet do
-  fuzzy/data-dictionary matching, units, or coded factors (`1=control`).
-- **Ambiguous-link review UI** (plan A3): when linking is ambiguous, surface candidate
-  columns for an editor to confirm instead of silently dropping to `INSUFFICIENT_DATA`.
-- **Two-column / reading-order / de-hyphenation / ligature** PDF cleanup is not yet done
-  (born-digital two-column journal PDFs can still scramble running-text stats; tables are
-  now handled).
-- **Async (Celery)**: bundle ingestion is currently synchronous in the request thread.
-  Large/batch submissions should dispatch to a worker and return a job id + webhook.
-- **MIME validation**: routing is by file extension; add content-type/magic validation.
-- **Multi-sheet Excel**: only the first sheet is read; add sheet selection / "which sheet
-  holds Table 2" mapping.
-- **Claim de-duplication**: the same stat appearing in both prose and a table can be
-  counted twice; add claim-level dedup.
-
-**Phase 3 — figures & the vision leg** — IMPLEMENTED (xref Phase 5, 2026-06-27)
 - `core/manuscript/figure_extractor.FigureStatExtractor`: **OCR baseline** (Tesseract, always,
   no egress) + an **opt-in vision tier** for stats OCR can't read. Claims from figures are tagged
   `extraction_method` = `ocr`|`vision` (vs `text`) and treated as lower-confidence.
@@ -168,10 +160,27 @@ Privacy: no external egress — only the uploaded files are read.
   figure never leaves the machine unless an operator explicitly configures a (recommended
   **self-hosted**) provider. To enable: construct `FigureStatExtractor(vision_fn=<provider>,
   enable_vision=True)` and pass it to `ingest_bundle(items, figure_extractor=...)`.
-- Follow-on (not yet built): cross-checking a figure-extracted stat against the text/tables (a
-  figure value that contradicts the text is a finding) — needs same-result matching across claims.
 
-## 8. Operations
+### 8. The limits of what exists
+
+- **The match of a claim to columns** (`claim_data_linker.py`) compares the names of the columns with the
+  words of the claim's sentence, and with nothing else. The rules are written out for researchers in
+  [VERIFIER_GUIDE.md](VERIFIER_GUIDE.md), section 4. A claim whose match is not certain stays without data
+  (`INSUFFICIENT_DATA`, case `no_data_matched`). Among several tables each is tried, and a pointer in the
+  sentence ("Supplementary Table S3") chooses the table where it can be resolved.
+- **A match is not shown and cannot be corrected.** The answer names the table of a claim
+  (`linked_dataset_id`) and not its columns, and the page has no control to confirm or to change a match.
+- **PDF with two columns.** The cells of tables are recovered; the statistics of the running text of a
+  born-digital two-column PDF can still be scrambled, because the reading order, the hyphenation at the
+  ends of lines and the ligatures are not repaired.
+- **Ingestion runs in the request.** A bundle is read, parsed and verified in the thread of the request,
+  and no worker is used.
+- **Routing is by the extension of a file.** The content type and the first bytes of a file are not
+  checked, but for XML.
+- **Of a workbook only the first sheet is read.**
+- **The same statistic can be counted twice** when it stands in the prose and in a table.
+
+### 9. Operations
 
 System binaries for OCR (Python libs alone are insufficient):
 - `tesseract` — Debian `apt install tesseract-ocr`; macOS `brew install tesseract`
@@ -183,5 +192,26 @@ born-digital text extraction is unaffected. Check availability via
 `core.manuscript.image_ocr.ocr_capabilities()`.
 
 Python deps: `pdfplumber`, `PyPDF2`, `python-docx`, `openpyxl`, `xlrd`, `pandas`, `lxml`,
-`pyreadstat`, `Pillow`, `pytesseract`, `pdf2image` (see `backend/requirements.txt` and
-`requirements-pinned.txt`).
+`pyreadstat`, `Pillow`, `pytesseract`, `pdf2image` (see `backend/requirements.in`;
+`backend/requirements.txt` is the lock file compiled from it).
+
+## Part 2: What is planned, and is not implemented
+
+Nothing in this part exists. Each item names the limit of Part 1, section 8, that it would lift.
+
+- **Cross-reference resolution**, beyond what Part 1 describes: mapping every pointer of the author
+  ("Supplementary Table S3", "Fig 2", "Additional File 1") to the right artifact and data file across the
+  bundle has its own design and work plan in `docs/manuscript_verifier/` (`XREF_RESOLUTION_DESIGN.md`,
+  `XREF_RESOLUTION_WORKPLAN.md`, `DECISIONS.md`).
+- **A wider match of claims to columns**: fuzzy/data-dictionary matching, units, and coded factors
+  (`1=control`).
+- **Ambiguous-link review** (plan A3): when a match is not certain, show the candidate columns for an
+  editor to confirm, in the place of a claim without data.
+- **PDF cleanup**: reading order of two columns, de-hyphenation, ligatures.
+- **Async (Celery)**: dispatch large or batched submissions to a worker and return a job id and a webhook.
+- **MIME validation**: validation by content type and by the first bytes of a file.
+- **Multi-sheet Excel**: a choice of the sheet, and a mapping of the kind "which sheet holds Table 2".
+- **Claim de-duplication** at the level of the claim.
+- **A calibrated confidence number**, after a study in which humans code the claims twice (κ).
+- **Figures**: cross-checking a figure-extracted stat against the text/tables (a figure value that
+  contradicts the text is a finding); it needs same-result matching across claims.

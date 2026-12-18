@@ -55,8 +55,9 @@ result = client.stats.ttest(
     alpha=0.05,
 )
 print(f"t = {result.t_statistic}, p = {result.p_value}")
-if result.guardian and not result.guardian.passed:
-    print("Guardian violations:", result.guardian.violations)
+if result.guardian and result.guardian.passed is not True:
+    # False: an assumption is violated. None: one could not be assessed, so nothing has "passed".
+    print("Guardian:", result.guardian.status, result.guardian.violations)
 ```
 
 Use as a context manager to ensure connections are cleaned up:

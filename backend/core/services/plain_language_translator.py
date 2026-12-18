@@ -112,9 +112,11 @@ class PlainLanguageTranslator:
         """Get the translator function for a test type."""
         translators = {
             "independent_t": self._translate_independent_t,
-            "welch_t": self._translate_independent_t,
+            "welch_t": self._translate_welch_t,
             "Independent Samples t-test": self._translate_independent_t,
-            "Welch's t-test": self._translate_independent_t,
+            "Welch's t-test": self._translate_welch_t,
+            "welch_anova": self._translate_welch_anova,
+            "Welch's ANOVA": self._translate_welch_anova,
             "paired_t": self._translate_paired_t,
             "Paired Samples t-test": self._translate_paired_t,
             "one_sample_t": self._translate_one_sample_t,
@@ -145,11 +147,20 @@ class PlainLanguageTranslator:
     # --- Individual Translators ---
 
     def _translate_independent_t(self, r: Dict, mode: str, alpha: float) -> Dict[str, Any]:
+        return self._translate_t_of_two_groups(r, mode, alpha, welch=False)
+
+    def _translate_welch_t(self, r: Dict, mode: str, alpha: float) -> Dict[str, Any]:
+        return self._translate_t_of_two_groups(r, mode, alpha, welch=True)
+
+    def _translate_t_of_two_groups(self, r: Dict, mode: str, alpha: float, welch: bool) -> Dict[str, Any]:
+        """Student's t-test and Welch's, each under its own name. Welch's degrees of freedom are not
+        a whole number and are written with two decimals; a result without them is written without."""
         p = r.get("p_value", 1.0)
         stat = r.get("statistic", 0)
         d = r.get("effect_size", 0)
         sig = p < alpha
         es = _classify_effect_size(d)
+        name = "Welch's t-test" if welch else "An independent-samples t-test"
 
         if mode == OutputMode.PLAIN_ENGLISH:
             if sig:
@@ -162,16 +173,22 @@ class PlainLanguageTranslator:
             details = es["analogy"]
         elif mode == OutputMode.RESEARCHER:
             summary = (
-                f"An independent-samples t-test revealed {_significance_phrase(p, alpha)} "
+                f"{name} revealed {_significance_phrase(p, alpha)} "
                 f"for a difference between the two groups, t = {stat:.3f}, p = {p:.4f}, "
                 f"Cohen's d = {d:.3f} ({es['label'].lower()} effect)."
             )
             details = f"Effect size interpretation: {es['analogy']}"
+            if welch:
+                details += " Welch's t-test does not assume that the two groups have equal variances."
         else:  # APA
-            df = r.get("degrees_of_freedom", "")
-            summary = f"t({df:.0f}) = {stat:.2f}, p = {p:.3f}, d = {d:.2f}"
+            df = r.get("degrees_of_freedom")
+            if df is None:
+                degrees = ""
+            else:
+                degrees = f"({df:.2f})" if welch else f"({df:.0f})"
+            summary = f"t{degrees} = {stat:.2f}, p = {p:.3f}, d = {d:.2f}"
             details = (
-                f"An independent-samples t-test was conducted. "
+                f"{name} was conducted. "
                 f"Results indicated {'a statistically significant' if sig else 'no statistically significant'} "
                 f"difference, {summary}."
             )
@@ -335,6 +352,43 @@ class PlainLanguageTranslator:
             "is_significant": sig,
             "effect_size_interpretation": {"category": es_label, "label": es_label.capitalize()},
             "recommendation": "Run post-hoc tests to identify specific group differences."
+            if sig
+            else "No further group comparisons needed.",
+        }
+
+    def _translate_welch_anova(self, r: Dict, mode: str, alpha: float) -> Dict[str, Any]:
+        """Welch's ANOVA. The engine computes no effect size for it, and none is worded here."""
+        p = r.get("p_value", 1.0)
+        sig = p < alpha
+        statistic = r.get("statistic")
+        additional = r.get("additional") or {}
+        df1, df2 = additional.get("df1"), additional.get("df2")
+        degrees = f"({df1:.0f}, {df2:.2f})" if df1 is not None and df2 is not None else ""
+        no_assumption = "Welch's ANOVA does not assume that the groups have equal variances."
+
+        if mode == OutputMode.PLAIN_ENGLISH:
+            if sig:
+                summary = "At least one of the groups is significantly different from the others."
+                details = f"{no_assumption} Compare the groups in pairs to find out which of them differ."
+            else:
+                summary = "The groups are NOT significantly different from each other."
+                details = no_assumption
+        elif statistic is None:
+            summary = f"Welch's ANOVA: the F statistic is not a finite number, p = {p:.4f}."
+            details = no_assumption
+        elif mode == OutputMode.RESEARCHER:
+            summary = f"Welch's ANOVA: F{degrees} = {statistic:.3f}, p = {p:.4f}."
+            details = f"{no_assumption} No effect size is computed for it here."
+        else:
+            summary = f"F{degrees} = {statistic:.2f}, p = {p:.3f}"
+            details = f"Welch's ANOVA revealed {'a significant' if sig else 'no significant'} effect, {summary}."
+
+        return {
+            "summary": summary,
+            "details": details,
+            "is_significant": sig,
+            "effect_size_interpretation": None,
+            "recommendation": "Compare the groups in pairs to identify which of them differ."
             if sig
             else "No further group comparisons needed.",
         }

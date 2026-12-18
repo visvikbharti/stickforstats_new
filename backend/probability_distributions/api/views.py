@@ -1,4 +1,5 @@
 from rest_framework import viewsets, status
+from core.guardian import scope as guardian_scope
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.permissions import AllowAny
@@ -23,6 +24,7 @@ from .serializers import (
     ClinicalTrialSimulationSerializer,
 )
 from ..services.distribution_service import DistributionService
+from core.utils.request_flags import read_optional_boolean
 
 
 class DistributionProjectViewSet(viewsets.ModelViewSet):
@@ -189,14 +191,18 @@ class DistributionUtilityViewSet(viewsets.ViewSet):
         """
         serializer = BinomialApproximationRequestSerializer(data=request.data)
         if serializer.is_valid():
+            save, unreadable = read_optional_boolean(request, "save")
+            if unreadable:
+                return Response({"error": unreadable}, status=status.HTTP_400_BAD_REQUEST)
             n = serializer.validated_data.get("n")
             p = serializer.validated_data.get("p")
             approximation_types = serializer.validated_data.get("approximation_types")
 
             result = DistributionService.compare_binomial_approximations(n, p, approximation_types)
 
-            # Save the result if requested
-            if request.data.get("save", False):
+            # Save the result if requested. The field was read above, strictly: the text "false"
+            # is not a yes.
+            if save:
                 project_id = request.data.get("project_id")
                 if project_id:
                     project = get_object_or_404(DistributionProject, id=project_id, user=request.user)
@@ -213,19 +219,24 @@ class DistributionUtilityViewSet(viewsets.ViewSet):
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
     @action(detail=False, methods=["post"])
+    @guardian_scope.not_assessed_action("distribution_fit")
     def fit_distribution(self, request):
         """
         Fit a distribution to provided data.
         """
         serializer = DataFittingRequestSerializer(data=request.data)
         if serializer.is_valid():
+            save, unreadable = read_optional_boolean(request, "save")
+            if unreadable:
+                return Response({"error": unreadable}, status=status.HTTP_400_BAD_REQUEST)
             data = serializer.validated_data.get("data")
             distribution_types = serializer.validated_data.get("distribution_types")
 
             result = DistributionService.fit_distribution(data, distribution_types)
 
-            # Save the result if requested
-            if request.data.get("save", False):
+            # Save the result if requested. The field was read above, strictly: the text "false"
+            # is not a yes.
+            if save:
                 project_id = request.data.get("project_id")
                 if project_id:
                     project = get_object_or_404(DistributionProject, id=project_id, user=request.user)
@@ -242,6 +253,7 @@ class DistributionUtilityViewSet(viewsets.ViewSet):
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
     @action(detail=False, methods=["post"])
+    @guardian_scope.not_assessed_action("process_capability")
     def process_capability(self, request):
         """
         Calculate process capability indices.
@@ -264,6 +276,9 @@ class DistributionUtilityViewSet(viewsets.ViewSet):
         """
         serializer = ClinicalTrialSimulationSerializer(data=request.data)
         if serializer.is_valid():
+            save, unreadable = read_optional_boolean(request, "save")
+            if unreadable:
+                return Response({"error": unreadable}, status=status.HTTP_400_BAD_REQUEST)
             treatment_effect = serializer.validated_data.get("treatment_effect")
             control_mean = serializer.validated_data.get("control_mean")
             control_sd = serializer.validated_data.get("control_sd")
@@ -277,8 +292,9 @@ class DistributionUtilityViewSet(viewsets.ViewSet):
                 treatment_effect, control_mean, control_sd, treatment_sd, n_control, n_treatment, n_simulations, seed
             )
 
-            # Save the result if requested
-            if request.data.get("save", False):
+            # Save the result if requested. The field was read above, strictly: the text "false"
+            # is not a yes.
+            if save:
                 project_id = request.data.get("project_id")
                 if project_id:
                     project = get_object_or_404(DistributionProject, id=project_id, user=request.user)
@@ -317,11 +333,14 @@ class DistributionUtilityViewSet(viewsets.ViewSet):
             return Response(
                 {"error": "Rate and time_period are required parameters"}, status=status.HTTP_400_BAD_REQUEST
             )
+        save, unreadable = read_optional_boolean(request, "save")
+        if unreadable:
+            return Response({"error": unreadable}, status=status.HTTP_400_BAD_REQUEST)
 
         result = DistributionService.simulate_poisson_process(rate, time_period, num_simulations, seed)
 
-        # Save the result if requested
-        if request.data.get("save", False):
+        # Save the result if requested (read above, strictly)
+        if save:
             project_id = request.data.get("project_id")
             if project_id:
                 project = get_object_or_404(DistributionProject, id=project_id, user=request.user)

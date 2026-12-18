@@ -9,6 +9,7 @@ REST API endpoints for meta-analysis functionality.
 
 from rest_framework.views import APIView
 from rest_framework.decorators import api_view, permission_classes
+from core.guardian import scope as guardian_scope
 from rest_framework.response import Response
 from rest_framework.permissions import AllowAny
 from rest_framework import status
@@ -21,7 +22,9 @@ sys.path.append(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(
 from core.meta_analysis import run_meta_analysis, get_meta_analysis_engine, StudyData, EffectSizeConverter
 
 
-class MetaAnalysisView(APIView):
+class MetaAnalysisView(guardian_scope.NotAssessedByGuardianMixin, APIView):
+    guardian_analysis = "meta_analysis"
+
     """
     Main meta-analysis endpoint.
 
@@ -160,6 +163,7 @@ class MetaAnalysisView(APIView):
             )
 
 
+@guardian_scope.not_assessed_view("meta_analysis")
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def convert_effect_size(request):
@@ -268,6 +272,7 @@ def convert_effect_size(request):
         return Response({"success": False, "error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
+@guardian_scope.not_assessed_view("meta_analysis")
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def calculate_effect_size_se(request):
@@ -332,6 +337,7 @@ def calculate_effect_size_se(request):
         return Response({"success": False, "error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
+@guardian_scope.not_assessed_view("meta_analysis")
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def publication_bias_test(request):
@@ -386,6 +392,7 @@ def publication_bias_test(request):
         return Response({"success": False, "error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
+@guardian_scope.not_assessed_view("meta_analysis")
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def sensitivity_analysis(request):
@@ -440,6 +447,7 @@ def sensitivity_analysis(request):
         return Response({"success": False, "error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
+@guardian_scope.not_assessed_view("meta_analysis")
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def subgroup_analysis(request):

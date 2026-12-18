@@ -36,6 +36,7 @@ paper/**/*_rendered.pdf
 .env.production
 .env.production.local
 backend/.env
+backend/count_model_jobs/
 frontend/.env
 
 # IDE

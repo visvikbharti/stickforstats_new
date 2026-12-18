@@ -11,7 +11,6 @@ import {
   Calculate as CalculateIcon, Clear as ClearIcon,
   School as SchoolIcon, Science as ScienceIcon, MenuBook as MenuBookIcon,
   Functions as FunctionsIcon, CheckCircle as CheckCircleIcon,
-  Warning as WarningIcon,
   ExpandMore as ExpandMoreIcon, Lightbulb as LightbulbIcon,
   Timeline as TimelineIcon,
   BusinessCenter as BusinessIcon, LocalHospital as MedicalIcon,
@@ -23,8 +22,11 @@ import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import jStat from 'jstat';
 import { getApiUrl, endpoints } from '../config/apiConfig';
-import guardianService from '../services/GuardianService';
-import GuardianFallbackCard from '../components/Guardian/GuardianFallbackCard';
+import { guardianRequestForTTest } from './ttestGuardianRequest';
+import GuardiansAnswer from '../components/Guardian/GuardiansAnswer';
+import TheTestDoesNotRun from '../components/Guardian/TheTestDoesNotRun';
+import { doesNotRun } from '../components/Guardian/theAnswer';
+import { RANK_TESTS_PAGE, handOverTo } from '../components/Guardian/whereATestRuns';
 import { formatPValue, formatPClause } from '../utils/formatStats';
 import {
   LineChart, Line,
@@ -45,13 +47,6 @@ const colors = {
   light: '#f7fafc'
 };
 
-// Which distribution-free test replaces each parametric t-test design when the
-// Guardian assumption check fails. (one-sample is out of scope for this pass.)
-const TTEST_NP_FALLBACK = {
-  'two-sample': { test: 'mann-whitney', label: 'Run Mann-Whitney U instead' },
-  'paired': { test: 'wilcoxon', label: 'Run Wilcoxon signed-rank instead' },
-};
-
 // Comprehensive T-Test Module
 const TTestCompleteModule = () => {
   const { enqueueSnackbar } = useSnackbar();
@@ -65,7 +60,9 @@ const TTestCompleteModule = () => {
   const [testType, setTestType] = useState('two-sample');
   const [alternative, setAlternative] = useState('two-sided');
   const [confidenceLevel, setConfidenceLevel] = useState(95);
-  const [equalVariance, setEqualVariance] = useState(true);
+  // Off when the page opens: the test of two samples that runs is Welch's t-test unless the
+  // reader asks for Student's by turning the switch on.
+  const [equalVariance, setEqualVariance] = useState(false);
   // α as the user set it. (100 - 95) / 100 is the number that prints as 0.05; 1 - 95 / 100,
   // used before, printed as 0.050000000000000044. (Not named `alpha`: that is MUI's colour helper.)
   const significanceLevel = (100 - confidenceLevel) / 100;
@@ -81,35 +78,29 @@ const TTestCompleteModule = () => {
   // The α the shown results were judged at, so the table agrees with the interpretation even
   // after the slider moves.
   const [resultsAlpha, setResultsAlpha] = useState(null);
-  const [assumptions, setAssumptions] = useState(null);
   const [interpretation, setInterpretation] = useState(null);
 
-  // Guardian backend assumption report (non-parametric fallback)
+  // What Guardian is asked about the submitted samples, and its answer to it.
+  const [guardianRequest, setGuardianRequest] = useState(null);
   const [guardianReport, setGuardianReport] = useState(null);
 
-  // Hand the user's data to the Non-Parametric module and auto-run the
-  // recommended distribution-free test for the current t-test design.
-  const runNonParametricFallback = () => {
-    const fb = TTEST_NP_FALLBACK[testType];
-    if (!fb) return;
-    const g1 = parseData(sample1);
-    const g2 = parseData(sample2);
-    if (!g1 || !g2) return;
-    const state = {
-      fromGuardian: true,
-      selectedTest: fb.test,
-      autoRun: true,
-      datasetLabel: 'Imported from your t-test',
-    };
-    if (fb.test === 'wilcoxon') {
-      state.pairedData = { before: g1, after: g2 };
-    } else {
-      state.dataGroups = [
-        { name: 'Sample 1', values: g1 },
-        { name: 'Sample 2', values: g2 },
-      ];
+  // A test that Guardian's answer names. Welch's t-test is this page's own, with the switch for equal
+  // variances off; a rank test runs on the page of the rank tests, on the submitted samples.
+  const handOver = (test) => {
+    const { data, testType: asked } = guardianRequest || {};
+    if (asked === 'paired_t') return handOverTo(test, { pairs: [data.first, data.second] }, 'paired t-test');
+    if (asked === 'one_sample_t' || !data) return null;
+    return handOverTo(test, { groups: { 'Sample 1': data.group1, 'Sample 2': data.group2 } }, 't-test');
+  };
+  const runsHere = (test) => (test === 'welch_t_test' && testType === 'two-sample' && equalVariance) || Boolean(handOver(test));
+  const runANamedTest = (test) => {
+    if (test === 'welch_t_test') {
+      setEqualVariance(false);
+      performTTest(false);
+      return;
     }
-    navigate('/modules/nonparametric-real', { state });
+    const state = handOver(test);
+    if (state) navigate(RANK_TESTS_PAGE, { state });
   };
 
   // Simulation state
@@ -172,76 +163,8 @@ const TTestCompleteModule = () => {
     }
   };
 
-  // Check assumptions
-  const checkAssumptions = (data1, data2) => {
-    const assumptions = {
-      normality: { passed: false, pValue: 0, message: '' },
-      independence: { passed: true, message: 'Assumed based on study design' },
-      equalVariance: { passed: false, pValue: 0, message: '' },
-      sampleSize: { passed: false, message: '' }
-    };
-
-    // Sample size check
-    assumptions.sampleSize.passed = data1.length >= 20 && (!data2 || data2.length >= 20);
-    assumptions.sampleSize.message = assumptions.sampleSize.passed
-      ? 'Sample size adequate (n ≥ 20)'
-      : 'Small sample size - consider non-parametric alternatives';
-
-    // Quick normality heuristic (proper Shapiro-Wilk requires backend)
-    // D'Agostino rule of thumb: |skewness| < 2 AND |excess kurtosis| < 7
-    const checkNormality = (data) => {
-      const n = data.length;
-      const mean = data.reduce((a, b) => a + b, 0) / n;
-      const std = Math.sqrt(data.reduce((a, b) => a + Math.pow(b - mean, 2), 0) / n);
-      if (std === 0) return true;
-      const skewness = data.reduce((a, b) => a + Math.pow((b - mean) / std, 3), 0) / n;
-      const kurtosis = data.reduce((a, b) => a + Math.pow((b - mean) / std, 4), 0) / n;
-      return Math.abs(skewness) < 2 && Math.abs(kurtosis - 3) < 7;
-    };
-
-    assumptions.normality.passed = checkNormality(data1) && (!data2 || checkNormality(data2));
-    assumptions.normality.message = assumptions.normality.passed
-      ? 'Data appears approximately normal'
-      : 'Data may violate normality - interpret with caution';
-
-    // Variance equality check (F-test with proper p-value). Equal variances are
-    // an assumption of the two-sample t-test only: the one-sample and paired
-    // tests compare a single distribution (of values, or of differences), so
-    // reporting the check there would render a failed assumption that does not
-    // apply to the test being run.
-    if (testType === 'two-sample' && data2) {
-      const var1 = data1.reduce((a, b, i, arr) => a + Math.pow(b - arr.reduce((x, y) => x + y, 0) / arr.length, 2), 0) / (data1.length - 1);
-      const var2 = data2.reduce((a, b, i, arr) => a + Math.pow(b - arr.reduce((x, y) => x + y, 0) / arr.length, 2), 0) / (data2.length - 1);
-      const fStat = Math.max(var1, var2) / Math.min(var1, var2);
-      const df1 = (var1 >= var2 ? data1.length : data2.length) - 1;
-      const df2 = (var1 >= var2 ? data2.length : data1.length) - 1;
-      const fPValue = 2 * Math.min(1 - jStat.centralF.cdf(fStat, df1, df2), jStat.centralF.cdf(fStat, df1, df2));
-      assumptions.equalVariance.passed = fPValue > 0.05;
-      assumptions.equalVariance.pValue = fPValue;
-
-      // Which test actually runs is decided by the "Assume equal variances"
-      // switch, not by this check. Say what will happen, not what ought to.
-      //
-      // Future tense, deliberately: this panel is populated before the request
-      // is sent, and it deliberately survives a failed request (see the caller),
-      // so "was used" would assert a result that may never have been computed.
-      const finding = `${assumptions.equalVariance.passed ? 'Variances appear equal' : 'Unequal variances detected'} (F=${fStat.toFixed(2)}, ${formatPClause(fPValue)})`;
-      if (assumptions.equalVariance.passed) {
-        assumptions.equalVariance.message = finding;
-      } else if (equalVariance) {
-        assumptions.equalVariance.message = `${finding} - "Assume equal variances" is on, so Student's pooled t-test will be used. Turn it off to run Welch's t-test.`;
-      } else {
-        assumptions.equalVariance.message = `${finding} - Welch's t-test will be used, which does not assume equal variances.`;
-      }
-    } else {
-      delete assumptions.equalVariance;
-    }
-
-    return assumptions;
-  };
-
   // Perform t-test calculation
-  const performTTest = async () => {
+  const performTTest = async (pooled = equalVariance) => {
     const data1 = parseData(sample1);
     if (!data1 || data1.length < 2) {
       enqueueSnackbar('Please enter valid data for sample 1', { variant: 'error' });
@@ -278,7 +201,7 @@ const TTestCompleteModule = () => {
           data1: data1,
           data2: data2,
           alternative: alternative,
-          equal_variance: equalVariance
+          equal_variance: pooled
         };
         break;
 
@@ -298,28 +221,13 @@ const TTestCompleteModule = () => {
         break;
     }
 
-    // Check assumptions. This runs on the submitted samples regardless of
-    // whether the analysis call itself succeeds — a violated assumption (and the
-    // non-parametric alternative it implies) is worth surfacing even when the
-    // parametric test cannot be computed.
     const data2 = testType !== 'one-sample' ? parseData(sample2) : null;
-    setAssumptions(checkAssumptions(data1, data2));
 
-    // Backend Guardian assumption check (non-blocking): if the parametric
-    // assumptions are violated, offer a distribution-free alternative.
-    setGuardianReport(null);
-    if (TTEST_NP_FALLBACK[testType] && data2 && data2.length >= 2) {
-      // Paired t-test assumes normality of the within-pair DIFFERENCES, so
-      // send those as a flat array; independent t-test checks each group.
-      const guardianData =
-        testType === 'paired'
-          ? data1.map((v, i) => v - data2[i])
-          : { group1: data1, group2: data2 };
-      guardianService
-        .checkAssumptions(guardianData, 't_test', significanceLevel)
-        .then(setGuardianReport)
-        .catch(() => setGuardianReport(null));
-    }
+    // Guardian is asked about the test that is computed, whether or not its own call succeeds.
+    setGuardianRequest({
+      ...guardianRequestForTTest(testType, pooled, data1, data2, populationMean),
+      alpha: significanceLevel,
+    });
 
     try {
       const response = await axios.post(getApiUrl(endpoint), payload);
@@ -421,10 +329,6 @@ const TTestCompleteModule = () => {
     } else {
       interp.recommendations.push('Consider increasing sample size for more statistical power');
       interp.recommendations.push('Check for potential confounding variables');
-    }
-
-    if (assumptions && !assumptions.normality.passed) {
-      interp.recommendations.push('Consider non-parametric alternatives (Mann-Whitney U test)');
     }
 
     setInterpretation(interp);
@@ -666,7 +570,7 @@ const TTestCompleteModule = () => {
               <Select
                 value={testType}
                 label="Test Type"
-                onChange={(e) => { setTestType(e.target.value); setGuardianReport(null); }}
+                onChange={(e) => { setTestType(e.target.value); setGuardianRequest(null); }}
               >
                 <MenuItem value="one-sample">One-Sample T-Test</MenuItem>
                 <MenuItem value="two-sample">Two-Sample T-Test</MenuItem>
@@ -713,6 +617,13 @@ const TTestCompleteModule = () => {
                 }
                 label="Assume equal variances"
               />
+            )}
+            {testType === 'two-sample' && (
+              <Typography variant="caption" color="text.secondary" display="block" data-testid="the-test-of-two-samples">
+                {equalVariance
+                  ? "Student's t-test (equal variances) runs."
+                  : "Welch's t-test runs. Turn the switch on to ask for Student's t-test (equal variances)."}
+              </Typography>
             )}
 
             <Divider sx={{ my: 2 }} />
@@ -829,7 +740,7 @@ const TTestCompleteModule = () => {
             <Box sx={{ display: 'flex', gap: 2 }}>
               <Button
                 variant="contained"
-                onClick={performTTest}
+                onClick={() => performTTest()}
                 startIcon={<CalculateIcon />}
               >
                 Perform Analysis
@@ -840,9 +751,8 @@ const TTestCompleteModule = () => {
                   setSample1('');
                   setSample2('');
                   setResults(null);
-                  setAssumptions(null);
                   setInterpretation(null);
-                  setGuardianReport(null);
+                  setGuardianRequest(null);
                 }}
                 startIcon={<ClearIcon />}
               >
@@ -861,47 +771,22 @@ const TTestCompleteModule = () => {
           </CardContent>
         </Card>
 
-        {/* Assumptions Check */}
-        {assumptions && (
-          <Card sx={{ mt: 3 }}>
-            <CardContent>
-              <Typography variant="h6" gutterBottom>
-                <CheckCircleIcon sx={{ mr: 1, verticalAlign: 'middle' }} />
-                Assumptions Check
-              </Typography>
-
-              <Grid container spacing={2}>
-                {Object.entries(assumptions).map(([key, value]) => (
-                  <Grid item xs={12} md={6} key={key}>
-                    <Alert
-                      severity={value.passed ? 'success' : 'warning'}
-                      icon={value.passed ? <CheckCircleIcon /> : <WarningIcon />}
-                    >
-                      <Typography variant="subtitle2">
-                        {key.charAt(0).toUpperCase() + key.slice(1).replace(/([A-Z])/g, ' $1')}
-                      </Typography>
-                      <Typography variant="body2">
-                        {value.message}
-                      </Typography>
-                    </Alert>
-                  </Grid>
-                ))}
-              </Grid>
-            </CardContent>
-          </Card>
-        )}
-
-        {/* Guardian non-parametric fallback (only for designs with a mapping) */}
-        {TTEST_NP_FALLBACK[testType] && (
-          <GuardianFallbackCard
-            report={guardianReport}
-            actionLabel={TTEST_NP_FALLBACK[testType].label}
-            onRun={runNonParametricFallback}
-          />
+        {/* Guardian's answer about the test that this page computes */}
+        {guardianRequest && (
+          <>
+            <GuardiansAnswer
+              sx={{ mt: 3 }}
+              request={guardianRequest}
+              onAnswer={setGuardianReport}
+              onSelectAlternative={runANamedTest}
+              runsHere={runsHere}
+            />
+            <TheTestDoesNotRun report={guardianReport} />
+          </>
         )}
 
         {/* Results */}
-        {results && (
+        {results && !doesNotRun(guardianReport) && (
           <Card sx={{ mt: 3 }}>
             <CardContent>
               <Typography variant="h6" gutterBottom>
@@ -970,7 +855,7 @@ const TTestCompleteModule = () => {
         )}
 
         {/* Interpretation */}
-        {interpretation && (
+        {interpretation && !doesNotRun(guardianReport) && (
           <Card sx={{ mt: 3 }}>
             <CardContent>
               <Typography variant="h6" gutterBottom>

@@ -16,8 +16,8 @@ Coverage Target: 95%
 import numpy as np
 import pandas as pd
 from scipy import stats
+from core.utils.normality_statistic import normality_statistic, p_text
 
-from core.utils.anderson_darling import anderson_pvalue_continuous
 from typing import Dict, List, Tuple, Optional, Any, Union
 from dataclasses import dataclass, field
 from enum import Enum
@@ -86,8 +86,12 @@ class VariableProfile:
     # Distribution analysis
     distribution: Optional[DistributionType] = None
     distribution_params: Dict[str, float] = field(default_factory=dict)
+    normality_test: Optional[str] = None  # the test that was computed: "Shapiro-Wilk" or "Anderson-Darling"
     normality_test_statistic: Optional[float] = None
     normality_p_value: Optional[float] = None
+    # True when normality_p_value is the smallest value the Anderson-Darling approximation returns:
+    # the p-value then lies below it.
+    normality_p_value_is_upper_bound: bool = False
 
     # Outlier analysis
     n_outliers_iqr: int = 0
@@ -371,25 +375,13 @@ class DataProfiler:
         # Distribution fitting
         profile.distribution, profile.distribution_params = self._fit_distribution(series)
 
-        # Normality testing (Shapiro-Wilk for n < 5000, Anderson-Darling otherwise)
-        if len(series) < 5000:
-            stat, p_value = stats.shapiro(series)
-        else:
-            # Anderson-Darling returns a statistic and a table of critical values, not a
-            # p-value. The old code invented one: exactly 0.05 if the statistic cleared the
-            # 5% critical value, exactly 0.10 otherwise. Two consequences:
-            #   * `normality_p_value` for any n >= 5000 was one of two made-up constants,
-            #     regardless of how normal or non-normal the data actually were;
-            #   * the warning below tests `p < 0.05`, and 0.05 < 0.05 is False -- so the
-            #     "not normally distributed" warning could NEVER fire for n >= 5000.
-            # The repo already contains the correct continuous p-value (Stephens' fitted
-            # curves, also used by the Guardian); use it.
-            result = stats.anderson(series, dist="norm")
-            stat = result.statistic
-            p_value = anderson_pvalue_continuous(float(stat), len(series))
-
-        profile.normality_test_statistic = float(stat)
-        profile.normality_p_value = float(p_value)
+        # Normality: Shapiro-Wilk up to 5,000 values, the Anderson-Darling statistic above, as everywhere
+        # in the backend (core.utils.normality_statistic). The answer names the test it carries.
+        normality = normality_statistic(series)
+        profile.normality_test = normality.test
+        profile.normality_test_statistic = normality.statistic
+        profile.normality_p_value = normality.pvalue
+        profile.normality_p_value_is_upper_bound = normality.p_is_upper_bound
 
         # Outlier detection
         self._detect_outliers(series, profile)
@@ -781,7 +773,10 @@ class DataProfiler:
                 report.append(f"  Mean: {var_profile.mean:.4f}")
                 report.append(f"  Std: {var_profile.std:.4f}")
                 report.append(f"  Distribution: {var_profile.distribution.value}")
-                report.append(f"  Normality p-value: {var_profile.normality_p_value:.4f}")
+                report.append(
+                    f"  Normality ({var_profile.normality_test}) p-value: "
+                    f"{p_text(var_profile.normality_p_value, var_profile.normality_p_value_is_upper_bound)}"
+                )
                 report.append(f"  Outliers (IQR): {var_profile.n_outliers_iqr}")
 
             if var_profile.warnings:

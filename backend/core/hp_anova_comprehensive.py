@@ -45,6 +45,7 @@ from dataclasses import dataclass
 from enum import Enum
 import mpmath
 import scipy.stats as stats
+from core.utils.normality_statistic import shapiro_wilk
 import logging
 
 from core.high_precision_calculator import hp_sqrt, hp_f_sf
@@ -175,6 +176,10 @@ class ManovaResult:
     univariate_anovas: List[AnovaResult]
 
 
+# How the p-value of the repeated-measures ANOVA is computed. Said with every result of it.
+P_VALUE_METHOD_REPEATED_MEASURES = "Greenhouse-Geisser corrected"
+
+
 class HighPrecisionANOVA:
     """
     Comprehensive ANOVA implementation with high precision
@@ -286,7 +291,7 @@ class HighPrecisionANOVA:
         shapiro_p_values = {}
         for i, group in enumerate(decimal_groups):
             if len(group) >= 3:
-                _, p = stats.shapiro([float(x) for x in group])
+                _, p = shapiro_wilk([float(x) for x in group])
                 shapiro_p_values[f"Group_{i+1}"] = Decimal(str(p))
 
         # Create result object
@@ -443,8 +448,17 @@ class HighPrecisionANOVA:
 
     def repeated_measures_anova(self, groups: List[np.ndarray]) -> Dict[str, Any]:
         """
-        One-way repeated-measures (within-subjects) ANOVA with Mauchly's test of
-        sphericity and the Greenhouse-Geisser correction, via pingouin.
+        One-way repeated-measures (within-subjects) ANOVA. The p-value is the Greenhouse-Geisser
+        corrected one, in every case.
+
+        No test of sphericity is made. This function used to run Mauchly's test and let it choose:
+        the uncorrected p-value when the test passed, the corrected one when it did not. That is a
+        preliminary test choosing the p-value that is reported. The test it used also depended on
+        the unit the data were written in, and when it could not be computed at all, sphericity
+        was recorded as met, with W = 1.
+
+        The computation is the platform's one computation of this test
+        (core.services.cascade_engine.rm_anova_greenhouse_geisser), which the engine uses too.
 
         Args:
             groups: one array per condition; ``groups[c][s]`` is subject s's value
@@ -452,12 +466,19 @@ class HighPrecisionANOVA:
                 subjects (rows aligned by subject); missing values are not allowed.
 
         Returns:
-            A result dict with the uncorrected F/p, df, partial eta-squared, the
-            Mauchly sphericity test, the Greenhouse-Geisser epsilon + corrected
-            p-value, and the recommended p-value (sphericity-corrected when
-            Mauchly's test is significant). Not the one-way AnovaResult dataclass.
+            A result dict: F, the two degrees of freedom, the Greenhouse-Geisser epsilon with the
+            corrected degrees of freedom, the corrected p-value as ``p_value`` (and how it was
+            computed, ``p_value_method``), the uncorrected p-value for the record, and the
+            generalized eta-squared. Not the one-way AnovaResult dataclass.
+
+        Raises:
+            ValueError: the conditions cannot be read as rows of subjects, or the statistic is
+                not defined on them (no variation left once the condition means are removed).
         """
-        import pingouin as pg
+        # Imported here: the engine imports the Guardian package, which this module must not need
+        # in order to be imported.
+        from core.guardian.router import GuardianExecutionError
+        from core.services.cascade_engine import rm_anova_greenhouse_geisser
 
         k = len(groups)
         if k < 2:
@@ -471,73 +492,37 @@ class HighPrecisionANOVA:
         if any(np.isnan(a).any() for a in arrs):
             raise ValueError("Repeated-measures ANOVA does not support missing values")
 
-        rows = []
-        for c, a in enumerate(arrs):
-            for s in range(n):
-                rows.append({"subject": s, "condition": f"C{c}", "value": float(a[s])})
-        df = pd.DataFrame(rows)
-
-        aov = pg.rm_anova(data=df, dv="value", within="condition", subject="subject",
-                          detailed=True, correction=True)
-        # pingouin's detailed rm_anova has one row per Source ('condition', 'Error');
-        # DF is per-row (effect df on 'condition', residual df on 'Error').
-        cond = aov[aov["Source"] == "condition"].iloc[0]
-        err = aov[aov["Source"] == "Error"].iloc[0]
-
-        def _cv(rowobj, name):
-            return float(rowobj[name]) if (name in aov.columns and pd.notna(rowobj[name])) else None
-
-        f_stat = _cv(cond, "F")
-        p_unc = _cv(cond, "p-unc")
-        df_between = _cv(cond, "DF")
-        df_within = _cv(err, "DF")
-        eta2 = _cv(cond, "ng2")          # generalized eta-squared
-        eps_gg = _cv(cond, "eps")        # Greenhouse-Geisser epsilon
-        p_gg = _cv(cond, "p-GG-corr")    # GG-corrected p (None for k=2)
-
-        # Fail LOUDLY if the expected pingouin columns are absent (e.g. a version
-        # bump past the pinned 0.5.x renamed them) rather than silently returning
-        # a None statistic. pingouin is pinned <0.6 for exactly this reason.
-        if f_stat is None or p_unc is None or df_between is None or df_within is None:
-            raise RuntimeError(
-                "Unexpected pingouin rm_anova output (columns: "
-                f"{list(aov.columns)}). The repeated-measures ANOVA expects pingouin "
-                "0.5.x column names (Source/DF/F/p-unc); check the pinned pingouin version."
-            )
-
-        # Mauchly's test of sphericity: richer detail (W, chi2, dof) from pg.sphericity.
         try:
-            spher = pg.sphericity(data=df, dv="value", within="condition", subject="subject")
-            sphericity_met = bool(spher.spher)
-            mauchly_w = float(spher.W) if spher.W is not None else None
-            mauchly_chi2 = float(spher.chi2) if getattr(spher, "chi2", None) is not None else None
-            mauchly_dof = float(spher.dof) if getattr(spher, "dof", None) is not None else None
-            mauchly_p = float(spher.pval) if spher.pval is not None else None
-        except Exception:
-            # k = 2 conditions: sphericity is trivially satisfied.
-            sphericity_met, mauchly_w, mauchly_chi2, mauchly_dof, mauchly_p = True, 1.0, None, None, None
+            computed = rm_anova_greenhouse_geisser(arrs)
+        except GuardianExecutionError as undefined:
+            raise ValueError(str(undefined)) from None
+        epsilon = computed["epsilon"]
 
-        recommended_p = p_unc if sphericity_met else (p_gg if p_gg is not None else p_unc)
+        # Generalized eta-squared of the condition effect: its sum of squares over the sum of the
+        # condition, the subject and the error sums of squares.
+        y = np.column_stack(arrs)
+        grand = y.mean()
+        ss_conditions = n * ((y.mean(axis=0) - grand) ** 2).sum()
+        ss_subjects = k * ((y.mean(axis=1) - grand) ** 2).sum()
+        ss_error = ((y - y.mean(axis=1, keepdims=True) - y.mean(axis=0, keepdims=True) + grand) ** 2).sum()
 
         return _json_safe({
             "anova_type": "repeated_measures",
             "n_subjects": int(n),
             "n_conditions": int(k),
-            "f_statistic": f_stat,
-            "p_value": p_unc,
-            "df_between": df_between,
-            "df_within": df_within,
-            "partial_eta_squared": eta2,
-            "sphericity": {
-                "mauchly_w": mauchly_w,
-                "chi_square": mauchly_chi2,
-                "df": mauchly_dof,
-                "p_value": mauchly_p,
-                "assumption_met": sphericity_met,
+            "f_statistic": computed["F"],
+            "p_value": computed["p_value"],
+            "p_value_method": P_VALUE_METHOD_REPEATED_MEASURES,
+            "df_between": computed["df1"],
+            "df_within": computed["df2"],
+            "greenhouse_geisser": {
+                "epsilon": epsilon,
+                "df_between": computed["df1"] * epsilon,
+                "df_within": computed["df2"] * epsilon,
+                "p_value": computed["p_value"],
             },
-            "greenhouse_geisser": {"epsilon": eps_gg, "p_value": p_gg},
-            "recommended_p_value": recommended_p,
-            "recommended_p_basis": "uncorrected" if sphericity_met else "greenhouse_geisser",
+            "p_value_without_correction": computed["p_uncorrected"],
+            "generalized_eta_squared": float(ss_conditions / (ss_conditions + ss_subjects + ss_error)),
         })
 
     def manova(self, groups: List[np.ndarray], dependent_variables: List[np.ndarray]) -> Dict[str, Any]:

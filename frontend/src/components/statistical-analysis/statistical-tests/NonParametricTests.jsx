@@ -10,7 +10,6 @@
 
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { endpoints, getApiUrl } from '../../../config/apiConfig';
-import { useSettings } from '../../../context/SettingsContext';
 import {
   Box,
   Typography,
@@ -53,9 +52,14 @@ import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
 import CancelOutlinedIcon from '@mui/icons-material/CancelOutlined';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import { calculateDescriptiveStats } from '../utils/statisticalUtils';
+import { groupName, leftOutSentence, rowsThatTakePart } from '../utils/groupCells';
+import { isExactPValue, methodChipLabel, pValueMethodOf, pValueRowNote } from './rankTestMethod';
 import guardianService from '../../../services/GuardianService';
+import { useDeclaration, declaredOptions } from '../../Guardian/declaration';
 import { formatPValue, formatNumber } from '../../../utils/formatStats';
 import GuardianWarning from '../../Guardian/GuardianWarning';
+import TheTestDoesNotRun from '../../Guardian/TheTestDoesNotRun';
+import { doesNotRun } from '../../Guardian/theAnswer';
 import VisualEvidence from '../../VisualEvidence';
 import { CodeExportPanel } from '../../common';
 import { DebuggerPanel } from '../../statistical-debugger';
@@ -118,7 +122,6 @@ const num = (value) => {
 const NonParametricTests = ({ data }) => {
   const theme = useTheme();
   const isDarkMode = theme.palette.mode === 'dark';
-  const { expertMode } = useSettings();
 
   const [testType, setTestType] = useState('');
   const [selectedColumn, setSelectedColumn] = useState('');
@@ -138,27 +141,22 @@ const NonParametricTests = ({ data }) => {
   const [guardianReport, setGuardianReport] = useState(null);
   const [guardianLoading, setGuardianLoading] = useState(false);
   const [guardianError, setGuardianError] = useState(null);
-  const [isTestBlocked, setIsTestBlocked] = useState(false);
+  // True only when the answer says that the test does not run. A finding stops nothing.
+  const stopped = doesNotRun(guardianReport);
   const [showVisualEvidence, setShowVisualEvidence] = useState(false);
+  // What the user declares about these data, for this test and these columns.
+  const [declared, declare] = useDeclaration(data, [testType, selectedColumn, groupColumn].join('|'));
 
   /**
    * Guardian Action Handlers
    */
-  const handleGuardianProceed = () => {
-    setIsTestBlocked(false);
-  };
-
-  // Guardian names an alternative test; switch to it, rather than popping an alert that tells
-  // the user to go and do it themselves.
-  const handleSelectAlternative = (alternativeTest) => {
-    const key = String(alternativeTest || '').toLowerCase().replace(/[\s_]+/g, '-');
-    const known = ['mann-whitney', 'kruskal-wallis', 'wilcoxon', 'friedman'];
-    const match = known.find((t) => key.includes(t));
-    if (match) {
-      setTestType(match);
-      setResult(null);
-      setBackendError(null);
-    }
+  // A test that Guardian's answer names and this tab runs: the tab switches to it.
+  const OF_THIS_TAB = { mann_whitney: 'mann-whitney', kruskal_wallis: 'kruskal-wallis', wilcoxon_signed_rank: 'wilcoxon', friedman: 'friedman' };
+  const handleSelectAlternative = (test) => {
+    if (!OF_THIS_TAB[test]) return;
+    setTestType(OF_THIS_TAB[test]);
+    setResult(null);
+    setBackendError(null);
   };
 
   const handleViewEvidence = () => {
@@ -219,12 +217,15 @@ const NonParametricTests = ({ data }) => {
   /**
    * Get grouped data (for Mann-Whitney and Kruskal-Wallis)
    */
+  // A row whose cell in the group column is empty takes no part: no group is made for it. A group coded 0 is the group "0".
+  const partaking = useMemo(() => rowsThatTakePart(data, [groupColumn]), [data, groupColumn]);
+
   const groupedData = useMemo(() => {
     if (!selectedColumn || !groupColumn || !data) return {};
 
     const groups = {};
-    data.forEach(row => {
-      const groupValue = String(row[groupColumn] || 'Unknown');
+    partaking.rows.forEach(row => {
+      const groupValue = groupName(row[groupColumn]);
       const dataValue = parseFloat(row[selectedColumn]);
 
       if (isNaN(dataValue)) return;
@@ -236,7 +237,11 @@ const NonParametricTests = ({ data }) => {
     });
 
     return groups;
-  }, [data, selectedColumn, groupColumn]);
+  }, [data, selectedColumn, groupColumn, partaking]);
+
+  // Said on the tab when rows were left out. Only a test that uses the group column has one chosen:
+  // choosing another test clears it.
+  const rowsLeftOut = groupColumn ? leftOutSentence(partaking) : null;
 
   /**
    * Get paired data for Wilcoxon Signed-Rank test
@@ -294,7 +299,6 @@ const NonParametricTests = ({ data }) => {
       // Reset previous Guardian state
       setGuardianReport(null);
       setGuardianError(null);
-      setIsTestBlocked(false);
 
       // Only check if we have a test type and sufficient data
       if (!testType || !data || data.length === 0) {
@@ -322,24 +326,22 @@ const NonParametricTests = ({ data }) => {
         const report = await guardianService.checkAssumptions(
           dataToCheck,
           backendTestType,
-          alpha
+          alpha,
+          declaredOptions(backendTestType, declared)
         );
 
         setGuardianReport(report);
-        setIsTestBlocked(!expertMode && !report.can_proceed);
         setGuardianLoading(false);
 
       } catch (error) {
         console.error('Guardian check failed:', error);
         setGuardianError(error.message || 'Failed to validate assumptions');
         setGuardianLoading(false);
-        // Don't block test if Guardian service fails
-        setIsTestBlocked(false);
       }
     };
 
     checkGuardianAssumptions();
-  }, [testType, groupedData, alpha, data, expertMode]);
+  }, [testType, groupedData, alpha, data, declared]);
 
   /**
    * Every non-parametric test on this screen is computed by the backend.
@@ -562,9 +564,10 @@ const NonParametricTests = ({ data }) => {
           <Grid item xs={12}>
             <Paper sx={{ p: 2, bgcolor: theme.palette.grey[isDarkMode ? 900 : 50], border: `1px solid ${theme.palette.divider}` }}>
               <Typography variant="body2" color="text.secondary">
-                Computed on the server. Exact p-values are used for small samples (n&#8321;, n&#8322; &lt; 20 per
-                group) via dynamic programming; larger samples use a normal approximation with a
-                continuity correction. Which one was used is stated on the result.
+                Computed on the server. For the Mann-Whitney and the Wilcoxon signed-rank test the method of the
+                p-value is chosen by the data: exact for a small sample, every arrangement counted when values are
+                tied and there are at most 10,000 arrangements, a normal approximation otherwise. Which one was
+                used is stated on the result.
               </Typography>
 
               {/* Sample Size Information */}
@@ -761,6 +764,12 @@ const NonParametricTests = ({ data }) => {
         </Grid>
       </Paper>
 
+      {rowsLeftOut && (
+        <Alert severity="info" sx={{ mb: 3 }} data-testid="rows-left-out">
+          {rowsLeftOut}
+        </Alert>
+      )}
+
       {/* Backend Error Display */}
       {backendError && (
         <Alert severity="error" sx={{ mb: 3 }} onClose={() => setBackendError(null)}>
@@ -798,26 +807,15 @@ const NonParametricTests = ({ data }) => {
           guardianReport={guardianReport}
           data={columnData}
           alpha={alpha}
-          onProceed={handleGuardianProceed}
+          declaration={{ declared, onDeclare: declare }}
           onSelectAlternative={handleSelectAlternative}
+          runsHere={(test) => Boolean(OF_THIS_TAB[test])}
           onViewEvidence={handleViewEvidence}
         />
       )}
 
-      {/* Test Blocked Notice */}
-      {isTestBlocked && (
-        <Paper elevation={3} sx={{ p: 3, mb: 3, bgcolor: isDarkMode ? theme.palette.warning.dark + '20' : theme.palette.warning.light + '30', border: `2px solid ${theme.palette.warning.main}` }}>
-          <Typography variant="h6" gutterBottom sx={{ color: theme.palette.warning.dark, display: 'flex', alignItems: 'center', gap: 1 }}>
-            🚫 Test Execution Blocked
-          </Typography>
-          <Typography variant="body2" paragraph>
-            This test cannot proceed due to critical assumption violations detected by the Guardian system.
-          </Typography>
-          <Typography variant="body2">
-            <strong>Recommendation:</strong> Review the violations above and use the suggested alternative tests or address the data issues.
-          </Typography>
-        </Paper>
-      )}
+      {/* In the place of a result whose test does not run: the answer's own reason */}
+      <TheTestDoesNotRun report={guardianReport} />
 
       {/* Loading Indicator */}
       {isLoading && (
@@ -844,18 +842,18 @@ const NonParametricTests = ({ data }) => {
       )}
 
       {/* Results */}
-      {result && !isTestBlocked && (
+      {result && !stopped && (
         <>
           <Paper elevation={2} sx={{ p: 3, mb: 3, border: `2px solid ${theme.palette.primary.main}` }}>
             <Box sx={{ mb: 2 }}>
               <Typography variant="h6">{result.test_name || spec.title}</Typography>
               <Box sx={{ display: 'flex', gap: 1, mt: 0.5, flexWrap: 'wrap' }}>
                 <Chip
-                  label={result.exact_p_value ? 'Exact p-value' : 'Normal approximation'}
-                  color={result.exact_p_value ? 'success' : 'default'}
+                  label={methodChipLabel(result)}
+                  color={isExactPValue(result) ? 'success' : 'default'}
                   size="small"
-                  variant={result.exact_p_value ? 'filled' : 'outlined'}
-                  icon={result.exact_p_value ? <CheckCircleIcon /> : undefined}
+                  variant={isExactPValue(result) ? 'filled' : 'outlined'}
+                  icon={isExactPValue(result) ? <CheckCircleIcon /> : undefined}
                 />
                 {result.ties_present && (
                   <Chip
@@ -887,7 +885,7 @@ const NonParametricTests = ({ data }) => {
                   )}
                   <TableRow>
                     <TableCell>
-                      <strong>p-value {result.exact_p_value ? '(exact)' : '(normal approximation)'}</strong>
+                      <strong>p-value ({pValueRowNote(result)})</strong>
                     </TableCell>
                     <TableCell align="right">
                       <strong>{formatPValue(pValue)}</strong>
@@ -981,7 +979,8 @@ const NonParametricTests = ({ data }) => {
               statistic,
               pValue,
               effectSize,
-              isExact: !!result.exact_p_value,
+              isExact: isExactPValue(result),
+              pValueMethod: pValueMethodOf(result),
               significant
             }}
             assumptions={guardianReport || {}}
@@ -1001,7 +1000,8 @@ const NonParametricTests = ({ data }) => {
               statistic,
               pValue,
               effectSize,
-              isExact: !!result.exact_p_value,
+              isExact: isExactPValue(result),
+              pValueMethod: pValueMethodOf(result),
               significant
             }}
             assumptions={guardianReport || {}}

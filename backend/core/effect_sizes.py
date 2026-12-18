@@ -248,8 +248,17 @@ class EffectSizeCalculator:
 
         # Calculate confidence interval
         ci_lower, ci_upper = None, None
+        no_interval = None
         if ci_method == CIMethod.NONCENTRAL:
-            ci_lower, ci_upper = self._noncentral_t_ci(d_corrected, n1, n2, self.confidence_level)
+            # The limits are found for d as it was computed, with the degrees of freedom of its
+            # standard deviation, and take the same correction as the estimate.
+            limits = self._noncentral_t_ci(d, n1, n2, self.confidence_level, df=df)
+            if limits is None:
+                no_interval = ("No confidence interval: the limits of the noncentral t distribution could not be "
+                               "found for an effect of this size.")
+            else:
+                factor = d_corrected / d if d != 0 else 1.0
+                ci_lower, ci_upper = limits[0] * factor, limits[1] * factor
         elif ci_method == CIMethod.PARAMETRIC:
             z_crit = norm.ppf(1 - self.alpha / 2)
             ci_lower = d_corrected - z_crit * se
@@ -279,6 +288,10 @@ class EffectSizeCalculator:
                 "df": df,
             },
         )
+
+        if no_interval is not None:
+            result.ci_method = None
+            result.warnings.append(no_interval)
 
         # Add warnings for small samples
         if n1 < 20 or n2 < 20:
@@ -771,49 +784,61 @@ class EffectSizeCalculator:
         """Calculate standard error for Cohen's d"""
         return np.sqrt((n1 + n2) / (n1 * n2) + d**2 / (2 * (n1 + n2)))
 
-    def _noncentral_t_ci(self, d: float, n1: int, n2: int, confidence: float) -> Tuple[float, float]:
+    def _noncentral_t_ci(self, d: float, n1: int, n2: int, confidence: float,
+                         df: Optional[int] = None) -> Optional[Tuple[float, float]]:
         """
-        Calculate confidence interval using noncentral t distribution
+        Confidence interval of a standardized mean difference from the noncentral t distribution
+        (Steiger & Fouladi 1997; Cumming 2012).
 
-        Based on Steiger & Fouladi (1997) and Cumming (2012)
+        The observed t statistic is d * sqrt(n1 * n2 / (n1 + n2)). Under a true effect delta, t has
+        a noncentral t distribution with noncentrality delta * sqrt(n1 * n2 / (n1 + n2)). The lower
+        limit is the noncentrality under which the observed t stands at the upper tail of the
+        level, the upper limit the one under which it stands at the lower tail; both are divided by
+        the same square root, which brings them back to the scale of d.
+
+        Until version 1.3.0 the limits were searched for an "observed t" that was d itself, and a
+        search that failed was replaced, without a word, by d plus and minus two standard errors
+        on the wrong scale. Every interval this method returned was wrong.
+
+        Returns None when a limit cannot be found (an effect so large that the distribution
+        function has no usable value near it). Nothing is put in its place.
         """
         alpha = 1 - confidence
-        df = n1 + n2 - 2
+        df = n1 + n2 - 2 if df is None else df
+        scale = np.sqrt(n1 * n2 / (n1 + n2))
+        t_obs = d * scale
 
-        # Calculate noncentrality parameter
-        ncp = d * np.sqrt(n1 * n2 / (n1 + n2))
+        def limit(tail: float, direction: float) -> Optional[float]:
+            # nct.cdf(t_obs, df, nc) falls from 1 to 0 as nc rises, and is about one half at
+            # nc = t_obs. Walk from there in one direction until the tail is passed; the limit
+            # lies in the last step. A value that is no number ends the search.
+            def distance(nc: float) -> float:
+                return float(nct.cdf(t_obs, df, nc)) - tail
 
-        # Find CI for noncentrality parameter
-        t_obs = ncp * np.sqrt((n1 + n2) / (n1 * n2))
+            step = 0.5
+            inner = t_obs
+            f_inner = distance(inner)
+            if not np.isfinite(f_inner):
+                return None
+            for _ in range(4000):
+                outer = inner + direction * step
+                f_outer = distance(outer)
+                if not np.isfinite(f_outer):
+                    return None
+                if f_inner == 0.0:
+                    return inner
+                if f_inner * f_outer <= 0:
+                    low, high = min(inner, outer), max(inner, outer)
+                    return float(root_scalar(distance, bracket=[low, high], method="brentq", xtol=1e-12).root)
+                inner, f_inner = outer, f_outer
+            return None
 
-        # Use iterative search for CI bounds
-        def ncp_to_p(nc, obs_t, df, tail="upper"):
-            if tail == "upper":
-                return nct.cdf(obs_t, df, nc)
-            else:
-                return 1 - nct.cdf(obs_t, df, nc)
-
-        # Find lower bound
-        try:
-            lower_ncp = root_scalar(
-                lambda nc: ncp_to_p(nc, t_obs, df, "upper") - (1 - alpha / 2), bracket=[-10, ncp], method="brentq"
-            ).root
-        except:
-            lower_ncp = ncp - 2 * self._cohens_d_se(d, n1, n2)
-
-        # Find upper bound
-        try:
-            upper_ncp = root_scalar(
-                lambda nc: ncp_to_p(nc, t_obs, df, "lower") - (1 - alpha / 2), bracket=[ncp, 10], method="brentq"
-            ).root
-        except:
-            upper_ncp = ncp + 2 * self._cohens_d_se(d, n1, n2)
-
-        # Convert back to Cohen's d
-        ci_lower = lower_ncp * np.sqrt((n1 + n2) / (n1 * n2))
-        ci_upper = upper_ncp * np.sqrt((n1 + n2) / (n1 * n2))
-
-        return ci_lower, ci_upper
+        with np.errstate(all="ignore"):
+            lower_nc = limit(1 - alpha / 2, -1.0)
+            upper_nc = limit(alpha / 2, +1.0)
+        if lower_nc is None or upper_nc is None:
+            return None
+        return lower_nc / scale, upper_nc / scale
 
     def _noncentral_f_ci(self, f_stat: float, df1: int, df2: int, confidence: float) -> Tuple[float, float]:
         """Calculate CI for noncentrality parameter of F distribution"""

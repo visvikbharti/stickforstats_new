@@ -32,6 +32,23 @@ import {
   Legend, ResponsiveContainer
 } from 'recharts';
 import { formatPClause } from '../utils/formatStats';
+import GuardiansAnswer from '../components/Guardian/GuardiansAnswer';
+import TheTestDoesNotRun from '../components/Guardian/TheTestDoesNotRun';
+import { doesNotRun } from '../components/Guardian/theAnswer';
+
+/**
+ * What Guardian is asked about an analysis of this page: the test that the route computes, by its name,
+ * on the columns it is computed on. For two groups that is Welch's t-test; a regression gives the
+ * outcome first. Descriptive statistics rest on no assumption, and nothing is asked.
+ */
+export const guardianRequestOfThePage = (analysisType, first, second) => {
+  if (analysisType === 'ttest') {
+    return { data: { 'Group 1': first, 'Group 2': second }, testType: 'welch_t_test', alpha: 0.05, options: { design: 'independent' } };
+  }
+  if (analysisType === 'correlation') return { data: { X: first, Y: second }, testType: 'pearson', alpha: 0.05 };
+  if (analysisType === 'regression') return { data: { Y: second, X: first }, testType: 'linear_regression', alpha: 0.05 };
+  return null;
+};
 
 const EnhancedStatisticalAnalysis = () => {
   const { enqueueSnackbar } = useSnackbar();
@@ -44,6 +61,9 @@ const EnhancedStatisticalAnalysis = () => {
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [results, setResults] = useState(null);
   const [error, setError] = useState(null);
+  // What Guardian is asked about the submitted analysis, and its answer to it.
+  const [guardianRequest, setGuardianRequest] = useState(null);
+  const [guardianReport, setGuardianReport] = useState(null);
 
   // Simulation parameters
   const [sampleSize, setSampleSize] = useState(30);
@@ -75,6 +95,7 @@ const EnhancedStatisticalAnalysis = () => {
   const performAnalysis = async () => {
     setError(null);
     setResults(null);
+    setGuardianRequest(null);
     const data1 = parseData(inputData);
 
     if (!data1) {
@@ -133,6 +154,7 @@ const EnhancedStatisticalAnalysis = () => {
           return;
       }
 
+      setGuardianRequest(guardianRequestOfThePage(analysisType, data1, parseData(inputData2)));
       const response = await axios.post(getApiUrl(endpoint), payload);
 
       if (response.data.high_precision_result) {
@@ -284,6 +306,14 @@ const EnhancedStatisticalAnalysis = () => {
               <LightbulbIcon /> Result Interpretation
             </Typography>
             <List>
+              {/* The answer names the test that ran: Welch's t-test for two groups, which does not
+                  pool the variances. */}
+              {typeof results.test_name === 'string' && (
+                <ListItem data-testid="test-that-ran">
+                  <ListItemIcon><InfoIcon color="info" /></ListItemIcon>
+                  <ListItemText primary="Test" secondary={results.test_name} />
+                </ListItem>
+              )}
               <ListItem>
                 <ListItemIcon>
                   {pValue < 0.05 ? <CheckCircleIcon color="success" /> : <WarningIcon color="warning" />}
@@ -879,6 +909,7 @@ const EnhancedStatisticalAnalysis = () => {
                             onChange={(e) => {
                               setAnalysisType(e.target.value);
                               setResults(null);
+                              setGuardianRequest(null);
                               setError(null);
                             }}
                           >
@@ -1010,6 +1041,7 @@ const EnhancedStatisticalAnalysis = () => {
                               setInputData('');
                               setInputData2('');
                               setResults(null);
+                              setGuardianRequest(null);
                               setError(null);
                             }}
                             startIcon={<ClearIcon />}
@@ -1020,8 +1052,14 @@ const EnhancedStatisticalAnalysis = () => {
                       </CardContent>
                     </Card>
 
+                    {/* Guardian's answer about the test that this page computes */}
+                    {guardianRequest && (
+                      <GuardiansAnswer sx={{ mt: 3 }} request={guardianRequest} onAnswer={setGuardianReport} />
+                    )}
+                    {guardianRequest && <TheTestDoesNotRun report={guardianReport} />}
+
                     {/* Results and Interpretation */}
-                    {results && (
+                    {results && !(guardianRequest && doesNotRun(guardianReport)) && (
                       <Card sx={{ mt: 3, borderRadius: 3 }}>
                         <CardContent>
                           <Typography variant="h6" gutterBottom>

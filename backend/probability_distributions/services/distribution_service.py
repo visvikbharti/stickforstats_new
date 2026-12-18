@@ -7,6 +7,7 @@ using scipy.stats for all statistical computations.
 
 import numpy as np
 import scipy.stats as stats
+from core.utils.normality_statistic import shapiro_wilk
 import logging
 from typing import Dict, List, Any, Optional, Union
 
@@ -429,7 +430,7 @@ class DistributionService:
             goodness_of_fit["ks_p_value"] = float(ks_p)
 
             if len(data_array) <= 5000:
-                sw_stat, sw_p = stats.shapiro(data_array)
+                sw_stat, sw_p = shapiro_wilk(data_array)
                 goodness_of_fit["sw_statistic"] = float(sw_stat)
                 goodness_of_fit["sw_p_value"] = float(sw_p)
 

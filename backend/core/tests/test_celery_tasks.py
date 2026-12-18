@@ -1,7 +1,7 @@
 """
 Celery Tasks Tests
 ===================
-Comprehensive tests for the 13 Celery shared tasks in core.tasks.
+Tests for the Celery shared tasks in core.tasks.
 
 Tests run with CELERY_TASK_ALWAYS_EAGER = True so .delay() and
 .apply_async() execute synchronously in-process.
@@ -27,8 +27,6 @@ from core.models import (
     SubscriptionTier,
 )
 from core.tasks import (
-    run_statistical_analysis,
-    run_guardian_check,
     process_manuscript,
     batch_manuscript_analysis,
     generate_full_report,
@@ -50,11 +48,9 @@ User = get_user_model()
 
 
 class TestTaskRegistry(TestCase):
-    """Verify all 13 tasks are registered and routed correctly."""
+    """Verify that the tasks are registered and routed correctly."""
 
     EXPECTED_TASKS = [
-        "core.tasks.run_statistical_analysis",
-        "core.tasks.run_guardian_check",
         "core.tasks.process_manuscript",
         "core.tasks.batch_manuscript_analysis",
         "core.tasks.generate_full_report",
@@ -65,30 +61,69 @@ class TestTaskRegistry(TestCase):
         "core.tasks.sync_usage_aggregates",
         "core.tasks.cleanup_expired_sessions",
         "core.tasks.check_subscription_expirations",
+        "core.tasks.run_count_model_job",
+        "core.tasks.remove_expired_count_model_jobs",
     ]
 
-    def test_task_registry_all_13_registered(self):
-        """All 13 shared tasks must be discoverable via the Celery app."""
+    def test_task_registry_all_registered(self):
+        """Every shared task must be discoverable via the Celery app."""
         from stickforstats.celery import app
 
         registered = app.tasks.keys()
         for task_name in self.EXPECTED_TASKS:
             self.assertIn(task_name, registered, f"{task_name} not registered")
 
-    def test_task_count(self):
-        """At least 12 core.tasks.* tasks should be registered."""
+    def test_the_registered_tasks_are_these_and_no_others(self):
         from stickforstats.celery import app
 
-        core_tasks = [t for t in app.tasks.keys() if t.startswith("core.tasks.")]
-        self.assertGreaterEqual(len(core_tasks), 12)
+        core_tasks = sorted(t for t in app.tasks.keys() if t.startswith("core.tasks."))
+        self.assertEqual(core_tasks, sorted(self.EXPECTED_TASKS))
+
+    def test_no_task_runs_a_statistical_test_or_a_guardian_check(self):
+        """A statistical test and a Guardian check are answered in the request that asks for them.
+
+        Two tasks did otherwise on paper: nothing called them, one called a method of Guardian
+        that does not exist, the other read the engine's result as a dictionary. Their tests
+        replaced Guardian and the engine with mocks, so they passed.
+
+        One analysis does run as a task: a count model for RNA-seq counts, which takes a minute
+        or more (core/services/genomics/count_model_jobs.py). Guardian's design check of its
+        request is made in the request all the same, before the job is made, and the task
+        imports nothing of Guardian.
+        """
+        import ast
+        from pathlib import Path
+
+        import core.tasks
+        from stickforstats.celery import app
+
+        for name in ("run_statistical_analysis", "run_guardian_check"):
+            self.assertFalse(hasattr(core.tasks, name), name)
+            self.assertNotIn(f"core.tasks.{name}", app.tasks.keys())
+        imported = set()
+        for node in ast.walk(ast.parse(Path(core.tasks.__file__).read_text(encoding="utf-8"))):
+            if isinstance(node, ast.ImportFrom):
+                imported.add(node.module or "")
+            elif isinstance(node, ast.Import):
+                imported.update(alias.name for alias in node.names)
+        engine_or_guardian = sorted(m for m in imported if m.startswith(("core.guardian", "core.services.cascade_engine")))
+        self.assertEqual(engine_or_guardian, [])
+
+    def test_every_route_and_every_schedule_entry_names_a_task_that_exists(self):
+        from stickforstats.celery import app
+
+        registered = set(app.tasks.keys())
+        self.assertEqual(sorted(set(app.conf.task_routes) - registered), [])
+        scheduled = {entry["task"] for entry in app.conf.beat_schedule.values()}
+        self.assertEqual(len(scheduled), 5)
+        self.assertIn("core.tasks.remove_expired_count_model_jobs", scheduled)
+        self.assertEqual(sorted(scheduled - registered), [])
 
     def test_queue_routing(self):
         """Each task must be routed to its designated queue."""
         from stickforstats.celery import app
 
         expected_routes = {
-            "core.tasks.run_statistical_analysis": "analysis",
-            "core.tasks.run_guardian_check": "analysis",
             "core.tasks.process_manuscript": "manuscript",
             "core.tasks.batch_manuscript_analysis": "manuscript",
             "core.tasks.generate_full_report": "reports",
@@ -98,6 +133,9 @@ class TestTaskRegistry(TestCase):
             "core.tasks.send_webhook_delivery": "webhooks",
             "core.tasks.sync_usage_aggregates": "default",
             "core.tasks.cleanup_expired_sessions": "default",
+            "core.tasks.run_count_model_job": "count_models",
+            # the removal runs on the worker of the count models: that worker and the backend hold the folder of the jobs
+            "core.tasks.remove_expired_count_model_jobs": "count_models",
         }
 
         routes = app.conf.task_routes
@@ -111,164 +149,7 @@ class TestTaskRegistry(TestCase):
 
 
 # =============================================================================
-# 1. run_statistical_analysis
-# =============================================================================
-
-
-class TestRunStatisticalAnalysis(TestCase):
-    """Tests for the run_statistical_analysis task."""
-
-    def setUp(self):
-        self.analysis_config = {
-            "test_type": "ttest",
-            "data": {"group1": [1, 2, 3, 4, 5], "group2": [2, 3, 4, 5, 6]},
-            "parameters": {"alpha": 0.05},
-            "user_id": 1,
-            "session_id": "test-session-001",
-        }
-
-    @patch("core.services.cascade_engine.AutonomousCascadeEngine")
-    @patch("core.services.smart_profiler.SmartProfiler")
-    def test_run_statistical_analysis_basic(self, mock_profiler_cls, mock_engine_cls):
-        """Happy path: task executes cascade engine and returns result."""
-        # `execute_with_cascade` is an instance method, so the production
-        # task must call `Engine().execute_with_cascade(...)`. Asserting
-        # against `mock_engine_cls.return_value.execute_with_cascade`
-        # ensures we catch any regression that drops the instantiation.
-        instance = mock_engine_cls.return_value
-        instance.execute_with_cascade.return_value = {
-            "test_type": "ttest",
-            "p_value": 0.03,
-            "cascade_path": ["ttest"],
-        }
-
-        result = run_statistical_analysis(self.analysis_config)
-
-        mock_engine_cls.assert_called_once_with()  # instantiated
-        instance.execute_with_cascade.assert_called_once_with(
-            data=self.analysis_config["data"],
-            intended_test="ttest",
-            alpha=0.05,
-        )
-        self.assertEqual(result["test_type"], "ttest")
-        self.assertIn("cascade_path", result)
-
-    @patch("core.services.cascade_engine.AutonomousCascadeEngine")
-    @patch("core.services.smart_profiler.SmartProfiler")
-    def test_run_statistical_analysis_error(self, mock_profiler_cls, mock_engine_cls):
-        """On error the task should raise (triggering retry in non-eager mode)."""
-        instance = mock_engine_cls.return_value
-        instance.execute_with_cascade.side_effect = ValueError("Bad data")
-
-        with self.assertRaises(Exception):
-            run_statistical_analysis(self.analysis_config)
-
-    @patch("core.services.cascade_engine.AutonomousCascadeEngine")
-    @patch("core.services.smart_profiler.SmartProfiler")
-    def test_run_statistical_analysis_return_format(self, mock_profiler_cls, mock_engine_cls):
-        """Return value must be the dict from the cascade engine."""
-        expected = {
-            "test_type": "anova",
-            "p_value": 0.001,
-            "cascade_path": ["anova"],
-            "f_statistic": 12.5,
-        }
-        instance = mock_engine_cls.return_value
-        instance.execute_with_cascade.return_value = expected
-
-        config = {**self.analysis_config, "test_type": "anova"}
-        result = run_statistical_analysis(config)
-
-        self.assertIsInstance(result, dict)
-        self.assertEqual(result, expected)
-
-    @patch("core.services.cascade_engine.AutonomousCascadeEngine")
-    @patch("core.services.smart_profiler.SmartProfiler")
-    def test_run_statistical_analysis_default_alpha(self, mock_profiler_cls, mock_engine_cls):
-        """When alpha is not specified, should default to 0.05."""
-        instance = mock_engine_cls.return_value
-        instance.execute_with_cascade.return_value = {"test_type": "ttest"}
-
-        config = {
-            "test_type": "ttest",
-            "data": [1, 2, 3],
-            "parameters": {},
-        }
-        run_statistical_analysis(config)
-
-        _, kwargs = instance.execute_with_cascade.call_args
-        self.assertEqual(kwargs["alpha"], 0.05)
-
-
-# =============================================================================
-# 2. run_guardian_check
-# =============================================================================
-
-
-class TestRunGuardianCheck(TestCase):
-    """Tests for the run_guardian_check task."""
-
-    def setUp(self):
-        self.test_type = "ttest"
-        self.data_summary = {
-            "n": 30,
-            "mean": 5.2,
-            "std": 1.1,
-            "normality_p": 0.45,
-        }
-
-    @patch("core.guardian.guardian_core.GuardianCore")
-    def test_run_guardian_check_basic(self, mock_guardian_cls):
-        """Happy path: returns Guardian validation report."""
-        mock_instance = MagicMock()
-        mock_guardian_cls.return_value = mock_instance
-        mock_instance.validate.return_value = {
-            "confidence_score": 92.0,
-            "violations": [],
-            "alternatives": [],
-        }
-
-        result = run_guardian_check(self.test_type, self.data_summary)
-
-        self.assertEqual(result["test_type"], "ttest")
-        self.assertEqual(result["confidence_score"], 92.0)
-        self.assertEqual(result["violations"], [])
-
-    @patch("core.guardian.guardian_core.GuardianCore")
-    def test_run_guardian_check_error(self, mock_guardian_cls):
-        """On error, returns dict with 'error' key (does not raise)."""
-        mock_instance = MagicMock()
-        mock_guardian_cls.return_value = mock_instance
-        mock_instance.validate.side_effect = RuntimeError("Validation engine broken")
-
-        result = run_guardian_check(self.test_type, self.data_summary)
-
-        self.assertIn("error", result)
-        self.assertIn("Validation engine broken", result["error"])
-
-    @patch("core.guardian.guardian_core.GuardianCore")
-    def test_run_guardian_check_return_format(self, mock_guardian_cls):
-        """Return value must include test_type, confidence_score, violations, alternatives."""
-        mock_instance = MagicMock()
-        mock_guardian_cls.return_value = mock_instance
-        mock_instance.validate.return_value = {
-            "confidence_score": 78.5,
-            "violations": [{"type": "normality", "severity": "warning"}],
-            "alternatives": ["mann_whitney"],
-        }
-
-        result = run_guardian_check(self.test_type, self.data_summary)
-
-        self.assertIn("test_type", result)
-        self.assertIn("confidence_score", result)
-        self.assertIn("violations", result)
-        self.assertIn("alternatives", result)
-        self.assertIsInstance(result["violations"], list)
-        self.assertIsInstance(result["alternatives"], list)
-
-
-# =============================================================================
-# 3. process_manuscript
+# 1. process_manuscript
 # =============================================================================
 
 
@@ -366,7 +247,7 @@ class TestProcessManuscript(TestCase):
 
 
 # =============================================================================
-# 4. batch_manuscript_analysis
+# 2. batch_manuscript_analysis
 # =============================================================================
 
 
@@ -428,7 +309,7 @@ class TestBatchManuscriptAnalysis(TestCase):
 
 
 # =============================================================================
-# 5. generate_full_report
+# 3. generate_full_report
 # =============================================================================
 
 
@@ -502,7 +383,7 @@ class TestGenerateFullReport(TestCase):
 
 
 # =============================================================================
-# 6. export_user_data_async
+# 4. export_user_data_async
 # =============================================================================
 
 
@@ -555,7 +436,7 @@ class TestExportUserDataAsync(TestCase):
 
 
 # =============================================================================
-# 7. erase_user_data_async
+# 5. erase_user_data_async
 # =============================================================================
 
 
@@ -606,7 +487,7 @@ class TestEraseUserDataAsync(TestCase):
 
 
 # =============================================================================
-# 8. send_webhook_delivery
+# 6. send_webhook_delivery
 # =============================================================================
 
 
@@ -693,7 +574,7 @@ class TestSendWebhookDelivery(TestCase):
 
 
 # =============================================================================
-# 9. compute_journal_analytics
+# 7. compute_journal_analytics
 # =============================================================================
 
 
@@ -756,7 +637,7 @@ class TestComputeJournalAnalytics(TestCase):
 
 
 # =============================================================================
-# 10. sync_usage_aggregates
+# 8. sync_usage_aggregates
 # =============================================================================
 
 
@@ -818,7 +699,7 @@ class TestSyncUsageAggregates(TestCase):
 
 
 # =============================================================================
-# 11. cleanup_expired_sessions
+# 9. cleanup_expired_sessions
 # =============================================================================
 
 
@@ -869,7 +750,7 @@ class TestCleanupExpiredSessions(TestCase):
 
 
 # =============================================================================
-# 12. check_subscription_expirations
+# 10. check_subscription_expirations
 # =============================================================================
 
 
@@ -904,21 +785,12 @@ class TestCheckSubscriptionExpirations(TestCase):
 
 
 # =============================================================================
-# 13. Task Signatures and Configuration
+# 11. Task Signatures and Configuration
 # =============================================================================
 
 
 class TestTaskSignatures(TestCase):
     """Verify task decorator configuration (retries, time limits, bind)."""
-
-    def test_run_statistical_analysis_config(self):
-        """run_statistical_analysis: bind=True, max_retries=2, retry_delay=30."""
-        self.assertEqual(run_statistical_analysis.max_retries, 2)
-        self.assertEqual(run_statistical_analysis.default_retry_delay, 30)
-
-    def test_run_guardian_check_config(self):
-        """run_guardian_check: bind=True, no retries configured."""
-        self.assertTrue(hasattr(run_guardian_check, "name"))
 
     def test_process_manuscript_config(self):
         """process_manuscript: bind=True, max_retries=1, time_limit=600."""

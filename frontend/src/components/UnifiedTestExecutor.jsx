@@ -23,10 +23,6 @@ import {
   ListItem,
   ListItemIcon,
   ListItemText,
-  Dialog,
-  DialogTitle,
-  DialogContent,
-  DialogActions,
   useTheme,
   Tooltip
 } from '@mui/material';
@@ -38,8 +34,7 @@ import {
   PlayArrow as PlayIcon,
   Assessment as AssessmentIcon,
   Speed as SpeedIcon,
-  Fingerprint as FingerprintIcon,
-  AutoAwesome as AutoIcon
+  Fingerprint as FingerprintIcon
 } from '@mui/icons-material';
 import { useSnackbar } from 'notistack';
 
@@ -62,8 +57,6 @@ const UnifiedTestExecutor = () => {
   const [testResults, setTestResults] = useState(null);
   const [isExecuting, setIsExecuting] = useState(false);
   const [guardianStatus, setGuardianStatus] = useState(null);
-  const [testRecommendation, setTestRecommendation] = useState(null);
-  const [showRecommendationDialog, setShowRecommendationDialog] = useState(false);
   const [testParameters, setTestParameters] = useState({});
   const [executionHistory, setExecutionHistory] = useState([]);
 
@@ -105,26 +98,6 @@ const UnifiedTestExecutor = () => {
     }
 
     setActiveStep(1);
-
-    if (dataInfo.data.length >= 10) {
-      requestTestRecommendation(dataInfo);
-    }
-  };
-
-  const requestTestRecommendation = async (dataInfo) => {
-    try {
-      const recommendation = await StatisticalTestService.getTestRecommendation(
-        dataInfo.data.slice(0, 100),
-        'Analyze statistical significance'
-      );
-
-      if (recommendation.success) {
-        setTestRecommendation(recommendation);
-        setShowRecommendationDialog(true);
-      }
-    } catch (error) {
-      console.warn('Could not get test recommendation:', error);
-    }
   };
 
   const handleCategoryChange = (event) => {
@@ -829,61 +802,6 @@ const UnifiedTestExecutor = () => {
         </Grid>
       </Grid>
 
-      <Dialog
-        open={showRecommendationDialog}
-        onClose={() => setShowRecommendationDialog(false)}
-        maxWidth="sm"
-        fullWidth
-      >
-        <DialogTitle>
-          <Box sx={{ display: 'flex', alignItems: 'center' }}>
-            <AutoIcon sx={{ mr: 1 }} />
-            Test Recommendation
-          </Box>
-        </DialogTitle>
-        <DialogContent>
-          {testRecommendation && (
-            <>
-              <Alert severity="info" sx={{ mb: 2 }}>
-                Based on your data characteristics, we recommend:
-              </Alert>
-              <Typography variant="h6" gutterBottom>
-                {testRecommendation.primary_recommendation}
-              </Typography>
-              <Typography variant="body2" color="textSecondary" paragraph>
-                {testRecommendation.reasoning}
-              </Typography>
-              {testRecommendation.alternatives && (
-                <>
-                  <Typography variant="subtitle2" gutterBottom>
-                    Alternative tests:
-                  </Typography>
-                  <List dense>
-                    {testRecommendation.alternatives.map((alt, index) => (
-                      <ListItem key={index}>
-                        <ListItemText primary={alt} />
-                      </ListItem>
-                    ))}
-                  </List>
-                </>
-              )}
-            </>
-          )}
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setShowRecommendationDialog(false)}>
-            Ignore
-          </Button>
-          <Button
-            variant="contained"
-            onClick={() => {
-              setShowRecommendationDialog(false);
-            }}
-          >
-            Use Recommendation
-          </Button>
-        </DialogActions>
-      </Dialog>
     </Paper>
   );
 };

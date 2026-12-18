@@ -64,29 +64,51 @@ class TestRepeatedMeasuresAnova(SimpleTestCase):
         base = rng.normal(0, 3, size=self.nsub)
         self.conds = [base + rng.normal(loc=0.7 * c, scale=1.5, size=self.nsub) for c in range(self.k)]
 
-    def test_matches_statsmodels_anovarm(self):
-        from statsmodels.stats.anova import AnovaRM
-        out = self.calc.repeated_measures_anova(self.conds)
+    def _long(self):
         rows = []
         for c, a in enumerate(self.conds):
             for s in range(self.nsub):
                 rows.append({"subject": s, "cond": f"C{c}", "val": a[s]})
-        ref = AnovaRM(data=pd.DataFrame(rows), depvar="val", subject="subject", within=["cond"]).fit().anova_table
+        return pd.DataFrame(rows)
+
+    def test_matches_statsmodels_anovarm(self):
+        from statsmodels.stats.anova import AnovaRM
+        out = self.calc.repeated_measures_anova(self.conds)
+        ref = AnovaRM(data=self._long(), depvar="val", subject="subject", within=["cond"]).fit().anova_table
         self.assertAlmostEqual(out["f_statistic"], float(ref["F Value"].iloc[0]), places=6)
-        self.assertAlmostEqual(out["p_value"], float(ref["Pr > F"].iloc[0]), places=9)
+        # statsmodels makes no sphericity correction: its p-value is the uncorrected one, which is kept for the record
+        self.assertAlmostEqual(out["p_value_without_correction"], float(ref["Pr > F"].iloc[0]), places=9)
         self.assertEqual(out["df_between"], self.k - 1)
         self.assertEqual(out["df_within"], (self.k - 1) * (self.nsub - 1))
 
-    def test_sphericity_and_gg_fields_present(self):
+    def test_the_p_value_is_the_greenhouse_geisser_one_and_matches_pingouin(self):
+        import warnings
+
+        import pingouin as pg
         out = self.calc.repeated_measures_anova(self.conds)
-        sph = out["sphericity"]
-        self.assertIn("mauchly_w", sph)
-        self.assertIn("assumption_met", sph)
-        self.assertIn("epsilon", out["greenhouse_geisser"])
-        # GG epsilon is in (0, 1]; recommended p basis is one of the two documented values.
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            aov = pg.rm_anova(data=self._long(), dv="val", within="cond", subject="subject", detailed=True, correction=True)
+        row = aov[aov["Source"] == "cond"].iloc[0]
+        self.assertAlmostEqual(out["p_value"], float(row["p-GG-corr"]), places=10)
+        self.assertAlmostEqual(out["greenhouse_geisser"]["p_value"], float(row["p-GG-corr"]), places=10)
+        self.assertAlmostEqual(out["greenhouse_geisser"]["epsilon"], float(row["eps"]), places=10)
+        self.assertAlmostEqual(out["generalized_eta_squared"], float(row["ng2"]), places=10)
+        self.assertEqual(out["p_value_method"], "Greenhouse-Geisser corrected")
+        # the two p-values differ on these data, so the assertion above is about the corrected one
+        self.assertGreater(abs(out["p_value"] - out["p_value_without_correction"]), 1e-6)
         eps = out["greenhouse_geisser"]["epsilon"]
-        self.assertTrue(0.0 < eps <= 1.0 + 1e-9)
-        self.assertIn(out["recommended_p_basis"], ("uncorrected", "greenhouse_geisser"))
+        self.assertTrue(1.0 / (self.k - 1) <= eps <= 1.0)
+        self.assertAlmostEqual(out["greenhouse_geisser"]["df_between"], (self.k - 1) * eps, places=12)
+        self.assertAlmostEqual(out["greenhouse_geisser"]["df_within"], (self.k - 1) * (self.nsub - 1) * eps, places=10)
+
+    def test_no_test_of_sphericity_and_no_recommended_p_value(self):
+        out = self.calc.repeated_measures_anova(self.conds)
+        self.assertEqual(set(out), {
+            "anova_type", "n_subjects", "n_conditions", "f_statistic", "p_value", "p_value_method", "df_between", "df_within",
+            "greenhouse_geisser", "p_value_without_correction", "generalized_eta_squared"})
+        # the key that held pingouin's generalized eta-squared under another name is gone
+        self.assertNotIn("partial_eta_squared", out)
 
     def test_rejects_unequal_subject_counts(self):
         bad = [self.conds[0], self.conds[1][:-1]]

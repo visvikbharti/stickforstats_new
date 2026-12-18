@@ -144,7 +144,7 @@ class LTIService:
         {
             "id": "sqs_manuscript",
             "name": "Manuscript Quality Check",
-            "description": "Student submits a paper for SQS scoring",
+            "description": "Student submits a paper for the reporting checklist score (rule-based)",
             "grading": "auto",
             "max_score": 100,
         },

@@ -10,6 +10,7 @@ Version: 1.0.0
 
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
+from core.guardian import scope as guardian_scope
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 import numpy as np
@@ -26,6 +27,7 @@ logger = logging.getLogger(__name__)
 missing_data_handler = MissingDataHandler()
 
 
+@guardian_scope.not_assessed_view("missing_data")
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def detect_missing_patterns(request):
@@ -68,6 +70,7 @@ def detect_missing_patterns(request):
         return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
+@guardian_scope.not_assessed_view("missing_data")
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def perform_littles_mcar_test(request):
@@ -108,6 +111,7 @@ def perform_littles_mcar_test(request):
         return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
+@guardian_scope.not_assessed_view("missing_data")
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def impute_missing_data(request):
@@ -191,6 +195,7 @@ def impute_missing_data(request):
         return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
+@guardian_scope.not_assessed_view("missing_data")
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def multiple_imputation(request):
@@ -234,6 +239,7 @@ def multiple_imputation(request):
         return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
+@guardian_scope.not_assessed_view("missing_data")
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def knn_imputation(request):
@@ -286,6 +292,7 @@ def knn_imputation(request):
         return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
+@guardian_scope.not_assessed_view("missing_data")
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def em_algorithm_imputation(request):
@@ -325,6 +332,7 @@ def em_algorithm_imputation(request):
         return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
+@guardian_scope.not_assessed_view("missing_data")
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def visualize_missing_patterns(request):
@@ -362,6 +370,7 @@ def visualize_missing_patterns(request):
         return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
+@guardian_scope.not_assessed_view("missing_data")
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def compare_imputation_methods(request):
@@ -401,6 +410,7 @@ def compare_imputation_methods(request):
         return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
+@guardian_scope.not_assessed_view("missing_data")
 @api_view(["GET"])
 @permission_classes([AllowAny])
 def get_imputation_methods_info(request):

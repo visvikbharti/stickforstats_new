@@ -4,6 +4,7 @@
  * Measure relationships between variables:
  * - Pearson r (linear correlation)
  * - Spearman ρ (rank correlation)
+ * - Kendall's τ (rank correlation by concordant pairs), for two columns
  * - Correlation Matrix with significance testing
  * - Scatter plot visualizations
  */
@@ -55,13 +56,17 @@ import CancelOutlinedIcon from '@mui/icons-material/CancelOutlined';
 import CircularProgress from '@mui/material/CircularProgress';
 import { pearsonCorrelation, spearmanCorrelation } from '../utils/statisticalUtils';
 import { runCorrelation } from '../utils/hubTestService';
+import { COEFFICIENTS, guardianTestFor } from './correlationCoefficients';
+import { useDeclaration, declaredOptions } from '../../Guardian/declaration';
 import { formatPValue, formatNumber, formatPClause } from '../../../utils/formatStats';
 import guardianService from '../../../services/GuardianService';
 import GuardianWarning from '../../Guardian/GuardianWarning';
+import TheTestDoesNotRun from '../../Guardian/TheTestDoesNotRun';
+import { doesNotRun } from '../../Guardian/theAnswer';
+import { PairsOfTheMatrixNotAsked } from '../../Guardian/NotAssessedByGuardian';
 import VisualEvidence from '../../VisualEvidence';
 import { CodeExportPanel } from '../../common';
 import { DebuggerPanel } from '../../statistical-debugger';
-import { useSettings } from '../../../context/SettingsContext';
 
 /**
  * Main Correlation Tests Component
@@ -69,7 +74,6 @@ import { useSettings } from '../../../context/SettingsContext';
 const CorrelationTests = ({ data }) => {
   const theme = useTheme();
   const isDarkMode = theme.palette.mode === 'dark';
-  const { expertMode } = useSettings();
 
   const [analysisMode, setAnalysisMode] = useState('pairwise');
   const [xColumn, setXColumn] = useState('');
@@ -86,22 +90,18 @@ const CorrelationTests = ({ data }) => {
   const [guardianReport, setGuardianReport] = useState(null);
   const [guardianLoading, setGuardianLoading] = useState(false);
   const [guardianError, setGuardianError] = useState(null);
-  const [isTestBlocked, setIsTestBlocked] = useState(false);
+  // True only when the answer says that the test does not run. A finding stops nothing.
+  const stopped = doesNotRun(guardianReport);
   const [showVisualEvidence, setShowVisualEvidence] = useState(false);
+  // What the user declares about these data, for this coefficient and these two columns.
+  const [declared, declare] = useDeclaration(data, [correlationType, xColumn, yColumn].join('|'));
 
   /**
    * Guardian Action Handlers
    */
-  const handleGuardianProceed = () => {
-    setIsTestBlocked(false);
-  };
-
-  const handleSelectAlternative = (alternativeTest) => {
-    // Only Spearman is offered/runnable here; switch the correlation type so the
-    // non-parametric alternative runs in place on the same data.
-    if (alternativeTest === 'spearman') {
-      setCorrelationType('spearman');
-    }
+  // Guardian's answer about Pearson's coefficient may name Spearman's: it runs here, on the same columns.
+  const handleSelectAlternative = (test) => {
+    if (test === 'spearman') setCorrelationType('spearman');
   };
 
   // r^2 of a correlation that does not exist is not 0.
@@ -233,8 +233,12 @@ const CorrelationTests = ({ data }) => {
   /**
    * Calculate correlation matrix
    */
+  const coefficient = COEFFICIENTS[correlationType];
+
   const correlationMatrix = useMemo(() => {
     if (analysisMode !== 'matrix' || numericColumns.length < 2) return null;
+    // The matrix is computed here, in the browser, and the browser has no Kendall's tau.
+    if (!COEFFICIENTS[correlationType].inTheMatrix) return null;
 
     const matrix = {};
     const pValues = {};
@@ -298,7 +302,6 @@ const CorrelationTests = ({ data }) => {
       // Reset previous Guardian state
       setGuardianReport(null);
       setGuardianError(null);
-      setIsTestBlocked(false);
 
       // Only check in pairwise mode with valid data
       if (analysisMode !== 'pairwise' || !xColumn || !yColumn || !data || data.length === 0) {
@@ -321,31 +324,30 @@ const CorrelationTests = ({ data }) => {
           'Y Variable': yValues
         };
 
-        const backendTestType = 'pearson'; // Guardian test type for correlation
+        // Guardian is asked about the coefficient that was chosen.
+        const backendTestType = guardianTestFor(correlationType);
 
         // Call Guardian service
         setGuardianLoading(true);
         const report = await guardianService.checkAssumptions(
           dataToCheck,
           backendTestType,
-          alpha
+          alpha,
+          declaredOptions(backendTestType, declared)
         );
 
         setGuardianReport(report);
-        setIsTestBlocked(!expertMode && !report.can_proceed);
         setGuardianLoading(false);
 
       } catch (error) {
         console.error('Guardian check failed:', error);
         setGuardianError(error.message || 'Failed to validate assumptions');
         setGuardianLoading(false);
-        // Don't block test if Guardian service fails
-        setIsTestBlocked(false);
       }
     };
 
     checkGuardianAssumptions();
-  }, [analysisMode, xColumn, yColumn, pairwiseData, alpha, data, correlationType, expertMode]);
+  }, [analysisMode, xColumn, yColumn, pairwiseData, alpha, data, correlationType, declared]);
 
   /**
    * Get correlation strength label
@@ -446,8 +448,9 @@ const CorrelationTests = ({ data }) => {
                 label="Correlation Type"
                 onChange={(e) => setCorrelationType(e.target.value)}
               >
-                <MenuItem value="pearson">Pearson r (Linear)</MenuItem>
-                <MenuItem value="spearman">Spearman ρ (Rank/Monotonic)</MenuItem>
+                {Object.entries(COEFFICIENTS).map(([name, each]) => (
+                  <MenuItem key={name} value={name}>{each.inTheList}</MenuItem>
+                ))}
               </Select>
             </FormControl>
           </Grid>
@@ -508,15 +511,22 @@ const CorrelationTests = ({ data }) => {
         {/* Correlation Type Info */}
         <Alert severity="info" sx={{ mt: 2 }}>
           <Typography variant="body2">
-            {correlationType === 'pearson' ? (
+            {correlationType === 'pearson' && (
               <>
                 <strong>Pearson r:</strong> Measures linear correlation between -1 and +1.
                 Assumes both variables are normally distributed. Use for linear relationships.
               </>
-            ) : (
+            )}
+            {correlationType === 'spearman' && (
               <>
                 <strong>Spearman ρ:</strong> Measures monotonic correlation using ranks.
                 Does not assume normality. Use for non-linear but monotonic relationships.
+              </>
+            )}
+            {correlationType === 'kendall' && (
+              <>
+                <strong>Kendall&apos;s τ:</strong> Measures monotonic association by the pairs of observations
+                that are ordered alike and those that are not. Does not assume normality. For two columns.
               </>
             )}
           </Typography>
@@ -548,39 +558,18 @@ const CorrelationTests = ({ data }) => {
       {/* Guardian Warning Display */}
       {guardianReport && (
         <GuardianWarning
-          // Only Spearman is runnable on this screen (the correlation-type
-          // dropdown offers Pearson and Spearman). The backend also suggests
-          // Kendall and distance correlation, which used to dead-end in an
-          // alert pointing at options that do not exist here — so offer only
-          // what this screen can actually run.
-          guardianReport={{
-            ...guardianReport,
-            alternative_tests: (guardianReport.alternative_tests || []).filter(
-              (t) => t === 'spearman'
-            ),
-          }}
+          guardianReport={guardianReport}
           data={combinedData}
           alpha={alpha}
-          onProceed={handleGuardianProceed}
+          declaration={{ declared, onDeclare: declare }}
           onSelectAlternative={handleSelectAlternative}
+          runsHere={(test) => test === 'spearman'}
           onViewEvidence={handleViewEvidence}
         />
       )}
 
-      {/* Test Blocked Notice */}
-      {isTestBlocked && (
-        <Paper elevation={3} sx={{ p: 3, mb: 3, bgcolor: isDarkMode ? theme.palette.warning.dark + '20' : theme.palette.warning.light + '30', border: `2px solid ${theme.palette.warning.main}` }}>
-          <Typography variant="h6" gutterBottom sx={{ color: theme.palette.warning.dark, display: 'flex', alignItems: 'center', gap: 1 }}>
-            🚫 Test Execution Blocked
-          </Typography>
-          <Typography variant="body2" paragraph>
-            This correlation test cannot proceed due to critical assumption violations detected by the Guardian system.
-          </Typography>
-          <Typography variant="body2">
-            <strong>Recommendation:</strong> Review the violations above and use the suggested alternative tests or address the data issues.
-          </Typography>
-        </Paper>
-      )}
+      {/* In the place of a result whose test does not run: the answer's own reason */}
+      <TheTestDoesNotRun report={guardianReport} />
 
       {/* Pairwise Correlation Results */}
       {/* The correlation is being computed on the server */}
@@ -601,7 +590,7 @@ const CorrelationTests = ({ data }) => {
         </Alert>
       )}
 
-      {analysisMode === 'pairwise' && pairwiseCorrelation && xColumn && yColumn && !isTestBlocked && (
+      {analysisMode === 'pairwise' && pairwiseCorrelation && xColumn && yColumn && !stopped && (
         <>
           {/* Correlation Statistics */}
           <Grid container spacing={2} sx={{ mb: 3 }}>
@@ -609,7 +598,7 @@ const CorrelationTests = ({ data }) => {
               <Card>
                 <CardContent>
                   <Typography variant="caption" color="text.secondary">
-                    {correlationType === 'pearson' ? 'Pearson r' : 'Spearman ρ'}
+                    {coefficient.label}
                   </Typography>
                   <Typography variant="h6">{formatNumber(pairwiseCorrelation.coefficient, 4)}</Typography>
                   <Typography variant="caption" color="text.secondary">
@@ -639,6 +628,7 @@ const CorrelationTests = ({ data }) => {
                 </CardContent>
               </Card>
             </Grid>
+            {coefficient.rSquared && (
             <Grid item xs={12} sm={6} md={3}>
               <Card>
                 <CardContent>
@@ -650,6 +640,7 @@ const CorrelationTests = ({ data }) => {
                 </CardContent>
               </Card>
             </Grid>
+            )}
           </Grid>
 
           {/* Detailed Results */}
@@ -671,7 +662,7 @@ const CorrelationTests = ({ data }) => {
                 </TableHead>
                 <TableBody>
                   <TableRow>
-                    <TableCell>Correlation Coefficient ({correlationType === 'pearson' ? 'r' : 'ρ'})</TableCell>
+                    <TableCell>Correlation Coefficient ({coefficient.symbol})</TableCell>
                     <TableCell align="right">{formatNumber(pairwiseCorrelation.coefficient, 4)}</TableCell>
                   </TableRow>
                   <TableRow>
@@ -682,10 +673,12 @@ const CorrelationTests = ({ data }) => {
                     <TableCell>p-value</TableCell>
                     <TableCell align="right">{formatPValue(pairwiseCorrelation.pValue)}</TableCell>
                   </TableRow>
+                  {coefficient.rSquared && (
                   <TableRow>
                     <TableCell>Coefficient of Determination (R²)</TableCell>
                     <TableCell align="right">{formatNumber(rSquared, 4)}</TableCell>
                   </TableRow>
+                  )}
                   <TableRow>
                     <TableCell><strong>Result (α = {alpha})</strong></TableCell>
                     <TableCell align="right">
@@ -711,12 +704,14 @@ const CorrelationTests = ({ data }) => {
                     <>
                       There is a <strong>{getCorrelationStrength(pairwiseCorrelation.coefficient).toLowerCase()}</strong>{' '}
                       <strong>{getCorrelationDirection(pairwiseCorrelation.coefficient).toLowerCase()}</strong> correlation
-                      between {xColumn} and {yColumn} (r = {formatNumber(pairwiseCorrelation.coefficient, 3)}, {formatPClause(pairwiseCorrelation.pValue)} {'<'} {alpha}).
-                      The correlation explains {rSquared === null ? '\u2014' : `${(rSquared * 100).toFixed(1)}%`} of the variance (R²).
+                      between {xColumn} and {yColumn} ({coefficient.symbol} = {formatNumber(pairwiseCorrelation.coefficient, 3)}, {formatPClause(pairwiseCorrelation.pValue)} {'<'} {alpha}).
+                      {coefficient.rSquared && (
+                        <> The correlation explains {rSquared === null ? '\u2014' : `${(rSquared * 100).toFixed(1)}%`} of the variance (R²).</>
+                      )}
                     </>
                   ) : (
                     <>
-                      There is no significant correlation between {xColumn} and {yColumn} (r = {formatNumber(pairwiseCorrelation.coefficient, 3)}, {formatPClause(pairwiseCorrelation.pValue)} {'>='} {alpha}).
+                      There is no significant correlation between {xColumn} and {yColumn} ({coefficient.symbol} = {formatNumber(pairwiseCorrelation.coefficient, 3)}, {formatPClause(pairwiseCorrelation.pValue)} {'>='} {alpha}).
                     </>
                   )}
                 </Typography>
@@ -730,7 +725,8 @@ const CorrelationTests = ({ data }) => {
               Scatter Plot: {xColumn} vs {yColumn}
             </Typography>
             <Typography variant="caption" color="text.secondary" paragraph>
-              r = {formatNumber(pairwiseCorrelation.coefficient, 3)}, R² = {formatNumber(rSquared, 3)}
+              {coefficient.symbol} = {formatNumber(pairwiseCorrelation.coefficient, 3)}
+              {coefficient.rSquared && <>, R² = {formatNumber(rSquared, 3)}</>}
             </Typography>
             <Box sx={{ width: '100%', height: 400 }}>
               <ResponsiveContainer>
@@ -755,9 +751,10 @@ const CorrelationTests = ({ data }) => {
             </Box>
           </Paper>
 
-          {/* R/Python Code Export */}
+          {/* R/Python Code Export: for the coefficients that the export knows */}
+          {coefficient.exportTest && (
           <CodeExportPanel
-            testType={correlationType === 'pearson' ? 'pearson_correlation' : 'spearman_correlation'}
+            testType={coefficient.exportTest}
             data={{
               xValues: pairwiseData.map(d => d.x),
               yValues: pairwiseData.map(d => d.y),
@@ -778,9 +775,12 @@ const CorrelationTests = ({ data }) => {
             }}
           />
 
-          {/* Statistical Debugger */}
+          )}
+
+          {/* Statistical Debugger: for the coefficients that it knows */}
+          {coefficient.exportTest && (
           <DebuggerPanel
-            testType={correlationType === 'pearson' ? 'pearson_correlation' : 'spearman_correlation'}
+            testType={coefficient.exportTest}
             data={{
               xValues: pairwiseData.map(d => d.x),
               yValues: pairwiseData.map(d => d.y),
@@ -802,7 +802,15 @@ const CorrelationTests = ({ data }) => {
               alternative: 'two-sided'
             }}
           />
+          )}
         </>
+      )}
+
+      {/* The matrix is computed in the browser, which has no Kendall's tau */}
+      {analysisMode === 'matrix' && !coefficient.inTheMatrix && (
+        <Alert severity="info" sx={{ mb: 3 }} data-testid="no-matrix-for-this-coefficient">
+          The correlation matrix is computed for Pearson r and Spearman ρ. For {coefficient.label}, choose two columns (pairwise).
+        </Alert>
       )}
 
       {/* Correlation Matrix Results */}
@@ -810,7 +818,7 @@ const CorrelationTests = ({ data }) => {
         <>
           <Paper elevation={2} sx={{ p: 3, mb: 3 }}>
             <Typography variant="h6" gutterBottom>
-              Correlation Matrix ({correlationType === 'pearson' ? 'Pearson r' : 'Spearman ρ'})
+              Correlation Matrix ({coefficient.label})
             </Typography>
             <Typography variant="caption" color="text.secondary" paragraph>
               Blue = Positive correlation, Red = Negative correlation, * = p {'<'} {alpha}
@@ -906,6 +914,7 @@ const CorrelationTests = ({ data }) => {
                   * = Significant at α = {alpha}
                 </Typography>
               </Box>
+              <PairsOfTheMatrixNotAsked />
             </Box>
           </Paper>
 

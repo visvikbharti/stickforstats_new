@@ -2,7 +2,7 @@
  * Plugin Marketplace Page
  * =======================
  * Browse, install, and manage plugins for StickForStats.
- * Supports custom statistical tests, SQS rule packs, visualization
+ * Supports custom statistical tests, checklist rule packs, visualization
  * templates, data connectors, and report templates.
  *
  * Route: /marketplace
@@ -77,7 +77,7 @@ const TYPE_ICONS = {
 /** Map plugin type to human-readable label */
 const TYPE_LABELS = {
   statistical_test: 'Statistical Test',
-  sqs_rule_pack: 'SQS Rule Pack',
+  sqs_rule_pack: 'Checklist Rule Pack',
   visualization: 'Visualization',
   data_connector: 'Data Connector',
   report_template: 'Report Template',
@@ -87,7 +87,7 @@ const TYPE_LABELS = {
 const TABS = [
   { value: 'all', label: 'All Plugins' },
   { value: 'statistical_test', label: 'Tests' },
-  { value: 'sqs_rule_pack', label: 'SQS Rules' },
+  { value: 'sqs_rule_pack', label: 'Checklist Rules' },
   { value: 'visualization', label: 'Visualizations' },
   { value: 'data_connector', label: 'Connectors' },
   { value: 'report_template', label: 'Templates' },
@@ -615,7 +615,7 @@ export default function MarketplacePage() {
             </Typography>
           </Box>
           <Typography variant="body1" color="text.secondary">
-            Extend StickForStats with custom statistical tests, SQS rule packs, visualizations, and more.
+            Extend StickForStats with custom statistical tests, checklist rule packs, visualizations, and more.
           </Typography>
         </Box>
 
@@ -818,7 +818,7 @@ function getDemoPlugins(tab) {
       slug: 'apa-compliance-pack',
       name: 'APA 7th Edition Compliance',
       type: 'sqs_rule_pack',
-      description: 'Complete SQS rule pack for APA 7th Edition compliance. Validates effect size reporting, confidence intervals, sample size justification, and statistical notation conventions.',
+      description: 'Complete checklist rule pack for APA 7th Edition compliance. Validates effect size reporting, confidence intervals, sample size justification, and statistical notation conventions.',
       version: '1.4.2',
       author_name: 'StickForStats Team',
       icon_url: '',
@@ -898,7 +898,7 @@ function getDemoPlugins(tab) {
       slug: 'consort-sqs',
       name: 'CONSORT Compliance Rules',
       type: 'sqs_rule_pack',
-      description: 'SQS rule pack for CONSORT 2010 statement compliance. Checks for proper randomization reporting, ITT analysis description, and flow diagram requirements.',
+      description: 'Checklist rule pack for CONSORT 2010 statement compliance. Checks for proper randomization reporting, ITT analysis description, and flow diagram requirements.',
       version: '2.0.0',
       author_name: 'ClinicalStats Inc.',
       icon_url: '',

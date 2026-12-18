@@ -3,8 +3,8 @@
  *
  * Executed on the live site on 24 October 2026 with the Medical example: the backend returned
  * p = 7.7615...E-8 and the page wrote "p = 0.0000 < α = 0.050000000000000044". It printed p with
- * toFixed(4) and computed α as 1 - 95 / 100. The equal-variance check printed its p-value with
- * toFixed(4) too, and the table's "Significant" chip compared against a fixed 0.05.
+ * toFixed(4) and computed α as 1 - 95 / 100, and the table's "Significant" chip compared against a
+ * fixed 0.05.
  */
 import React from 'react';
 import '@testing-library/jest-dom';
@@ -93,22 +93,4 @@ test('at 99% confidence α prints as 0.01, and the table judges p = 0.03 at it',
   // A fixed 0.05 would have called p = 0.03 significant beside a sentence saying it is not.
   expect(screen.queryByText('Significant')).not.toBeInTheDocument();
   expect(screen.queryAllByText(/0\.010000000000000009/)).toHaveLength(0);
-});
-
-test.each([
-  // F = 19.30 on (9, 9) df: p = 1.4993e-4, which toFixed(4) printed as 0.0001.
-  ['10, 11, 9, 12, 8, 10, 11, 9, 12, 8', /\(F=19\.30, p = 1\.50e-4\)/],
-  // F = 193000: 1 - cdf rounds to 0, which toFixed(4) printed as 0.0000.
-  ['10, 10.01, 9.99, 10.02, 9.98, 10, 10.01, 9.99, 10.02, 9.98', /\(F=193000\.00, p < 2\.2e-16\)/],
-])('the equal-variance check prints its p-value with significant figures (%s)', async (sample1, finding) => {
-  respond('0.2');
-  open();
-  fireEvent.change(screen.getByLabelText('Sample 1 (Control/Group A)'), { target: { value: sample1 } });
-  fireEvent.change(screen.getByLabelText('Sample 2 (Treatment/Group B)'), {
-    target: { value: '0, 20, 5, 15, 10, 2, 18, 8, 12, 10' },
-  });
-  run();
-
-  expect(await screen.findByText(finding)).toBeInTheDocument();
-  expect(screen.queryAllByText(/p ?= ?0\.000[01]\b/)).toHaveLength(0);
 });

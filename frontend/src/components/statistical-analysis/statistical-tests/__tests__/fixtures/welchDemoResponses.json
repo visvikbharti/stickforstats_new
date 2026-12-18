@@ -1,5 +1,5 @@
 {
-  "_source": "Real responses of /api/v1/stats/ttest/ and /api/guardian/check/ for guardian_demo_long.csv (visual evidence removed), captured from the backend on branch feat/welch-t-test.",
+  "_source": "Real responses of /api/v1/stats/ttest/ and /api/guardian/check/ for guardian_demo_long.csv (visual evidence removed), captured from the backend on branch feat/welch-t-test. The two answers of Guardian (guardian_t_test: the request for student_t; guardian_welch_t_test) were captured again on 18 Dec 2026 from the server of version 1.3.0, without their plots.",
   "ttest_welch": {
     "test_type": "two_sample",
     "high_precision_result": {
@@ -62,31 +62,77 @@
     },
     "assumptions_checked": [
       "normality",
-      "independence",
       "outliers"
     ],
     "violations": [],
     "can_proceed": true,
     "alternative_tests": [],
-    "confidence_score": 1.0,
+    "confidence_score": null,
     "visual_evidence": {},
     "information": [
       {
         "assumption": "variance_homogeneity",
-        "test_name": "Levene's Test",
+        "test_name": "Brown-Forsythe (median-centred Levene)",
         "p_value": 5.524478007306764e-05,
         "statistic": 19.58428758840987,
-        "message": "Welch's test does not assume equal variances"
+        "message": "Not an assumption of Welch's test. Variances differ (ratio 8.24, p = 5.52e-5).",
+        "status": "violated"
       }
     ],
+    "not_evaluable": [
+      {
+        "assumption": "independence",
+        "test_name": "Unit of analysis (declared design)",
+        "reason": "design_not_declared",
+        "message": "Independence was not assessed: no subject or sample identifier was supplied and the rows were not declared independent."
+      },
+      {
+        "assumption": "outcome_type",
+        "test_name": "Outcome type (declared)",
+        "reason": "design_not_declared",
+        "message": "The outcome type was not declared; it is treated as continuous."
+      }
+    ],
+    "procedure": "welch_t",
+    "status": "unverified",
+    "requested": "welch_t",
+    "selected": "welch_t",
+    "rerouted": false,
+    "assumptions_satisfied": null,
+    "critical_findings": [],
+    "recommendations": [],
+    "test_labels": {
+      "welch_t": "Welch's t-test"
+    },
+    "notes": [
+      "For information (Not an assumption of Welch's test.): Variances differ (ratio 8.24, p = 5.52e-5).",
+      "Not assessed: Independence was not assessed: no subject or sample identifier was supplied and the rows were not declared independent.",
+      "Not assessed: The outcome type was not declared; it is treated as continuous."
+    ],
+    "design": [
+      {
+        "assumption": "unit_independence",
+        "status": "not_evaluable",
+        "basis": null,
+        "message": "Independence was not assessed: no subject or sample identifier was supplied and the rows were not declared independent."
+      },
+      {
+        "assumption": "outcome_type",
+        "status": "not_evaluable",
+        "basis": null,
+        "message": "The outcome type was not declared; it is treated as continuous."
+      }
+    ],
+    "check_assumptions": true,
+    "ruleset": "c6665ce9eb4f",
     "guardian_status": {
-      "level": "success",
-      "message": "\u2705 All assumptions satisfied. Safe to proceed with analysis.",
-      "emoji": "\ud83d\udee1\ufe0f"
+      "level": "info",
+      "message": "2 assumptions could not be assessed, so the assumptions are not verified. No violation was found in the checks that ran.",
+      "emoji": "\ud83d\udd0d"
     }
   },
   "guardian_t_test": {
-    "test_type": "t_test",
+    "test_type": "student_t",
     "data_summary": {
       "group_1": {
         "n": 10,
@@ -112,31 +158,84 @@
     "assumptions_checked": [
       "normality",
       "variance_homogeneity",
-      "independence",
       "outliers"
     ],
     "violations": [
       {
         "assumption": "variance_homogeneity",
-        "test_name": "Levene's Test",
+        "test_name": "Brown-Forsythe (median-centred Levene)",
         "severity": "critical",
         "p_value": 5.524478007306764e-05,
         "statistic": 19.58428758840987,
-        "message": "Variance homogeneity violated (ratio=8.24, p = 5.52e-5)",
-        "recommendation": "Use Welch's t-test or non-parametric alternatives",
+        "message": "Variances differ (ratio 8.24, p = 5.52e-5).",
+        "recommendation": "",
         "visual_evidence": null
       }
     ],
-    "can_proceed": false,
+    "can_proceed": true,
     "alternative_tests": [
       "welch_t_test"
     ],
-    "confidence_score": 0.167,
+    "confidence_score": null,
     "visual_evidence": {},
     "information": [],
+    "not_evaluable": [
+      {
+        "assumption": "independence",
+        "test_name": "Unit of analysis (declared design)",
+        "reason": "design_not_declared",
+        "message": "Independence was not assessed: no subject or sample identifier was supplied and the rows were not declared independent."
+      },
+      {
+        "assumption": "outcome_type",
+        "test_name": "Outcome type (declared)",
+        "reason": "design_not_declared",
+        "message": "The outcome type was not declared; it is treated as continuous."
+      }
+    ],
+    "procedure": "independent_t",
+    "status": "caveats",
+    "requested": "independent_t",
+    "selected": "independent_t",
+    "rerouted": false,
+    "assumptions_satisfied": false,
+    "critical_findings": [
+      "variance_homogeneity"
+    ],
+    "recommendations": [
+      {
+        "test": "welch_t_test",
+        "because": "Variances differ (ratio 8.24, p = 5.52e-5)."
+      }
+    ],
+    "test_labels": {
+      "independent_t": "Student's t-test (equal variances)",
+      "welch_t_test": "Welch's t-test"
+    },
+    "notes": [
+      "Critical: Variances differ (ratio 8.24, p = 5.52e-5).",
+      "Not assessed: Independence was not assessed: no subject or sample identifier was supplied and the rows were not declared independent.",
+      "Not assessed: The outcome type was not declared; it is treated as continuous."
+    ],
+    "design": [
+      {
+        "assumption": "unit_independence",
+        "status": "not_evaluable",
+        "basis": null,
+        "message": "Independence was not assessed: no subject or sample identifier was supplied and the rows were not declared independent."
+      },
+      {
+        "assumption": "outcome_type",
+        "status": "not_evaluable",
+        "basis": null,
+        "message": "The outcome type was not declared; it is treated as continuous."
+      }
+    ],
+    "check_assumptions": true,
+    "ruleset": "c6665ce9eb4f",
     "guardian_status": {
       "level": "danger",
-      "message": "\ud83d\udeab Critical assumption violations detected. Analysis results may be invalid.",
+      "message": "The test runs. A critical finding was reported for: variance_homogeneity. Read it with the result.",
       "emoji": "\u26d4"
     }
   }

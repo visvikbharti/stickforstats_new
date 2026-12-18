@@ -33,6 +33,7 @@ from enum import Enum
 import numpy as np
 import pandas as pd
 from scipy import stats
+from core.utils.normality_statistic import shapiro_wilk
 import matplotlib.pyplot as plt
 import seaborn as sns
 import plotly.graph_objects as go
@@ -692,7 +693,7 @@ class ComprehensiveVisualizationSystem:
 
         # Shapiro-Wilk test
         if len(data) <= 5000:
-            stat, p_value = stats.shapiro(data)
+            stat, p_value = shapiro_wilk(data)
             normality_info["shapiro_wilk"] = {"statistic": stat, "p_value": p_value, "is_normal": p_value > 0.05}
 
         # Anderson-Darling test
@@ -809,7 +810,7 @@ class ComprehensiveVisualizationSystem:
         violations = []
 
         # Normality of residuals
-        _, p_value = stats.shapiro(residuals) if len(residuals) <= 5000 else stats.normaltest(residuals)
+        _, p_value = shapiro_wilk(residuals) if len(residuals) <= 5000 else stats.normaltest(residuals)
         if p_value < 0.05:
             violations.append("Residuals appear non-normal")
 

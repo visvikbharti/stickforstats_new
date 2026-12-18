@@ -185,7 +185,10 @@ class TestFullPipelineIntegration(TestCase):
         self.assertIsInstance(result, AutonomousResult)
         self.assertIn("summary", result.translation)
         self.assertNotEqual(result.translation["summary"], "")
-        self.assertGreater(result.confidence, 0)
+        # No score: the unit of analysis was not declared for this request, and nothing is scored
+        # unless every assumption was assessed. The handler says so in its warnings.
+        self.assertIsNone(result.confidence)
+        self.assertTrue(any("not assessed" in w.lower() for w in result.warnings), result.warnings)
         self.assertIsNotNone(result.cascade_result)
         # Should have detected the group comparison question
         self.assertGreater(len(result.inferred_questions), 0)
@@ -219,7 +222,10 @@ class TestFullPipelineIntegration(TestCase):
 
         self.assertIsInstance(result, AutonomousResult)
         self.assertIn("summary", result.translation)
-        self.assertGreater(result.confidence, 0)
+        # No score: the unit of analysis was not declared for this request, and nothing is scored
+        # unless every assumption was assessed. The handler says so in its warnings.
+        self.assertIsNone(result.confidence)
+        self.assertTrue(any("not assessed" in w.lower() for w in result.warnings), result.warnings)
 
     def test_chi_square_pipeline(self):
         """Categorical data → chi_square/fisher → association summary."""

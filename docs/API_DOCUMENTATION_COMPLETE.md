@@ -181,7 +181,7 @@ headers: {
 ### 3. Correlation Analysis
 **Endpoint:** `POST /api/v1/stats/correlation/`
 
-**Description:** High-precision correlation analysis with automatic method selection.
+**Description:** High-precision correlation analysis. The request names the method; the route does not choose one.
 
 **Request Body:**
 ```json
@@ -195,7 +195,7 @@ headers: {
       "var3": [3, 4, 5, ...]
     }
   },
-  "method": "auto",  // "pearson", "spearman", "kendall", "auto"
+  "method": "pearson",  // "pearson", "spearman", "kendall"
   "options": {
     "confidence_level": 0.95,
     "handle_missing": "pairwise",  // "complete", "pairwise"

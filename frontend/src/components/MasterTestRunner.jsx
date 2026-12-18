@@ -260,15 +260,10 @@ const MasterTestRunner = () => {
                       ✅ All statistical assumptions are met. Test can proceed safely.
                     </Alert>
                   ) : (
-                    <GuardianWarning
-                      guardianReport={guardianReport}
-                      onProceed={() => setActiveStep(2)}
-                      onSelectAlternative={(altTest) => {
-                        setSelectedTest(altTest);
-                        setActiveStep(2);
-                      }}
-                      educationalMode={true}
-                    />
+                    <>
+                      <GuardianWarning guardianReport={guardianReport} educationalMode={true} />
+                      <Button variant="contained" onClick={() => setActiveStep(2)}>Go on to the data</Button>
+                    </>
                   )}
                 </Box>
               ) : (

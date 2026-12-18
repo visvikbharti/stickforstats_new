@@ -38,9 +38,6 @@ import {
   Fade,
   Zoom,
   Grow,
-  Accordion,
-  AccordionSummary,
-  AccordionDetails,
   Divider,
   Table,
   TableBody,
@@ -59,9 +56,7 @@ import {
   Timeline as TimelineIcon,
   DataUsage as DataUsageIcon,
   BarChart as BarChartIcon,
-  TrendingUp as TrendingUpIcon,
-  ExpandMore as ExpandMoreIcon,
-  Security as SecurityIcon
+  TrendingUp as TrendingUpIcon
 } from '@mui/icons-material';
 
 // Import Professional Container for consistent UI
@@ -73,16 +68,17 @@ import { NonParametricTestsService } from '../services/NonParametricTestsService
 // Import real datasets
 import { REAL_EXAMPLE_DATASETS } from '../data/RealExampleDatasets';
 
-// Interactive "why non-parametric routing matters" lecture demo, backend-anchored
-// to the real Guardian engine (reproduces the Fig. 7 cascade calibration benchmark).
-import { GuardianCascadeSimulator } from '../components/statistical/educational';
 import { isSignificant, formatPValue } from '../utils/formatStats';
+import { NEAR_THE_FIELDS, SAME_SUBJECT, readFields, textOfColumn } from './nonParametricFields';
 
 const NonParametricTestsRealProfessional = () => {
   // State management
   const [selectedTest, setSelectedTest] = useState('mann-whitney');
-  const [dataGroups, setDataGroups] = useState([]);
-  const [pairedData, setPairedData] = useState({ before: [], after: [] });
+  // Each field holds the text as it was entered. It is read when "Perform Test" is pressed.
+  const [dataGroups, setDataGroups] = useState([]);                              // [{ name, text }]
+  const [pairedData, setPairedData] = useState({ before: '', after: '' });      // the text of the two fields
+  // The columns that the result on the page was computed from: [{ name, values }]
+  const [analysed, setAnalysed] = useState([]);
   const [results, setResults] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -151,31 +147,31 @@ const NonParametricTestsRealProfessional = () => {
     if (selectedTest === 'mann-whitney') {
       const dataset = REAL_EXAMPLE_DATASETS.medical.bloodPressure;
       setDataGroups([
-        { name: 'Control', values: dataset.control },
-        { name: 'Treatment', values: dataset.treatment }
+        { name: 'Control', text: textOfColumn(dataset.control) },
+        { name: 'Treatment', text: textOfColumn(dataset.treatment) }
       ]);
       setSelectedDataset(dataset.name);
     } else if (selectedTest === 'wilcoxon') {
       const dataset = REAL_EXAMPLE_DATASETS.medical.cholesterol;
       setPairedData({
-        before: dataset.before,
-        after: dataset.after
+        before: textOfColumn(dataset.before),
+        after: textOfColumn(dataset.after)
       });
       setSelectedDataset(dataset.name);
     } else if (selectedTest === 'kruskal-wallis') {
       const dataset = REAL_EXAMPLE_DATASETS.medical.hemoglobin;
       setDataGroups([
-        { name: 'Placebo', values: dataset.placebo },
-        { name: 'Iron Only', values: dataset.ironOnly },
-        { name: 'Iron + Vit C', values: dataset.ironPlusVitC }
+        { name: 'Placebo', text: textOfColumn(dataset.placebo) },
+        { name: 'Iron Only', text: textOfColumn(dataset.ironOnly) },
+        { name: 'Iron + Vit C', text: textOfColumn(dataset.ironPlusVitC) }
       ]);
       setSelectedDataset(dataset.name);
     } else if (selectedTest === 'friedman') {
       const dataset = REAL_EXAMPLE_DATASETS.education.satScores;
       setDataGroups([
-        { name: 'Self Study', values: dataset.selfStudy },
-        { name: 'Online Course', values: dataset.onlineCourse },
-        { name: 'In-Person', values: dataset.inPersonTutoring }
+        { name: 'Self Study', text: textOfColumn(dataset.selfStudy) },
+        { name: 'Online Course', text: textOfColumn(dataset.onlineCourse) },
+        { name: 'In-Person', text: textOfColumn(dataset.inPersonTutoring) }
       ]);
       setSelectedDataset(dataset.name);
     }
@@ -194,8 +190,13 @@ const NonParametricTestsRealProfessional = () => {
         return;
       }
       pendingHandoffRef.current = null; // consume once
-      if (handoff.dataGroups) setDataGroups(handoff.dataGroups);
-      if (handoff.pairedData) setPairedData(handoff.pairedData);
+      // Another page hands over numbers. The fields show them as text, and the text is read like any other.
+      if (handoff.dataGroups) {
+        setDataGroups(handoff.dataGroups.map((group) => ({ name: group.name, text: textOfColumn(group.values) })));
+      }
+      if (handoff.pairedData) {
+        setPairedData({ before: textOfColumn(handoff.pairedData.before), after: textOfColumn(handoff.pairedData.after) });
+      }
       setSelectedDataset(handoff.datasetLabel || 'Imported from your parametric test');
       if (handoff.autoRun) setPendingAutoRun(true);
       return;
@@ -203,8 +204,35 @@ const NonParametricTestsRealProfessional = () => {
     loadExampleData();
   }, [selectedTest, loadExampleData]);
 
+  // The fields of the test that is selected, in the order of the page.
+  const fieldsOfTheTest = () => (
+    testConfigs[selectedTest].dataType === 'paired'
+      ? [
+          { label: 'Before/Group 1', text: pairedData.before },
+          { label: 'After/Group 2', text: pairedData.after },
+        ]
+      : dataGroups.map((group) => ({ label: group.name, text: group.text }))
+  );
+
   // Perform test using backend service
   const performTest = async () => {
+    // The text of the fields is read here, and nowhere else. The signed-rank test and the Friedman
+    // test read line i of every field as one subject, so their fields must hold the same number of values.
+    const fields = fieldsOfTheTest();
+    const read = readFields(
+      testConfigs[selectedTest].name,
+      fields,
+      selectedTest === 'wilcoxon' || selectedTest === 'friedman'
+    );
+    if (read.refusal) {
+      // Nothing is sent. The fields keep their text, and no earlier result stays beside it.
+      setError(read.refusal);
+      setResults(null);
+      setPostHoc(null);
+      return;
+    }
+    const columns = read.columns;
+
     try {
       setLoading(true);
       setError(null);
@@ -214,8 +242,8 @@ const NonParametricTestsRealProfessional = () => {
       switch (selectedTest) {
         case 'mann-whitney':
           response = await service.mannWhitneyU(
-            dataGroups[0].values,
-            dataGroups[1].values,
+            columns[0],
+            columns[1],
             {
               alternative: 'two-sided',
               use_continuity: true,
@@ -227,11 +255,10 @@ const NonParametricTestsRealProfessional = () => {
 
         case 'wilcoxon':
           response = await service.wilcoxonSignedRank(
-            pairedData.before,
-            pairedData.after,
+            columns[0],
+            columns[1],
             {
               alternative: 'two-sided',
-              correction: true,
               include_effect_size: true,
               include_hodges_lehmann: true
             }
@@ -240,9 +267,9 @@ const NonParametricTestsRealProfessional = () => {
 
         case 'kruskal-wallis':
           response = await service.kruskalWallis(
-            dataGroups.map(g => g.values),
+            columns,
             {
-              group_names: dataGroups.map(g => g.name),
+              group_names: fields.map((field) => field.label),
               tie_correction: true,
               include_effect_size: true,
               include_descriptive_stats: true,
@@ -252,20 +279,15 @@ const NonParametricTestsRealProfessional = () => {
           );
           break;
 
-        case 'friedman':
-          const blockedData = [];
-          const maxLength = Math.max(...dataGroups.map(g => g.values.length));
-          for (let i = 0; i < maxLength; i++) {
-            const block = dataGroups.map(g => g.values[i] || null).filter(v => v !== null);
-            if (block.length === dataGroups.length) {
-              blockedData.push(block);
-            }
-          }
+        case 'friedman': {
+          // One row for each subject: line i of every field. Every field holds the same number of
+          // values here, so no subject is left out and none is built from two.
+          const rowsOfSubjects = columns[0].map((_, subject) => columns.map((column) => column[subject]));
 
           response = await service.friedmanTest(
-            blockedData,
+            rowsOfSubjects,
             {
-              condition_names: dataGroups.map(g => g.name),
+              condition_names: fields.map((field) => field.label),
               include_effect_size: true,
               include_post_hoc: true,
               post_hoc_method: 'nemenyi',
@@ -273,6 +295,7 @@ const NonParametricTestsRealProfessional = () => {
             }
           );
           break;
+        }
 
         default:
           throw new Error(`Test ${selectedTest} not implemented`);
@@ -286,12 +309,13 @@ const NonParametricTestsRealProfessional = () => {
       }
 
       setResults(response);
+      setAnalysed(fields.map((field, i) => ({ name: field.label, values: columns[i] })));
 
       // Post-hoc pairwise comparisons are only meaningful for 3+ group tests.
       // Kruskal-Wallis -> Dunn's test (verified endpoint). Reset otherwise.
       setPostHoc(null);
       if (selectedTest === 'kruskal-wallis') {
-        runPostHoc(dataGroups.map((g) => g.values));
+        runPostHoc(columns);
       }
 
     } catch (err) {
@@ -307,8 +331,8 @@ const NonParametricTestsRealProfessional = () => {
   useEffect(() => {
     if (!pendingAutoRun) return;
     const ready = testConfigs[selectedTest]?.dataType === 'paired'
-      ? (pairedData.before.length > 0 && pairedData.after.length > 0)
-      : (dataGroups.length > 0 && dataGroups.every((g) => g.values && g.values.length > 0));
+      ? (pairedData.before !== '' && pairedData.after !== '')
+      : (dataGroups.length > 0 && dataGroups.every((g) => g.text !== ''));
     if (ready) {
       setPendingAutoRun(false);
       performTest();
@@ -375,14 +399,15 @@ const NonParametricTestsRealProfessional = () => {
     return { n, mean, median: quantile(arr, 0.5), sd, min: arr[0], q1, q3, max: arr[n - 1], iqr: q3 - q1 };
   };
 
-  // The groups shown in the Descriptives tab (paired tests use before/after).
+  // The groups shown in the Descriptives tab: the columns that the result was computed from, not
+  // the text of the fields as it stands now (paired tests use before/after).
   const descriptiveGroups = () =>
-    testConfigs[selectedTest].dataType === 'paired'
+    results && results.testType && testConfigs[results.testType].dataType === 'paired' && analysed.length === 2
       ? [
-          { name: 'Before / Group 1', values: pairedData.before },
-          { name: 'After / Group 2', values: pairedData.after },
+          { name: 'Before / Group 1', values: analysed[0].values },
+          { name: 'After / Group 2', values: analysed[1].values },
         ]
-      : dataGroups;
+      : analysed;
 
   // ---- Effect-size metadata per test ----
   const effectSizeInfo = (testType) => {
@@ -477,11 +502,8 @@ const NonParametricTestsRealProfessional = () => {
                   multiline
                   rows={8}
                   label="Before/Group 1"
-                  value={pairedData.before.join('\n')}
-                  onChange={(e) => {
-                    const values = e.target.value.split('\n').map(v => parseFloat(v)).filter(v => !isNaN(v));
-                    setPairedData({ ...pairedData, before: values });
-                  }}
+                  value={pairedData.before}
+                  onChange={(e) => setPairedData({ ...pairedData, before: e.target.value })}
                   sx={{
                     '& .MuiOutlinedInput-root': {
                       borderRadius: 2
@@ -495,11 +517,8 @@ const NonParametricTestsRealProfessional = () => {
                   multiline
                   rows={8}
                   label="After/Group 2"
-                  value={pairedData.after.join('\n')}
-                  onChange={(e) => {
-                    const values = e.target.value.split('\n').map(v => parseFloat(v)).filter(v => !isNaN(v));
-                    setPairedData({ ...pairedData, after: values });
-                  }}
+                  value={pairedData.after}
+                  onChange={(e) => setPairedData({ ...pairedData, after: e.target.value })}
                   sx={{
                     '& .MuiOutlinedInput-root': {
                       borderRadius: 2
@@ -517,11 +536,10 @@ const NonParametricTestsRealProfessional = () => {
                     multiline
                     rows={8}
                     label={group.name}
-                    value={group.values.join('\n')}
+                    value={group.text}
                     onChange={(e) => {
-                      const values = e.target.value.split('\n').map(v => parseFloat(v)).filter(v => !isNaN(v));
                       const newGroups = [...dataGroups];
-                      newGroups[index] = { ...group, values };
+                      newGroups[index] = { ...group, text: e.target.value };
                       setDataGroups(newGroups);
                     }}
                     sx={{
@@ -534,6 +552,11 @@ const NonParametricTestsRealProfessional = () => {
               ))}
             </Grid>
           )}
+
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }} data-testid="how-the-fields-are-read">
+            {NEAR_THE_FIELDS}
+            {(selectedTest === 'wilcoxon' || selectedTest === 'friedman') ? ` ${SAME_SUBJECT}` : ''}
+          </Typography>
 
           <Box sx={{ mt: 3, display: 'flex', gap: 2 }}>
             <Button
@@ -828,7 +851,7 @@ const NonParametricTestsRealProfessional = () => {
             {activeTab === 3 && (
               <Paper sx={{ p: 2 }}>
                 <Typography variant="subtitle2" gutterBottom>
-                  Descriptive statistics (computed from the input data)
+                  Descriptive statistics (computed from the values that were tested)
                 </Typography>
                 <TableContainer>
                   <Table size="small">
@@ -910,21 +933,6 @@ const NonParametricTestsRealProfessional = () => {
         Distribution-free statistical tests powered by high-precision backend calculations.
         All calculations performed with 50-decimal precision using real datasets.
       </Typography>
-
-      {/* Why non-parametric? — interactive Guardian cascade lecture demo */}
-      <Accordion sx={{ mb: 3 }} defaultExpanded={false} TransitionProps={{ unmountOnExit: true }}>
-        <AccordionSummary expandIcon={<ExpandMoreIcon />}>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-            <SecurityIcon fontSize="small" color="primary" />
-            <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
-              Why one t-test isn&rsquo;t enough — interactive Guardian cascade
-            </Typography>
-          </Box>
-        </AccordionSummary>
-        <AccordionDetails>
-          <GuardianCascadeSimulator />
-        </AccordionDetails>
-      </Accordion>
 
       {error && (
         <Fade in>

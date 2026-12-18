@@ -15,14 +15,14 @@ privacy notice + feedback channel). **StickForStats is live at https://stickfors
 
 | Thing | State |
 |---|---|
-| Host | Hetzner Cloud **CPX32** (AMD x86, 4 vCPU / 8 GB / 160 GB), Falkenstein, Ubuntu 26.04. Public IP **91.98.93.98**. |
-| Access | `ssh root@91.98.93.98` (Mac `~/.ssh/id_ed25519`, no passphrase). |
-| Domain / TLS | `stickforstats.com` on **Cloudflare** (DNS-only/grey, A → 91.98.93.98). Trusted **Let's Encrypt** cert (expires 2026-08-31), **auto-renewal hooks installed + dry-run validated**. |
+| Host | Hetzner Cloud **CPX32** (AMD x86, 4 vCPU / 8 GB / 160 GB), Falkenstein, Ubuntu 26.04. Public IP **<server-address>**. |
+| Access | `ssh root@<server-address>` (Mac `~/.ssh/id_ed25519`, no passphrase). |
+| Domain / TLS | `stickforstats.com` on **Cloudflare** (DNS-only/grey, A → <server-address>). Trusted **Let's Encrypt** cert (expires 2026-08-31), **auto-renewal hooks installed + dry-run validated**. |
 | Stack | `/opt/stickforstats_new`, docker-compose, GHCR images retagged `:1.0.0`, 10 containers, internals bound to `127.0.0.1`, ufw 22/80/443. |
 | Closed-beta gate | nginx HTTP Basic Auth at the edge. **User `beta`, password in `/root/stickforstats-beta-access.txt`** (chmod 600). Django admin: `/admin/`, user `admin`, password in `/root/stickforstats-admin.txt`. |
 | Verified | Smoke **7/7**, homepage = real React app, TLS clean, gate 401/200. |
 
-**To log in:** open the site → enter the beta credential (`ssh root@91.98.93.98 cat /root/stickforstats-beta-access.txt`).
+**To log in:** open the site → enter the beta credential (`ssh root@<server-address> cat /root/stickforstats-beta-access.txt`).
 
 Full operational detail is in memory: `deploy-live-2026-06-02.md`.
 

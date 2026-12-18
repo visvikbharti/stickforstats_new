@@ -21,15 +21,33 @@ from core.missing_data_handler import MissingDataHandler, ImputationMethod
 from .serializers import RegressionRequestSerializer, MissingDataRequestSerializer
 from .parameter_adapter import parameter_adapter
 from .cache_utils import cache_statistical_result
+from core.guardian import scope as guardian_scope
 
 
-class HighPrecisionRegressionView(APIView):
+# What a request for plots is told. No plotting for regression results exists on the server.
+NO_PLOT_IS_MADE = (
+    "No plot was made: this route has no plotting for regression results. "
+    "Every other field is what it is without the option."
+)
+
+
+class HighPrecisionRegressionView(guardian_scope.MarksItsOtherAnalysesMixin, APIView):
     """
     API endpoint for high-precision regression analysis.
     Supports multiple regression types with comprehensive diagnostics.
     """
 
     permission_classes = [AllowAny]
+
+    # Ordinary least squares, with one predictor or with several, is the procedure of the Guardian
+    # registry. Every other kind of regression this view fits is not, and an answer to a request for
+    # one of them says so.
+    guardian_other_analyses = {kind: f"{kind}_regression" for kind in RegressionRequestSerializer.REGRESSION_TYPES
+                               if kind not in ("simple_linear", "multiple_linear")}
+
+    def guardian_named(self, request):
+        """The kind of regression a request asks for, read as the handler reads it."""
+        return parameter_adapter.adapt_parameters("regression", request.data).get("type")
 
     @cache_statistical_result(timeout=3600)  # Cache for 1 hour
     def post(self, request):
@@ -55,10 +73,13 @@ class HighPrecisionRegressionView(APIView):
             },
             "options": {
                 "include_diagnostics": true,
-                "include_visualization": true,
+                "include_visualization": false,
                 "compare_with_standard": true
             }
         }
+
+        No plot is made by this route. A request with "include_visualization": true is answered with
+        the regression, "visualizations": null and the reason in "visualizations_note".
         """
         # Apply parameter adapter for flexibility
         adapted_data = parameter_adapter.adapt_parameters("regression", request.data)
@@ -295,26 +316,12 @@ class HighPrecisionRegressionView(APIView):
                     "condition_number": str(diagnostics.condition_number),
                 }
 
-            # Add visualizations if requested
+            # Plots were asked for. This route makes none: the class this branch called was never
+            # written, so every such request ended in a server error. The regression is returned
+            # with the statement that no plot was made.
             if options.get("include_visualization", False):
-                viz_system = StatisticalVisualizationSystem()
-
-                # Generate regression plots
-                plots = {}
-
-                # Residual plots
-                plots["residual_plot"] = viz_system.create_regression_diagnostics(
-                    y, result.predictions, result.residuals, result.diagnostics.leverage
-                )
-
-                # Q-Q plot
-                plots["qq_plot"] = viz_system.create_qq_plot(result.residuals)
-
-                # Feature importance plot if available
-                if hasattr(result, "feature_importance") and result.feature_importance:
-                    plots["feature_importance"] = viz_system.create_feature_importance_plot(result.feature_importance)
-
-                response_data["visualizations"] = plots
+                response_data["visualizations"] = None
+                response_data["visualizations_note"] = NO_PLOT_IS_MADE
 
             # Add interpretation
             if hasattr(result, "interpretation") and result.interpretation:

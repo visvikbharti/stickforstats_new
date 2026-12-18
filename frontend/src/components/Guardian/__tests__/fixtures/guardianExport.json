@@ -1,0 +1,1492 @@
+{
+ "note": "Captured from the server: for each request, what POST /api/guardian/check/ and POST /api/guardian/export/json/ answer. The plots (visual_evidence) are left out. backend/tests/test_guardian_export_fixture.py fails when the server answers otherwise.",
+ "cases": [
+  {
+   "label": "nothing is violated",
+   "call": {
+    "data": [
+     [
+      -1.7317,
+      -1.1503,
+      -0.8122,
+      -0.5485,
+      -0.3186,
+      -0.1046,
+      0.1046,
+      0.3186,
+      0.5485,
+      0.8122,
+      1.1503,
+      1.7317
+     ],
+     [
+      1.2122,
+      1.5503,
+      2.1317,
+      -1.3317,
+      -0.7503,
+      -0.4122,
+      -0.1485,
+      0.0814,
+      0.2954,
+      0.5046,
+      0.7186,
+      0.9485
+     ]
+    ],
+    "testType": "t_test",
+    "alpha": 0.05,
+    "options": {
+     "declaredIndependent": true,
+     "outcomeType": "continuous"
+    }
+   },
+   "request": {
+    "data": [
+     [
+      -1.7317,
+      -1.1503,
+      -0.8122,
+      -0.5485,
+      -0.3186,
+      -0.1046,
+      0.1046,
+      0.3186,
+      0.5485,
+      0.8122,
+      1.1503,
+      1.7317
+     ],
+     [
+      1.2122,
+      1.5503,
+      2.1317,
+      -1.3317,
+      -0.7503,
+      -0.4122,
+      -0.1485,
+      0.0814,
+      0.2954,
+      0.5046,
+      0.7186,
+      0.9485
+     ]
+    ],
+    "test_type": "t_test",
+    "alpha": 0.05,
+    "declared_independent": true,
+    "outcome_type": "continuous"
+   },
+   "check": {
+    "test_type": "t_test",
+    "data_summary": {
+     "group_1": {
+      "n": 12,
+      "mean": -3.700743415417188e-17,
+      "std": 0.9904033328993708,
+      "median": 0.0,
+      "min": -1.7317,
+      "max": 1.7317,
+      "skewness": 0.0,
+      "kurtosis": -0.6747332670458404
+     },
+     "group_2": {
+      "n": 12,
+      "mean": 0.39999999999999997,
+      "std": 0.9904033328993708,
+      "median": 0.4,
+      "min": -1.3317,
+      "max": 2.1317,
+      "skewness": 9.766030022402548e-17,
+      "kurtosis": -0.6747332670458408
+     }
+    },
+    "assumptions_checked": [
+     "independence",
+     "outcome_type",
+     "normality",
+     "outliers"
+    ],
+    "violations": [],
+    "can_proceed": true,
+    "alternative_tests": [],
+    "confidence_score": 1.0,
+    "visual_evidence": {},
+    "information": [
+     {
+      "assumption": "variance_homogeneity",
+      "test_name": "Brown-Forsythe (median-centred Levene)",
+      "p_value": 0.9999999999999994,
+      "statistic": 4.605208152027355e-31,
+      "message": "Not an assumption of Welch's test.",
+      "status": "satisfied"
+     }
+    ],
+    "not_evaluable": [],
+    "procedure": "welch_t",
+    "status": "clear",
+    "requested": "welch_t",
+    "selected": "welch_t",
+    "rerouted": false,
+    "assumptions_satisfied": true,
+    "critical_findings": [],
+    "recommendations": [],
+    "test_labels": {
+     "welch_t": "Welch's t-test"
+    },
+    "notes": [],
+    "design": [
+     {
+      "assumption": "unit_independence",
+      "status": "satisfied",
+      "basis": "declared",
+      "message": "Independence was declared by the user; it was not verified."
+     },
+     {
+      "assumption": "outcome_type",
+      "status": "satisfied",
+      "basis": "declared",
+      "message": ""
+     }
+    ],
+    "check_assumptions": true,
+    "ruleset": "c6665ce9eb4f",
+    "guardian_status": {
+     "level": "success",
+     "message": "Every assumption was assessed and none was violated.",
+     "emoji": "\ud83d\udee1\ufe0f"
+    }
+   },
+   "export": {
+    "report_metadata": {
+     "report_id": "74138AE2F8F9",
+     "generated_at": "2026-12-05T16:42:35.312814",
+     "generator": "Guardian Validation System v1.0.0",
+     "platform": "StickForStats v1.0"
+    },
+    "test_information": {
+     "test_type": "t_test",
+     "procedure": "welch_t",
+     "assumptions_checked": [
+      "independence",
+      "outcome_type",
+      "normality",
+      "outliers"
+     ],
+     "confidence_score": 1.0
+    },
+    "data_summary": {
+     "group_1": {
+      "n": 12,
+      "mean": -3.700743415417188e-17,
+      "std": 0.9904033328993708,
+      "median": 0.0,
+      "min": -1.7317,
+      "max": 1.7317,
+      "skewness": 0.0,
+      "kurtosis": -0.6747332670458404
+     },
+     "group_2": {
+      "n": 12,
+      "mean": 0.39999999999999997,
+      "std": 0.9904033328993708,
+      "median": 0.4,
+      "min": -1.3317,
+      "max": 2.1317,
+      "skewness": 9.766030022402548e-17,
+      "kurtosis": -0.6747332670458408
+     }
+    },
+    "decision": {
+     "status": "clear",
+     "requested": "welch_t",
+     "selected": "welch_t",
+     "rerouted": false,
+     "assumptions_satisfied": true,
+     "critical_findings": [],
+     "recommendations": [],
+     "notes": [],
+     "design": [
+      {
+       "assumption": "unit_independence",
+       "status": "satisfied",
+       "basis": "declared",
+       "message": "Independence was declared by the user; it was not verified."
+      },
+      {
+       "assumption": "outcome_type",
+       "status": "satisfied",
+       "basis": "declared",
+       "message": ""
+      }
+     ],
+     "information": [
+      {
+       "assumption": "variance_homogeneity",
+       "test_name": "Brown-Forsythe (median-centred Levene)",
+       "p_value": 0.9999999999999994,
+       "statistic": 4.605208152027355e-31,
+       "message": "Not an assumption of Welch's test.",
+       "status": "satisfied"
+      }
+     ],
+     "ruleset": "c6665ce9eb4f",
+     "summary": "Every assumption was assessed and none was violated."
+    },
+    "validation_results": {
+     "can_proceed": true,
+     "total_violations": 0,
+     "critical_violations": 0,
+     "warnings": 0,
+     "minor_issues": 0
+    },
+    "not_evaluable": [],
+    "violations": [],
+    "alternative_tests": [],
+    "visual_evidence": {},
+    "effect_size_report": {
+     "test_type": "t_test",
+     "effect_sizes": {
+      "cohens_d": {
+       "value": -0.40387586219950833,
+       "interpretation": "Small effect (|d| = 0.404)",
+       "magnitude": "small",
+       "ci_lower": -1.2121439805713878,
+       "ci_upper": 0.4043922561723713,
+       "formula": "Cohen's d (pooled SD)"
+      }
+     },
+     "interpretations": [
+      "Small effect (|d| = 0.404)"
+     ],
+     "recommendations": [
+      "Report as: Cohen's d = -0.404, 95% CI [-1.212, 0.404], indicating a small effect size."
+     ]
+    },
+    "citation": {
+     "text": "StickForStats Platform (2025). Guardian Validation System.",
+     "url": "https://stickforstats.com",
+     "bibtex": "@software{stickforstats2025,\n  title={Guardian Validation System},\n  author={{StickForStats Development Team}},\n  year={2025},\n  url={https://stickforstats.com}\n}"
+    }
+   }
+  },
+  {
+   "label": "a critical finding, and the test runs",
+   "call": {
+    "data": [
+     [
+      -1.7317,
+      -1.1503,
+      -0.8122,
+      -0.5485,
+      -0.3186,
+      -0.1046,
+      0.1046,
+      0.3186,
+      0.5485,
+      0.8122,
+      1.1503,
+      1.7317
+     ],
+     [
+      1.5746,
+      2.4941,
+      3.5489,
+      4.9014,
+      7.2267,
+      -6.6267,
+      -4.3014,
+      -2.9489,
+      -1.8941,
+      -0.9746,
+      -0.1185,
+      0.7185
+     ]
+    ],
+    "testType": "student_t",
+    "alpha": 0.05,
+    "options": {
+     "declaredIndependent": true,
+     "outcomeType": "continuous"
+    }
+   },
+   "request": {
+    "data": [
+     [
+      -1.7317,
+      -1.1503,
+      -0.8122,
+      -0.5485,
+      -0.3186,
+      -0.1046,
+      0.1046,
+      0.3186,
+      0.5485,
+      0.8122,
+      1.1503,
+      1.7317
+     ],
+     [
+      1.5746,
+      2.4941,
+      3.5489,
+      4.9014,
+      7.2267,
+      -6.6267,
+      -4.3014,
+      -2.9489,
+      -1.8941,
+      -0.9746,
+      -0.1185,
+      0.7185
+     ]
+    ],
+    "test_type": "student_t",
+    "alpha": 0.05,
+    "declared_independent": true,
+    "outcome_type": "continuous"
+   },
+   "check": {
+    "test_type": "student_t",
+    "data_summary": {
+     "group_1": {
+      "n": 12,
+      "mean": -3.700743415417188e-17,
+      "std": 0.9904033328993708,
+      "median": 0.0,
+      "min": -1.7317,
+      "max": 1.7317,
+      "skewness": 0.0,
+      "kurtosis": -0.6747332670458404
+     },
+     "group_2": {
+      "n": 12,
+      "mean": 0.30000000000000004,
+      "std": 3.9616623755920712,
+      "median": 0.30000000000000004,
+      "min": -6.6267,
+      "max": 7.2267,
+      "skewness": 6.913109118917558e-17,
+      "kurtosis": -0.6748768944750356
+     }
+    },
+    "assumptions_checked": [
+     "independence",
+     "outcome_type",
+     "normality",
+     "variance_homogeneity",
+     "outliers"
+    ],
+    "violations": [
+     {
+      "assumption": "variance_homogeneity",
+      "test_name": "Brown-Forsythe (median-centred Levene)",
+      "severity": "critical",
+      "p_value": 0.002234154743140292,
+      "statistic": 11.963301591674208,
+      "message": "Variances differ (ratio 16.00, p = 0.0022).",
+      "recommendation": "",
+      "visual_evidence": {}
+     }
+    ],
+    "can_proceed": true,
+    "alternative_tests": [
+     "welch_t_test"
+    ],
+    "confidence_score": 0.167,
+    "visual_evidence": {},
+    "information": [],
+    "not_evaluable": [],
+    "procedure": "independent_t",
+    "status": "caveats",
+    "requested": "independent_t",
+    "selected": "independent_t",
+    "rerouted": false,
+    "assumptions_satisfied": false,
+    "critical_findings": [
+     "variance_homogeneity"
+    ],
+    "recommendations": [
+     {
+      "test": "welch_t_test",
+      "because": "Variances differ (ratio 16.00, p = 0.0022)."
+     }
+    ],
+    "test_labels": {
+     "independent_t": "Student's t-test (equal variances)",
+     "welch_t_test": "Welch's t-test"
+    },
+    "notes": [
+     "Critical: Variances differ (ratio 16.00, p = 0.0022)."
+    ],
+    "design": [
+     {
+      "assumption": "unit_independence",
+      "status": "satisfied",
+      "basis": "declared",
+      "message": "Independence was declared by the user; it was not verified."
+     },
+     {
+      "assumption": "outcome_type",
+      "status": "satisfied",
+      "basis": "declared",
+      "message": ""
+     }
+    ],
+    "check_assumptions": true,
+    "ruleset": "c6665ce9eb4f",
+    "guardian_status": {
+     "level": "danger",
+     "message": "The test runs. A critical finding was reported for: variance_homogeneity. Read it with the result.",
+     "emoji": "\u26d4"
+    }
+   },
+   "export": {
+    "report_metadata": {
+     "report_id": "64AB297634AE",
+     "generated_at": "2026-12-05T16:42:36.149340",
+     "generator": "Guardian Validation System v1.0.0",
+     "platform": "StickForStats v1.0"
+    },
+    "test_information": {
+     "test_type": "student_t",
+     "procedure": "independent_t",
+     "assumptions_checked": [
+      "independence",
+      "outcome_type",
+      "normality",
+      "variance_homogeneity",
+      "outliers"
+     ],
+     "confidence_score": 0.167
+    },
+    "data_summary": {
+     "group_1": {
+      "n": 12,
+      "mean": -3.700743415417188e-17,
+      "std": 0.9904033328993708,
+      "median": 0.0,
+      "min": -1.7317,
+      "max": 1.7317,
+      "skewness": 0.0,
+      "kurtosis": -0.6747332670458404
+     },
+     "group_2": {
+      "n": 12,
+      "mean": 0.30000000000000004,
+      "std": 3.9616623755920712,
+      "median": 0.30000000000000004,
+      "min": -6.6267,
+      "max": 7.2267,
+      "skewness": 6.913109118917558e-17,
+      "kurtosis": -0.6748768944750356
+     }
+    },
+    "decision": {
+     "status": "caveats",
+     "requested": "independent_t",
+     "selected": "independent_t",
+     "rerouted": false,
+     "assumptions_satisfied": false,
+     "critical_findings": [
+      "variance_homogeneity"
+     ],
+     "recommendations": [
+      {
+       "test": "welch_t_test",
+       "because": "Variances differ (ratio 16.00, p = 0.0022)."
+      }
+     ],
+     "notes": [
+      "Critical: Variances differ (ratio 16.00, p = 0.0022)."
+     ],
+     "design": [
+      {
+       "assumption": "unit_independence",
+       "status": "satisfied",
+       "basis": "declared",
+       "message": "Independence was declared by the user; it was not verified."
+      },
+      {
+       "assumption": "outcome_type",
+       "status": "satisfied",
+       "basis": "declared",
+       "message": ""
+      }
+     ],
+     "information": [],
+     "ruleset": "c6665ce9eb4f",
+     "summary": "The test runs. A critical finding was reported for: variance_homogeneity. Read it with the result."
+    },
+    "validation_results": {
+     "can_proceed": true,
+     "total_violations": 1,
+     "critical_violations": 1,
+     "warnings": 0,
+     "minor_issues": 0
+    },
+    "not_evaluable": [],
+    "violations": [
+     {
+      "assumption": "variance_homogeneity",
+      "test_name": "Brown-Forsythe (median-centred Levene)",
+      "severity": "critical",
+      "statistic": 11.963301591674208,
+      "p_value": 0.002234154743140292,
+      "message": "Variances differ (ratio 16.00, p = 0.0022).",
+      "recommendation": "",
+      "visual_evidence": {}
+     }
+    ],
+    "alternative_tests": [
+     "welch_t_test"
+    ],
+    "visual_evidence": {},
+    "effect_size_report": {
+     "test_type": "t_test",
+     "effect_sizes": {
+      "cohens_d": {
+       "value": -0.10389499786934424,
+       "interpretation": "Negligible effect (|d| = 0.104)",
+       "magnitude": "negligible",
+       "ci_lower": -0.9045865730007575,
+       "ci_upper": 0.6967965772620691,
+       "formula": "Cohen's d (pooled SD)"
+      }
+     },
+     "interpretations": [
+      "Negligible effect (|d| = 0.104)"
+     ],
+     "recommendations": [
+      "Report as: Cohen's d = -0.104, 95% CI [-0.905, 0.697], indicating a negligible effect size."
+     ]
+    },
+    "citation": {
+     "text": "StickForStats Platform (2025). Guardian Validation System.",
+     "url": "https://stickforstats.com",
+     "bibtex": "@software{stickforstats2025,\n  title={Guardian Validation System},\n  author={{StickForStats Development Team}},\n  year={2025},\n  url={https://stickforstats.com}\n}"
+    }
+   }
+  },
+  {
+   "label": "the request is stopped",
+   "call": {
+    "data": [
+     [
+      -1.7317,
+      -1.1503,
+      -0.8122,
+      -0.5485,
+      -0.3186,
+      -0.1046,
+      0.1046,
+      0.3186,
+      0.5485,
+      0.8122,
+      1.1503,
+      1.7317
+     ]
+    ],
+    "testType": "t_test",
+    "alpha": 0.05,
+    "options": {
+     "declaredIndependent": true,
+     "outcomeType": "continuous"
+    }
+   },
+   "request": {
+    "data": [
+     [
+      -1.7317,
+      -1.1503,
+      -0.8122,
+      -0.5485,
+      -0.3186,
+      -0.1046,
+      0.1046,
+      0.3186,
+      0.5485,
+      0.8122,
+      1.1503,
+      1.7317
+     ]
+    ],
+    "test_type": "t_test",
+    "alpha": 0.05,
+    "declared_independent": true,
+    "outcome_type": "continuous"
+   },
+   "check": {
+    "test_type": "t_test",
+    "data_summary": {
+     "data": {
+      "n": 12,
+      "mean": -3.700743415417188e-17,
+      "std": 0.9904033328993708,
+      "median": 0.0,
+      "min": -1.7317,
+      "max": 1.7317,
+      "skewness": 0.0,
+      "kurtosis": -0.6747332670458404
+     }
+    },
+    "assumptions_checked": [],
+    "violations": [],
+    "can_proceed": false,
+    "alternative_tests": [
+     "one_sample_t"
+    ],
+    "confidence_score": null,
+    "visual_evidence": {},
+    "information": [],
+    "not_evaluable": [],
+    "procedure": "welch_t",
+    "status": "blocked",
+    "requested": "welch_t",
+    "selected": null,
+    "rerouted": false,
+    "assumptions_satisfied": null,
+    "critical_findings": [],
+    "recommendations": [
+     {
+      "test": "one_sample_t",
+      "because": "This test needs two groups of observations. It was given 1 group(s) of observations (n = 12)."
+     }
+    ],
+    "test_labels": {
+     "welch_t": "Welch's t-test",
+     "one_sample_t": "One-sample t-test"
+    },
+    "notes": [
+     "Welch's t-test does not run: This test needs two groups of observations. It was given 1 group(s) of observations (n = 12). For one sample request the one-sample t-test."
+    ],
+    "design": [],
+    "check_assumptions": true,
+    "ruleset": "c6665ce9eb4f",
+    "guardian_status": {
+     "level": "danger",
+     "message": "Welch's t-test does not run: This test needs two groups of observations. It was given 1 group(s) of observations (n = 12). For one sample request the one-sample t-test.",
+     "emoji": "\u26d4"
+    }
+   },
+   "export": {
+    "report_metadata": {
+     "report_id": "64B11B4D0571",
+     "generated_at": "2026-12-05T16:42:36.633602",
+     "generator": "Guardian Validation System v1.0.0",
+     "platform": "StickForStats v1.0"
+    },
+    "test_information": {
+     "test_type": "t_test",
+     "procedure": "welch_t",
+     "assumptions_checked": [],
+     "confidence_score": null
+    },
+    "data_summary": {
+     "data": {
+      "n": 12,
+      "mean": -3.700743415417188e-17,
+      "std": 0.9904033328993708,
+      "median": 0.0,
+      "min": -1.7317,
+      "max": 1.7317,
+      "skewness": 0.0,
+      "kurtosis": -0.6747332670458404
+     }
+    },
+    "decision": {
+     "status": "blocked",
+     "requested": "welch_t",
+     "selected": null,
+     "rerouted": false,
+     "assumptions_satisfied": null,
+     "critical_findings": [],
+     "recommendations": [
+      {
+       "test": "one_sample_t",
+       "because": "This test needs two groups of observations. It was given 1 group(s) of observations (n = 12)."
+      }
+     ],
+     "notes": [
+      "Welch's t-test does not run: This test needs two groups of observations. It was given 1 group(s) of observations (n = 12). For one sample request the one-sample t-test."
+     ],
+     "design": [],
+     "information": [],
+     "ruleset": "c6665ce9eb4f",
+     "summary": "Welch's t-test does not run: This test needs two groups of observations. It was given 1 group(s) of observations (n = 12). For one sample request the one-sample t-test."
+    },
+    "validation_results": {
+     "can_proceed": false,
+     "total_violations": 0,
+     "critical_violations": 0,
+     "warnings": 0,
+     "minor_issues": 0
+    },
+    "not_evaluable": [],
+    "violations": [],
+    "alternative_tests": [
+     "one_sample_t"
+    ],
+    "visual_evidence": {},
+    "effect_size_report": {},
+    "citation": {
+     "text": "StickForStats Platform (2025). Guardian Validation System.",
+     "url": "https://stickforstats.com",
+     "bibtex": "@software{stickforstats2025,\n  title={Guardian Validation System},\n  author={{StickForStats Development Team}},\n  year={2025},\n  url={https://stickforstats.com}\n}"
+    }
+   }
+  },
+  {
+   "label": "another test runs",
+   "call": {
+    "data": {
+     "observed": [
+      [
+       3,
+       1
+      ],
+      [
+       1,
+       3
+      ]
+     ]
+    },
+    "testType": "chi_square",
+    "alpha": 0.05,
+    "options": {
+     "declaredIndependent": true
+    }
+   },
+   "request": {
+    "data": {
+     "observed": [
+      [
+       3,
+       1
+      ],
+      [
+       1,
+       3
+      ]
+     ]
+    },
+    "test_type": "chi_square",
+    "alpha": 0.05,
+    "declared_independent": true
+   },
+   "check": {
+    "test_type": "chi_square",
+    "data_summary": {
+     "table_shape": [
+      2,
+      2
+     ],
+     "n": 8,
+     "n_cells": 4,
+     "min_expected_frequency": 2.0,
+     "cells_below_5": 4
+    },
+    "assumptions_checked": [
+     "independence",
+     "table_is_2x2"
+    ],
+    "violations": [],
+    "can_proceed": false,
+    "alternative_tests": [
+     "fisher_exact"
+    ],
+    "confidence_score": 1.0,
+    "visual_evidence": {},
+    "information": [],
+    "not_evaluable": [],
+    "procedure": "fisher_exact",
+    "status": "clear",
+    "requested": "chi_square_independence",
+    "selected": "fisher_exact",
+    "rerouted": true,
+    "assumptions_satisfied": true,
+    "critical_findings": [],
+    "recommendations": [],
+    "test_labels": {
+     "fisher_exact": "Fisher's exact test",
+     "chi_square_independence": "Chi-square test of independence"
+    },
+    "notes": [
+     "Chi-square test of independence was not used: Smallest expected count is 2.00. Fisher's exact test is an exact computation of the same hypothesis."
+    ],
+    "design": [
+     {
+      "assumption": "independence",
+      "status": "satisfied",
+      "basis": "declared",
+      "message": "Independence was declared by the user; it was not verified."
+     }
+    ],
+    "check_assumptions": true,
+    "ruleset": "c6665ce9eb4f",
+    "guardian_status": {
+     "level": "warning",
+     "message": "Chi-square test of independence was not used: Smallest expected count is 2.00. Fisher's exact test is an exact computation of the same hypothesis.",
+     "emoji": "\ud83d\udd0d"
+    }
+   },
+   "export": {
+    "report_metadata": {
+     "report_id": "5C198A1301CF",
+     "generated_at": "2026-12-05T16:42:36.638446",
+     "generator": "Guardian Validation System v1.0.0",
+     "platform": "StickForStats v1.0"
+    },
+    "test_information": {
+     "test_type": "chi_square",
+     "procedure": "fisher_exact",
+     "assumptions_checked": [
+      "independence",
+      "table_is_2x2"
+     ],
+     "confidence_score": 1.0
+    },
+    "data_summary": {
+     "table_shape": [
+      2,
+      2
+     ],
+     "n": 8,
+     "n_cells": 4,
+     "min_expected_frequency": 2.0,
+     "cells_below_5": 4
+    },
+    "decision": {
+     "status": "clear",
+     "requested": "chi_square_independence",
+     "selected": "fisher_exact",
+     "rerouted": true,
+     "assumptions_satisfied": true,
+     "critical_findings": [],
+     "recommendations": [],
+     "notes": [
+      "Chi-square test of independence was not used: Smallest expected count is 2.00. Fisher's exact test is an exact computation of the same hypothesis."
+     ],
+     "design": [
+      {
+       "assumption": "independence",
+       "status": "satisfied",
+       "basis": "declared",
+       "message": "Independence was declared by the user; it was not verified."
+      }
+     ],
+     "information": [],
+     "ruleset": "c6665ce9eb4f",
+     "summary": "Chi-square test of independence was not used: Smallest expected count is 2.00. Fisher's exact test is an exact computation of the same hypothesis."
+    },
+    "validation_results": {
+     "can_proceed": false,
+     "total_violations": 0,
+     "critical_violations": 0,
+     "warnings": 0,
+     "minor_issues": 0
+    },
+    "not_evaluable": [],
+    "violations": [],
+    "alternative_tests": [
+     "fisher_exact"
+    ],
+    "visual_evidence": {},
+    "effect_size_report": {},
+    "citation": {
+     "text": "StickForStats Platform (2025). Guardian Validation System.",
+     "url": "https://stickforstats.com",
+     "bibtex": "@software{stickforstats2025,\n  title={Guardian Validation System},\n  author={{StickForStats Development Team}},\n  year={2025},\n  url={https://stickforstats.com}\n}"
+    }
+   }
+  },
+  {
+   "label": "a paired request with the pairing declared",
+   "call": {
+    "data": [
+     [
+      -1.7317,
+      -1.1503,
+      -0.8122,
+      -0.5485,
+      -0.3186,
+      -0.1046,
+      0.1046,
+      0.3186,
+      0.5485,
+      0.8122,
+      1.1503,
+      1.7317
+     ],
+     [
+      1.2122,
+      1.5503,
+      2.1317,
+      -1.3317,
+      -0.7503,
+      -0.4122,
+      -0.1485,
+      0.0814,
+      0.2954,
+      0.5046,
+      0.7186,
+      0.9485
+     ]
+    ],
+    "testType": "paired_t",
+    "alpha": 0.01,
+    "options": {
+     "matched": true,
+     "outcomeType": "continuous"
+    }
+   },
+   "request": {
+    "data": [
+     [
+      -1.7317,
+      -1.1503,
+      -0.8122,
+      -0.5485,
+      -0.3186,
+      -0.1046,
+      0.1046,
+      0.3186,
+      0.5485,
+      0.8122,
+      1.1503,
+      1.7317
+     ],
+     [
+      1.2122,
+      1.5503,
+      2.1317,
+      -1.3317,
+      -0.7503,
+      -0.4122,
+      -0.1485,
+      0.0814,
+      0.2954,
+      0.5046,
+      0.7186,
+      0.9485
+     ]
+    ],
+    "test_type": "paired_t",
+    "alpha": 0.01,
+    "matched": true,
+    "outcome_type": "continuous"
+   },
+   "check": {
+    "test_type": "paired_t",
+    "data_summary": {
+     "group_1": {
+      "n": 12,
+      "mean": -3.700743415417188e-17,
+      "std": 0.9904033328993708,
+      "median": 0.0,
+      "min": -1.7317,
+      "max": 1.7317,
+      "skewness": 0.0,
+      "kurtosis": -0.6747332670458404
+     },
+     "group_2": {
+      "n": 12,
+      "mean": 0.39999999999999997,
+      "std": 0.9904033328993708,
+      "median": 0.4,
+      "min": -1.3317,
+      "max": 2.1317,
+      "skewness": 9.766030022402548e-17,
+      "kurtosis": -0.6747332670458408
+     }
+    },
+    "assumptions_checked": [
+     "independence",
+     "outcome_type",
+     "normality",
+     "outliers"
+    ],
+    "violations": [
+     {
+      "assumption": "normality",
+      "test_name": "Shapiro-Wilk",
+      "severity": "critical",
+      "p_value": 0.00039846662657781675,
+      "statistic": 0.665323536086774,
+      "message": "Normality rejected in the differences (W = 0.6653, p = 3.98e-4); smallest n = 12.",
+      "recommendation": "Consider a transformation, or a rank-based test if a rank-based question is acceptable.",
+      "visual_evidence": {}
+     }
+    ],
+    "can_proceed": true,
+    "alternative_tests": [
+     "wilcoxon_signed_rank"
+    ],
+    "confidence_score": 0.167,
+    "visual_evidence": {},
+    "information": [],
+    "not_evaluable": [],
+    "procedure": "paired_t",
+    "status": "caveats",
+    "requested": "paired_t",
+    "selected": "paired_t",
+    "rerouted": false,
+    "assumptions_satisfied": false,
+    "critical_findings": [
+     "normality"
+    ],
+    "recommendations": [
+     {
+      "test": "wilcoxon_signed_rank",
+      "because": "Normality rejected in the differences (W = 0.6653, p = 3.98e-4); smallest n = 12."
+     }
+    ],
+    "test_labels": {
+     "paired_t": "Paired t-test",
+     "wilcoxon_signed_rank": "Wilcoxon signed-rank test"
+    },
+    "notes": [
+     "Critical: Normality rejected in the differences (W = 0.6653, p = 3.98e-4); smallest n = 12."
+    ],
+    "design": [
+     {
+      "assumption": "matching_complete",
+      "status": "satisfied",
+      "basis": "declared",
+      "message": "Matching was declared by the user; it was not verified."
+     },
+     {
+      "assumption": "outcome_type",
+      "status": "satisfied",
+      "basis": "declared",
+      "message": ""
+     }
+    ],
+    "check_assumptions": true,
+    "ruleset": "c6665ce9eb4f",
+    "guardian_status": {
+     "level": "danger",
+     "message": "The test runs. A critical finding was reported for: normality. Read it with the result.",
+     "emoji": "\u26d4"
+    }
+   },
+   "export": {
+    "report_metadata": {
+     "report_id": "5746763787BD",
+     "generated_at": "2026-12-05T16:42:37.156799",
+     "generator": "Guardian Validation System v1.0.0",
+     "platform": "StickForStats v1.0"
+    },
+    "test_information": {
+     "test_type": "paired_t",
+     "procedure": "paired_t",
+     "assumptions_checked": [
+      "independence",
+      "outcome_type",
+      "normality",
+      "outliers"
+     ],
+     "confidence_score": 0.167
+    },
+    "data_summary": {
+     "group_1": {
+      "n": 12,
+      "mean": -3.700743415417188e-17,
+      "std": 0.9904033328993708,
+      "median": 0.0,
+      "min": -1.7317,
+      "max": 1.7317,
+      "skewness": 0.0,
+      "kurtosis": -0.6747332670458404
+     },
+     "group_2": {
+      "n": 12,
+      "mean": 0.39999999999999997,
+      "std": 0.9904033328993708,
+      "median": 0.4,
+      "min": -1.3317,
+      "max": 2.1317,
+      "skewness": 9.766030022402548e-17,
+      "kurtosis": -0.6747332670458408
+     }
+    },
+    "decision": {
+     "status": "caveats",
+     "requested": "paired_t",
+     "selected": "paired_t",
+     "rerouted": false,
+     "assumptions_satisfied": false,
+     "critical_findings": [
+      "normality"
+     ],
+     "recommendations": [
+      {
+       "test": "wilcoxon_signed_rank",
+       "because": "Normality rejected in the differences (W = 0.6653, p = 3.98e-4); smallest n = 12."
+      }
+     ],
+     "notes": [
+      "Critical: Normality rejected in the differences (W = 0.6653, p = 3.98e-4); smallest n = 12."
+     ],
+     "design": [
+      {
+       "assumption": "matching_complete",
+       "status": "satisfied",
+       "basis": "declared",
+       "message": "Matching was declared by the user; it was not verified."
+      },
+      {
+       "assumption": "outcome_type",
+       "status": "satisfied",
+       "basis": "declared",
+       "message": ""
+      }
+     ],
+     "information": [],
+     "ruleset": "c6665ce9eb4f",
+     "summary": "The test runs. A critical finding was reported for: normality. Read it with the result."
+    },
+    "validation_results": {
+     "can_proceed": true,
+     "total_violations": 1,
+     "critical_violations": 1,
+     "warnings": 0,
+     "minor_issues": 0
+    },
+    "not_evaluable": [],
+    "violations": [
+     {
+      "assumption": "normality",
+      "test_name": "Shapiro-Wilk",
+      "severity": "critical",
+      "statistic": 0.665323536086774,
+      "p_value": 0.00039846662657781675,
+      "message": "Normality rejected in the differences (W = 0.6653, p = 3.98e-4); smallest n = 12.",
+      "recommendation": "Consider a transformation, or a rank-based test if a rank-based question is acceptable.",
+      "visual_evidence": {}
+     }
+    ],
+    "alternative_tests": [
+     "wilcoxon_signed_rank"
+    ],
+    "visual_evidence": {},
+    "effect_size_report": {
+     "test_type": "t_test",
+     "effect_sizes": {
+      "cohens_d": {
+       "value": -0.40387586219950833,
+       "interpretation": "Small effect (|d| = 0.404)",
+       "magnitude": "small",
+       "ci_lower": -1.2121439805713878,
+       "ci_upper": 0.4043922561723713,
+       "formula": "Cohen's d (pooled SD)"
+      }
+     },
+     "interpretations": [
+      "Small effect (|d| = 0.404)"
+     ],
+     "recommendations": [
+      "Report as: Cohen's d = -0.404, 95% CI [-1.212, 0.404], indicating a small effect size."
+     ]
+    },
+    "citation": {
+     "text": "StickForStats Platform (2025). Guardian Validation System.",
+     "url": "https://stickforstats.com",
+     "bibtex": "@software{stickforstats2025,\n  title={Guardian Validation System},\n  author={{StickForStats Development Team}},\n  year={2025},\n  url={https://stickforstats.com}\n}"
+    }
+   }
+  },
+  {
+   "label": "nothing is declared",
+   "call": {
+    "data": [
+     [
+      -1.7317,
+      -1.1503,
+      -0.8122,
+      -0.5485,
+      -0.3186,
+      -0.1046,
+      0.1046,
+      0.3186,
+      0.5485,
+      0.8122,
+      1.1503,
+      1.7317
+     ],
+     [
+      1.2122,
+      1.5503,
+      2.1317,
+      -1.3317,
+      -0.7503,
+      -0.4122,
+      -0.1485,
+      0.0814,
+      0.2954,
+      0.5046,
+      0.7186,
+      0.9485
+     ]
+    ],
+    "testType": "t_test",
+    "alpha": 0.05,
+    "options": {}
+   },
+   "request": {
+    "data": [
+     [
+      -1.7317,
+      -1.1503,
+      -0.8122,
+      -0.5485,
+      -0.3186,
+      -0.1046,
+      0.1046,
+      0.3186,
+      0.5485,
+      0.8122,
+      1.1503,
+      1.7317
+     ],
+     [
+      1.2122,
+      1.5503,
+      2.1317,
+      -1.3317,
+      -0.7503,
+      -0.4122,
+      -0.1485,
+      0.0814,
+      0.2954,
+      0.5046,
+      0.7186,
+      0.9485
+     ]
+    ],
+    "test_type": "t_test",
+    "alpha": 0.05
+   },
+   "check": {
+    "test_type": "t_test",
+    "data_summary": {
+     "group_1": {
+      "n": 12,
+      "mean": -3.700743415417188e-17,
+      "std": 0.9904033328993708,
+      "median": 0.0,
+      "min": -1.7317,
+      "max": 1.7317,
+      "skewness": 0.0,
+      "kurtosis": -0.6747332670458404
+     },
+     "group_2": {
+      "n": 12,
+      "mean": 0.39999999999999997,
+      "std": 0.9904033328993708,
+      "median": 0.4,
+      "min": -1.3317,
+      "max": 2.1317,
+      "skewness": 9.766030022402548e-17,
+      "kurtosis": -0.6747332670458408
+     }
+    },
+    "assumptions_checked": [
+     "normality",
+     "outliers"
+    ],
+    "violations": [],
+    "can_proceed": true,
+    "alternative_tests": [],
+    "confidence_score": null,
+    "visual_evidence": {},
+    "information": [
+     {
+      "assumption": "variance_homogeneity",
+      "test_name": "Brown-Forsythe (median-centred Levene)",
+      "p_value": 0.9999999999999994,
+      "statistic": 4.605208152027355e-31,
+      "message": "Not an assumption of Welch's test.",
+      "status": "satisfied"
+     }
+    ],
+    "not_evaluable": [
+     {
+      "assumption": "independence",
+      "test_name": "Unit of analysis (declared design)",
+      "reason": "design_not_declared",
+      "message": "Independence was not assessed: no subject or sample identifier was supplied and the rows were not declared independent."
+     },
+     {
+      "assumption": "outcome_type",
+      "test_name": "Outcome type (declared)",
+      "reason": "design_not_declared",
+      "message": "The outcome type was not declared; it is treated as continuous."
+     }
+    ],
+    "procedure": "welch_t",
+    "status": "unverified",
+    "requested": "welch_t",
+    "selected": "welch_t",
+    "rerouted": false,
+    "assumptions_satisfied": null,
+    "critical_findings": [],
+    "recommendations": [],
+    "test_labels": {
+     "welch_t": "Welch's t-test"
+    },
+    "notes": [
+     "Not assessed: Independence was not assessed: no subject or sample identifier was supplied and the rows were not declared independent.",
+     "Not assessed: The outcome type was not declared; it is treated as continuous."
+    ],
+    "design": [
+     {
+      "assumption": "unit_independence",
+      "status": "not_evaluable",
+      "basis": null,
+      "message": "Independence was not assessed: no subject or sample identifier was supplied and the rows were not declared independent."
+     },
+     {
+      "assumption": "outcome_type",
+      "status": "not_evaluable",
+      "basis": null,
+      "message": "The outcome type was not declared; it is treated as continuous."
+     }
+    ],
+    "check_assumptions": true,
+    "ruleset": "c6665ce9eb4f",
+    "guardian_status": {
+     "level": "info",
+     "message": "2 assumptions could not be assessed, so the assumptions are not verified. No violation was found in the checks that ran.",
+     "emoji": "\ud83d\udd0d"
+    }
+   },
+   "export": {
+    "report_metadata": {
+     "report_id": "1D5789D19F5E",
+     "generated_at": "2026-12-05T16:42:37.953849",
+     "generator": "Guardian Validation System v1.0.0",
+     "platform": "StickForStats v1.0"
+    },
+    "test_information": {
+     "test_type": "t_test",
+     "procedure": "welch_t",
+     "assumptions_checked": [
+      "normality",
+      "outliers"
+     ],
+     "confidence_score": null
+    },
+    "data_summary": {
+     "group_1": {
+      "n": 12,
+      "mean": -3.700743415417188e-17,
+      "std": 0.9904033328993708,
+      "median": 0.0,
+      "min": -1.7317,
+      "max": 1.7317,
+      "skewness": 0.0,
+      "kurtosis": -0.6747332670458404
+     },
+     "group_2": {
+      "n": 12,
+      "mean": 0.39999999999999997,
+      "std": 0.9904033328993708,
+      "median": 0.4,
+      "min": -1.3317,
+      "max": 2.1317,
+      "skewness": 9.766030022402548e-17,
+      "kurtosis": -0.6747332670458408
+     }
+    },
+    "decision": {
+     "status": "unverified",
+     "requested": "welch_t",
+     "selected": "welch_t",
+     "rerouted": false,
+     "assumptions_satisfied": null,
+     "critical_findings": [],
+     "recommendations": [],
+     "notes": [
+      "Not assessed: Independence was not assessed: no subject or sample identifier was supplied and the rows were not declared independent.",
+      "Not assessed: The outcome type was not declared; it is treated as continuous."
+     ],
+     "design": [
+      {
+       "assumption": "unit_independence",
+       "status": "not_evaluable",
+       "basis": null,
+       "message": "Independence was not assessed: no subject or sample identifier was supplied and the rows were not declared independent."
+      },
+      {
+       "assumption": "outcome_type",
+       "status": "not_evaluable",
+       "basis": null,
+       "message": "The outcome type was not declared; it is treated as continuous."
+      }
+     ],
+     "information": [
+      {
+       "assumption": "variance_homogeneity",
+       "test_name": "Brown-Forsythe (median-centred Levene)",
+       "p_value": 0.9999999999999994,
+       "statistic": 4.605208152027355e-31,
+       "message": "Not an assumption of Welch's test.",
+       "status": "satisfied"
+      }
+     ],
+     "ruleset": "c6665ce9eb4f",
+     "summary": "2 assumptions could not be assessed, so the assumptions are not verified. No violation was found in the checks that ran."
+    },
+    "validation_results": {
+     "can_proceed": true,
+     "total_violations": 0,
+     "critical_violations": 0,
+     "warnings": 0,
+     "minor_issues": 0
+    },
+    "not_evaluable": [
+     {
+      "assumption": "independence",
+      "test_name": "Unit of analysis (declared design)",
+      "reason": "design_not_declared",
+      "message": "Independence was not assessed: no subject or sample identifier was supplied and the rows were not declared independent."
+     },
+     {
+      "assumption": "outcome_type",
+      "test_name": "Outcome type (declared)",
+      "reason": "design_not_declared",
+      "message": "The outcome type was not declared; it is treated as continuous."
+     }
+    ],
+    "violations": [],
+    "alternative_tests": [],
+    "visual_evidence": {},
+    "effect_size_report": {
+     "test_type": "t_test",
+     "effect_sizes": {
+      "cohens_d": {
+       "value": -0.40387586219950833,
+       "interpretation": "Small effect (|d| = 0.404)",
+       "magnitude": "small",
+       "ci_lower": -1.2121439805713878,
+       "ci_upper": 0.4043922561723713,
+       "formula": "Cohen's d (pooled SD)"
+      }
+     },
+     "interpretations": [
+      "Small effect (|d| = 0.404)"
+     ],
+     "recommendations": [
+      "Report as: Cohen's d = -0.404, 95% CI [-1.212, 0.404], indicating a small effect size."
+     ]
+    },
+    "citation": {
+     "text": "StickForStats Platform (2025). Guardian Validation System.",
+     "url": "https://stickforstats.com",
+     "bibtex": "@software{stickforstats2025,\n  title={Guardian Validation System},\n  author={{StickForStats Development Team}},\n  year={2025},\n  url={https://stickforstats.com}\n}"
+    }
+   }
+  }
+ ]
+}

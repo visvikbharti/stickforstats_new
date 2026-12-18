@@ -142,14 +142,18 @@ class WhereTheRouteIsDescribedTest(SimpleTestCase):
         # Each of these documents says in so many places that a question in plain English is read. The promise
         # stays where it stood, and one sentence stands beside it.
         sentence = "This version does not read the question: the route answers that it cannot. See KNOWN_ISSUES.md."
-        places = {"README.md": 4, "sdk/python/README.md": 2, "sdk/r/README.md": 2, "docs/CLI_QUICKSTART.md": 1,
+        places = {"README.md": 3, "sdk/python/README.md": 2, "sdk/r/README.md": 2, "docs/CLI_QUICKSTART.md": 1,
                   "sdk/jupyter/README.md": 1, "mobile/README.md": 1}
         for name, count in places.items():
             text = (ROOT / name).read_text(encoding="utf-8")
             self.assertEqual(text.count(sentence), count, name)
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
-        for promise in ("describe your research question in plain English, and receive validated results",
-                        "ask a question in plain English -- get validated results and a report",
+        # two of the README's promises have left: its first paragraph asks for a test and no question, and the row of its
+        # table says what the page does with the data
+        for gone in ("describe your research question in plain English, and receive validated results",
+                     "ask a question in plain English -- get validated results and a report"):
+            self.assertNotIn(gone, readme)
+        for promise in ("Upload data and get a profile of its variables.",
                         "Intent detection parses your query, maps it to the appropriate statistical test",
                         "# Autonomous analysis -- describe your question in plain English"):
             after = readme[readme.index(promise):]

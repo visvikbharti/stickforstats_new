@@ -25,10 +25,14 @@ const IntervalVisualization = ({
     // Extract required values from result
     const lowerBound = result.result.lower;
     const upperBound = result.result.upper;
-    const pointEstimate = result.result.mean || 
-                         result.result.proportion || 
-                         result.result.statistic ||
-                         (lowerBound + upperBound) / 2;
+    // The estimate is the one that the result names: a mean, a proportion, a statistic or a
+    // variance. A 0 is an estimate like any other. A result that names none gets no marker: the
+    // middle of an interval is no estimate.
+    const named = [result.result.mean, result.result.proportion, result.result.statistic, result.result.variance]
+      .find((value) => typeof value === 'number' && Number.isFinite(value));
+    const pointEstimate = named === undefined ? null : named;
+    // what the axis is laid around
+    const centre = pointEstimate === null ? (lowerBound + upperBound) / 2 : pointEstimate;
     
     // Setup dimensions
     const width = svgRef.current.clientWidth;
@@ -39,8 +43,8 @@ const IntervalVisualization = ({
     // For x-axis, include some padding around the interval
     const padding = (upperBound - lowerBound) * 0.3;
     const xDomain = [
-      Math.min(lowerBound - padding, pointEstimate - padding * 2),
-      Math.max(upperBound + padding, pointEstimate + padding * 2)
+      Math.min(lowerBound - padding, centre - padding * 2),
+      Math.max(upperBound + padding, centre + padding * 2)
     ];
     
     const xScale = d3.scaleLinear()
@@ -143,11 +147,13 @@ const IntervalVisualization = ({
       .attr("stroke-width", 2);
     
     // Draw point estimate marker
-    g.append("circle")
-      .attr("cx", xScale(pointEstimate))
-      .attr("cy", innerHeight * 0.7)
-      .attr("r", 5)
-      .attr("fill", "#e91e63");
+    if (pointEstimate !== null) {
+      g.append("circle")
+        .attr("cx", xScale(pointEstimate))
+        .attr("cy", innerHeight * 0.7)
+        .attr("r", 5)
+        .attr("fill", "#e91e63");
+    }
     
     // Add labels
     if (showAxisLabels) {
@@ -170,13 +176,15 @@ const IntervalVisualization = ({
         .text(upperBound.toFixed(2));
       
       // Point estimate label
-      g.append("text")
-        .attr("x", xScale(pointEstimate))
-        .attr("y", innerHeight * 0.85)
-        .attr("text-anchor", "middle")
-        .attr("fill", "#e91e63")
-        .style("font-size", "12px")
-        .text(pointEstimate.toFixed(2));
+      if (pointEstimate !== null) {
+        g.append("text")
+          .attr("x", xScale(pointEstimate))
+          .attr("y", innerHeight * 0.85)
+          .attr("text-anchor", "middle")
+          .attr("fill", "#e91e63")
+          .style("font-size", "12px")
+          .text(pointEstimate.toFixed(2));
+      }
     }
     // generateDistributionCurve must NOT be listed here. It is a component-scoped const
     // declared just below this hook, and a deps array is evaluated during render — naming
@@ -196,7 +204,9 @@ const IntervalVisualization = ({
     height, 
     resultDetails
   ) => {
-    if (!mean || !halfWidth) return null;
+    // An estimate of 0 has a curve like any other; a result without an estimate, or an interval
+    // without a width, has none.
+    if (typeof mean !== 'number' || !Number.isFinite(mean) || !(halfWidth > 0)) return null;
     
     const sigma = halfWidth / (intervalType.includes('MEAN_Z') ? 1.96 : 2);
     const x = d3.range(

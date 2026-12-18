@@ -25,6 +25,7 @@ from dataclasses import dataclass
 from typing import Dict, Any, List, Optional
 import numpy as np
 from scipy import stats
+from core.utils.normality_statistic import normality_statistic, shapiro_wilk
 
 
 @dataclass
@@ -176,20 +177,16 @@ def residual_diagnostics(lmm_result, data=None, outcome_var: str = None) -> Dict
 
     # 1. Normality test
     if n >= 20:
-        # Shapiro-Wilk for smaller samples
-        if n <= 5000:
-            shapiro_stat, shapiro_p = stats.shapiro(residuals)
-            normality_test = "Shapiro-Wilk"
-        else:
-            # Use Anderson-Darling for larger samples
-            ad_result = stats.anderson(residuals, dist="norm")
-            shapiro_stat = ad_result.statistic
-            # Approximate p-value
-            shapiro_p = 0.05 if shapiro_stat > ad_result.critical_values[2] else 0.10
-            normality_test = "Anderson-Darling"
+        # Shapiro-Wilk up to 5,000 residuals, the Anderson-Darling statistic above, each with the
+        # p-value that belongs to it (core.utils.normality_statistic).
+        residual_normality = normality_statistic(residuals)
+        shapiro_stat, shapiro_p = residual_normality.statistic, residual_normality.pvalue
+        normality_test = residual_normality.test
+        p_is_upper_bound = residual_normality.p_is_upper_bound
     else:
         shapiro_stat, shapiro_p = None, None
         normality_test = "Sample too small"
+        p_is_upper_bound = None
 
     # Skewness and kurtosis
     skewness = float(stats.skew(residuals))
@@ -199,6 +196,8 @@ def residual_diagnostics(lmm_result, data=None, outcome_var: str = None) -> Dict
         "test": normality_test,
         "statistic": round(shapiro_stat, 4) if shapiro_stat else None,
         "p_value": float(shapiro_p) if shapiro_p is not None else None,
+        # True: the Anderson-Darling approximation returned its smallest value; p lies below it.
+        "p_value_is_upper_bound": p_is_upper_bound,
         "normal": bool(shapiro_p > 0.05) if shapiro_p is not None else None,
         "skewness": round(skewness, 4),
         "kurtosis": round(kurtosis, 4),
@@ -406,7 +405,7 @@ def full_diagnostics(lmm_result, data=None, grouping_var: str = None) -> LMMDiag
                 intercept_blups.append(values["Group"])
 
         if len(intercept_blups) >= 8:
-            _, p = stats.shapiro(intercept_blups)
+            _, p = shapiro_wilk(intercept_blups)
             re_normality = {
                 "test": "Shapiro-Wilk",
                 "p_value": float(p),

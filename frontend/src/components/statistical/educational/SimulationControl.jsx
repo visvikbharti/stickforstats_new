@@ -10,7 +10,6 @@ import {
   InputLabel,
   Select,
   MenuItem,
-  TextField,
   Switch,
   FormControlLabel,
   IconButton,
@@ -32,6 +31,7 @@ import {
   Science as ScienceIcon
 } from '@mui/icons-material';
 import { XAxis, YAxis, CartesianGrid, Tooltip as ChartTooltip, ResponsiveContainer, Area, AreaChart } from 'recharts';
+import TypedNumberField from '../../common/TypedNumberField';
 
 const SimulationControl = ({
   parameters = [],
@@ -226,8 +226,9 @@ const SimulationControl = ({
             <Typography variant="body2" gutterBottom>
               {param.label}: {paramValues[param.id]?.toFixed(param.decimal || 2)}
             </Typography>
+            {/* A control shows the value it holds: a slider at 0 stands at 0, and not at its default. */}
             <Slider
-              value={paramValues[param.id] || param.default}
+              value={paramValues[param.id] ?? param.default}
               onChange={(e, v) => handleParameterChange(param.id, v)}
               min={param.min}
               max={param.max}
@@ -244,7 +245,7 @@ const SimulationControl = ({
             <FormControl fullWidth size="small">
               <InputLabel>{param.label}</InputLabel>
               <Select
-                value={paramValues[param.id] || param.default}
+                value={paramValues[param.id] ?? param.default}
                 onChange={(e) => handleParameterChange(param.id, e.target.value)}
                 label={param.label}
                 disabled={isRunning}
@@ -262,13 +263,14 @@ const SimulationControl = ({
       case 'number':
         return (
           <Grid item xs={12} sm={6} key={param.id}>
-            <TextField
+            <TypedNumberField
               fullWidth
               size="small"
-              type="number"
               label={param.label}
-              value={paramValues[param.id] || param.default}
-              onChange={(e) => handleParameterChange(param.id, parseFloat(e.target.value))}
+              value={paramValues[param.id] ?? param.default}
+              onNumber={(number) => {
+                if (number !== null) handleParameterChange(param.id, number);
+              }}
               disabled={isRunning}
             />
           </Grid>

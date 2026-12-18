@@ -231,7 +231,7 @@ export default function ReviewerModePage() {
           </Stack>
           <LinearProgress />
           <Typography variant="caption" color="text.secondary" sx={{ mt: 1, display: 'block' }}>
-            Parsing → extracting statistical claims → consistency check → SQS scoring.
+            Parsing → extracting statistical claims → consistency check → reporting checklist score.
           </Typography>
         </Paper>
       )}

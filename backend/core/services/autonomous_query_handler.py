@@ -31,8 +31,8 @@ except ImportError:
 
 # Map query intents to test types
 INTENT_TO_TEST_MAP = {
-    "comparison": ["independent_t", "welch_t", "mann_whitney_u"],
-    "difference": ["independent_t", "welch_t", "mann_whitney_u"],
+    "comparison": ["welch_t", "mann_whitney_u"],
+    "difference": ["welch_t", "mann_whitney_u"],
     "relationship": ["pearson", "spearman"],
     "prediction": ["linear_regression"],
     "association": ["chi_square_independence", "fisher_exact"],
@@ -181,14 +181,28 @@ class AutonomousQueryHandler:
                 profile_result=profile_result,
             )
 
+        # What the decision says beyond the statistic: a check that was not made, a finding, the
+        # reason a request was stopped. It is shown with the result, never left in the report alone.
+        decision_report = cascade_result.guardian_report or {}
+        if decision_report.get("status") in ("unverified", "caveats", "blocked"):
+            for note in decision_report.get("notes") or []:
+                if note not in warnings:
+                    warnings.append(note)
+
         # Step 6: Translate results
         translation = {}
         if cascade_result.result:
             result_dict = cascade_result.result.to_dict()
             translation = self.translator.translate(cascade_result.result.test_name, result_dict, mode, alpha)
         else:
-            translation = {"summary": "Test execution produced no results.", "details": ""}
-            warnings.append("No results returned from test execution.")
+            # The request was stopped. Say why, and which test to request, in the decision's words.
+            notes = (cascade_result.guardian_report or {}).get("notes") or []
+            if notes:
+                translation = {"summary": "The test was not run. " + notes[0], "details": " ".join(notes[1:])}
+                warnings.append("The test was not run.")
+            else:
+                translation = {"summary": "Test execution produced no results.", "details": ""}
+                warnings.append("No results returned from test execution.")
 
         # Step 7: Build response
         inferred_questions = [
@@ -401,7 +415,7 @@ class AutonomousQueryHandler:
             return [x, y], note
 
         # For group comparison tests, we need to split by grouping variable
-        group_tests = {"independent_t", "welch_t", "mann_whitney_u", "one_way_anova", "kruskal_wallis"}
+        group_tests = {"independent_t", "welch_t", "mann_whitney_u", "one_way_anova", "welch_anova", "kruskal_wallis"}
         if test_name in group_tests and len(valid_vars) >= 2:
             # Find the categorical (grouping) and continuous (outcome) variables
             cat_var = None
@@ -463,7 +477,7 @@ class AutonomousQueryHandler:
             p = cascade_result.result.p_value
 
             # Post-hoc tests for ANOVA
-            if cascade_result.final_test in ("one_way_anova", "kruskal_wallis") and p < 0.05:
+            if cascade_result.final_test in ("one_way_anova", "welch_anova", "kruskal_wallis") and p < 0.05:
                 steps.append(
                     {
                         "step": "Run Post-Hoc Tests",

@@ -819,10 +819,7 @@ class Organization(models.Model):
     settings = JSONField(
         default=dict,
         blank=True,
-        help_text=(
-            '{"default_alpha": 0.05, "default_field": "general", '
-            '"require_guardian": true, "allow_expert_mode": false}'
-        ),
+        help_text='{"default_alpha": 0.05, "default_field": "general", "require_guardian": true}',
     )
 
     # Branding (Enterprise)
@@ -1119,7 +1116,7 @@ class Plugin(models.Model):
 
     PLUGIN_TYPES = [
         ("statistical_test", "Statistical Test"),
-        ("sqs_rule_pack", "SQS Rule Pack"),
+        ("sqs_rule_pack", "Checklist Rule Pack"),
         ("visualization", "Visualization Template"),
         ("data_connector", "Data Connector"),
         ("report_template", "Report Template"),
@@ -1487,7 +1484,7 @@ class VerificationRun(models.Model):
     """
 
     VERDICT_CHOICES = [
-        ("VERIFIED", "Verified"),
+        ("VERIFIED", "Statistic reproduced"),
         ("DISCREPANT", "Discrepant"),
         ("ASSUMPTION_VIOLATED", "Assumption violated"),
         ("ASSUMPTION_UNREPORTED", "Assumption unreported"),

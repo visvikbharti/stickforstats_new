@@ -44,25 +44,24 @@ class TheSignedRankRouteLeavesOutPairsThatDoNotDifferTest(APITestCase):
         from core.hp_nonparametric_comprehensive import HighPrecisionNonParametric
 
         x, y, differ = NINE_OF_FOURTEEN_DO_NOT_DIFFER
-        direct = HighPrecisionNonParametric().wilcoxon_signed_rank(x, y)
+        direct = HighPrecisionNonParametric().wilcoxon_signed_rank(x, y, correction=False)
         self.assertEqual(direct.sample_sizes, [len(x), differ])
         self.assertAlmostEqual(float(direct.p_value), float(self._answer(x, y)["p_value"]), places=12)
 
-    def test_a_request_that_names_another_method_gets_that_method(self):
-        x, y, differ = NINE_OF_FOURTEEN_DO_NOT_DIFFER
+    def test_a_request_that_names_another_method_is_refused_with_the_reason(self):
+        # Since version 1.3.0 the route computes Wilcoxon's own method only, and says so.
+        x, y, _ = NINE_OF_FOURTEEN_DO_NOT_DIFFER
         for method in ("pratt", "zsplit"):
             with self.subTest(zero_method=method):
-                answer = self._answer(x, y, zero_method=method)
-                # Both methods keep every pair in the ranking; the second number is how many were ranked.
-                self.assertEqual(answer["sample_sizes"], [len(x), len(x)])
-                self.assertNotEqual(answer, self._answer(x, y))
+                response = self.client.post(URL, {"x": x, "y": y, "zero_method": method}, format="json",
+                                            HTTP_X_FORWARDED_PROTO="https")
+                self.assertEqual(response.status_code, 400, response.content[:200])
+                self.assertIn(f"zero_method '{method}' is not offered", response.json()["error"])
 
     def test_data_in_which_every_pair_differs_get_the_answer_they_got(self):
         x, y = EVERY_PAIR_DIFFERS
         self.assertTrue(all(a != b for a, b in zip(x, y)))
         default = self._answer(x, y)
-        for method in ("wilcox", "pratt", "zsplit"):
-            with self.subTest(zero_method=method):
-                self.assertEqual(self._answer(x, y, zero_method=method), default)
+        self.assertEqual(self._answer(x, y, zero_method="wilcox"), default)
         self.assertEqual(default["sample_sizes"], [len(x), len(x)])
         self.assertAlmostEqual(float(default["p_value"]), float(stats.wilcoxon(x, y).pvalue), places=12)

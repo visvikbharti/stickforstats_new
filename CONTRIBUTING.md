@@ -51,7 +51,7 @@ We welcome:
 
 #### v2.0 Contribution Areas
 
-- **Plugin Development**: Custom statistical tests, SQS rule packs, visualization templates for the marketplace
+- **Plugin Development**: Custom statistical tests, checklist rule packs, visualization templates for the marketplace
 - **Manuscript Validators**: New journal-specific validators (CONSORT, STROBE, PRISMA, etc.)
 - **Discipline Profiles**: Field-specific statistical standards (medicine, psychology, economics, etc.)
 - **Mobile App**: React Native components and screens
@@ -351,7 +351,7 @@ StickForStats v2.0 supports a plugin marketplace. Plugins extend the platform wi
 | Type | Description | Time Limit |
 |------|-------------|------------|
 | `statistical_test` | Custom statistical tests | 5 seconds |
-| `sqs_rules` | Statistical Quality Score rule packs | 10 seconds |
+| `sqs_rules` | Rule packs of the reporting checklist | 10 seconds |
 | `visualization` | Chart and visualization templates | 15 seconds |
 | `data_connector` | Import/export connectors for external data sources | 30 seconds |
 | `report_template` | Custom report generation templates | 60 seconds |

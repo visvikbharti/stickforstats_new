@@ -43,7 +43,7 @@ connected; (2) **rotate the beta Basic-Auth password** (currently the weak
 | Thing | Value |
 |---|---|
 | Repo | `github.com/visvikbharti/stickforstats_new`, branch `main` @ `747b848` |
-| VPS | Hetzner `root@91.98.93.98` (key `~/.ssh/id_ed25519`), deploy dir `/opt/stickforstats_new` |
+| VPS | Hetzner `root@<server-address>` (key `~/.ssh/id_ed25519`), deploy dir `/opt/stickforstats_new` |
 | GHCR images | `ghcr.io/visvikbharti/stickforstats_new/{backend,frontend}:latest` and `:<full-sha>` (CI builds+pushes on merge to main; **CI does NOT deploy** — deploy is the manual VPS step below) |
 | Live backend image | `sha256:d4aa340d…` (local tag `stickforstats/backend:1.0.0`) |
 | Live frontend image | `sha256:82c5b61e…` (local tag `stickforstats/frontend:1.0.0`), bundle `main.eb14b2f5.js` |

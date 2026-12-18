@@ -110,17 +110,18 @@ apiClient.interceptors.response.use(
     const errorCode = error.response.data?.code || `HTTP_${error.response.status}`;
 
     console.error(`[API] HTTP ${error.response.status}:`, errorMessage);
-    throw new ApiError(errorMessage, errorCode, error.response.status);
+    throw new ApiError(errorMessage, errorCode, error.response.status, error.response.data);
   }
 );
 
 // Custom API Error class
 class ApiError extends Error {
-  constructor(message, code, status) {
+  constructor(message, code, status, data) {
     super(message);
     this.name = 'ApiError';
     this.code = code;
     this.status = status;
+    this.data = data; // the body of the answer: it can hold more than the message
     this.timestamp = new Date().toISOString();
   }
 }
@@ -285,9 +286,6 @@ const ApiService = {
 
     comparison: (data) =>
       apiClient.post('/v1/stats/comparison/', data).then(processHighPrecisionResponse),
-
-    recommend: (data) =>
-      apiClient.post('/v1/stats/recommend/', data),
   },
 
   // Power Analysis endpoints (comprehensive)
@@ -519,40 +517,6 @@ const ApiService = {
     // Run validation
     validate: (data) =>
       apiClient.post('/v1/validation/validate/', data),
-  },
-
-  // Test Recommender endpoints (updated)
-  testRecommender: {
-    uploadData: (file, onProgress) =>
-      uploadFile('/test-recommender/upload-data/', file, onProgress),
-
-    checkAssumptions: (dataId, testType, variables, alpha = 0.05) =>
-      apiClient.post('/test-recommender/check-assumptions/', {
-        data_id: dataId,
-        test_type: testType,
-        variables,
-        alpha
-      }),
-
-    recommendTest: (dataId, dependentVar, independentVars, hypothesisType, isPaired = false, alpha = 0.05) =>
-      apiClient.post('/test-recommender/recommend/', {
-        data_id: dataId,
-        dependent_var: dependentVar,
-        independent_vars: independentVars,
-        hypothesis_type: hypothesisType,
-        is_paired: isPaired,
-        alpha
-      }),
-
-    runTest: (dataId, testType, dependentVar, independentVars, parameters = {}, options = {}) =>
-      apiClient.post('/test-recommender/run-test/', {
-        data_id: dataId,
-        test_type: testType,
-        dependent_var: dependentVar,
-        independent_vars: independentVars,
-        parameters,
-        options
-      }).then(processHighPrecisionResponse),
   },
 
   // Multiplicity Correction endpoints

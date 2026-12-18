@@ -10,7 +10,7 @@ import {
 import { Info, School, Assessment,
   Psychology, Science, Functions, CheckCircle,
   Warning, Error, BarChart, Lightbulb,
-  ExpandMore, NavigateNext, Casino, Security
+  ExpandMore, NavigateNext, Casino
 } from '@mui/icons-material';
 import { styled } from '@mui/material/styles';
 import ProfessionalContainer from '../components/common/ProfessionalContainer';
@@ -21,18 +21,9 @@ import { useAppTheme } from '../context/AppThemeContext';
 import jStat from 'jstat';
 import { runPowerCalculation } from '../components/statistical-analysis/utils/hubTestService';
 
-// Guardian Design Contract compliance
-// "No statistical result may exist without an explicit, traceable assumption context."
-import useGuardianReport from '../hooks/useGuardianReport';
-import { GuardianReportDisplay, GuardianBadge } from '../components/Guardian';
-
 // REAL BACKEND INTEGRATION
 import { HighPrecisionStatisticalService } from '../services/HighPrecisionStatisticalService';
 import { REAL_EXAMPLE_DATASETS } from '../data/RealExampleDatasets';
-
-// Interactive "why assumptions matter" lecture demo (backend-anchored to the
-// real Guardian engine). Introduces the module with the Fig. 7 cascade benchmark.
-import { GuardianCascadeSimulator } from '../components/statistical/educational';
 
 // Initialize service
 const service = new HighPrecisionStatisticalService();
@@ -61,10 +52,6 @@ const TypeITypeIIErrorSimulation = ({ darkMode }) => {
   const [error, setError] = useState(null);
   const [backendPrecision, setBackendPrecision] = useState(50);
   const [realDataExample, setRealDataExample] = useState(null);
-  const [testResult, setTestResult] = useState(null);
-
-  // Guardian context for Design Contract compliance
-  const testGuardian = useGuardianReport(testResult);
 
   // Load real example data
   useEffect(() => {
@@ -157,7 +144,6 @@ const TypeITypeIIErrorSimulation = ({ darkMode }) => {
 
         setPower(Number.isFinite(observedPower) ? observedPower : null);
         setBackendPrecision(result.precision || 50);
-        setTestResult(result); // Store for Guardian display
 
         // Update visualization based on real results
         await generateErrorData();
@@ -265,23 +251,9 @@ const TypeITypeIIErrorSimulation = ({ darkMode }) => {
             </Button>
           </Paper>
 
-          {/* Guardian Report - Design Contract Compliance */}
-          {testResult && testGuardian.hasGuardianContext && (
-            <Box sx={{ mt: 2 }}>
-              <GuardianReportDisplay {...testGuardian.guardianProps} compact />
-            </Box>
-          )}
-
           <Paper sx={{ p: 2, mt: 2 }}>
             <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
               <Typography variant="subtitle1">Statistical Power</Typography>
-              {testGuardian.hasGuardianContext && (
-                <GuardianBadge
-                  confidenceScore={testGuardian.confidenceScore}
-                  violations={testGuardian.violations}
-                  canProceed={testGuardian.canProceed}
-                />
-              )}
             </Box>
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
               <Box sx={{ flex: 1 }}>
@@ -460,10 +432,6 @@ const PValueDistributionExplorer = ({ darkMode }) => {
   const [error, setError] = useState(null);
   const [backendPrecision, setBackendPrecision] = useState(50);
   const [realDataset, setRealDataset] = useState(null);
-  const [simulationResults, setSimulationResults] = useState(null);
-
-  // Guardian context for Design Contract compliance
-  const simulationGuardian = useGuardianReport(simulationResults);
 
   useEffect(() => {
     // Load a real dataset for demonstration
@@ -534,7 +502,6 @@ const PValueDistributionExplorer = ({ darkMode }) => {
       }));
 
       setPValueData(histogramData);
-      setSimulationResults({ pValues, histogram: histogramData, numSimulations });
 
     } catch (err) {
       console.error('Error in p-value simulation:', err);
@@ -649,23 +616,9 @@ const PValueDistributionExplorer = ({ darkMode }) => {
             )}
           </Paper>
 
-          {/* Guardian Report - Design Contract Compliance */}
-          {simulationResults && simulationGuardian.hasGuardianContext && (
-            <Box sx={{ mt: 2 }}>
-              <GuardianReportDisplay {...simulationGuardian.guardianProps} compact />
-            </Box>
-          )}
-
           <Paper sx={{ p: 2, mt: 2 }}>
             <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
               <Typography variant="subtitle1">Key Insights</Typography>
-              {simulationGuardian.hasGuardianContext && (
-                <GuardianBadge
-                  confidenceScore={simulationGuardian.confidenceScore}
-                  violations={simulationGuardian.violations}
-                  canProceed={simulationGuardian.canProceed}
-                />
-              )}
             </Box>
             <List dense>
               <ListItem>
@@ -754,7 +707,7 @@ const HypothesisTestingModuleReal = () => {
     }
   };
 
-  const progress = (completedSections.length / 5) * 100;
+  const progress = (completedSections.length / 4) * 100;
 
   // Check backend connectivity on mount
   useEffect(() => {
@@ -873,7 +826,6 @@ const HypothesisTestingModuleReal = () => {
           scrollButtons="auto"
         >
           <Tab icon={<Psychology />} label="Theory" />
-          <Tab icon={<Security />} label="Why Guardian?" />
           <Tab icon={<Warning />} label="Type I & II Errors" />
           <Tab icon={<BarChart />} label="P-Values" />
           <Tab icon={<Functions />} label="Real Examples" />
@@ -984,7 +936,7 @@ const HypothesisTestingModuleReal = () => {
         {activeTab === 1 && (
           <Fade in timeout={500}>
             <Box>
-              <GuardianCascadeSimulator />
+              <TypeITypeIIErrorSimulation darkMode={darkMode} />
             </Box>
           </Fade>
         )}
@@ -992,20 +944,12 @@ const HypothesisTestingModuleReal = () => {
         {activeTab === 2 && (
           <Fade in timeout={500}>
             <Box>
-              <TypeITypeIIErrorSimulation darkMode={darkMode} />
-            </Box>
-          </Fade>
-        )}
-
-        {activeTab === 3 && (
-          <Fade in timeout={500}>
-            <Box>
               <PValueDistributionExplorer darkMode={darkMode} />
             </Box>
           </Fade>
         )}
 
-        {activeTab === 4 && (
+        {activeTab === 3 && (
           <Fade in timeout={500}>
             <Box>
               <Grid container spacing={3}>

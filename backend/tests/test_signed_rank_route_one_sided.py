@@ -55,7 +55,7 @@ class AOneSidedSignedRankRequestTest(APITestCase):
                 self.assertEqual(self._answer(x, y, "greater")["p_value"], self._answer(y, x, "less")["p_value"])
                 self.assertNotEqual(self._answer(x, y, "less")["p_value"], self._answer(x, y, "greater")["p_value"])
 
-    def test_the_normal_approximation_names_the_direction_too(self):
+    def test_a_larger_sample_names_the_direction_too(self):
         differences = [a - b for a, b in zip(FIRST, SECOND)]
         self.assertEqual(len(set(abs(round(d, 6)) for d in differences)), len(differences))
         for x, y in ((FIRST, SECOND), (SECOND, FIRST)):
@@ -64,7 +64,8 @@ class AOneSidedSignedRankRequestTest(APITestCase):
                     answer = self._answer(x, y, alternative)
                     with warnings.catch_warnings():
                         warnings.simplefilter("ignore")
-                        expected = stats.wilcoxon(x, y, alternative=alternative, method="approx", correction=False)
+                        # counted exactly since version 1.3.0 (up to 500 differences), where it was approximated
+                        expected = stats.wilcoxon(x, y, alternative=alternative, method="exact")
                     self.assertAlmostEqual(float(answer["p_value"]), float(expected.pvalue), places=9)
                     self.assertAlmostEqual(float(answer["test_statistic"]), float(expected.statistic), places=9)
 

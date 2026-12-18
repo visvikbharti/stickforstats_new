@@ -1,0 +1,195 @@
+{
+ "about": "The request of the ANOVA module for a repeated-measures design, and the answer of the server to it. A test of the server posts the request again and compares the result.",
+ "request": {
+  "anova_type": "repeated_measures",
+  "groups": [
+   [
+    12.1,
+    9.4,
+    14.2,
+    11.0,
+    13.3,
+    10.2,
+    12.8,
+    9.9
+   ],
+   [
+    13.0,
+    10.1,
+    14.9,
+    11.8,
+    14.4,
+    10.9,
+    13.1,
+    10.8
+   ],
+   [
+    19.5,
+    9.0,
+    22.4,
+    11.2,
+    25.1,
+    10.4,
+    16.0,
+    8.1
+   ]
+  ]
+ },
+ "answer": {
+  "anova_type": "repeated_measures",
+  "high_precision_result": {
+   "anova_type": "repeated_measures",
+   "n_subjects": 8,
+   "n_conditions": 3,
+   "f_statistic": 3.580075942059017,
+   "p_value": 0.10018658255307265,
+   "p_value_method": "Greenhouse-Geisser corrected",
+   "df_between": 2.0,
+   "df_within": 14.0,
+   "greenhouse_geisser": {
+    "epsilon": 0.5015072606096839,
+    "df_between": 1.0030145212193677,
+    "df_within": 7.021101648535574,
+    "p_value": 0.10018658255307265
+   },
+   "p_value_without_correction": 0.055496396588982935,
+   "generalized_eta_squared": 0.1448963243805464
+  },
+  "assumptions": {
+   "normality_group_1": {
+    "is_met": true,
+    "p_value": 0.6664306730997813,
+    "test_statistic": 0.9455562355564682,
+    "confidence": null,
+    "warning_message": null,
+    "details": {
+     "results": {
+      "shapiro_wilk": {
+       "statistic": 0.9455562355564682,
+       "p_value": 0.6664306730997813,
+       "is_normal": true
+      }
+     },
+     "skewness": 0.14350795324939594,
+     "kurtosis": -1.3970625560748111,
+     "sample_size": 8
+    }
+   },
+   "normality_group_2": {
+    "is_met": true,
+    "p_value": 0.5894735320031328,
+    "test_statistic": 0.9377898415995546,
+    "confidence": null,
+    "warning_message": null,
+    "details": {
+     "results": {
+      "shapiro_wilk": {
+       "statistic": 0.9377898415995546,
+       "p_value": 0.5894735320031328,
+       "is_normal": true
+      }
+     },
+     "skewness": 0.1680748119253216,
+     "kurtosis": -1.3526107817276352,
+     "sample_size": 8
+    }
+   },
+   "normality_group_3": {
+    "is_met": true,
+    "p_value": 0.3188120086484212,
+    "test_statistic": 0.9047874413634183,
+    "confidence": null,
+    "warning_message": null,
+    "details": {
+     "results": {
+      "shapiro_wilk": {
+       "statistic": 0.9047874413634183,
+       "p_value": 0.3188120086484212,
+       "is_normal": true
+      }
+     },
+     "skewness": 0.35478418458120065,
+     "kurtosis": -1.4197243235949102,
+     "sample_size": 8
+    }
+   },
+   "homogeneity": {
+    "is_met": false,
+    "p_value": 0.0004269562394939342,
+    "test_statistic": 11.48392172747951,
+    "confidence": null,
+    "warning_message": "Variance ratio = 13.88 (>3 suggests heteroscedasticity)",
+    "details": {
+     "results": {
+      "levene": {
+       "statistic": 11.48392172747951,
+       "p_value": 0.0004269562394939342,
+       "equal_variance": false
+      }
+     },
+     "variances": [
+      3.055535714285714,
+      3.0792857142857146,
+      42.40982142857143
+     ],
+     "variance_ratio": 13.879668049792533,
+     "n_groups": 3
+    }
+   },
+   "sample_sizes": {
+    "group_1": 8,
+    "group_2": 8,
+    "group_3": 8
+   },
+   "outliers_group_1": {
+    "is_met": true,
+    "p_value": null,
+    "test_statistic": 0.0,
+    "confidence": 1,
+    "warning_message": null,
+    "details": {
+     "n_outliers": 0,
+     "outlier_percentage": 0.0,
+     "outlier_values": [],
+     "method": "iqr"
+    }
+   },
+   "outliers_group_2": {
+    "is_met": true,
+    "p_value": null,
+    "test_statistic": 0.0,
+    "confidence": 1,
+    "warning_message": null,
+    "details": {
+     "n_outliers": 0,
+     "outlier_percentage": 0.0,
+     "outlier_values": [],
+     "method": "iqr"
+    }
+   },
+   "outliers_group_3": {
+    "is_met": true,
+    "p_value": null,
+    "test_statistic": 0.0,
+    "confidence": 1,
+    "warning_message": null,
+    "details": {
+     "n_outliers": 0,
+     "outlier_percentage": 0.0,
+     "outlier_values": [],
+     "method": "iqr"
+    }
+   }
+  },
+  "post_hoc_results": null,
+  "effect_sizes": null,
+  "visualization_data": null,
+  "standard_comparison": null,
+  "metadata": {
+   "precision": 50,
+   "algorithm": "high_precision_decimal",
+   "version": "1.0.0"
+  },
+  "_cache_hit": false
+ }
+}

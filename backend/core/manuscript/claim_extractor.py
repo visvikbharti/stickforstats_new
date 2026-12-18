@@ -50,6 +50,51 @@ T_TEST_PATTERN = re.compile(
     r"t\s*\(\s*(\d+(?:\.\d+)?)\s*\)\s*=\s*(-?\d+\.?\d*)\s*[;,]?\s*[Pp]\s*([=<>])\s*(\.?\d+(?:\.\d+)?(?:[eE][-+−]?\d+)?)", re.IGNORECASE
 )
 
+# The words beside a t statistic that say which t-test it is. Each kind is read narrowly, because a
+# word that is read wrongly decides the test: "dependent" only where it stands with the test (not in
+# "dependent variable", and "independent" has no word boundary before it), "Student" only where a t
+# follows it as the name of the test (not "students"), and "equal variances" only where the sentence does not deny them
+# ("equal variances not assumed", "without assuming equal variances", "unequal variances").
+_UNEQUAL_VARIANCES = re.compile(
+    r"\bunequal\s+variances?\b"
+    r"|\bequal\s+variances?\s+(?:(?:was|were|are|is)\s+)?not\s+assumed\b"
+    r"|\b(?:not|without|no)\s+(?:\w+\s+){0,2}?assum\w*\s+(?:of\s+)?equal\s+variances?\b",
+    re.IGNORECASE,
+)
+T_TEST_WORDS = (
+    ("welch", re.compile(r"\bWelch", re.IGNORECASE)),
+    ("welch", _UNEQUAL_VARIANCES),
+    ("paired", re.compile(r"\bpaired\b|\bdependent(?:[- ](?:samples?|groups?|means?))?[- ]t\b", re.IGNORECASE)),
+    ("student", re.compile(r"\bStudent(?:'s|\u2019s)?\s+(?:(?:two[- ]sample|independent(?:[- ]samples?)?|unpaired)\s+)?t\b", re.IGNORECASE)),
+    ("student", re.compile(r"\bequal\s+variances?\b", re.IGNORECASE)),
+)
+T_TEST_NAMES = {"welch": "Welch's t-test", "paired": "paired t-test", "student": "Student's t-test"}
+#: The name of a t statistic whose sentence does not say which t-test it is.
+T_TEST_NOT_NAMED = "t-test"
+_SENTENCE_BREAK = re.compile(r"(?<=[.!?])\s+")
+
+
+def sentence_around(text: str, position: int) -> str:
+    """The sentence of `text` that holds `position`: from the last sentence break before it to the next one after it."""
+    start = 0
+    for m in _SENTENCE_BREAK.finditer(text):
+        if m.start() >= position:
+            return text[start:m.start()]
+        start = m.end()
+    return text[start:]
+
+
+def t_test_named_by(sentence: str) -> Optional[str]:
+    """Which t-test the words of a sentence name: "welch", "paired" or "student". None when no such
+    word stands in it, and when its words name more than one: such a sentence does not decide."""
+    without_denied = _UNEQUAL_VARIANCES.sub(" ", sentence)          # "unequal variances" is not "equal variances"
+    kinds = set()
+    for kind, pattern in T_TEST_WORDS:
+        if pattern.search(sentence if kind != "student" else without_denied):
+            kinds.add(kind)
+    return next(iter(kinds)) if len(kinds) == 1 else None
+
+
 # F-test patterns
 # Matches: F(2, 45) = 3.67, p = .034
 F_TEST_PATTERN = re.compile(
@@ -297,6 +342,9 @@ class StatisticalClaim:
     p_value_raw: Optional[str] = None  # exact reported string, e.g. ".049" or "0.71"
     p_comparison: str = P_COMPARISON_EQUALS
     df: Optional[tuple] = None
+    #: the degrees of freedom of a t statistic as printed ("16.42", "18"): how many decimals a paper
+    #: prints decides which t-tests its degrees of freedom allow
+    df_printed: Optional[str] = None
     confidence_interval: Optional[tuple] = None
     ci_level: float = 0.95
     effect_size_type: Optional[str] = None
@@ -663,11 +711,11 @@ class StatisticalClaimExtractor:
             p_comp = _parse_p_comparison(m.group(3))
             p_val = _parse_p_value(m.group(4))
 
-            # Determine test name heuristic: fractional df -> Welch's
-            if df_val != int(df_val):
-                test_name = "Welch's t-test"
-            else:
-                test_name = "independent t-test"
+            # The words of the sentence say which t-test it is. Degrees of freedom do not: a Welch
+            # test of groups with very unlike variances prints whole ones, and so does a paired test.
+            # A sentence without such a word is left open; the re-analysis recomputes every t-test
+            # that the printed degrees of freedom allow.
+            test_name = T_TEST_NAMES.get(t_test_named_by(sentence_around(text, m.start())), T_TEST_NOT_NAMED)
 
             confidence = self._score_confidence(
                 has_statistic=True,
@@ -684,6 +732,7 @@ class StatisticalClaimExtractor:
                     p_value_raw=m.group(4),
                     p_comparison=p_comp,
                     df=(int(df_val) if df_val == int(df_val) else df_val,),
+                    df_printed=m.group(1),
                     raw_text=m.group(0),
                     location=section,
                     position=m.start(),
@@ -1036,6 +1085,7 @@ class StatisticalClaimExtractor:
 
             # Parse an optional df group: "2, 45" -> (2, 45); "58" -> (58,).
             df = None
+            df_printed = None
             df_raw = m.group("df")
             if df_raw:
                 nums = re.findall(r"-?\d+\.?\d*", df_raw)
@@ -1045,6 +1095,12 @@ class StatisticalClaimExtractor:
                     continue
                 parsed = [int(float(n)) if float(n) == int(float(n)) else float(n) for n in nums]
                 df = tuple(parsed)
+                df_printed = nums[0] if len(nums) == 1 else None
+            if claim_type == CLAIM_TYPE_T:
+                # The words of the sentence name the t-test here as they do for "t(20) = ...".
+                test_name = T_TEST_NAMES.get(t_test_named_by(sentence_around(text, m.start())), T_TEST_NOT_NAMED)
+            else:
+                df_printed = None
 
             claims.append(
                 StatisticalClaim(
@@ -1054,6 +1110,7 @@ class StatisticalClaimExtractor:
                     statistic_raw=m.group("stat"),
                     p_value=None,
                     df=df,
+                    df_printed=df_printed,
                     raw_text=m.group(0),
                     location=section,
                     position=m.start(),

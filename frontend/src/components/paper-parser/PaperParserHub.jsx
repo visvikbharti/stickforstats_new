@@ -59,7 +59,7 @@ import { extractStatisticalContent } from './utils/statisticalPatterns';
 import { detectErrors, getSeverityColor, getSeverityLabel, SEVERITY } from './utils/errorRules';
 import { generateReport, generateTextReport, generateSummaryStatement } from './utils/reportGenerator';
 
-// Import SQS component
+// The reporting checklist score
 import SQSScoreDisplay from './SQSScoreDisplay';
 
 /**
@@ -553,7 +553,7 @@ const PaperParserHub = () => {
               <Tab icon={<BugIcon />} label="Issues" iconPosition="start" />
               <Tab icon={<AnalyticsIcon />} label="Statistics" iconPosition="start" />
               <Tab icon={<LightbulbIcon />} label="Recommendations" iconPosition="start" />
-              <Tab icon={<AssessmentIcon />} label="SQS Score" iconPosition="start" />
+              <Tab icon={<AssessmentIcon />} label="Reporting checklist score" iconPosition="start" />
             </Tabs>
 
             {/* Issues Tab */}
@@ -716,7 +716,7 @@ const PaperParserHub = () => {
               </Box>
             </TabPanel>
 
-            {/* SQS Score Tab */}
+            {/* The reporting checklist score */}
             <TabPanel value={activeTab} index={3}>
               <Box sx={{ p: 2 }}>
                 <SQSScoreDisplay

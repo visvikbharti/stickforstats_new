@@ -69,23 +69,32 @@ class TwoChecksOnAGroupThatDoesNotVaryTest(APITestCase):
         return _strict(response.content)
 
     def test_the_shape_descriptors_of_a_rank_test(self):
+        from core.guardian.guardian_core import SimilarShapesValidator
+
+        shapes = SimilarShapesValidator().validate([np.array(self.LONG_CONSTANT), np.array(self.LONG)], 0.05)["visual_data"]
+        self.assertIsNone(shapes["skewness"][0])
+        self.assertAlmostEqual(shapes["skewness"][1], float(stats.skew(np.array(self.LONG))), places=12)
+        json.dumps(shapes, allow_nan=False)
         for test_type in ("mann_whitney", "kruskal_wallis", "wilcoxon"):
             with self.subTest(test_type=test_type):
                 answer = self._check(test_type, [self.LONG_CONSTANT, self.LONG])
-                shapes = answer["visual_evidence"]["similar_shapes"]
-                self.assertIsNone(shapes["skewness"][0])
-                self.assertAlmostEqual(shapes["skewness"][1], float(stats.skew(np.array(self.LONG))), places=12)
                 self.assertEqual([v["assumption"] for v in answer["violations"]], ["similar_shapes"])
 
     def test_the_sentence_of_the_homoscedasticity_check(self):
-        for test_type in ("linear_regression", "regression", "mixed_model"):
+        from core.guardian.guardian_core import HomoscedasticityValidator
+
+        result = HomoscedasticityValidator().validate([np.array(self.LONG), np.array(self.LONG_CONSTANT)], 0.05)
+        self.assertIsNone(result["visual_data"]["variance_ratio"])
+        self.assertIn("variance ratio not computed: one half of the fitted range has no residual variance", result["message"])
+        # A regression on a column that does not vary is stopped before its checks now, because ordinary least
+        # squares returns no test for it. The answer is JSON, and it holds the sentence of the stop.
+        for test_type in ("linear_regression", "regression"):
             with self.subTest(test_type=test_type):
                 answer = self._check(test_type, [self.LONG, self.LONG_CONSTANT])
-                found = [v for v in answer["violations"] if v["assumption"] == "homoscedasticity"]
-                self.assertEqual(len(found), 1, answer["violations"])
-                self.assertIn("variance ratio not computed: one half of the fitted range has no residual variance",
-                              found[0]["message"])
-                self.assertIsNone(answer["visual_evidence"]["homoscedasticity"]["variance_ratio"])
+                self.assertIs(answer["can_proceed"], False)
+                self.assertEqual(answer["violations"], [])
+                self.assertEqual(answer["notes"], ["Ordinary least squares does not run: predictor 1 takes a single value in the rows "
+                                                   "analysed, so its coefficient cannot be told from the intercept."])
 
     def test_a_variance_ratio_that_exists_is_printed(self):
         from core.guardian.guardian_core import HomoscedasticityValidator

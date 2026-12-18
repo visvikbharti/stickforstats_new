@@ -54,25 +54,31 @@ class ContingencyGuardianTests(SimpleTestCase):
         self.assertIn("Cochran", entries["expected_frequencies"].test_performed)
         self.assertIn("Cochran", entries["expected_frequencies"].citation)
 
-    def test_independence_is_reported_not_applicable_not_satisfied(self):
+    def test_independence_is_reported_not_assessed_not_satisfied(self):
         """Independence cannot be tested from a collapsed table; don't certify it."""
         report = self.guardian.check(FRONTEND_PAYLOAD, "chi_square", alpha=0.05)
         entries = {e.assumption: e for e in report.audit_trail}
 
-        self.assertEqual(entries["independence"].result, "not_applicable")
+        self.assertEqual(entries["independence"].result, "not_evaluable")
+        self.assertNotIn("independence", report.assumptions_checked)
+        self.assertIsNone(report.confidence_score)
+        # One observation per unit can be declared; nothing in a table can show it.
+        declared = self.guardian.check(dict(FRONTEND_PAYLOAD), "chi_square", declared_independent=True)
+        self.assertEqual({e.assumption: e.result for e in declared.audit_trail}["independence"], "pass")
+        self.assertEqual(declared.confidence_score, 1.0)
 
-    def test_sparse_2x2_blocks_and_recommends_fisher(self):
-        """A 2x2 with an expected count under 5 is a critical violation (Cochran)."""
-        sparse = {"observed": [[10, 2], [3, 1]]}  # min expected = 1.14
+    def test_sparse_2x2_is_given_to_fishers_exact_test(self):
+        """A 2x2 with an expected count under 5 (Cochran): the chi-square approximation is not
+        used, and the exact test of the same hypothesis runs in its place."""
+        sparse = {"observed": [[10, 2], [3, 1]]}  # min expected = 0.75
         report = self.guardian.check(sparse, "chi_square", alpha=0.05)
 
-        self.assertFalse(report.can_proceed)
-        self.assertEqual(len(report.violations), 1)
-        v = report.violations[0]
-        self.assertEqual(v.assumption, "expected_frequencies")
-        self.assertEqual(v.severity, "critical")
-        self.assertIn("Fisher", v.recommendation)
+        self.assertFalse(report.can_proceed)           # the requested test is not the one that runs
+        self.assertEqual((report.selected, report.rerouted), ("fisher_exact", True))
         self.assertEqual(report.alternative_tests, ["fisher_exact"])
+        self.assertIn("Chi-square test of independence was not used: Smallest expected count is 0.75", report.notes[0])
+        self.assertIn("Fisher's exact test", report.notes[0])
+        self.assertEqual(report.data_summary["cells_below_5"], 3)
 
     def test_expected_frequencies_match_scipy(self):
         """Our expected counts must equal scipy's."""
@@ -109,9 +115,13 @@ class ContingencyGuardianTests(SimpleTestCase):
 
         self.assertIsNone(self.guardian._extract_contingency([a, b]))
 
-        # and the check must still go down the ordinary numeric path
+        # Two columns of labels are counted into the table they stand for, 2 x 2 with 8
+        # observations, and the report says that this is how the input was read. They are
+        # not read as a table of 2 rows and 8 columns.
         report = self.guardian.check([a, b], "chi_square_independence")
-        self.assertNotIn("table_shape", report.data_summary)
+        self.assertEqual(report.data_summary["table_shape"], [2, 2])
+        self.assertEqual(report.data_summary["n"], 8)
+        self.assertIn("was built from two columns of 8 category labels", report.notes[-1])
 
     def test_summarize_data_never_500s_on_string_arrays(self):
         """The old crash: string labels must degrade gracefully, not raise."""

@@ -28,9 +28,8 @@ import * as StatCalc from '../../../utils/statisticalCalculations';
 // Import visualization component
 import IntervalVisualization from '../visualizations/IntervalVisualization';
 
-// Guardian Integration - Step 1: Import Dependencies
-import GuardianService from '../../../services/GuardianService';
-import GuardianWarning from '../../Guardian/GuardianWarning';
+// An interval of this calculator is not one of Guardian's procedures: the page says so and asks Guardian nothing.
+import NotAssessedByGuardian from '../../Guardian/NotAssessedByGuardian';
 
 /**
  * Get assumptions for each interval type
@@ -89,6 +88,18 @@ const getAssumptions = (intervalType) => {
 /**
  * Calculator for confidence intervals based on sample data
  */
+// The interval types. Defined once, outside the component: the effect that reads the typed data
+// depends on this list, and a list made anew on every render made that effect run after every
+// render, parse the data again and set them again, without end.
+const intervalTypes = [
+  { value: 'MEAN_T', label: 'Mean (Unknown Variance)', dataType: 'numeric' },
+  { value: 'MEAN_Z', label: 'Mean (Known Variance)', dataType: 'numeric' },
+  { value: 'PROPORTION_WILSON', label: 'Proportion (Wilson)', dataType: 'binary' },
+  { value: 'PROPORTION_WALD', label: 'Proportion (Wald)', dataType: 'binary' },
+  { value: 'PROPORTION_CLOPPER_PEARSON', label: 'Proportion (Clopper-Pearson)', dataType: 'binary' },
+  { value: 'VARIANCE', label: 'Variance/Std Deviation', dataType: 'numeric' }
+];
+
 const SampleBasedCalculator = ({ project, projectData, onSaveResult }) => {
   const { enqueueSnackbar } = useSnackbar();
   
@@ -112,78 +123,8 @@ const SampleBasedCalculator = ({ project, projectData, onSaveResult }) => {
   const [result, setResult] = useState(null);
   const [savedResult, setSavedResult] = useState(null);
 
-  // Guardian Integration - Step 2: State Variables
-  const [guardianResult, setGuardianResult] = useState(null);
-  const [isCheckingAssumptions, setIsCheckingAssumptions] = useState(false);
-  const [isCalculationBlocked, setIsCalculationBlocked] = useState(false);
-
-  // Define interval types
-  const intervalTypes = [
-    { value: 'MEAN_T', label: 'Mean (Unknown Variance)', dataType: 'numeric' },
-    { value: 'MEAN_Z', label: 'Mean (Known Variance)', dataType: 'numeric' },
-    { value: 'PROPORTION_WILSON', label: 'Proportion (Wilson)', dataType: 'binary' },
-    { value: 'PROPORTION_WALD', label: 'Proportion (Wald)', dataType: 'binary' },
-    { value: 'PROPORTION_CLOPPER_PEARSON', label: 'Proportion (Clopper-Pearson)', dataType: 'binary' },
-    { value: 'VARIANCE', label: 'Variance/Std Deviation', dataType: 'numeric' }
-  ];
-
   // Additional parameters for specific interval types
   const [populationStd, setPopulationStd] = useState('');
-
-  // Guardian Integration - Step 3: Validation Logic
-  useEffect(() => {
-    const validateSampleData = async () => {
-      // Only validate for parametric intervals that require normality
-      const parametricIntervals = ['MEAN_T', 'MEAN_Z', 'VARIANCE'];
-      if (!parametricIntervals.includes(intervalType)) {
-        setGuardianResult(null);
-        setIsCalculationBlocked(false);
-        return;
-      }
-
-      // Need parsed data to validate
-      if (!parsedData || parsedData.length < 3) {
-        setGuardianResult(null);
-        setIsCalculationBlocked(false);
-        return;
-      }
-
-      try {
-        setIsCheckingAssumptions(true);
-
-        // Determine test type for Guardian
-        let testType = 'one_sample_t_test'; // Default for mean intervals
-        if (intervalType === 'VARIANCE') {
-          testType = 'variance_test'; // Variance is highly sensitive to normality
-        }
-
-        // Call Guardian API
-        const result = await GuardianService.checkAssumptions(
-          [parsedData],
-          testType,
-          1 - confidenceLevel // alpha
-        );
-
-        setGuardianResult(result);
-
-        // Block calculation if critical violations detected
-        setIsCalculationBlocked(
-          (result.violations || []).some(v => v.severity === 'critical') || result.can_proceed === false
-        );
-
-        // Guardian validation result received
-
-      } catch (error) {
-        console.error('[SampleBasedCalculator] Guardian validation error:', error);
-        setGuardianResult(null);
-        setIsCalculationBlocked(false);
-      } finally {
-        setIsCheckingAssumptions(false);
-      }
-    };
-
-    validateSampleData();
-  }, [parsedData, intervalType, confidenceLevel]);
 
   // Parse raw data into numeric values
   useEffect(() => {
@@ -275,7 +216,7 @@ const SampleBasedCalculator = ({ project, projectData, onSaveResult }) => {
         setParsedData([]);
       }
     }
-  }, [rawData, intervalType, intervalTypes]);
+  }, [rawData, intervalType]);
 
   // Handle saved data selection
   const handleDataSelection = (event) => {
@@ -707,38 +648,8 @@ const SampleBasedCalculator = ({ project, projectData, onSaveResult }) => {
         </Grid>
       </Paper>
       
-      {/* Guardian Integration - Step 4: GuardianWarning Component */}
-      {guardianResult && ['MEAN_T', 'MEAN_Z', 'VARIANCE'].includes(intervalType) && (
-        <Paper elevation={2} sx={{ p: 2, mb: 3 }}>
-          <GuardianWarning
-            guardianReport={guardianResult}
-            onProceed={() => setIsCalculationBlocked(false)}
-            onSelectAlternative={(test) => {
-              // For CI calculations, suggest bootstrap or non-parametric methods
-              // Alternative suggested
-              if (test.toLowerCase().includes('bootstrap')) {
-                enqueueSnackbar('Switch to Bootstrap Calculator for non-parametric confidence intervals',
-                  { variant: 'info' });
-              }
-            }}
-            onViewEvidence={() => {
-              // Visual evidence requested
-            }}
-            data={[parsedData]}
-            alpha={1 - confidenceLevel}
-            onTransformComplete={(transformedData, transformationType, transformParams) => {
-              // Handle data transformation
-              if (Array.isArray(transformedData) && transformedData.length >= 1) {
-                const transformed = transformedData[0];
-                setParsedData(transformed);
-                // Update rawData to reflect transformation
-                setRawData(transformed.join(', '));
-                // Data transformed, re-validating
-              }
-            }}
-          />
-        </Paper>
-      )}
+      {/* True of every interval of this calculator, whatever its type. */}
+      <NotAssessedByGuardian analysis="A confidence interval" />
 
       {/* Calculate Button */}
       <Box sx={{ textAlign: 'center', mb: 3 }}>
@@ -748,26 +659,12 @@ const SampleBasedCalculator = ({ project, projectData, onSaveResult }) => {
           size="large"
           startIcon={<CalculateIcon />}
           onClick={handleCalculate}
-          disabled={isCheckingAssumptions || isCalculationBlocked || calculating || (dataSource === 'NEW' && (parsedData.length === 0 || !!dataError)) ||
+          disabled={calculating || (dataSource === 'NEW' && (parsedData.length === 0 || !!dataError)) ||
             (dataSource === 'SAVED' && !selectedDataId)}
         >
-          {isCheckingAssumptions
-            ? 'Validating Assumptions...'
-            : isCalculationBlocked
-            ? '⛔ Calculation Blocked - Fix Violations'
-            : calculating
-            ? 'Calculating...'
-            : 'Calculate Confidence Interval'}
-          {(calculating || isCheckingAssumptions) && <CircularProgress size={20} sx={{ ml: 1 }} />}
+          {calculating ? 'Calculating...' : 'Calculate Confidence Interval'}
+          {calculating && <CircularProgress size={20} sx={{ ml: 1 }} />}
         </Button>
-
-        {isCalculationBlocked && (
-          <Alert severity="error" sx={{ mt: 2, maxWidth: 600, mx: 'auto' }}>
-            <AlertTitle>⛔ Calculation Blocked</AlertTitle>
-            Critical assumption violations detected. {intervalType === 'VARIANCE' && 'Variance intervals are highly sensitive to non-normality. '}
-            Please use the "Fix Data" button above to apply transformations, or switch to Bootstrap Calculator for non-parametric confidence intervals.
-          </Alert>
-        )}
       </Box>
       
       {/* Results */}

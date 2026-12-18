@@ -13,11 +13,13 @@ Version: 1.0.0
 import numpy as np
 import pandas as pd
 from scipy import stats
-from scipy.stats import rankdata, mannwhitneyu, wilcoxon, kruskal, friedmanchisquare
+from scipy.stats import rankdata, kruskal, friedmanchisquare
 from scipy.stats import spearmanr, kendalltau
 from typing import Dict, Any, List, Tuple, Optional, Union
 from dataclasses import dataclass
 import logging
+
+from core.utils import rank_tests
 
 logger = logging.getLogger(__name__)
 
@@ -90,22 +92,14 @@ class NonParametricService:
         if n1 == 0 or n2 == 0:
             raise ValueError("Both groups must contain at least one observation")
 
-        # Perform test using scipy
-        result = mannwhitneyu(x, y, alternative=alternative, use_continuity=use_continuity)
-        u_statistic = result.statistic
-        p_value = result.pvalue
-
-        # Calculate exact p-value for small samples
-        exact_p = None
-        if n1 <= 20 and n2 <= 20:
-            # Use exact method for small samples
-            exact_p = True
-            if alternative == "two-sided":
-                # Exact calculation for two-sided test
-                min(u_statistic, n1 * n2 - u_statistic)
-                # For exact p-value, we'd need to enumerate all permutations
-                # Using approximation here
-                exact_p = False
+        # Computed in one place for the whole backend, which chooses the method by the data and names it
+        if not use_continuity:
+            raise rank_tests.NotOffered("use_continuity false is not offered: the normal approximation is the one with "
+                                        "the continuity correction")
+        ranked = rank_tests.mann_whitney(x, y, alternative)
+        u_statistic = ranked.statistic
+        p_value = ranked.pvalue
+        exact_p = ranked.method in (rank_tests.EXACT, rank_tests.EXACT_TIED)
 
         # Check for ties
         combined = np.concatenate([x, y])
@@ -133,7 +127,7 @@ class NonParametricService:
             confidence_interval=(ci_lower, ci_upper),
             sample_sizes={"group1": n1, "group2": n2},
             location_estimate=location_estimate,
-            method_used="exact" if exact_p else "asymptotic",
+            method_used=ranked.method,
             ties_present=ties_present,
             exact_p_value=exact_p,
             interpretation=interpretation,
@@ -185,24 +179,25 @@ class NonParametricService:
             differences = x - y
             test_type = "Wilcoxon Signed-Rank Test (Paired)"
             n_pairs = len(x)
+            samples = (x, y)
         else:
             # One-sample test (test if median equals 0)
             differences = np.asarray(x)
             differences = differences[~np.isnan(differences)]
             test_type = "Wilcoxon Signed-Rank Test (One-Sample)"
             n_pairs = len(differences)
+            samples = (differences, None)
 
         if n_pairs == 0:
             raise ValueError("No valid observations")
 
-        # Perform test
-        if n_pairs > 0:
-            result = wilcoxon(differences, alternative=alternative, zero_method=zero_method)
-            w_statistic = result.statistic
-            p_value = result.pvalue
-        else:
-            w_statistic = np.nan
-            p_value = np.nan
+        # Perform test: on the pairs that differ, computed in one place for the whole backend
+        if zero_method != "wilcox":
+            raise rank_tests.NotOffered(f"zero_method {zero_method!r} is not offered: the test is computed on the pairs "
+                                        "that differ")
+        ranked = rank_tests.signed_rank(samples[0], samples[1], alternative)
+        w_statistic = ranked.statistic
+        p_value = ranked.pvalue
 
         # Check for ties and zeros
         ties_present = len(np.unique(np.abs(differences))) < len(differences)
@@ -231,7 +226,7 @@ class NonParametricService:
             confidence_interval=(ci_lower, ci_upper),
             sample_sizes={"n": n_pairs},
             location_estimate=median_estimate,
-            method_used=f"zero_method={zero_method}",
+            method_used=ranked.method,
             ties_present=ties_present,
             interpretation=interpretation,
         )

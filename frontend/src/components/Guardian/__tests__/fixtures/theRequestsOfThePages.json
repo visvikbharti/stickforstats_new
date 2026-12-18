@@ -1,0 +1,379 @@
+{
+ "note": "For every page that shows the result of a procedure of Guardian's registry from a route which does not ask Guardian itself: what the page sends to the route, and what it asks Guardian (the arguments of checkAssumptions). The client's tests hold the pages to it; backend/tests/test_a_page_asks_guardian_about_the_test_it_computes.py puts both to the server.",
+ "cases": [
+  {
+   "page": "/modules/t-test",
+   "analysis": "two samples, equal variances assumed",
+   "route": "/api/v1/stats/ttest/",
+   "body": {
+    "test_type": "two_sample",
+    "data1": [5.1, 4.9, 6.2, 5.8, 6.0, 5.5, 5.3, 6.1],
+    "data2": [6.9, 7.2, 6.5, 7.8, 7.1, 6.8, 7.4, 7.0],
+    "alternative": "two-sided",
+    "equal_variance": true
+   },
+   "asked": {
+    "data": {
+     "group1": [5.1, 4.9, 6.2, 5.8, 6.0, 5.5, 5.3, 6.1],
+     "group2": [6.9, 7.2, 6.5, 7.8, 7.1, 6.8, 7.4, 7.0]
+    },
+    "testType": "student_t",
+    "alpha": 0.05,
+    "options": {}
+   }
+  },
+  {
+   "page": "/modules/t-test",
+   "analysis": "two samples, equal variances not assumed",
+   "route": "/api/v1/stats/ttest/",
+   "body": {
+    "test_type": "two_sample",
+    "data1": [5.1, 4.9, 6.2, 5.8, 6.0, 5.5, 5.3, 6.1],
+    "data2": [6.9, 7.2, 6.5, 7.8, 7.1, 6.8, 7.4, 7.0],
+    "alternative": "two-sided",
+    "equal_variance": false
+   },
+   "asked": {
+    "data": {
+     "group1": [5.1, 4.9, 6.2, 5.8, 6.0, 5.5, 5.3, 6.1],
+     "group2": [6.9, 7.2, 6.5, 7.8, 7.1, 6.8, 7.4, 7.0]
+    },
+    "testType": "welch_t_test",
+    "alpha": 0.05,
+    "options": {}
+   }
+  },
+  {
+   "page": "/modules/t-test",
+   "analysis": "paired",
+   "route": "/api/v1/stats/ttest/",
+   "body": {
+    "test_type": "paired",
+    "data1": [5.1, 4.9, 6.2, 5.8, 6.0, 5.5, 5.3, 6.1],
+    "data2": [6.9, 7.2, 6.5, 7.8, 7.1, 6.8, 7.4, 7.0],
+    "alternative": "two-sided"
+   },
+   "asked": {
+    "data": {
+     "first": [5.1, 4.9, 6.2, 5.8, 6.0, 5.5, 5.3, 6.1],
+     "second": [6.9, 7.2, 6.5, 7.8, 7.1, 6.8, 7.4, 7.0]
+    },
+    "testType": "paired_t",
+    "alpha": 0.05,
+    "options": {
+     "design": "paired"
+    }
+   }
+  },
+  {
+   "page": "/modules/t-test",
+   "analysis": "one sample",
+   "route": "/api/v1/stats/ttest/",
+   "body": {
+    "test_type": "one_sample",
+    "data1": [5.1, 4.9, 6.2, 5.8, 6.0, 5.5, 5.3, 6.1],
+    "parameters": {
+     "mu": 5
+    },
+    "alternative": "two-sided"
+   },
+   "asked": {
+    "data": [5.1, 4.9, 6.2, 5.8, 6.0, 5.5, 5.3, 6.1],
+    "testType": "one_sample_t",
+    "alpha": 0.05,
+    "options": {
+     "mu0": 5
+    }
+   }
+  },
+  {
+   "page": "/modules/t-test-real",
+   "analysis": "two_sample",
+   "route": "/api/v1/stats/ttest/",
+   "body": {
+    "test_type": "two_sample",
+    "data1": [5.1, 4.9, 6.2, 5.8, 6.0, 5.5, 5.3, 6.1],
+    "data2": [6.9, 7.2, 6.5, 7.8, 7.1, 6.8, 7.4, 7.0],
+    "options": {
+     "check_assumptions": true,
+     "validate_results": true,
+     "compare_standard": true
+    }
+   },
+   "asked": {
+    "data": {
+     "Sample 1": [5.1, 4.9, 6.2, 5.8, 6.0, 5.5, 5.3, 6.1],
+     "Sample 2": [6.9, 7.2, 6.5, 7.8, 7.1, 6.8, 7.4, 7.0]
+    },
+    "testType": "welch_t_test",
+    "alpha": 0.05,
+    "options": {
+     "design": "independent"
+    }
+   }
+  },
+  {
+   "page": "/modules/t-test-real",
+   "analysis": "paired",
+   "route": "/api/v1/stats/ttest/",
+   "body": {
+    "test_type": "paired",
+    "data1": [5.1, 4.9, 6.2, 5.8, 6.0, 5.5, 5.3, 6.1],
+    "data2": [6.9, 7.2, 6.5, 7.8, 7.1, 6.8, 7.4, 7.0],
+    "options": {
+     "check_assumptions": true,
+     "validate_results": true,
+     "compare_standard": true
+    }
+   },
+   "asked": {
+    "data": [
+     [5.1, 4.9, 6.2, 5.8, 6.0, 5.5, 5.3, 6.1],
+     [6.9, 7.2, 6.5, 7.8, 7.1, 6.8, 7.4, 7.0]
+    ],
+    "testType": "paired_t",
+    "alpha": 0.05,
+    "options": {
+     "design": "paired"
+    }
+   }
+  },
+  {
+   "page": "/modules/anova",
+   "analysis": "one_way",
+   "route": "/api/v1/stats/anova/",
+   "body": {
+    "anova_type": "one_way",
+    "groups": [
+     [5.1, 4.9, 6.2, 5.8, 6.0, 5.5, 5.3, 6.1],
+     [6.9, 7.2, 6.5, 7.8, 7.1, 6.8, 7.4, 7.0],
+     [8.1, 7.9, 8.4, 8.8, 8.2, 7.7, 8.5, 8.0]
+    ],
+    "post_hoc": "bonferroni",
+    "options": {
+     "check_assumptions": true,
+     "calculate_effect_sizes": true,
+     "generate_visualizations": false
+    }
+   },
+   "asked": {
+    "data": [
+     [5.1, 4.9, 6.2, 5.8, 6.0, 5.5, 5.3, 6.1],
+     [6.9, 7.2, 6.5, 7.8, 7.1, 6.8, 7.4, 7.0],
+     [8.1, 7.9, 8.4, 8.8, 8.2, 7.7, 8.5, 8.0]
+    ],
+    "testType": "welch_anova",
+    "alpha": 0.05,
+    "options": {
+     "design": "independent"
+    }
+   }
+  },
+  {
+   "page": "/modules/anova",
+   "analysis": "repeated_measures",
+   "route": "/api/v1/stats/anova/",
+   "body": {
+    "anova_type": "repeated_measures",
+    "groups": [
+     [5.1, 4.9, 6.2, 5.8, 6.0, 5.5, 5.3, 6.1],
+     [6.9, 7.2, 6.5, 7.8, 7.1, 6.8, 7.4, 7.0],
+     [8.1, 7.9, 8.4, 8.8, 8.2, 7.7, 8.5, 8.0]
+    ],
+    "options": {
+     "check_assumptions": true,
+     "calculate_effect_sizes": true,
+     "generate_visualizations": false
+    }
+   },
+   "asked": {
+    "data": [
+     [5.1, 4.9, 6.2, 5.8, 6.0, 5.5, 5.3, 6.1],
+     [6.9, 7.2, 6.5, 7.8, 7.1, 6.8, 7.4, 7.0],
+     [8.1, 7.9, 8.4, 8.8, 8.2, 7.7, 8.5, 8.0]
+    ],
+    "testType": "repeated_measures_anova",
+    "alpha": 0.05,
+    "options": {
+     "design": "repeated_measures"
+    }
+   }
+  },
+  {
+   "page": "/modules/correlation-regression",
+   "analysis": "pearson",
+   "route": "/api/v1/stats/correlation/",
+   "body": {
+    "x": [5.1, 4.9, 6.2, 5.8, 6.0, 5.5, 5.3, 6.1],
+    "y": [6.9, 7.2, 6.5, 7.8, 7.1, 6.8, 7.4, 7.0],
+    "method": "pearson",
+    "confidence_level": 0.95,
+    "parameters": {
+     "confidence_level": 0.95
+    }
+   },
+   "asked": {
+    "data": {
+     "a": [5.1, 4.9, 6.2, 5.8, 6.0, 5.5, 5.3, 6.1],
+     "b": [6.9, 7.2, 6.5, 7.8, 7.1, 6.8, 7.4, 7.0]
+    },
+    "testType": "pearson",
+    "alpha": 0.05,
+    "options": {}
+   }
+  },
+  {
+   "page": "/modules/correlation-regression",
+   "analysis": "spearman",
+   "route": "/api/v1/stats/correlation/",
+   "body": {
+    "x": [5.1, 4.9, 6.2, 5.8, 6.0, 5.5, 5.3, 6.1],
+    "y": [6.9, 7.2, 6.5, 7.8, 7.1, 6.8, 7.4, 7.0],
+    "method": "spearman",
+    "confidence_level": 0.95,
+    "parameters": {
+     "confidence_level": 0.95
+    }
+   },
+   "asked": {
+    "data": {
+     "a": [5.1, 4.9, 6.2, 5.8, 6.0, 5.5, 5.3, 6.1],
+     "b": [6.9, 7.2, 6.5, 7.8, 7.1, 6.8, 7.4, 7.0]
+    },
+    "testType": "spearman",
+    "alpha": 0.05,
+    "options": {}
+   }
+  },
+  {
+   "page": "/modules/correlation-regression",
+   "analysis": "kendall",
+   "route": "/api/v1/stats/correlation/",
+   "body": {
+    "x": [5.1, 4.9, 6.2, 5.8, 6.0, 5.5, 5.3, 6.1],
+    "y": [6.9, 7.2, 6.5, 7.8, 7.1, 6.8, 7.4, 7.0],
+    "method": "kendall",
+    "confidence_level": 0.95,
+    "parameters": {
+     "confidence_level": 0.95
+    }
+   },
+   "asked": {
+    "data": {
+     "a": [5.1, 4.9, 6.2, 5.8, 6.0, 5.5, 5.3, 6.1],
+     "b": [6.9, 7.2, 6.5, 7.8, 7.1, 6.8, 7.4, 7.0]
+    },
+    "testType": "kendall",
+    "alpha": 0.05,
+    "options": {}
+   }
+  },
+  {
+   "page": "/modules/correlation-regression",
+   "analysis": "simple_linear",
+   "route": "/api/v1/stats/regression/",
+   "body": {
+    "type": "simple_linear",
+    "X": [5.1, 4.9, 6.2, 5.8, 6.0, 5.5, 5.3, 6.1],
+    "y": [6.9, 7.2, 6.5, 7.8, 7.1, 6.8, 7.4, 7.0]
+   },
+   "asked": {
+    "data": [
+     [6.9, 7.2, 6.5, 7.8, 7.1, 6.8, 7.4, 7.0],
+     [5.1, 4.9, 6.2, 5.8, 6.0, 5.5, 5.3, 6.1]
+    ],
+    "testType": "linear_regression",
+    "alpha": 0.05,
+    "options": {}
+   }
+  },
+  {
+   "page": "/modules/correlation-regression",
+   "analysis": "multiple_linear",
+   "route": "/api/v1/stats/regression/",
+   "body": {
+    "type": "multiple_linear",
+    "X": [
+     [5.1, 8.1],
+     [4.9, 7.9],
+     [6.2, 8.4],
+     [5.8, 8.8],
+     [6.0, 8.2],
+     [5.5, 7.7],
+     [5.3, 8.5],
+     [6.1, 8.0]
+    ],
+    "y": [6.9, 7.2, 6.5, 7.8, 7.1, 6.8, 7.4, 7.0]
+   },
+   "asked": {
+    "data": [
+     [6.9, 7.2, 6.5, 7.8, 7.1, 6.8, 7.4, 7.0],
+     [5.1, 4.9, 6.2, 5.8, 6.0, 5.5, 5.3, 6.1],
+     [8.1, 7.9, 8.4, 8.8, 8.2, 7.7, 8.5, 8.0]
+    ],
+    "testType": "linear_regression",
+    "alpha": 0.05,
+    "options": {}
+   }
+  },
+  {
+   "page": "/enhanced-analysis",
+   "analysis": "ttest",
+   "route": "/api/v1/stats/ttest/",
+   "body": {
+    "test_type": "two_sample",
+    "data1": [5.1, 4.9, 6.2, 5.8, 6.0, 5.5, 5.3, 6.1],
+    "data2": [6.9, 7.2, 6.5, 7.8, 7.1, 6.8, 7.4, 7.0]
+   },
+   "asked": {
+    "data": {
+     "Group 1": [5.1, 4.9, 6.2, 5.8, 6.0, 5.5, 5.3, 6.1],
+     "Group 2": [6.9, 7.2, 6.5, 7.8, 7.1, 6.8, 7.4, 7.0]
+    },
+    "testType": "welch_t_test",
+    "alpha": 0.05,
+    "options": {
+     "design": "independent"
+    }
+   }
+  },
+  {
+   "page": "/enhanced-analysis",
+   "analysis": "correlation",
+   "route": "/api/v1/stats/correlation/",
+   "body": {
+    "x": [5.1, 4.9, 6.2, 5.8, 6.0, 5.5, 5.3, 6.1],
+    "y": [6.9, 7.2, 6.5, 7.8, 7.1, 6.8, 7.4, 7.0],
+    "method": "pearson"
+   },
+   "asked": {
+    "data": {
+     "X": [5.1, 4.9, 6.2, 5.8, 6.0, 5.5, 5.3, 6.1],
+     "Y": [6.9, 7.2, 6.5, 7.8, 7.1, 6.8, 7.4, 7.0]
+    },
+    "testType": "pearson",
+    "alpha": 0.05,
+    "options": {}
+   }
+  },
+  {
+   "page": "/enhanced-analysis",
+   "analysis": "regression",
+   "route": "/api/v1/stats/regression/",
+   "body": {
+    "type": "simple_linear",
+    "X": [5.1, 4.9, 6.2, 5.8, 6.0, 5.5, 5.3, 6.1],
+    "y": [6.9, 7.2, 6.5, 7.8, 7.1, 6.8, 7.4, 7.0]
+   },
+   "asked": {
+    "data": {
+     "Y": [6.9, 7.2, 6.5, 7.8, 7.1, 6.8, 7.4, 7.0],
+     "X": [5.1, 4.9, 6.2, 5.8, 6.0, 5.5, 5.3, 6.1]
+    },
+    "testType": "linear_regression",
+    "alpha": 0.05,
+    "options": {}
+   }
+  }
+ ]
+}

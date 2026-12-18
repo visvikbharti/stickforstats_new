@@ -81,17 +81,17 @@ const PublicationBiasTests = {
   funnel_plot: {
     name: 'Funnel Plot',
     description: 'Visual assessment of asymmetry',
-    interpretation: 'Asymmetry suggests publication bias'
+    interpretation: 'Asymmetry points to small-study effects; publication bias is one possible cause'
   },
   eggers_test: {
     name: "Egger's Test",
     description: 'Regression test for funnel plot asymmetry',
-    interpretation: 'p < 0.05 suggests publication bias'
+    interpretation: 'p < 0.05 points to funnel-plot asymmetry; publication bias is one possible cause'
   },
   begg_test: {
     name: "Begg's Test",
     description: 'Rank correlation test',
-    interpretation: 'p < 0.05 suggests publication bias'
+    interpretation: 'p < 0.05 points to funnel-plot asymmetry; publication bias is one possible cause'
   },
   trim_fill: {
     name: 'Trim and Fill',
@@ -318,8 +318,8 @@ const EffectSizeComparison = () => {
       },
       failSafeN: Math.round(failSafeN),
       interpretation: eggerP < 0.05 
-        ? 'Evidence of publication bias detected'
-        : 'No significant evidence of publication bias'
+        ? 'Evidence of funnel-plot asymmetry (small-study effects); publication bias is one possible cause'
+        : 'No significant funnel-plot asymmetry'
     });
   }, []);
 

@@ -99,7 +99,7 @@ CERTIFICATION_LEVELS = [
     {
         "id": "expert",
         "name": "StickForStats Certified Expert",
-        "description": "Advanced methods, SQS scoring, manuscript review, autonomous analysis",
+        "description": "Advanced methods, the reporting checklist score, manuscript review, autonomous analysis",
         "passing_score": 80,
         "time_limit_minutes": 120,
         "question_count": 60,
@@ -112,7 +112,7 @@ CERTIFICATION_LEVELS = [
             "Meta-Analysis",
             "Bayesian Statistics",
             "Design of Experiments",
-            "SQS Manuscript Quality Scoring",
+            "Reporting Checklist Score of a Manuscript",
             "Autonomous Analysis Pipeline",
             "Statistical Consulting Best Practices",
             "APA Reporting Standards",

@@ -1,0 +1,933 @@
+{
+  "t_test_real": {
+    "request": {
+      "data1": [
+        120,
+        125,
+        130,
+        128,
+        132,
+        127,
+        131,
+        129,
+        126,
+        133
+      ],
+      "data2": [
+        140,
+        138,
+        142,
+        145,
+        139,
+        143,
+        141,
+        144,
+        137,
+        146
+      ],
+      "test_type": "two_sample",
+      "options": {
+        "check_assumptions": true,
+        "validate_results": true,
+        "compare_standard": true
+      }
+    },
+    "answer": {
+      "test_type": "two_sample",
+      "procedure": "welch_t",
+      "test_name": "Welch's t-test",
+      "high_precision_result": {
+        "t_statistic": "-8.6617013131302910540300793932505604890876456526992",
+        "p_value": "1.1807164094764397555420276741290172043159371367563E-7",
+        "mean1": "128.1",
+        "mean2": "141.5",
+        "mean_diff": "-13.4",
+        "se": "1.5470401847829723822869644289437568236728680543873",
+        "df": "17.06568483930056",
+        "n1": "10",
+        "n2": "10",
+        "alternative": "two-sided",
+        "ci_lower": "-16.663012754824038412737405467578410746523443844990",
+        "ci_upper": "-10.136987245175961587262594532421589253476556155010",
+        "ci_level": 0.95,
+        "mean_difference": "-13.4",
+        "cohens_d": -3.873630587391706,
+        "effect_size": -3.873630587391706,
+        "effect_size_ci": [
+          -5.386465099491828,
+          -2.324772570664775
+        ],
+        "effect_size_interpretation": "large"
+      },
+      "standard_precision_result": {
+        "t_statistic": "-8.661701313130294",
+        "p_value": "1.1807164094764339e-07",
+        "precision_info": "numpy/scipy float64 (~15 decimals)"
+      },
+      "assumptions": {
+        "normality_data1": {
+          "is_met": true,
+          "p_value": 0.6784372774537812,
+          "test_statistic": 0.9508392599907269,
+          "confidence": null,
+          "warning": null
+        },
+        "normality_data2": {
+          "is_met": true,
+          "p_value": 0.8923673061902999,
+          "test_statistic": 0.9701646110856058,
+          "confidence": null,
+          "warning": null
+        },
+        "equal_variance": {
+          "procedure": "welch_t",
+          "reported_as": "information",
+          "reason": "Not an assumption of Welch's test.",
+          "counterpart": null,
+          "status": "satisfied",
+          "is_met": null,
+          "severity": null,
+          "test_name": "Brown-Forsythe (median-centred Levene)",
+          "test_statistic": 0.20454545454545442,
+          "p_value": 0.6564796877735852,
+          "message": ""
+        },
+        "sample_size": {
+          "is_met": true,
+          "test_statistic": 10.0,
+          "confidence": 1.0,
+          "details": {
+            "sample_size": 10,
+            "minimum_required": 2,
+            "test_type": "ttest"
+          },
+          "warning": null
+        },
+        "outliers": {
+          "procedure": "welch_t",
+          "reported_as": "assumption",
+          "reason": "Means and variances are not resistant.",
+          "status": "satisfied",
+          "is_met": true,
+          "severity": null,
+          "test_name": "Largest studentized residual (Grubbs' test)",
+          "test_statistic": 2.107869807211416,
+          "p_value": 0.2855686545409176,
+          "message": null,
+          "recommendation": null,
+          "details": {
+            "per_sample": {
+              "group 1": {
+                "status": "assessed",
+                "p_value": 0.1427843272704588,
+                "distance_in_sd": 2.107869807211416,
+                "place": 1,
+                "value": 120.0,
+                "n": 10
+              },
+              "group 2": {
+                "status": "assessed",
+                "p_value": 1.0,
+                "distance_in_sd": 1.4863010829205867,
+                "place": 9,
+                "value": 137.0,
+                "n": 10
+              }
+            },
+            "level": 0.05,
+            "samples_assessed": 2
+          }
+        }
+      },
+      "validation": {
+        "passed": 2,
+        "total_tests": 3,
+        "average_accuracy": 12.0,
+        "summary": "2/3 tests passed"
+      },
+      "comparison": {
+        "absolute_difference": "2.9459699206067494395109123543473008E-15",
+        "relative_difference": "3.4011446644332407323454261064165597199103696186128E-16",
+        "decimal_places_gained": 34
+      },
+      "metadata": {
+        "precision": 50,
+        "algorithm": "high_precision_decimal",
+        "version": "1.0.0"
+      },
+      "recommendations": []
+    }
+  },
+  "t_test_real_with_equal_variances": {
+    "request": {
+      "data1": [
+        120,
+        125,
+        130,
+        128,
+        132,
+        127,
+        131,
+        129,
+        126,
+        133
+      ],
+      "data2": [
+        140,
+        138,
+        142,
+        145,
+        139,
+        143,
+        141,
+        144,
+        137,
+        146
+      ],
+      "test_type": "two_sample",
+      "options": {
+        "check_assumptions": true,
+        "validate_results": true,
+        "compare_standard": true
+      },
+      "equal_var": true
+    },
+    "answer": {
+      "test_type": "two_sample",
+      "procedure": "independent_t",
+      "test_name": "Student's t-test (equal variances)",
+      "high_precision_result": {
+        "t_statistic": "-8.6617013131302910540300793932505604890876456526992",
+        "p_value": "7.7615315650003952552146497347420289454645218856193E-8",
+        "mean1": "128.1",
+        "mean2": "141.5",
+        "mean_diff": "-13.4",
+        "se": "1.5470401847829723822869644289437568236728680543873",
+        "df": "18",
+        "n1": "10",
+        "n2": "10",
+        "alternative": "two-sided",
+        "ci_lower": "-16.650210821349115521767488323600444724017980336117",
+        "ci_upper": "-10.149789178650884478232511676399555275982019663883",
+        "ci_level": 0.95,
+        "mean_difference": "-13.4",
+        "cohens_d": -3.873630587391706,
+        "effect_size": -3.873630587391706,
+        "effect_size_ci": [
+          -5.386465099491828,
+          -2.324772570664775
+        ],
+        "effect_size_interpretation": "large"
+      },
+      "standard_precision_result": {
+        "t_statistic": "-8.661701313130292",
+        "p_value": "7.761531565000387e-08",
+        "precision_info": "numpy/scipy float64 (~15 decimals)"
+      },
+      "assumptions": {
+        "normality_data1": {
+          "is_met": true,
+          "p_value": 0.6784372774537812,
+          "test_statistic": 0.9508392599907269,
+          "confidence": null,
+          "warning": null
+        },
+        "normality_data2": {
+          "is_met": true,
+          "p_value": 0.8923673061902999,
+          "test_statistic": 0.9701646110856058,
+          "confidence": null,
+          "warning": null
+        },
+        "equal_variance": {
+          "procedure": "independent_t",
+          "reported_as": "assumption",
+          "reason": "The pooled variance is wrong when variances differ, most of all with unequal n.",
+          "counterpart": "welch_t",
+          "status": "satisfied",
+          "is_met": true,
+          "severity": null,
+          "test_name": "Brown-Forsythe (median-centred Levene)",
+          "test_statistic": 0.20454545454545442,
+          "p_value": 0.6564796877735852,
+          "message": ""
+        },
+        "sample_size": {
+          "is_met": true,
+          "test_statistic": 10.0,
+          "confidence": 1.0,
+          "details": {
+            "sample_size": 10,
+            "minimum_required": 2,
+            "test_type": "ttest"
+          },
+          "warning": null
+        },
+        "outliers": {
+          "procedure": "independent_t",
+          "reported_as": "assumption",
+          "reason": "Means and variances are not resistant.",
+          "status": "satisfied",
+          "is_met": true,
+          "severity": null,
+          "test_name": "Largest studentized residual (Grubbs' test)",
+          "test_statistic": 2.107869807211416,
+          "p_value": 0.2855686545409176,
+          "message": null,
+          "recommendation": null,
+          "details": {
+            "per_sample": {
+              "group 1": {
+                "status": "assessed",
+                "p_value": 0.1427843272704588,
+                "distance_in_sd": 2.107869807211416,
+                "place": 1,
+                "value": 120.0,
+                "n": 10
+              },
+              "group 2": {
+                "status": "assessed",
+                "p_value": 1.0,
+                "distance_in_sd": 1.4863010829205867,
+                "place": 9,
+                "value": 137.0,
+                "n": 10
+              }
+            },
+            "level": 0.05,
+            "samples_assessed": 2
+          }
+        }
+      },
+      "validation": {
+        "passed": 2,
+        "total_tests": 3,
+        "average_accuracy": 11.666666666666666,
+        "summary": "2/3 tests passed"
+      },
+      "comparison": {
+        "absolute_difference": "9.459699206067494395109123543473008E-16",
+        "relative_difference": "1.0921294632646262738985593160910485103433703576255E-16",
+        "decimal_places_gained": 34
+      },
+      "metadata": {
+        "precision": 50,
+        "algorithm": "high_precision_decimal",
+        "version": "1.0.0"
+      },
+      "recommendations": []
+    }
+  },
+  "t_test_real_a_group_of_two_values": {
+    "request": {
+      "data1": [
+        120,
+        125
+      ],
+      "data2": [
+        140,
+        138,
+        142,
+        145,
+        139,
+        143,
+        141,
+        144,
+        137,
+        146
+      ],
+      "test_type": "two_sample",
+      "options": {
+        "check_assumptions": true,
+        "validate_results": true,
+        "compare_standard": true
+      }
+    },
+    "answer": {
+      "test_type": "two_sample",
+      "procedure": "welch_t",
+      "test_name": "Welch's t-test",
+      "high_precision_result": {
+        "t_statistic": "-7.0973299925574697737104739334221483103102549735988",
+        "p_value": "0.052659748238915222933894553741439577107342599513851",
+        "mean1": "122.5",
+        "mean2": "141.5",
+        "mean_diff": "-19.0",
+        "se": "2.6770630673681684234171085889223892749415874023223",
+        "df": "1.311709297284515",
+        "n1": "2",
+        "n2": "10",
+        "alternative": "two-sided",
+        "ci_lower": "-38.779339743008762225797723746949418785331186362900",
+        "ci_upper": "0.779339743008762225797723746949418785331186362900",
+        "ci_level": 0.95,
+        "mean_difference": "-19.0",
+        "cohens_d": -6.164414002968976,
+        "effect_size": -6.164414002968976,
+        "effect_size_ci": [
+          -9.191823260846443,
+          -3.066709213360245
+        ],
+        "effect_size_interpretation": "large"
+      },
+      "standard_precision_result": {
+        "t_statistic": "-7.09732999255747",
+        "p_value": "0.0526597482389152",
+        "precision_info": "numpy/scipy float64 (~15 decimals)"
+      },
+      "assumptions": {
+        "normality_data1": {
+          "is_met": false,
+          "p_value": null,
+          "test_statistic": null,
+          "confidence": 1.0,
+          "warning": "Sample size too small for normality testing"
+        },
+        "normality_data2": {
+          "is_met": true,
+          "p_value": 0.8923673061902999,
+          "test_statistic": 0.9701646110856058,
+          "confidence": null,
+          "warning": null
+        },
+        "equal_variance": {
+          "procedure": "welch_t",
+          "reported_as": "information",
+          "reason": "Not an assumption of Welch's test.",
+          "counterpart": null,
+          "status": "not_evaluated",
+          "is_met": null,
+          "severity": null,
+          "test_name": "Brown-Forsythe (median-centred Levene)",
+          "test_statistic": null,
+          "p_value": null,
+          "message": "Equality of variances was not assessed: smallest group has n = 2."
+        },
+        "sample_size": {
+          "is_met": true,
+          "test_statistic": 2.0,
+          "confidence": 0.8,
+          "details": {
+            "sample_size": 2,
+            "minimum_required": 2,
+            "test_type": "ttest"
+          },
+          "warning": null
+        },
+        "outliers": {
+          "procedure": "welch_t",
+          "reported_as": "assumption",
+          "reason": "Means and variances are not resistant.",
+          "status": "not_evaluated",
+          "is_met": null,
+          "severity": null,
+          "test_name": "Largest studentized residual (Grubbs' test)",
+          "test_statistic": null,
+          "p_value": null,
+          "message": "A far value was not looked for in group 1: n = 2 is below 3.",
+          "recommendation": null,
+          "details": {
+            "per_sample": {
+              "group 1": {
+                "status": "not_evaluable",
+                "reason": "too_few_observations"
+              },
+              "group 2": {
+                "status": "assessed",
+                "p_value": 1.0,
+                "distance_in_sd": 1.4863010829205867,
+                "place": 9,
+                "value": 137.0,
+                "n": 10
+              }
+            },
+            "level": 0.05,
+            "samples_assessed": 1
+          }
+        }
+      },
+      "validation": {
+        "passed": 1,
+        "total_tests": 3,
+        "average_accuracy": 7.333333333333333,
+        "summary": "1/3 tests passed"
+      },
+      "comparison": {
+        "absolute_difference": "2.262895260665778516896897450264012E-16",
+        "relative_difference": "3.1883754356056946766921399039866642807390763159285E-17",
+        "decimal_places_gained": 35
+      },
+      "metadata": {
+        "precision": 50,
+        "algorithm": "high_precision_decimal",
+        "version": "1.0.0"
+      },
+      "recommendations": []
+    }
+  },
+  "enhanced_analysis": {
+    "request": {
+      "test_type": "two_sample",
+      "data1": [
+        23.5,
+        24.1,
+        22.8,
+        25.2,
+        23.9,
+        24.5,
+        23.2,
+        24.8,
+        23.6,
+        24.3
+      ],
+      "data2": [
+        26.3,
+        27.1,
+        25.8,
+        28.2,
+        26.7,
+        27.5,
+        26.1,
+        27.9,
+        26.4,
+        27.3
+      ]
+    },
+    "answer": {
+      "test_type": "two_sample",
+      "procedure": "welch_t",
+      "test_name": "Welch's t-test",
+      "high_precision_result": {
+        "t_statistic": "-8.5385942272539494695273064345451693169238590539291",
+        "p_value": "1.0009989438729520423593406636991344840019105422682E-7",
+        "mean1": "23.99",
+        "mean2": "26.93",
+        "mean_diff": "-2.94",
+        "se": "0.34431897356311277717254860036506786323347534431382",
+        "df": "17.89635513055287",
+        "n1": "10",
+        "n2": "10",
+        "alternative": "two-sided",
+        "ci_lower": "-3.6636877330086813450055152699657096400390063013417",
+        "ci_upper": "-2.2163122669913186549944847300342903599609936986584",
+        "ci_level": 0.95,
+        "mean_difference": "-2.94",
+        "cohens_d": -3.8185754248854225,
+        "effect_size": -3.8185754248854225,
+        "effect_size_ci": [
+          -5.31676500849668,
+          -2.284214005303585
+        ],
+        "effect_size_interpretation": "large"
+      },
+      "standard_precision_result": {
+        "t_statistic": "-8.538594227253947",
+        "p_value": "1.0009989438729576e-07",
+        "precision_info": "numpy/scipy float64 (~15 decimals)"
+      },
+      "assumptions": {
+        "normality_data1": {
+          "is_met": true,
+          "p_value": 0.9988612450417996,
+          "test_statistic": 0.9923147841669613,
+          "confidence": null,
+          "warning": null
+        },
+        "normality_data2": {
+          "is_met": true,
+          "p_value": 0.8330949730955477,
+          "test_statistic": 0.9642564116249402,
+          "confidence": null,
+          "warning": null
+        },
+        "equal_variance": {
+          "procedure": "welch_t",
+          "reported_as": "information",
+          "reason": "Not an assumption of Welch's test.",
+          "counterpart": null,
+          "status": "satisfied",
+          "is_met": null,
+          "severity": null,
+          "test_name": "Brown-Forsythe (median-centred Levene)",
+          "test_statistic": 0.21254612546125395,
+          "p_value": 0.6503008895772503,
+          "message": ""
+        },
+        "sample_size": {
+          "is_met": true,
+          "test_statistic": 10.0,
+          "confidence": 1.0,
+          "details": {
+            "sample_size": 10,
+            "minimum_required": 2,
+            "test_type": "ttest"
+          },
+          "warning": null
+        },
+        "outliers": {
+          "procedure": "welch_t",
+          "reported_as": "assumption",
+          "reason": "Means and variances are not resistant.",
+          "status": "satisfied",
+          "is_met": true,
+          "severity": null,
+          "test_name": "Largest studentized residual (Grubbs' test)",
+          "test_statistic": 1.6350356107955808,
+          "p_value": 1.0,
+          "message": null,
+          "recommendation": null,
+          "details": {
+            "per_sample": {
+              "group 1": {
+                "status": "assessed",
+                "p_value": 0.8238197219616215,
+                "distance_in_sd": 1.6350356107955808,
+                "place": 4,
+                "value": 25.2,
+                "n": 10
+              },
+              "group 2": {
+                "status": "assessed",
+                "p_value": 0.9318702712855592,
+                "distance_in_sd": 1.5901247679238524,
+                "place": 4,
+                "value": 28.2,
+                "n": 10
+              }
+            },
+            "level": 0.05,
+            "samples_assessed": 2
+          }
+        }
+      },
+      "validation": {
+        "passed": 2,
+        "total_tests": 3,
+        "average_accuracy": 11.333333333333334,
+        "summary": "2/3 tests passed"
+      },
+      "comparison": {
+        "absolute_difference": "2.4695273064345451693169238590539291E-15",
+        "relative_difference": "2.8921942426449711230471704331002437750606429413658E-16",
+        "decimal_places_gained": 34
+      },
+      "metadata": {
+        "precision": 50,
+        "algorithm": "high_precision_decimal",
+        "version": "1.0.0"
+      },
+      "recommendations": []
+    }
+  },
+  "groups_of_unlike_spread": {
+    "request": {
+      "data1": [
+        5.1,
+        4.8,
+        6.0,
+        5.5,
+        4.9,
+        5.7,
+        6.2,
+        5.0
+      ],
+      "data2": [
+        7.9,
+        9.4,
+        6.6,
+        10.8,
+        8.1,
+        7.2,
+        11.5,
+        9.0
+      ],
+      "test_type": "two_sample",
+      "options": {
+        "check_assumptions": true,
+        "validate_results": true,
+        "compare_standard": true
+      }
+    },
+    "answer": {
+      "test_type": "two_sample",
+      "procedure": "welch_t",
+      "test_name": "Welch's t-test",
+      "high_precision_result": {
+        "t_statistic": "-5.4018193329490827476446401897988193828228439364725",
+        "p_value": "0.00056145426716624236488064533988590959365807306195271",
+        "mean1": "5.4",
+        "mean2": "8.8125",
+        "mean_diff": "-3.4125",
+        "se": "0.63173160553242183702994846908302650278316082378463",
+        "df": "8.333516861521982",
+        "n1": "8",
+        "n2": "8",
+        "alternative": "two-sided",
+        "ci_lower": "-4.8591895988577450326937606340028346890613388977288",
+        "ci_upper": "-1.9658104011422549673062393659971653109386611022712",
+        "ci_level": 0.95,
+        "mean_difference": "-3.4125",
+        "cohens_d": -2.7009096664745407,
+        "effect_size": -2.7009096664745407,
+        "effect_size_ci": [
+          -4.070491695412654,
+          -1.2838539480450957
+        ],
+        "effect_size_interpretation": "large"
+      },
+      "standard_precision_result": {
+        "t_statistic": "-5.401819332949081",
+        "p_value": "0.0005614542671662431",
+        "precision_info": "numpy/scipy float64 (~15 decimals)"
+      },
+      "assumptions": {
+        "normality_data1": {
+          "is_met": true,
+          "p_value": 0.4011896588233118,
+          "test_statistic": 0.9163807024192627,
+          "confidence": null,
+          "warning": null
+        },
+        "normality_data2": {
+          "is_met": true,
+          "p_value": 0.7800091154388866,
+          "test_statistic": 0.9568899800654277,
+          "confidence": null,
+          "warning": null
+        },
+        "equal_variance": {
+          "procedure": "welch_t",
+          "reported_as": "information",
+          "reason": "Not an assumption of Welch's test.",
+          "counterpart": null,
+          "status": "violated",
+          "is_met": null,
+          "severity": null,
+          "test_name": "Brown-Forsythe (median-centred Levene)",
+          "test_statistic": 7.164009986556563,
+          "p_value": 0.018066439653817084,
+          "message": "Variances differ (ratio 10.40, p = 0.0181)."
+        },
+        "sample_size": {
+          "is_met": true,
+          "test_statistic": 8.0,
+          "confidence": 1.0,
+          "details": {
+            "sample_size": 8,
+            "minimum_required": 2,
+            "test_type": "ttest"
+          },
+          "warning": null
+        },
+        "outliers": {
+          "procedure": "welch_t",
+          "reported_as": "assumption",
+          "reason": "Means and variances are not resistant.",
+          "status": "satisfied",
+          "is_met": true,
+          "severity": null,
+          "test_name": "Largest studentized residual (Grubbs' test)",
+          "test_statistic": 1.574715827332802,
+          "p_value": 1.0,
+          "message": null,
+          "recommendation": null,
+          "details": {
+            "per_sample": {
+              "group 1": {
+                "status": "assessed",
+                "p_value": 0.8612190662137458,
+                "distance_in_sd": 1.5118578920369083,
+                "place": 7,
+                "value": 6.2,
+                "n": 8
+              },
+              "group 2": {
+                "status": "assessed",
+                "p_value": 0.7189179624669944,
+                "distance_in_sd": 1.574715827332802,
+                "place": 7,
+                "value": 11.5,
+                "n": 8
+              }
+            },
+            "level": 0.05,
+            "samples_assessed": 2
+          }
+        }
+      },
+      "validation": {
+        "passed": 2,
+        "total_tests": 3,
+        "average_accuracy": 12.0,
+        "summary": "2/3 tests passed"
+      },
+      "comparison": {
+        "absolute_difference": "1.7476446401897988193828228439364725E-15",
+        "relative_difference": "3.2352889507611242191672229559700642482955547046355E-16",
+        "decimal_places_gained": 34
+      },
+      "metadata": {
+        "precision": 50,
+        "algorithm": "high_precision_decimal",
+        "version": "1.0.0"
+      },
+      "recommendations": []
+    }
+  },
+  "groups_of_unlike_spread_with_equal_variances": {
+    "request": {
+      "data1": [
+        5.1,
+        4.8,
+        6.0,
+        5.5,
+        4.9,
+        5.7,
+        6.2,
+        5.0
+      ],
+      "data2": [
+        7.9,
+        9.4,
+        6.6,
+        10.8,
+        8.1,
+        7.2,
+        11.5,
+        9.0
+      ],
+      "test_type": "two_sample",
+      "options": {
+        "check_assumptions": true,
+        "validate_results": true,
+        "compare_standard": true
+      },
+      "equal_var": true
+    },
+    "answer": {
+      "test_type": "two_sample",
+      "procedure": "independent_t",
+      "test_name": "Student's t-test (equal variances)",
+      "high_precision_result": {
+        "t_statistic": "-5.4018193329490827476446401897988193828228439364727",
+        "p_value": "0.000093305510016282552998539052038386823211444778109565",
+        "mean1": "5.4",
+        "mean2": "8.8125",
+        "mean_diff": "-3.4125",
+        "se": "0.63173160553242183702994846908302650278316082378460",
+        "df": "14",
+        "n1": "8",
+        "n2": "8",
+        "alternative": "two-sided",
+        "ci_lower": "-4.7674295378828795891803121715043364501655306384647",
+        "ci_upper": "-2.0575704621171204108196878284956635498344693615353",
+        "ci_level": 0.95,
+        "mean_difference": "-3.4125",
+        "cohens_d": -2.7009096664745407,
+        "effect_size": -2.7009096664745407,
+        "effect_size_ci": [
+          -4.070491695412654,
+          -1.2838539480450957
+        ],
+        "effect_size_interpretation": "large"
+      },
+      "standard_precision_result": {
+        "t_statistic": "-5.401819332949081",
+        "p_value": "9.330551001628284e-05",
+        "precision_info": "numpy/scipy float64 (~15 decimals)"
+      },
+      "assumptions": {
+        "normality_data1": {
+          "is_met": true,
+          "p_value": 0.4011896588233118,
+          "test_statistic": 0.9163807024192627,
+          "confidence": null,
+          "warning": null
+        },
+        "normality_data2": {
+          "is_met": true,
+          "p_value": 0.7800091154388866,
+          "test_statistic": 0.9568899800654277,
+          "confidence": null,
+          "warning": null
+        },
+        "equal_variance": {
+          "procedure": "independent_t",
+          "reported_as": "assumption",
+          "reason": "The pooled variance is wrong when variances differ, most of all with unequal n.",
+          "counterpart": "welch_t",
+          "status": "violated",
+          "is_met": false,
+          "severity": "warning",
+          "test_name": "Brown-Forsythe (median-centred Levene)",
+          "test_statistic": 7.164009986556563,
+          "p_value": 0.018066439653817084,
+          "message": "Variances differ (ratio 10.40, p = 0.0181)."
+        },
+        "sample_size": {
+          "is_met": true,
+          "test_statistic": 8.0,
+          "confidence": 1.0,
+          "details": {
+            "sample_size": 8,
+            "minimum_required": 2,
+            "test_type": "ttest"
+          },
+          "warning": null
+        },
+        "outliers": {
+          "procedure": "independent_t",
+          "reported_as": "assumption",
+          "reason": "Means and variances are not resistant.",
+          "status": "satisfied",
+          "is_met": true,
+          "severity": null,
+          "test_name": "Largest studentized residual (Grubbs' test)",
+          "test_statistic": 1.574715827332802,
+          "p_value": 1.0,
+          "message": null,
+          "recommendation": null,
+          "details": {
+            "per_sample": {
+              "group 1": {
+                "status": "assessed",
+                "p_value": 0.8612190662137458,
+                "distance_in_sd": 1.5118578920369083,
+                "place": 7,
+                "value": 6.2,
+                "n": 8
+              },
+              "group 2": {
+                "status": "assessed",
+                "p_value": 0.7189179624669944,
+                "distance_in_sd": 1.574715827332802,
+                "place": 7,
+                "value": 11.5,
+                "n": 8
+              }
+            },
+            "level": 0.05,
+            "samples_assessed": 2
+          }
+        }
+      },
+      "validation": {
+        "passed": 2,
+        "total_tests": 3,
+        "average_accuracy": 12.0,
+        "summary": "2/3 tests passed"
+      },
+      "comparison": {
+        "absolute_difference": "1.7476446401897988193828228439364727E-15",
+        "relative_difference": "3.2352889507611242191672229559700646185411843207070E-16",
+        "decimal_places_gained": 34
+      },
+      "metadata": {
+        "precision": 50,
+        "algorithm": "high_precision_decimal",
+        "version": "1.0.0"
+      },
+      "recommendations": []
+    }
+  }
+}

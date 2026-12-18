@@ -141,15 +141,19 @@ test('columns of different lengths are run on their complete rows too', async ()
 });
 
 test('the hand-off to the signed-rank test carries the complete rows', async () => {
+  // An answer in the form of version 1.3.0 that stops the paired t-test and names the signed-rank test, as it does for
+  // an outcome that is declared ordinal. After a stop the panel has the button that runs the named test; beside a
+  // finding that is reported with the result it has none.
   guardianService.checkAssumptions.mockImplementation(async () => ({
     can_proceed: false,
-    confidence_score: 0.2,
-    assumptions_checked: ['normality'],
-    violations: [{
-      assumption: 'normality', test_name: 'Shapiro-Wilk', severity: 'critical', p_value: 0.001, statistic: 0.7,
-      message: 'Normality rejected in the differences.', recommendation: 'Use the Wilcoxon signed-rank test.',
-    }],
-    alternative_tests: ['wilcoxon'],
+    status: 'blocked',
+    guardian_status: { message: 'Paired t-test does not run: the outcome was declared ordinal, and this test compares means.' },
+    procedure: 'paired_t',
+    assumptions_checked: [],
+    violations: [],
+    alternative_tests: ['wilcoxon_signed_rank'],
+    recommendations: [{ test: 'wilcoxon_signed_rank', because: 'The outcome was declared ordinal, and a rank test fits it.' }],
+    test_labels: { paired_t: 'Paired t-test', wilcoxon_signed_rank: 'Wilcoxon signed-rank test' },
   }));
   const Arrived = () => <div data-testid="handed-over">{JSON.stringify(useLocation().state?.pairedData)}</div>;
   render(
@@ -163,8 +167,7 @@ test('the hand-off to the signed-rank test carries the complete rows', async () 
   choose(0, 'Paired Samples t-test');
   choose(2, 'before');
   choose(3, 'after');
-  fireEvent.click(await screen.findByRole('button', { name: /View Alternatives/ }));
-  fireEvent.click(screen.getByRole('button', { name: /Wilcoxon/i }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Run Wilcoxon signed-rank test' }));
   const arrived = await screen.findByTestId('handed-over');
   expect(JSON.parse(arrived.textContent)).toEqual({ before: COMPLETE_BEFORE, after: COMPLETE_AFTER });
 });

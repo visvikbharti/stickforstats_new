@@ -1,754 +1,402 @@
-import React, { useState, useCallback } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
-  Container,
-  Typography,
-  Paper,
-  Box,
-  Button,
-  Alert,
-  CircularProgress,
-  Table,
-  TableBody,
-  TableCell,
-  TableContainer,
-  TableHead,
-  TableRow,
-  TableSortLabel,
-  Chip,
-  Grid,
-  TextField,
-  Select,
-  MenuItem,
-  FormControl,
-  FormControlLabel,
-  FormLabel,
-  InputLabel,
-  Radio,
-  RadioGroup,
-  Tooltip,
-  LinearProgress,
-  Card,
-  CardContent,
+  Container, Typography, Paper, Box, Button, Alert, Table, TableBody, TableCell, TableContainer, TableHead, TableRow,
+  TextField, FormControl, FormControlLabel, FormLabel, Radio, RadioGroup, LinearProgress, Stack,
 } from '@mui/material';
-import {
-  Upload as UploadIcon,
-  Science as ScienceIcon,
-  BarChart as ChartIcon,
-  Warning as WarningIcon,
-  CheckCircle as CheckIcon,
-  Shield as ShieldIcon,
-} from '@mui/icons-material';
-import {
-  CONFIDENCE_DEFINITION,
-  GUARDIAN_COLUMN_DEFINITION,
-  MEAN_CONFIDENCE_DEFINITION,
-  MIN_CONFIDENCE_DEFINITION,
-} from '../utils/genomicsConfidence';
-import {
-  ScatterChart,
-  Scatter,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip as RechartsTooltip,
-  ResponsiveContainer,
-  ReferenceLine,
-  Cell,
-} from 'recharts';
-import { describeTestUsed } from '../utils/genomicsTestUsed';
-import { formatPValue, compareWithMissingLast } from '../utils/formatStats';
-import {
-  INPUT_SCALE_AUTO,
-  INPUT_SCALE_LINEAR,
-  INPUT_SCALE_LOG2,
-  detectInputScale,
-  expressionValuesFromCsv,
-  resolveInputScale,
-} from '../utils/inputScale';
+import { Science as ScienceIcon, Shield as ShieldIcon } from '@mui/icons-material';
+import { formatPValue } from '../utils/formatStats';
+import { asCsv, downloadText } from '../utils/download';
+
+/**
+ * Count models for a table of RNA-seq counts.
+ *
+ * The page sends a form with two files, the count table and the sample sheet, and what the user
+ * declares about the samples: the condition and its two levels, the column that holds the subject
+ * of every sample or the statement that every sample is another subject, a batch if there is one,
+ * and the engine. Nothing is declared until the user declares it. A column of the sheet that is
+ * named sample or condition, as the route names them, is taken as such; no other column is guessed.
+ *
+ * Before anything runs the page shows Guardian's design check with its five outcomes, and a
+ * refusal with its sentence. No model is fitted inside the request: where the site runs count
+ * models the request becomes a job, and the page asks the job's address until the job has ended.
+ * Then it shows the genes called, the table of genes, the diagnostics and the versions, and
+ * offers the results, the script and the versions for download. Where the site does not run
+ * count models it shows the check, the design and the script, and says so. With the script it
+ * offers the sample sheet as the script reads it (samples.csv), made by the server from the
+ * columns that the user named.
+ */
 
 const API_BASE = (process.env.REACT_APP_API_URL || 'http://localhost:8000/api') + '/v1';
+export const ROUTE = `${API_BASE}/genomics/count-models/`;
+// The address of a job is a path of the site; it is asked where the API is.
+const whereTheApiIs = /^https?:/.test(API_BASE) ? new URL(API_BASE).origin : '';
 
-// The scale the values are on decides what the fold change IS: the log2 of a ratio of group means
-// on a linear scale, the difference of group means on a log2 one. The backend computes both, but
-// only if it is told which; this page used to never say, so the API's "linear" default was applied
-// to log2 uploads, giving log2 of a ratio of log-scale means -- not a fold change (issue #31).
-const SCALE_LABELS = {
-  [INPUT_SCALE_LINEAR]: 'linear values (counts, CPM, TPM or intensities)',
-  [INPUT_SCALE_LOG2]: 'already log2-transformed values',
+export const ENGINES = {
+  '': 'The engine of the design (edgeR; limma-voom for a random block)',
+  edger_ql: 'edgeR (quasi-likelihood)',
+  deseq2: 'DESeq2',
+  limma_voom: 'limma-voom',
+};
+export const OUTCOMES = { passed: 'passed', failed: 'not passed', not_reached: 'not reached' };
+const CHECKS = {
+  raw_counts: 'The table holds raw counts',
+  replicates: 'Every condition has at least two samples',
+  unit_of_analysis: 'The unit of analysis is declared',
+  design: 'Repeated subjects are in the design',
+  estimable: 'The design can be estimated',
+};
+const STATES = {
+  waiting: 'The job is waiting for a worker.',
+  running: 'The count model is running.',
+  done: 'The job is done.',
+  failed: 'The job failed.',
+  expired: 'The files and the results of the job have been removed.',
+};
+export const SHOWN_AT_MOST = 200;
+const RESULT_COLUMNS = ['gene', 'log2_fold_change', 'statistic', 'p_value', 'adjusted_p_value', 'mean'];
+
+/** The names of the columns of a sample sheet and its lines, each as {column: value}. */
+export const readSheet = (text) => {
+  // (a byte-order mark before the first name is white space to trim(), so it is no part of that name)
+  const lines = text.split(/\r?\n/).filter((line) => line.trim() !== '');
+  if (lines.length < 2) return { columns: [], rows: [] };
+  const separator = lines[0].includes('\t') ? '\t' : ',';
+  const columns = lines[0].split(separator).map((name) => name.trim());
+  const rows = lines.slice(1).map((line) => {
+    const cells = line.split(separator);
+    return Object.fromEntries(columns.map((column, place) => [column, (cells[place] || '').trim()]));
+  });
+  return { columns, rows };
 };
 
-const foldChangeRule = (scale, group1, group2) =>
-  scale === INPUT_SCALE_LOG2
-    ? `log2 fold change = mean(${group2}) − mean(${group1})`
-    : `log2 fold change = log2(mean(${group2}) / mean(${group1}))`;
+const textOf = (file) => new Promise((resolve, reject) => {
+  const reader = new FileReader();
+  reader.onload = () => resolve(reader.result);
+  reader.onerror = () => reject(reader.error);
+  reader.readAsText(file);
+});
 
-const InputScaleChoice = ({ value, onChange }) => (
-  <FormControl component="fieldset">
-    <FormLabel component="legend" id="input-scale-label">
-      Scale of the expression values
-    </FormLabel>
-    <RadioGroup
-      name="input-scale"
-      aria-labelledby="input-scale-label"
-      value={value}
-      onChange={(e) => onChange(e.target.value)}
-    >
-      <FormControlLabel
-        value={INPUT_SCALE_AUTO}
-        control={<Radio />}
-        label="Detect from the values (suggested)"
-      />
-      <FormControlLabel
-        value={INPUT_SCALE_LINEAR}
-        control={<Radio />}
-        label="Linear: counts, CPM, TPM or intensities"
-      />
-      <FormControlLabel
-        value={INPUT_SCALE_LOG2}
-        control={<Radio />}
-        label="Already log2-transformed, e.g. log2(TPM + 1)"
-      />
-    </RadioGroup>
-  </FormControl>
+const NativeChoice = ({ label, value, onChange, options, none }) => (
+  <TextField
+    select
+    fullWidth
+    size="small"
+    label={label}
+    value={value}
+    onChange={(event) => onChange(event.target.value)}
+    SelectProps={{ native: true }}
+    InputLabelProps={{ shrink: true }}
+    inputProps={{ 'aria-label': label }}
+  >
+    {none !== undefined && <option value="">{none}</option>}
+    {options.map(([key, words]) => <option key={key} value={key}>{words}</option>)}
+  </TextField>
 );
 
-// What the analysis is about to assume about the scale, and why -- always visible before it runs.
-const InputScaleNote = ({ choice, detection, group1Name, group2Name }) => {
-  if (choice === INPUT_SCALE_AUTO) {
-    if (!detection || !detection.scale) {
-      return (
-        <Alert severity="warning" sx={{ mt: 2 }} data-testid="input-scale-note">
-          The scale could not be detected{detection ? `: ${detection.reason}` : ''}. Choose linear
-          or log2 above before running the analysis.
-        </Alert>
-      );
-    }
-    return (
-      <Alert severity="info" sx={{ mt: 2 }} data-testid="input-scale-note">
-        <strong>Assumed: {SCALE_LABELS[detection.scale]}</strong>, detected from your data
-        because {detection.reason}. So {foldChangeRule(detection.scale, group1Name, group2Name)}.
-        If that is wrong, choose the scale above.
-      </Alert>
-    );
-  }
-  const disagrees = Boolean(detection && detection.scale && detection.scale !== choice);
-  return (
-    <Alert severity={disagrees ? 'warning' : 'info'} sx={{ mt: 2 }} data-testid="input-scale-note">
-      <strong>Assumed: {SCALE_LABELS[choice]}</strong>, as you chose.
-      {' '}So {foldChangeRule(choice, group1Name, group2Name)}.
-      {disagrees &&
-        ` Check this choice: the values look like ${SCALE_LABELS[detection.scale]}, because ` +
-          `${detection.reason}.`}
-    </Alert>
-  );
-};
+const DesignCheck = ({ guardian }) => (
+  <Paper variant="outlined" sx={{ p: 2, mb: 2 }} data-testid="design-check">
+    <Typography variant="h6" sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+      <ShieldIcon color="primary" /> Guardian&apos;s design check: {guardian.design_check.outcome === 'passed' ? 'passed' : 'stopped'}
+    </Typography>
+    <Table size="small" aria-label="The five checks of Guardian's design check">
+      <TableBody>
+        {guardian.design_check.checks.map((check, place) => (
+          <TableRow key={check.check} data-testid={`check-${check.check}`}>
+            <TableCell>{place + 1}. {CHECKS[check.check] || check.check}</TableCell>
+            <TableCell>{OUTCOMES[check.outcome] || check.outcome}</TableCell>
+            <TableCell>{check.sentence}</TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
+    <Typography variant="body2" sx={{ mt: 1 }} data-testid="the-model-is-not-assessed">
+      The count model itself: {guardian.count_model.status}. {guardian.count_model.message}
+    </Typography>
+  </Paper>
+);
 
-const GenomicsAnalysisPage = () => {
-  const [file, setFile] = useState(null);
-  const [csvData, setCsvData] = useState('');
-  const [sampleGroups, setSampleGroups] = useState([]);
-  const [group1Name, setGroup1Name] = useState('control');
-  const [group2Name, setGroup2Name] = useState('treatment');
-  const [alpha, setAlpha] = useState(0.05);
-  const [loading, setLoading] = useState(false);
+const TheDesign = ({ design }) => (
+  <Alert severity="info" sx={{ mb: 2 }} data-testid="the-design">
+    The design: {design.design}, fitted by {design.engine}, on {design.samples} samples of {design.subjects} subjects. {design.why}
+  </Alert>
+);
+
+const GenomicsAnalysisPage = ({ secondsBetweenTwoLooks = 5 }) => {
+  const [countsFile, setCountsFile] = useState(null);
+  const [samplesFile, setSamplesFile] = useState(null);
+  const [sheet, setSheet] = useState({ columns: [], rows: [] });
+  const [sampleColumn, setSampleColumn] = useState('');
+  const [conditionColumn, setConditionColumn] = useState('');
+  const [level, setLevel] = useState('');
+  const [against, setAgainst] = useState('');
+  const [unit, setUnit] = useState('');                 // '' (nothing declared) | 'subject' | 'independent'
+  const [subjectColumn, setSubjectColumn] = useState('');
+  const [batchColumn, setBatchColumn] = useState('');
+  const [engine, setEngine] = useState('');
+  const [design, setDesign] = useState('');
+  const [alpha, setAlpha] = useState('0.05');
+  const [sending, setSending] = useState(false);
   const [error, setError] = useState(null);
-  const [result, setResult] = useState(null);
-  const [sortField, setSortField] = useState('adjusted_p_value');
-  const [sortDir, setSortDir] = useState('asc');
-  const [step, setStep] = useState('upload'); // upload | configure | results
-  const [inputScaleChoice, setInputScaleChoice] = useState(INPUT_SCALE_AUTO);
-  const [scaleDetection, setScaleDetection] = useState(null);
-  // The scale the last request sent, and whether it was detected or chosen, for the results note.
-  const [analysedScale, setAnalysedScale] = useState(null);
-  const inputScale = resolveInputScale(inputScaleChoice, scaleDetection);
+  const [answer, setAnswer] = useState(null);           // what the request was answered, with its status
+  const [job, setJob] = useState(null);                 // what the address of the job answered last
+  const [looks, setLooks] = useState(0);                // how often that address was asked
 
-  // Handle file upload
-  const handleFileUpload = useCallback((e) => {
-    const uploadedFile = e.target.files[0];
-    if (!uploadedFile) return;
+  const forget = () => { setAnswer(null); setJob(null); setError(null); };
 
-    setFile(uploadedFile);
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      const text = event.target.result;
-      setCsvData(text);
-      setScaleDetection(detectInputScale(expressionValuesFromCsv(text)));
+  const takeTheSheet = async (file) => {
+    setSamplesFile(file);
+    forget();
+    setSampleColumn(''); setConditionColumn(''); setLevel(''); setAgainst(''); setUnit(''); setSubjectColumn(''); setBatchColumn(''); setDesign('');
+    if (!file) { setSheet({ columns: [], rows: [] }); return; }
+    const read = readSheet(await textOf(file));
+    setSheet(read);
+    // The two columns that the route expects under these names are taken where the sheet has them; no other column is guessed.
+    if (read.columns.includes('sample')) setSampleColumn('sample');
+    if (read.columns.includes('condition')) setConditionColumn('condition');
+  };
 
-      // Parse header to get sample names
-      const lines = text.trim().split('\n');
-      const header = lines[0].split(',');
-      const samples = header.slice(1);
+  const levels = conditionColumn ? [...new Set(sheet.rows.map((row) => row[conditionColumn]))] : [];
+  const columns = sheet.columns.map((name) => [name, name]);
+  const ready = Boolean(countsFile && samplesFile && sampleColumn && conditionColumn && level && against && level !== against);
 
-      // Auto-detect groups from sample names
-      const groups = samples.map((s) => {
-        const lower = s.toLowerCase();
-        if (lower.includes('ctrl') || lower.includes('control') || lower.includes('wt'))
-          return 'control';
-        if (lower.includes('treat') || lower.includes('ko') || lower.includes('mut'))
-          return 'treatment';
-        return '';
-      });
-      setSampleGroups(groups);
-      setStep('configure');
-    };
-    reader.readAsText(uploadedFile);
-  }, []);
+  const lookAtTheJob = async (address) => {
+    const response = await fetch(whereTheApiIs + address);
+    const body = await response.json();
+    setJob(response.ok ? body : { status: 'unknown', sentence: body.error });
+    setLooks((count) => count + 1);
+  };
 
-  // Run analysis
-  const handleAnalyze = async () => {
-    setLoading(true);
-    setError(null);
-
+  const send = async (named = design) => {
+    setSending(true);
+    forget();
+    const form = new FormData();
+    form.append('counts', countsFile);
+    form.append('samples', samplesFile);
+    form.append('level', level);
+    form.append('against', against);
+    form.append('sample_column', sampleColumn);
+    form.append('condition_column', conditionColumn);
+    if (unit === 'subject' && subjectColumn) form.append('subject_column', subjectColumn);
+    if (unit === 'independent') form.append('declared_independent', 'true');
+    if (batchColumn) form.append('batch_column', batchColumn);
+    if (engine) form.append('engine', engine);
+    if (named) form.append('design', named);
+    if (alpha !== '') form.append('alpha', alpha);
     try {
-      const response = await fetch(`${API_BASE}/genomics/differential-expression/`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          csv_data: csvData,
-          sample_groups: sampleGroups,
-          group1_name: group1Name,
-          group2_name: group2Name,
-          alpha,
-          // Always sent: left out, the API assumes "linear", which is wrong for log2 uploads.
-          input_scale: inputScale,
-        }),
-      });
-
-      if (!response.ok) {
-        const errData = await response.json();
-        throw new Error(errData.error || 'Analysis failed');
+      const response = await fetch(ROUTE, { method: 'POST', body: form });
+      const body = await response.json();
+      if (body.guardian) {
+        setAnswer({ ...body, httpStatus: response.status });
+        if (response.status === 202) {
+          setJob({ status: body.status, sentence: body.sentence });
+          await lookAtTheJob(body.job.address);
+        }
+      } else {
+        setError(body.error || `The request was answered with status ${response.status}.`);
       }
-
-      const data = await response.json();
-      setResult(data);
-      setAnalysedScale({
-        sent: inputScale,
-        source: inputScaleChoice === INPUT_SCALE_AUTO ? 'detected' : 'chosen',
-        // A choice the detector disagreed with stays flagged on the results, not just before.
-        detectedOtherwise:
-          scaleDetection && scaleDetection.scale && scaleDetection.scale !== inputScale
-            ? scaleDetection.scale
-            : null,
-      });
-      setStep('results');
-    } catch (err) {
-      setError(err.message);
+    } catch (failure) {
+      setError(`The request could not be sent: ${failure.message}`);
     } finally {
-      setLoading(false);
+      setSending(false);
     }
   };
 
-  // Sort gene results
-  const sortedGenes = result?.gene_results
-    ? [...result.gene_results].sort((a, b) =>
-        // Null-safe: a failed-test gene (e.g. adjusted_p_value === null) must not
-        // sort as if it were the most significant -- push missing values last.
-        compareWithMissingLast(a[sortField], b[sortField], sortDir)
-      )
-    : [];
+  // While the job waits or runs, its address is asked again after a few seconds.
+  const address = answer && answer.job ? answer.job.address : null;
+  const state = job ? job.status : null;
+  useEffect(() => {
+    if (!address || !['waiting', 'running'].includes(state)) return undefined;
+    const timer = setTimeout(() => { lookAtTheJob(address).catch((failure) => setError(`The job could not be asked: ${failure.message}`)); },
+      secondsBetweenTwoLooks * 1000);
+    return () => clearTimeout(timer);
+  }, [address, state, looks, secondsBetweenTwoLooks]);
 
-  const handleSort = (field) => {
-    if (sortField === field) {
-      setSortDir(sortDir === 'asc' ? 'desc' : 'asc');
-    } else {
-      setSortField(field);
-      setSortDir('asc');
-    }
-  };
+  const script = answer && answer.script;
+  const offered = answer && answer.status === 'stopped' && answer.stopped_by === 'design' && answer.design && answer.design.offered;
+  const results = job && job.status === 'done' ? job.results : null;
+  const shown = results ? [...results].sort((a, b) => (a.adjusted_p_value === null) - (b.adjusted_p_value === null)
+    || a.adjusted_p_value - b.adjusted_p_value).slice(0, SHOWN_AT_MOST) : [];
 
   return (
     <Container maxWidth="xl" sx={{ py: 4 }}>
-      <Box sx={{ mb: 4 }}>
+      <Box sx={{ mb: 3 }}>
         <Typography variant="h4" gutterBottom sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-          <ScienceIcon color="primary" fontSize="large" />
-          Genomics Differential Expression Analysis
+          <ScienceIcon color="primary" fontSize="large" /> Count models for RNA-seq counts
         </Typography>
-        <Typography variant="body1" color="text.secondary">
-          Upload a gene expression matrix. Guardian validates assumptions per gene and
-          automatically applies BH-FDR correction. Instead of Student's t-test, genes failing
-          normality are tested with Mann-Whitney U, and genes failing only the equal-variance
-          check with Welch's t-test.
+        <Typography variant="body1" color="text.secondary" data-testid="page-description">
+          Upload a table of raw counts and the sheet of its samples, and say what the samples are: their condition, and the
+          subject (patient, animal or culture) that each comes from. Guardian checks the design before any model is fitted. Then
+          a count model (edgeR, DESeq2 or limma-voom) is fitted with the subject in the design, as a job of the site, and the
+          script of the analysis is yours to run elsewhere. No gene is tested by a test of its own.
         </Typography>
       </Box>
 
-      {/* Step 1: Upload */}
-      {step === 'upload' && (
-        <Paper sx={{ p: 4, textAlign: 'center' }}>
-          <UploadIcon sx={{ fontSize: 64, color: 'primary.main', mb: 2 }} />
-          <Typography variant="h6" gutterBottom>
-            Upload Gene Expression Matrix
-          </Typography>
-          <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
-            CSV format: first column = gene names, remaining columns = sample expression values.
-            First row = header with sample names.
-          </Typography>
-          <Box sx={{ maxWidth: 600, mx: 'auto', textAlign: 'left', mb: 3 }}>
-            <InputScaleChoice value={inputScaleChoice} onChange={setInputScaleChoice} />
-            <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-              The scale decides how the fold change is computed: on linear values it is the log2 of
-              the ratio of the group means; on log2 values it is the difference of the group means.
-              The scale assumed is shown, with the reason, before you run the analysis. Values on
-              another log scale (natural log, log10) must be converted to log2 first: the base
-              cannot be detected.
-            </Typography>
-          </Box>
-          <Button variant="contained" component="label" size="large">
-            Choose CSV File
-            <input type="file" hidden accept=".csv,.tsv,.txt" onChange={handleFileUpload} />
+      <Paper sx={{ p: 3, mb: 3 }}>
+        <Typography variant="h6" gutterBottom>1. The two files</Typography>
+        <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} sx={{ mb: 1 }}>
+          <Button variant="outlined" component="label">
+            Choose the count table
+            <input type="file" hidden aria-label="The count table" accept=".csv,.tsv,.txt,.gz"
+              onChange={(event) => { setCountsFile(event.target.files[0] || null); forget(); }} />
           </Button>
-          {file && (
-            <Typography sx={{ mt: 2 }} color="success.main">
-              Loaded: {file.name}
-            </Typography>
-          )}
-        </Paper>
-      )}
+          <Button variant="outlined" component="label">
+            Choose the sample sheet
+            <input type="file" hidden aria-label="The sample sheet" accept=".csv,.tsv,.txt"
+              onChange={(event) => takeTheSheet(event.target.files[0] || null)} />
+          </Button>
+        </Stack>
+        <Typography variant="body2" color="text.secondary">
+          The count table: a line of sample names, then a line for every gene with its name and its raw count in every sample;
+          commas or tabs; plain or gzipped; at most 50 MB. The sample sheet: a line of column names, then a line for every sample.
+        </Typography>
+        <Typography variant="body2" data-testid="the-files">
+          {countsFile ? `Count table: ${countsFile.name}. ` : 'No count table yet. '}
+          {samplesFile ? `Sample sheet: ${samplesFile.name}, ${sheet.rows.length} samples, columns ${sheet.columns.join(', ')}.` : 'No sample sheet yet.'}
+        </Typography>
+      </Paper>
 
-      {/* Step 2: Configure */}
-      {step === 'configure' && (
-        <Paper sx={{ p: 4 }}>
-          <Typography variant="h6" gutterBottom>
-            Configure Groups
-          </Typography>
-
-          <Grid container spacing={3} sx={{ mb: 3 }}>
-            <Grid item xs={12} md={4}>
-              <TextField
-                fullWidth
-                label="Reference Group Name"
-                value={group1Name}
-                onChange={(e) => setGroup1Name(e.target.value)}
-              />
-            </Grid>
-            <Grid item xs={12} md={4}>
-              <TextField
-                fullWidth
-                label="Comparison Group Name"
-                value={group2Name}
-                onChange={(e) => setGroup2Name(e.target.value)}
-              />
-            </Grid>
-            <Grid item xs={12} md={4}>
-              <TextField
-                fullWidth
-                label="FDR Threshold (alpha)"
-                type="number"
-                value={alpha}
-                onChange={(e) => setAlpha(parseFloat(e.target.value))}
-                inputProps={{ step: 0.01, min: 0.001, max: 0.5 }}
-              />
-            </Grid>
-          </Grid>
-
-          <Box sx={{ mb: 3 }}>
-            <InputScaleChoice value={inputScaleChoice} onChange={setInputScaleChoice} />
-            <InputScaleNote
-              choice={inputScaleChoice}
-              detection={scaleDetection}
-              group1Name={group1Name}
-              group2Name={group2Name}
-            />
-          </Box>
-
-          <Typography variant="subtitle2" gutterBottom>
-            Assign samples to groups:
-          </Typography>
-          <Box sx={{ maxHeight: 300, overflow: 'auto', mb: 3 }}>
-            {sampleGroups.map((group, idx) => {
-              const header = csvData.split('\n')[0].split(',');
-              const sampleName = header[idx + 1] || `Sample ${idx + 1}`;
-              return (
-                <Box key={idx} sx={{ display: 'flex', alignItems: 'center', gap: 2, mb: 1 }}>
-                  <Typography variant="body2" sx={{ minWidth: 150 }}>
-                    {sampleName}
-                  </Typography>
-                  <FormControl size="small" sx={{ minWidth: 150 }}>
-                    <InputLabel>Group</InputLabel>
-                    <Select
-                      value={group}
-                      label="Group"
-                      onChange={(e) => {
-                        const newGroups = [...sampleGroups];
-                        newGroups[idx] = e.target.value;
-                        setSampleGroups(newGroups);
-                      }}
-                    >
-                      <MenuItem value="control">{group1Name}</MenuItem>
-                      <MenuItem value="treatment">{group2Name}</MenuItem>
-                    </Select>
-                  </FormControl>
-                </Box>
-              );
-            })}
-          </Box>
-
-          <Box sx={{ display: 'flex', gap: 2 }}>
-            <Button variant="outlined" onClick={() => setStep('upload')}>
-              Back
-            </Button>
-            <Button
-              variant="contained"
-              onClick={handleAnalyze}
-              disabled={loading || sampleGroups.some((g) => !g) || !inputScale}
-              startIcon={loading ? <CircularProgress size={20} /> : <ScienceIcon />}
-            >
-              {loading ? 'Analyzing...' : 'Run Differential Expression'}
-            </Button>
-          </Box>
-
-          {loading && <LinearProgress sx={{ mt: 2 }} />}
-          {error && (
-            <Alert severity="error" sx={{ mt: 2 }}>
-              {error}
-            </Alert>
-          )}
-        </Paper>
-      )}
-
-      {/* Step 3: Results */}
-      {step === 'results' && result && (
-        <Box>
-          {/* The scale the backend says it computed on (echoed in its response), not the one this
-              page asked for -- if the two ever differ, the note must describe what was done. */}
-          {SCALE_LABELS[result.summary.input_scale] && (
-            <Alert
-              severity={
-                result.summary.input_scale === analysedScale?.sent && !analysedScale?.detectedOtherwise
-                  ? 'info'
-                  : 'warning'
-              }
-              sx={{ mb: 3 }}
-              data-testid="results-input-scale"
-            >
-              Fold changes were computed for {SCALE_LABELS[result.summary.input_scale]}
-              {result.summary.input_scale !== analysedScale?.sent
-                ? `, not the ${SCALE_LABELS[analysedScale?.sent]} this page sent`
-                : analysedScale.source === 'detected'
-                ? ', detected from your data'
-                : analysedScale.detectedOtherwise
-                ? `, as you chose, although the values looked like ${SCALE_LABELS[analysedScale.detectedOtherwise]}`
-                : ', as you chose'}
-              : {foldChangeRule(result.summary.input_scale, group1Name, group2Name)}.
-            </Alert>
-          )}
-
-          {/* Summary Cards */}
-          <Grid container spacing={2} sx={{ mb: 3 }}>
-            <Grid item xs={6} md={3}>
-              <Card>
-                <CardContent>
-                  <Typography variant="overline" color="text.secondary">Total Genes</Typography>
-                  <Typography variant="h4">{result.summary.n_genes}</Typography>
-                </CardContent>
-              </Card>
-            </Grid>
-            <Grid item xs={6} md={3}>
-              <Card>
-                <CardContent>
-                  <Typography variant="overline" color="text.secondary">Significant (FDR &lt; {alpha})</Typography>
-                  <Typography variant="h4" color="success.main">{result.summary.n_significant}</Typography>
-                </CardContent>
-              </Card>
-            </Grid>
-            <Grid item xs={6} md={3}>
-              <Card>
-                <CardContent>
-                  <Typography variant="overline" color="text.secondary">Guardian Cascaded</Typography>
-                  <Typography variant="h4" color="warning.main">{result.summary.n_cascaded}</Typography>
-                </CardContent>
-              </Card>
-            </Grid>
-            <Grid item xs={6} md={3}>
-              <Card>
-                <CardContent>
-                  <Typography variant="overline" color="text.secondary">Mean Confidence</Typography>
-                  <Typography variant="h4">
-                    {(result.guardian_summary.mean_confidence * 100).toFixed(1)}%
-                  </Typography>
-                  <Typography variant="caption" color="text.secondary" data-testid="mean-confidence-definition">
-                    {MEAN_CONFIDENCE_DEFINITION}
-                  </Typography>
-                </CardContent>
-              </Card>
-            </Grid>
-          </Grid>
-
-          {/* Guardian Summary */}
-          <Paper sx={{ p: 3, mb: 3 }}>
-            <Typography variant="h6" sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 2 }}>
-              <ShieldIcon color="primary" />
-              Guardian Summary
-            </Typography>
-            <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }} data-testid="confidence-definition">
-              {CONFIDENCE_DEFINITION}
-            </Typography>
-            <Grid container spacing={2}>
-              <Grid item xs={6} md={3}>
-                <Typography variant="body2" color="text.secondary">Normality Violations</Typography>
-                <Typography variant="h6">{result.guardian_summary.n_normality_violations}</Typography>
-              </Grid>
-              <Grid item xs={6} md={3}>
-                <Typography variant="body2" color="text.secondary">Variance Violations</Typography>
-                <Typography variant="h6">{result.guardian_summary.n_variance_violations}</Typography>
-              </Grid>
-              <Grid item xs={6} md={3}>
-                <Typography variant="body2" color="text.secondary">Cascade Rate</Typography>
-                <Typography variant="h6">{(result.guardian_summary.cascade_rate * 100).toFixed(1)}%</Typography>
-              </Grid>
-              <Grid item xs={6} md={3}>
-                <Typography variant="body2" color="text.secondary">Min Confidence</Typography>
-                <Typography variant="h6">{(result.guardian_summary.min_confidence * 100).toFixed(1)}%</Typography>
-                <Typography variant="caption" color="text.secondary" data-testid="min-confidence-definition">
-                  {MIN_CONFIDENCE_DEFINITION}
-                </Typography>
-              </Grid>
-            </Grid>
-            {/* cascade_rate counts EVERY switch away from Student's t-test, Welch's included, so
-                the alert counts each destination rather than calling them all non-normal. */}
-            {result.guardian_summary.cascade_rate > 0.5 && (
-              <Alert severity="info" sx={{ mt: 2 }} data-testid="cascade-alert">
-                Guardian switched {result.summary.n_cascaded} of {result.summary.n_genes} genes away
-                from Student's t-test:{' '}
-                {[
-                  ['mann_whitney', 'to Mann-Whitney U (nonparametric), because normality was rejected or could not be checked'],
-                  ['welch_t_test', "to Welch's t-test (unequal variances), because the equal-variance check failed or could not be computed"],
-                  ['kruskal_wallis', 'to Kruskal-Wallis (nonparametric)'],
-                ]
-                  .map(([test, why]) => [
-                    result.gene_results.filter((g) => g.test_used === test).length,
-                    why,
-                  ])
-                  .filter(([count]) => count > 0)
-                  .map(([count, why]) => `${count} ${why}`)
-                  .join('; ')}
-                .
-              </Alert>
+      {samplesFile && sheet.columns.length > 0 && (
+        <Paper sx={{ p: 3, mb: 3 }}>
+          <Typography variant="h6" gutterBottom>2. What the samples are</Typography>
+          <Stack spacing={2}>
+            <Stack direction={{ xs: 'column', md: 'row' }} spacing={2}>
+              <NativeChoice label="The column with the name of the sample" value={sampleColumn} onChange={setSampleColumn} options={columns} none="(choose)" />
+              <NativeChoice label="The column with the condition" value={conditionColumn}
+                onChange={(value) => { setConditionColumn(value); setLevel(''); setAgainst(''); }} options={columns} none="(choose)" />
+            </Stack>
+            <Stack direction={{ xs: 'column', md: 'row' }} spacing={2}>
+              <NativeChoice label="Compare the condition" value={level} onChange={setLevel} options={levels.map((name) => [name, name])} none="(choose)" />
+              <NativeChoice label="against the condition" value={against} onChange={setAgainst} options={levels.map((name) => [name, name])} none="(choose)" />
+            </Stack>
+            <FormControl>
+              <FormLabel id="unit-of-analysis">The subject of every sample (nothing is declared until you declare it)</FormLabel>
+              <RadioGroup aria-labelledby="unit-of-analysis" value={unit} onChange={(event) => setUnit(event.target.value)}>
+                <FormControlLabel value="subject" control={<Radio />} label="A column of the sheet holds the subject (patient, animal or culture) of every sample" />
+                <FormControlLabel value="independent" control={<Radio />} label="Every sample comes from another subject" />
+              </RadioGroup>
+            </FormControl>
+            {unit === 'subject' && (
+              <NativeChoice label="The column with the subject" value={subjectColumn} onChange={setSubjectColumn} options={columns} none="(choose)" />
             )}
-          </Paper>
-
-          {/* Volcano Plot */}
-          <Paper sx={{ p: 3, mb: 3 }}>
-            <Typography variant="h6" sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 2 }}>
-              <ChartIcon color="primary" />
-              Volcano Plot
-            </Typography>
-            <ResponsiveContainer width="100%" height={400}>
-              <ScatterChart margin={{ top: 20, right: 20, bottom: 40, left: 40 }}>
-                <CartesianGrid strokeDasharray="3 3" />
-                <XAxis
-                  dataKey="log2fc"
-                  name="log2 Fold Change"
-                  type="number"
-                  label={{ value: 'log2 Fold Change', position: 'bottom', offset: 20 }}
-                />
-                <YAxis
-                  dataKey="neg_log10_padj"
-                  name="-log10(adjusted p)"
-                  type="number"
-                  label={{ value: '-log10(adjusted p-value)', angle: -90, position: 'left', offset: 10 }}
-                />
-                <RechartsTooltip
-                  content={({ payload }) => {
-                    if (payload && payload.length) {
-                      const d = payload[0].payload;
-                      return (
-                        <Paper sx={{ p: 1 }}>
-                          <Typography variant="body2"><strong>{d.gene}</strong></Typography>
-                          <Typography variant="caption">log2FC: {d.log2fc}</Typography><br />
-                          <Typography variant="caption">-log10(padj): {d.neg_log10_padj}</Typography><br />
-                          <Typography variant="caption">
-                            {d.significant ? 'Significant' : 'Not significant'}
-                            {d.cascaded ? ' (Guardian cascaded)' : ''}
-                          </Typography>
-                        </Paper>
-                      );
-                    }
-                    return null;
-                  }}
-                />
-                <ReferenceLine y={-Math.log10(alpha)} stroke="#ff5722" strokeDasharray="5 5" />
-                <ReferenceLine x={-1} stroke="#9e9e9e" strokeDasharray="3 3" />
-                <ReferenceLine x={1} stroke="#9e9e9e" strokeDasharray="3 3" />
-                <Scatter data={result.volcano_data} shape="circle">
-                  {result.volcano_data.map((entry, index) => (
-                    <Cell
-                      key={index}
-                      fill={
-                        entry.significant && Math.abs(entry.log2fc) > 1
-                          ? '#d32f2f'
-                          : entry.significant
-                          ? '#ff9800'
-                          : '#bdbdbd'
-                      }
-                      r={entry.significant ? 5 : 3}
-                    />
-                  ))}
-                </Scatter>
-              </ScatterChart>
-            </ResponsiveContainer>
-            <Box sx={{ display: 'flex', gap: 2, justifyContent: 'center', mt: 1 }}>
-              <Chip size="small" sx={{ bgcolor: '#d32f2f', color: 'white' }} label="Significant + |FC| > 2" />
-              <Chip size="small" sx={{ bgcolor: '#ff9800', color: 'white' }} label="Significant" />
-              <Chip size="small" sx={{ bgcolor: '#bdbdbd' }} label="Not significant" />
+            <Stack direction={{ xs: 'column', md: 'row' }} spacing={2}>
+              <NativeChoice label="The column with the batch, if there is one" value={batchColumn} onChange={setBatchColumn} options={columns} none="(no batch)" />
+              <NativeChoice label="The engine" value={engine} onChange={setEngine} options={Object.entries(ENGINES)} />
+              <TextField size="small" label="False discovery rate" value={alpha} onChange={(event) => setAlpha(event.target.value)}
+                inputProps={{ 'aria-label': 'False discovery rate' }} />
+            </Stack>
+            <Box>
+              <Button variant="contained" disabled={!ready || sending} onClick={() => send()}>Check the design and run</Button>
             </Box>
-          </Paper>
+          </Stack>
+        </Paper>
+      )}
 
-          {/* Gene Results Table */}
-          <Paper sx={{ p: 3, mb: 3 }}>
-            <Typography variant="h6" gutterBottom>
-              Gene Results ({sortedGenes.length} genes)
-            </Typography>
-            <Typography
-              variant="caption"
-              color="text.secondary"
-              component="p"
-              sx={{ mb: 1 }}
-              data-testid="guardian-column-definition"
-            >
-              {GUARDIAN_COLUMN_DEFINITION}
-            </Typography>
-            <TableContainer sx={{ maxHeight: 500 }}>
-              <Table stickyHeader size="small">
-                <TableHead>
-                  <TableRow>
-                    <TableCell>Gene</TableCell>
-                    <TableCell>
-                      <TableSortLabel
-                        active={sortField === 'log2_fold_change'}
-                        direction={sortField === 'log2_fold_change' ? sortDir : 'asc'}
-                        onClick={() => handleSort('log2_fold_change')}
-                      >
-                        log2 FC
-                      </TableSortLabel>
-                    </TableCell>
-                    <TableCell>
-                      <TableSortLabel
-                        active={sortField === 'adjusted_p_value'}
-                        direction={sortField === 'adjusted_p_value' ? sortDir : 'asc'}
-                        onClick={() => handleSort('adjusted_p_value')}
-                      >
-                        Adj. p-value
-                      </TableSortLabel>
-                    </TableCell>
-                    <TableCell>Test Used</TableCell>
-                    <TableCell>
-                      <TableSortLabel
-                        active={sortField === 'guardian_confidence'}
-                        direction={sortField === 'guardian_confidence' ? sortDir : 'asc'}
-                        onClick={() => handleSort('guardian_confidence')}
-                      >
-                        Guardian
-                      </TableSortLabel>
-                    </TableCell>
-                    <TableCell>Status</TableCell>
-                  </TableRow>
-                </TableHead>
-                <TableBody>
-                  {sortedGenes.slice(0, 100).map((gene) => (
-                    <TableRow key={gene.gene_name} hover>
-                      <TableCell>
-                        <Typography variant="body2" fontWeight={gene.significant ? 600 : 400}>
-                          {gene.gene_name}
-                        </Typography>
-                      </TableCell>
-                      <TableCell>
-                        <Typography
-                          variant="body2"
-                          color={gene.log2_fold_change > 0 ? 'error.main' : 'primary.main'}
-                        >
-                          {/* Null-safe: on a linear scale the fold change does not exist when a
-                              group mean is 0, and the backend says so with null. */}
-                          {gene.log2_fold_change == null
-                            ? '—'
-                            : `${gene.log2_fold_change > 0 ? '+' : ''}${gene.log2_fold_change.toFixed(2)}`}
-                        </Typography>
-                      </TableCell>
-                      <TableCell>
-                        <Typography variant="body2">
-                          {/* Null-safe: adjusted_p_value is null for genes whose
-                              test failed (zero-variance genes, common in RNA-seq);
-                              formatPValue renders an em dash instead of crashing. */}
-                          {formatPValue(gene.adjusted_p_value)}
-                        </Typography>
-                      </TableCell>
-                      <TableCell>
-                        <Tooltip title={describeTestUsed(gene)}>
-                          <Chip
-                            size="small"
-                            label={gene.test_used}
-                            color={gene.cascaded ? 'warning' : 'default'}
-                            variant="outlined"
-                          />
-                        </Tooltip>
-                      </TableCell>
-                      <TableCell>
-                        <Tooltip
-                          // Short on purpose: MUI copies a string title into the cell's aria-label,
-                          // and the full definition is already on the page, above the table.
-                          title={`Confidence ${(gene.guardian_confidence * 100).toFixed(0)}%: Guardian's assumption-check score, not a probability (defined under Guardian Summary)`}
-                        >
-                          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
-                            {gene.guardian_confidence >= 0.8 ? (
-                              <CheckIcon fontSize="small" color="success" />
-                            ) : (
-                              <WarningIcon fontSize="small" color="warning" />
-                            )}
-                            <Typography variant="caption">
-                              {(gene.guardian_confidence * 100).toFixed(0)}%
-                            </Typography>
-                          </Box>
-                        </Tooltip>
-                      </TableCell>
-                      <TableCell>
-                        {gene.significant ? (
-                          <Chip size="small" label="DEG" color="error" />
-                        ) : (
-                          <Chip size="small" label="NS" variant="outlined" />
-                        )}
-                      </TableCell>
-                    </TableRow>
+      {sending && <LinearProgress sx={{ mb: 2 }} />}
+      {error && <Alert severity="error" sx={{ mb: 2 }} data-testid="error">{error}</Alert>}
+
+      {answer && (
+        <Box>
+          <DesignCheck guardian={answer.guardian} />
+          {answer.status === 'stopped' && (
+            <Alert severity="error" sx={{ mb: 2 }} data-testid="refusal">Nothing was run. {answer.sentence}</Alert>
+          )}
+          {offered && (
+            <Paper variant="outlined" sx={{ p: 2, mb: 2 }} data-testid="offered-designs">
+              <FormControl>
+                <FormLabel id="the-design">The subjects gave unequal sets of samples. Choose the design:</FormLabel>
+                <RadioGroup aria-labelledby="the-design" value={design} onChange={(event) => setDesign(event.target.value)}>
+                  {offered.map((offer) => (
+                    <FormControlLabel key={offer.design} value={offer.design} control={<Radio />}
+                      label={`${offer.design}: ${offer.what} (${offer.samples} samples of ${offer.subjects} subjects; ${offer.engine})`} />
                   ))}
-                </TableBody>
-              </Table>
-            </TableContainer>
-          </Paper>
+                </RadioGroup>
+              </FormControl>
+              <Box><Button variant="contained" disabled={!design || sending} onClick={() => send(design)}>Run with this design</Button></Box>
+            </Paper>
+          )}
+          {answer.design && answer.design.design && <TheDesign design={answer.design} />}
+          {(answer.caveats || []).map((caveat) => <Alert severity="warning" sx={{ mb: 1 }} key={caveat}>{caveat}</Alert>)}
+          {(answer.status === 'not_run_here' || answer.status === 'busy') && (
+            <Alert severity={answer.status === 'busy' ? 'warning' : 'info'} sx={{ mb: 2 }} data-testid="not-run">{answer.sentence}</Alert>
+          )}
+          {job && (
+            <Paper variant="outlined" sx={{ p: 2, mb: 2 }} data-testid="the-job">
+              <Typography data-testid="job-state">{STATES[job.status] || 'The job is not known any more.'}</Typography>
+              {['waiting', 'running'].includes(job.status) && <LinearProgress sx={{ my: 1 }} />}
+              {job.sentence && <Typography color={job.status === 'failed' ? 'error' : 'text.secondary'} data-testid="job-sentence">{job.sentence}</Typography>}
+              {answer.job && <Typography variant="body2" color="text.secondary">{answer.job.kept_for}</Typography>}
+            </Paper>
+          )}
+          {script && (
+            <Box sx={{ mb: 2 }} data-testid="the-export">
+              <Button variant="outlined" sx={{ mr: 1, mb: 1 }} onClick={() => downloadText(answer.script_name, script, 'text/plain')}>
+                Download the script ({answer.script_name})
+              </Button>
+              {answer.sample_sheet && (
+                <Button variant="outlined" sx={{ mr: 1, mb: 1 }} onClick={() => downloadText(answer.sample_sheet_name, answer.sample_sheet, 'text/csv')}>
+                  Download the sample sheet ({answer.sample_sheet_name})
+                </Button>
+              )}
+              {answer.sample_sheet && (
+                <Typography variant="body2" color="text.secondary" data-testid="beside-the-script">
+                  The script runs this analysis outside the site. It reads two files that stand beside it. {answer.sample_sheet_name} is
+                  the sample sheet as the script reads it: the columns that you named, under the names sample, condition and subject,
+                  for the samples of this design. counts.csv is your count table, saved under that name: the script reads a table with
+                  commas or with tabs between its cells, plain or gzipped.
+                </Typography>
+              )}
+            </Box>
+          )}
+        </Box>
+      )}
 
-          {/* Actions */}
-          <Box sx={{ display: 'flex', gap: 2 }}>
-            <Button
-              variant="outlined"
-              onClick={() => {
-                // A new file starts from detection again: a scale chosen for the last file must not
-                // carry over to the next one unnoticed.
-                setResult(null);
-                setFile(null);
-                setScaleDetection(null);
-                setInputScaleChoice(INPUT_SCALE_AUTO);
-                setAnalysedScale(null);
-                setError(null);
-                setStep('upload');
-              }}
-            >
-              New Analysis
+      {results && (
+        <Paper sx={{ p: 3 }} data-testid="the-results">
+          <Typography variant="h6" gutterBottom>The results</Typography>
+          <Typography data-testid="genes-called">
+            {job.summary.genes_called} genes called at a false discovery rate of {job.alpha}, of {job.summary.genes_kept} genes kept
+            ({job.summary.genes_read} read; {job.summary.genes_without_a_p_value} without a p-value).
+          </Typography>
+          {(job.caveats || []).map((caveat) => <Alert severity="warning" sx={{ my: 1 }} key={caveat}>{caveat}</Alert>)}
+          <Box sx={{ my: 2 }}>
+            <Button variant="outlined" sx={{ mr: 1 }} onClick={() => downloadText('results.csv', asCsv(RESULT_COLUMNS, results), 'text/csv')}>
+              Download the results (results.csv)
             </Button>
-            <Button
-              variant="contained"
-              onClick={() => {
-                const blob = new Blob(
-                  [JSON.stringify(result, null, 2)],
-                  { type: 'application/json' }
-                );
-                const url = URL.createObjectURL(blob);
-                const a = document.createElement('a');
-                a.href = url;
-                a.download = 'differential_expression_results.json';
-                a.click();
-              }}
-            >
-              Export Results (JSON)
+            <Button variant="outlined" onClick={() => downloadText('session_info.txt', job.versions, 'text/plain')}>
+              Download the versions (session_info.txt)
             </Button>
           </Box>
-        </Box>
+          <Typography variant="body2" color="text.secondary">
+            {results.length > SHOWN_AT_MOST
+              ? `The ${SHOWN_AT_MOST} genes with the smallest adjusted p-values, of ${results.length}; the file holds them all.`
+              : `All ${results.length} genes, by their adjusted p-value.`}
+          </Typography>
+          <TableContainer sx={{ maxHeight: 480, mb: 2 }}>
+            <Table size="small" stickyHeader aria-label="The genes">
+              <TableHead>
+                <TableRow>
+                  <TableCell>Gene</TableCell><TableCell align="right">log2 fold change</TableCell><TableCell align="right">p-value</TableCell>
+                  <TableCell align="right">Adjusted p-value</TableCell><TableCell>Called</TableCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {shown.map((gene) => (
+                  <TableRow key={gene.gene} data-testid={`gene-${gene.gene}`}>
+                    <TableCell>{gene.gene}</TableCell>
+                    <TableCell align="right">{gene.log2_fold_change === null ? '—' : gene.log2_fold_change.toFixed(3)}</TableCell>
+                    <TableCell align="right">{gene.p_value === null ? 'no p-value' : formatPValue(gene.p_value)}</TableCell>
+                    <TableCell align="right">{gene.adjusted_p_value === null ? '—' : formatPValue(gene.adjusted_p_value)}</TableCell>
+                    <TableCell>{gene.adjusted_p_value !== null && gene.adjusted_p_value < job.alpha ? 'called' : 'not called'}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </TableContainer>
+          <Typography variant="subtitle1">The diagnostics</Typography>
+          <Box component="pre" sx={{ fontSize: 12, overflow: 'auto', maxHeight: 240 }} data-testid="the-diagnostics">{JSON.stringify(job.diagnostics, null, 2)}</Box>
+          <Typography variant="subtitle1">The versions</Typography>
+          <Box component="pre" sx={{ fontSize: 12, overflow: 'auto', maxHeight: 240 }} data-testid="the-versions">{job.versions}</Box>
+        </Paper>
       )}
     </Container>
   );

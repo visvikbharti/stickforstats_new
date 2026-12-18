@@ -20,9 +20,10 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
+import numpy as np
 import pandas as pd
 
-from .test_resolver import resolve_test
+from .test_resolver import SEVERAL_GROUPS_OF_A_TABLE, TWO_COLUMNS_OF_A_TABLE, TWO_GROUPS_OF_A_TABLE, resolve_test
 from .verdicts import ClaimDataSpec
 
 
@@ -44,8 +45,32 @@ def _mentions(text_norm: str, colname: str) -> bool:
     return bool(n) and n in text_norm
 
 
+def _true_false_cols(df: pd.DataFrame) -> List[str]:
+    """Columns that hold TRUE and FALSE and nothing else but missing values. Such a column is a
+    column of categories. pandas calls it numeric, and `astype(float)` turns it into 1 and 0."""
+    out = []
+    for c in df.columns:
+        if pd.api.types.is_bool_dtype(df[c]):
+            out.append(c)
+        elif df[c].dtype == object:
+            values = df[c].dropna()
+            if len(values) and all(isinstance(v, (bool, np.bool_)) for v in values):
+                out.append(c)
+    return out
+
+
 def _numeric_cols(df: pd.DataFrame) -> List[str]:
-    return [c for c in df.columns if pd.api.types.is_numeric_dtype(df[c])]
+    """Columns of numbers. A column of TRUE and FALSE is not one of them: it is not tested as numbers."""
+    true_false = set(_true_false_cols(df))
+    return [c for c in df.columns if pd.api.types.is_numeric_dtype(df[c]) and c not in true_false]
+
+
+def _not_tested_as_numbers(columns: List[str]) -> str:
+    """The sentence that says why a column of TRUE and FALSE is not a value column."""
+    names = ", ".join(f"'{c}'" for c in columns)
+    if len(columns) == 1:
+        return f"{names} holds TRUE and FALSE: it is a column of categories and is not tested as numbers"
+    return f"{names} hold TRUE and FALSE: they are columns of categories and are not tested as numbers"
 
 
 def _level_cols(df: pd.DataFrame, lo: int, hi: int) -> List[str]:
@@ -67,6 +92,20 @@ def _pick(mentioned: List[str], fallback_pool: List[str]) -> Optional[str]:
     return None
 
 
+def _complete_pairs(first: List[float], second: List[float]) -> List[List[float]]:
+    """The two columns of the pairs (first[i], second[i]) in which neither value is missing."""
+    pairs = [(a, b) for a, b in zip(first, second) if a == a and b == b]      # NaN != NaN
+    return [[a for a, _ in pairs], [b for _, b in pairs]]
+
+
+def _pairs_left_out(val: str, rows: int, complete: int) -> Optional[str]:
+    """The note of a paired test in which a pair has a missing value. None when every pair is complete."""
+    if complete == rows:
+        return None
+    return (f"data: {rows - complete} of {rows} pairs of '{val}' have a missing value "
+            f"and were left out as pairs; {complete} complete pairs were tested")
+
+
 def link_claim_to_table(claim, df: pd.DataFrame, context_text: Optional[str] = None) -> LinkResult:
     """Link `claim` to `df`. `context_text` is the sentence/paragraph around the claim
     (the orchestrator supplies it from the manuscript; defaults to the claim's raw_text)."""
@@ -76,12 +115,24 @@ def link_claim_to_table(claim, df: pd.DataFrame, context_text: Optional[str] = N
 
     text = _norm(context_text or getattr(claim, "raw_text", "") or "")
     numeric = _numeric_cols(df)
+    # A column of TRUE and FALSE is a column of categories. It can be the grouping of a test and never
+    # its values. In a table that has such a column, a claim is linked only when its sentence names
+    # the values of the test. A column of numbers that the sentence does not name is not put in
+    # their place because it is the only one left: the authors may have tested the other column.
+    true_false = _true_false_cols(df)
+
+    def without_values(reason: str, candidates: Dict[str, Any]) -> LinkResult:
+        return LinkResult("ambiguous", confidence=0.3, reason=f"{reason}; {_not_tested_as_numbers(true_false)}",
+                          candidates={**candidates, "true_false": true_false})
 
     # ---- two-group / nonparametric two-group ----
-    if tr.intended_test in ("independent_t", "welch_t", "paired_t", "mann_whitney_u"):
+    if tr.intended_test in TWO_GROUPS_OF_A_TABLE:
         groups2 = _level_cols(df, 2, 2)
         val = _pick([c for c in numeric if _mentions(text, c)], numeric)
         grp = _pick([c for c in groups2 if _mentions(text, c)], groups2)
+        if true_false and not (val and _mentions(text, val)):
+            return without_values("could not confidently pick one value + one 2-level group",
+                                  {"numeric": numeric, "two_level_groups": groups2})
         if val and grp:
             levels = list(pd.Series(df[grp].dropna().unique()))[:2]
             missing_note = None
@@ -95,18 +146,23 @@ def link_claim_to_table(claim, df: pd.DataFrame, context_text: Optional[str] = N
                                       reason=(f"a paired test needs the same number of rows in both levels of '{grp}' "
                                               f"({len(first)} and {len(second)} found); the pairs cannot be told from this table"),
                                       candidates={"numeric": numeric, "two_level_groups": groups2})
-                pairs = [(a, b) for a, b in zip(first, second) if a == a and b == b]      # NaN != NaN
-                arrays = [[a for a, _ in pairs], [b for _, b in pairs]]
-                n = len(pairs)
-                if n < len(first):
-                    missing_note = (f"data: {len(first) - n} of {len(first)} pairs of '{val}' have a missing value "
-                                    f"and were left out as pairs; {n} complete pairs were tested")
+                arrays = _complete_pairs(first, second)
+                n = len(arrays[0])
+                missing_note = _pairs_left_out(val, len(first), n)
             else:
                 arrays = [df.loc[df[grp] == lv, val].dropna().astype(float).tolist() for lv in levels]
                 n = int(df[val].notna().sum())
             spec = ClaimDataSpec(intended_test=tr.intended_test, design_type="two_group",
                                  groups=arrays, variable_names=[val, grp, *map(str, levels)],
                                  n=n, missing_note=missing_note, auto_linked=True)
+            if "paired_t" in tr.candidates:
+                # The sentence does not say which t-test it is, and the paired test is one it may be.
+                # Its pairs are the rows of the two levels in the order of the table, as above, and
+                # they exist only when both levels have the same number of rows.
+                first, second = (df.loc[df[grp] == lv, val].astype(float).tolist() for lv in levels)
+                if len(first) == len(second):
+                    spec.paired_groups = _complete_pairs(first, second)
+                    spec.paired_missing_note = _pairs_left_out(val, len(first), len(spec.paired_groups[0]))
             conf = 0.9 if (_mentions(text, val) and _mentions(text, grp)) else 0.55
             return LinkResult("linked", spec, conf,
                               f"value '{val}' x group '{grp}' levels {list(map(str, levels))}")
@@ -115,9 +171,11 @@ def link_claim_to_table(claim, df: pd.DataFrame, context_text: Optional[str] = N
                           candidates={"numeric": numeric, "two_level_groups": groups2})
 
     # ---- correlation ----
-    if tr.intended_test in ("pearson", "spearman", "kendall"):
+    if tr.intended_test in TWO_COLUMNS_OF_A_TABLE:
         ment = [c for c in numeric if _mentions(text, c)]
         pair = ment[:2] if len(ment) >= 2 else (numeric[:2] if len(numeric) == 2 else None)
+        if true_false and len(ment) < 2:
+            return without_values("need two mentioned numeric columns for a correlation", {"numeric": numeric})
         if pair:
             x, y = pair
             # The two variables belong to the same rows: a row with a missing value in either is left
@@ -140,10 +198,13 @@ def link_claim_to_table(claim, df: pd.DataFrame, context_text: Optional[str] = N
                           candidates={"numeric": numeric})
 
     # ---- k-group (ANOVA / Kruskal) ----
-    if tr.intended_test in ("one_way_anova", "kruskal_wallis"):
+    if tr.intended_test in SEVERAL_GROUPS_OF_A_TABLE:
         kcols = _level_cols(df, 3, 12)
         val = _pick([c for c in numeric if _mentions(text, c)], numeric)
         grp = _pick([c for c in kcols if _mentions(text, c)], kcols)
+        if true_false and not (val and _mentions(text, val)):
+            return without_values("could not confidently pick one value + one k-level group",
+                                  {"numeric": numeric, "k_level_groups": kcols})
         if val and grp:
             levels = list(pd.Series(df[grp].dropna().unique()))
             arrays = [df.loc[df[grp] == lv, val].dropna().astype(float).tolist() for lv in levels]

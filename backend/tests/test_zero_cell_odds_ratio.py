@@ -61,13 +61,16 @@ class TheEngineEndpointTest(TestCase):
         self.assertEqual((result["statistic"], result["effect_size"], result["statistic_note"]), (odds, odds, ""))
         self.assertAlmostEqual(result["p_value"], p, places=12)
 
-    def test_an_empty_row_or_column_has_its_own_reason(self):
+    def test_a_table_with_an_empty_row_or_column_is_stopped_before_the_test(self):
+        # Since version 1.3.0 Guardian stops such a table: there is no result, and the answer says why.
         for table in ([[0, 0], [3, 6]], [[0, 9], [0, 6]]):
             with self.subTest(table=table):
                 self.assertTrue(math.isnan(stats.fisher_exact(table)[0]))
-                result = self._result("fisher_exact", table)
-                self.assertEqual((result["statistic"], result["effect_size"], result["statistic_note"]), (None, None, EMPTY_LINE))
-                self.assertEqual(result["p_value"], 1.0)
+                response = APIClient(raise_request_exception=False).post(
+                    URL, {"test": "fisher_exact", "data": {"table": table}}, format="json")
+                self.assertEqual(response.status_code, 200, response.content[:200])
+                body = _strict(response.content)
+                self.assertIsNone(body["result"])
 
 
 class AResultIsStrictJsonTest(TestCase):

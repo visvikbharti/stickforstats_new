@@ -1,30 +1,35 @@
 """
-Autonomous Cascade Engine — Guardian-Powered Test Execution
-============================================================
-Executes statistical tests with automatic Guardian validation.
-If assumptions fail, cascades to the best alternative test.
+Runs the statistical test that was requested, if the router lets it run
+=======================================================================
+`AutonomousCascadeEngine.execute_with_cascade()` asks the router (core/guardian/router.py) whether
+the requested procedure runs on these data and this declared design, runs it, and returns the
+result together with the decision.
 
-Author: StickForStats Development Team
-Created: February 2026
-Version: 2.0.0
+The names are historical. Until v1.3.0 this engine cascaded: when Guardian found a critical
+violation it moved to another test, checked that one, moved on again, and when no alternative was
+left it ran the current test anyway. A test that raised was turned into an empty result. None of
+that remains. The test that runs is the test that was requested; a request that does not fit the
+declared design is stopped, and the decision names the test that fits.
 """
 
+import functools
 import math
+import warnings
 
 import numpy as np
-import pandas as pd
 from scipy import stats
-from typing import Dict, List, Optional, Any, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 from dataclasses import dataclass, field
 import logging
 
-from ..utils.mann_whitney_method import mann_whitney_method
 from ..guardian.guardian_core import (
     GuardianCore,
-    GuardianReport,
-    GuardianInputError,
     UnknownTestTypeError,
+    read_groups,
 )
+from ..guardian import procedures, router
+from ..guardian.outcomes import Status
+from ..guardian.router import GuardianExecutionError, GuardianInputError
 
 logger = logging.getLogger(__name__)
 
@@ -86,78 +91,119 @@ class CascadeResult:
     final_test: str
     cascade_path: List[CascadeStep]
     n_cascades: int
-    assumptions_satisfied: bool
+    # None when no critical violation was found but a check that applies could not be evaluated:
+    # neither satisfied nor violated. confidence_score is None in the same case.
+    assumptions_satisfied: Optional[bool]
     guardian_report: Optional[Dict[str, Any]]
     result: Optional[TestResult]
-    confidence_score: float
+    confidence_score: Optional[float]
+    # The value that one column of values was tested against: the request's "mu0", or 0 when the
+    # request sent none. None when the test compares columns with each other, or did not run.
+    null_value: Optional[float] = None
+
+
+# A request that sends no null value. (None is not it: a null value of None is refused by the router.)
+NO_NULL_VALUE = object()
+
+
+def welch_degrees_of_freedom(first: np.ndarray, second: np.ndarray) -> float:
+    """The degrees of freedom of Welch's t-test for two groups (Welch-Satterthwaite). Not a number
+    when neither group varies."""
+    a, b = first.var(ddof=1) / first.size, second.var(ddof=1) / second.size
+    spread = a ** 2 / (first.size - 1) + b ** 2 / (second.size - 1)
+    return float((a + b) ** 2 / spread) if spread > 0 else float("nan")
+
+
+def welch_anova(groups: Sequence[np.ndarray]) -> Tuple[float, float, float]:
+    k = len(groups)
+    n = np.array([g.size for g in groups], dtype=float)
+    m = np.array([g.mean() for g in groups])
+    v = np.array([g.var(ddof=1) for g in groups])
+    w = n / v
+    grand = (w * m).sum() / w.sum()
+    lam = (((1 - w / w.sum()) ** 2) / (n - 1)).sum()
+    f = ((w * (m - grand) ** 2).sum() / (k - 1)) / (1 + 2 * (k - 2) * lam / (k ** 2 - 1))
+    df2 = (k ** 2 - 1) / (3 * lam)
+    return float(f), float(stats.f.sf(f, k - 1, df2)), float(df2)
+
+
+def one_way_anova(groups: Sequence[np.ndarray]) -> Tuple[float, float, float]:
+    """The classic F test, with the within-group sum of squares computed from the deviations
+    inside each group. scipy.stats.f_oneway takes it as total minus between, which cancels when
+    groups far apart have very little spread: for one tight group near 1e6 between two constant
+    groups scipy 1.17.1 returns F = -2.5e16 and no p-value. On ordinary data the two agree."""
+    k, n = len(groups), sum(g.size for g in groups)
+    grand = float(np.concatenate(groups).mean())
+    between = sum(g.size * (float(g.mean()) - grand) ** 2 for g in groups)
+    within = sum(float(((g - g.mean()) ** 2).sum()) for g in groups)
+    f = (between / (k - 1)) / (within / (n - k))
+    return float(f), float(stats.f.sf(f, k - 1, n - k)), float(n - k)
+
+
+def rm_anova_greenhouse_geisser(groups: Sequence[np.ndarray]) -> Dict[str, float]:
+    """One-way repeated-measures ANOVA; the Greenhouse-Geisser correction is always applied.
+
+    No preliminary test of sphericity chooses between the corrected and the uncorrected p-value:
+    Mauchly's test would be a pretest like any other. `groups[c][u]` is unit u under condition c.
+    """
+    y = np.column_stack(groups)
+    n, k = y.shape
+    grand = y.mean()
+    residual = y - y.mean(axis=1, keepdims=True) - y.mean(axis=0, keepdims=True) + grand
+    ss_conditions = n * ((y.mean(axis=0) - grand) ** 2).sum()
+    ss_error = (residual ** 2).sum()   # from the residuals; total minus the rest cancels on tight data
+    df1, df2 = k - 1, (k - 1) * (n - 1)
+    if df2 < 1 or float(np.max(np.abs(residual))) <= router.RELATIVE_TOLERANCE * float(np.max(np.abs(y))):
+        raise GuardianExecutionError("repeated-measures ANOVA is not defined here: there is no residual "
+                                     "variation between units once the condition means are removed")
+    f = (ss_conditions / df1) / (ss_error / df2)
+    centre = np.eye(k) - np.full((k, k), 1.0 / k)
+    cov = centre @ np.cov(y, rowvar=False) @ centre          # double-centred covariance of the conditions
+    epsilon = float(np.trace(cov) ** 2 / (df1 * (cov * cov).sum()))
+    epsilon = min(1.0, max(epsilon, 1.0 / df1))
+    return {"F": float(f), "df1": float(df1), "df2": float(df2), "epsilon": epsilon,
+            "p_value": float(stats.f.sf(f, df1 * epsilon, df2 * epsilon)),
+            "p_uncorrected": float(stats.f.sf(f, df1, df2))}
 
 
 class AutonomousCascadeEngine:
     """
-    Executes statistical tests with automatic Guardian cascade.
+    Runs the requested test if the router lets it run. It does not substitute a test.
 
-    Flow:
-    1. User requests test X
-    2. Guardian checks assumptions for X
-    3. If assumptions fail → get alternatives → try next best → repeat
-    4. Execute the final test and return results with cascade path
+    1. The name resolves to one procedure of the registry.
+    2. route() decides. Either the test runs ("clear", "caveats", "unverified"), or it does not
+       ("blocked") and the decision names the test to request, if one fits.
+    3. The test that runs is the requested one. The single exception is Fisher's exact test for a
+       chi-square request on a sparse 2 x 2 table: an exact computation of the same hypothesis.
+    4. A test that does not return a finite p-value raises GuardianExecutionError, and so does one
+       that returns a statistic that is no number or a p-value outside 0 to 1. A p-value that
+       rounding put above 1 is 1. Nothing is run "anyway", and an executor's error is not turned
+       into an empty result.
     """
 
-    # Map test names to Guardian test_type keys
-    GUARDIAN_TEST_MAP = {
-        "independent_t": "t_test",
-        "welch_t": "t_test",
-        "paired_t": "t_test",
-        "one_sample_t": "t_test",
-        "one_way_anova": "anova",
-        "two_way_anova": "anova",
-        "pearson": "pearson",
-        "spearman": "pearson",  # Still check linearity etc.
-        "kendall": "pearson",
-        "linear_regression": "regression",
-        "chi_square_independence": "chi_square",
-        "fisher_exact": "chi_square",
-        "mann_whitney_u": "mann_whitney",
-        "kruskal_wallis": "kruskal_wallis",
-        "wilcoxon_signed_rank": "mann_whitney",
-    }
+    # A result can be more than "unverified" only if the unit of analysis was declared. Not every
+    # caller of this engine can declare it yet, so an undeclared unit is reported as not assessed
+    # and does not stop the request: the router's other policy. A matched test still does not run
+    # on pairs nobody declared. tests/test_cascade_router.py has a test, marked as an expected
+    # failure, which says that this should be the strict policy.
+    policy = router.SCOPED_POLICY
 
-    # Alternative cascade chains
-    CASCADE_ALTERNATIVES = {
-        "independent_t": ["welch_t", "mann_whitney_u", "permutation_test"],
-        "welch_t": ["mann_whitney_u", "permutation_test"],
-        "paired_t": ["wilcoxon_signed_rank"],
-        "one_sample_t": ["wilcoxon_signed_rank"],
-        "one_way_anova": ["kruskal_wallis"],
-        "pearson": ["spearman", "kendall"],
-        "spearman": ["kendall"],
-        "linear_regression": ["spearman", "kendall"],
-        "chi_square_independence": ["fisher_exact"],
-        "mann_whitney_u": [],  # Already non-parametric
-        "kruskal_wallis": [],
-        "wilcoxon_signed_rank": [],
-        "fisher_exact": [],
-    }
-
-    def __init__(self):
+    def __init__(self, policy: Optional[router.SeverityPolicy] = None):
+        # GuardianCore reads the request: the names callers use, the data, the declarations.
         self.guardian = GuardianCore()
+        if policy is not None:
+            self.policy = policy
 
-    def _guardian_can_check(self, test_name: str) -> bool:
-        """Whether Guardian recognises this test name at all.
-
-        Used to filter cascade candidates before they are fed back into
-        ``guardian.check()``. Only the caller's own ``intended_test`` should be
-        able to raise UnknownTestTypeError out of ``execute_with_cascade`` --
-        that is a genuine client error worth reporting. A name this engine
-        generated for itself must never do so.
-        """
-        try:
-            self.guardian._canonical_test_type(
-                self.GUARDIAN_TEST_MAP.get(test_name, test_name)
+    def procedure_for(self, test_name: str, groups: Any = None) -> str:
+        """The procedure of the registry that a caller's name stands for. A name is one procedure,
+        whatever the number of columns; `groups` is accepted for older callers and not read."""
+        target = self.guardian._canonical_test_type(test_name)
+        if target not in procedures.REGISTRY:
+            raise UnknownTestTypeError(
+                f"{test_name!r} is not a test this engine can run. It runs: "
+                + ", ".join(sorted(procedures.REGISTRY))
             )
-            return True
-        except (UnknownTestTypeError, GuardianInputError, TypeError, ValueError):
-            return False
+        return target
 
     def execute_with_cascade(
         self,
@@ -165,189 +211,222 @@ class AutonomousCascadeEngine:
         intended_test: str,
         alpha: float = 0.05,
         max_cascades: int = 3,
+        *,
+        unit_ids: Any = None,
+        matched: bool = False,
+        declared_independent: bool = False,
+        outcome_type: Optional[str] = None,
+        sequential: bool = False,
+        check_assumptions: bool = True,
+        mu0: Any = NO_NULL_VALUE,
+        matched_source: Optional[str] = None,
     ) -> CascadeResult:
         """
-        Execute a test with automatic Guardian cascade.
+        Decide whether the requested test runs, and run it.
 
         Args:
-            data: dict of arrays, list of arrays, or single array
-            intended_test: Name of the intended statistical test
-            alpha: Significance level
-            max_cascades: Maximum number of cascade attempts
+            data: dict of arrays, list of arrays, or single array. For a contingency test: a table
+                of counts ({"observed": [[...], ...]}) or two columns of category labels
+            intended_test: the test requested
+            alpha: significance level of the assumption checks
+            max_cascades: accepted for older callers and ignored; no test is substituted
+            unit_ids: which unit each observation comes from, one identifier per observation, per
+                group (a list of lists, or a dict with the keys of `data`)
+            matched: declared: row i of every group is the same unit
+            declared_independent: declared: every row is a different unit
+            outcome_type: declared: "continuous", "ordinal", "count" or "binary"
+            sequential: declared: the rows are in time or sequence order
+            check_assumptions: False skips the distributional checks only
+            mu0: the null value of a test on one column (0 unless given). A request that gives one
+                and has more than one column, or a table, is refused: the test would not use it
+            matched_source: where a matched declaration came from, when the caller did not make it
+                itself: "reported_test" for a test that a manuscript reports
 
         Returns:
-            CascadeResult with final test, cascade path, and results
+            CascadeResult. `result` is None when the request was stopped; `guardian_report` then
+            says why and, where one fits, which test to request.
+
+        Raises:
+            UnknownTestTypeError, GuardianInputError: the request cannot be assessed at all
+            GuardianExecutionError: the test did not return a finite p-value
         """
-        cascade_path = []
-        current_test = intended_test
-        tests_tried = set()
-
-        for attempt in range(max_cascades + 1):
-            if current_test in tests_tried:
-                break
-            tests_tried.add(current_test)
-
-            # Run Guardian check
-            guardian_type = self.GUARDIAN_TEST_MAP.get(current_test, current_test)
-            try:
-                guardian_report = self.guardian.check(data, guardian_type, alpha)
-            except (GuardianInputError, UnknownTestTypeError):
-                # A caller error: this data, or this test name, cannot support an
-                # assumption check at all. Propagate it. Catching it here and
-                # running the test anyway is how the fail-open below happened.
-                raise
-            except Exception as exc:
-                # An internal validator failure. Two things must NOT happen here.
-                # (1) The step must not be recorded as guardian_passed=True. It
-                #     used to be: `passed` was initialised True and only lowered
-                #     inside `if guardian_report:`, so a Guardian crash produced
-                #     the single most dangerous output this system can emit --
-                #     "assumptions checked, none violated". An assumption that
-                #     could not be checked is not an assumption that held.
-                # (2) We must not cascade. Nothing was found to be violated, so
-                #     there is no evidence on which to prefer an alternative
-                #     test, and every alternative would hit the same error.
-                logger.exception("Guardian check errored for %s: %s", current_test, exc)
-                cascade_path.append(
-                    CascadeStep(
-                        test_attempted=current_test,
-                        guardian_passed=False,
-                        violations=[
-                            f"Assumption checking did not complete ({exc}). The "
-                            f"assumptions of {current_test} were NOT verified; the "
-                            f"test result below is unvalidated."
-                        ],
-                        alternatives_suggested=[],
-                    )
-                )
-                return CascadeResult(
-                    original_test=intended_test,
-                    final_test=current_test,
-                    cascade_path=cascade_path,
-                    n_cascades=attempt,
-                    assumptions_satisfied=False,
-                    guardian_report=None,
-                    result=self._execute_test(data, current_test, alpha),
-                    confidence_score=0.0,
-                )
-
-            violations = [v.message for v in guardian_report.violations]
-            alternatives = guardian_report.alternative_tests
-            passed = guardian_report.can_proceed
-
-            step = CascadeStep(
-                test_attempted=current_test,
-                guardian_passed=passed,
-                violations=violations,
-                alternatives_suggested=alternatives,
-            )
-            cascade_path.append(step)
-
-            if passed or attempt == max_cascades:
-                # Execute the test
-                result = self._execute_test(data, current_test, alpha)
-                confidence = guardian_report.confidence_score if guardian_report else 0.5
-
-                return CascadeResult(
-                    original_test=intended_test,
-                    final_test=current_test,
-                    cascade_path=cascade_path,
-                    n_cascades=attempt,
-                    assumptions_satisfied=passed,
-                    guardian_report=self._report_to_dict(guardian_report) if guardian_report else None,
-                    result=result,
-                    confidence_score=confidence,
-                )
-
-            # Cascade to alternative
-            alt_chain = self.CASCADE_ALTERNATIVES.get(current_test, [])
-            # Also consider Guardian's suggestions
-            candidates = alt_chain + [a for a in alternatives if a not in alt_chain]
-            # ...but only ones Guardian can actually validate. Both sources
-            # yield names outside Guardian's vocabulary -- CASCADE_ALTERNATIVES
-            # contains "permutation_test", and Guardian's own alternative_tests
-            # lists suggest "distance_correlation" among others. Feeding such a
-            # name back into guardian.check() raises UnknownTestTypeError, and
-            # since that exception is now (correctly) propagated rather than
-            # swallowed, an ordinary Pearson request on outlier-bearing data
-            # crashed with "Guardian does not recognise test_type
-            # 'distance_correlation'". Filtering here is the right place: a test
-            # whose assumptions Guardian cannot check is not a cascade target,
-            # because routing to it would produce exactly the unvalidated
-            # "passed" report this engine exists to avoid.
-            all_alternatives = [a for a in candidates if self._guardian_can_check(a)]
-            dropped = [a for a in candidates if a not in all_alternatives]
-            if dropped:
-                logger.debug(
-                    "Cascade candidates Guardian cannot validate, skipped: %s", dropped
-                )
-
-            next_test = None
-            for alt in all_alternatives:
-                if alt not in tests_tried:
-                    next_test = alt
-                    break
-
-            if not next_test:
-                # No more alternatives, execute current anyway
-                result = self._execute_test(data, current_test, alpha)
-                return CascadeResult(
-                    original_test=intended_test,
-                    final_test=current_test,
-                    cascade_path=cascade_path,
-                    n_cascades=attempt,
-                    assumptions_satisfied=False,
-                    guardian_report=self._report_to_dict(guardian_report) if guardian_report else None,
-                    result=result,
-                    confidence_score=guardian_report.confidence_score if guardian_report else 0.3,
-                )
-
-            current_test = next_test
-
-        # Fallback: execute original test
-        result = self._execute_test(data, intended_test, alpha)
+        key = self.procedure_for(intended_test)
+        null_given = mu0 is not NO_NULL_VALUE
+        decision, ctx, note = self.guardian.decide(
+            data, intended_test, alpha, unit_ids=unit_ids, matched=matched,
+            declared_independent=declared_independent, outcome_type=outcome_type, sequential=sequential,
+            mu0=mu0 if null_given else 0.0, check_assumptions=check_assumptions, matched_source=matched_source,
+            policy=self.policy,
+        )
+        # The null value is what ONE column of values is tested against. With two columns or more the
+        # test compares them with each other, and with a table it tests the counts: a null value in
+        # the request would change nothing. Such a request is refused. It is never answered as if it
+        # had sent none.
+        one_column = len(ctx.groups) == 1          # a table of counts has no columns of values at all
+        if null_given and not one_column:
+            sent = "a table of counts" if ctx.table is not None else f"{len(ctx.groups)} columns of values"
+            raise GuardianInputError('"mu0" is the value that one column of values is tested against. The data of this request '
+                                     f'are {sent}, so "mu0" would not be used. Leave it out.')
+        result = self._execute(decision, ctx) if decision.selected is not None else None
+        report = self._report(decision, intended_test)
+        if note is not None:
+            report["notes"].append(note)
         return CascadeResult(
             original_test=intended_test,
-            final_test=intended_test,
-            cascade_path=cascade_path,
-            n_cascades=0,
-            assumptions_satisfied=False,
-            guardian_report=None,
+            final_test=decision.selected or key,
+            cascade_path=self._path(decision),
+            n_cascades=1 if decision.rerouted else 0,
+            assumptions_satisfied=decision.assumptions_satisfied,
+            guardian_report=report,
             result=result,
-            confidence_score=0.3,
+            confidence_score=decision.confidence_score,
+            null_value=float(ctx.mu0) if result is not None and one_column else None,
         )
 
-    def _execute_test(self, data: Any, test_name: str, alpha: float) -> Optional[TestResult]:
-        """Execute the actual statistical test using scipy/statsmodels."""
-        data_arrays = self._prepare_data(data)
-
+    def _execute(self, decision: router.Decision, ctx: router.CheckContext) -> TestResult:
+        """Run the selected procedure on the cleaned data (aligned by identifier for a matched test)."""
+        spec = procedures.REGISTRY[decision.selected]
+        executor = self._get_executor(decision.selected)
+        if executor is None:
+            raise GuardianExecutionError(f"{spec.label} has no executor in this engine")
+        run = router._prepare(spec, ctx)
+        arrays = [run.table] if spec.family == "contingency" else list(run.groups)
+        if decision.selected in ("wilcoxon_signed_rank", "sign_test"):
+            # One column that holds the differences. (5.9 + 0.1) - 0.1 is not 5.9 in the last bit, and
+            # that is a tie, not a positive difference: the router's rule decides, here as in its checks.
+            arrays = [router.signed_differences(run)]
+        elif len(run.groups) == 1 and spec.family == "matched":
+            # A paired t-test on one column: the column holds the differences (minus the null value).
+            arrays = [run.differences()]
+        if decision.selected == "one_sample_t":
+            # Against the null value itself. Subtracting it first would lose the variation of a column
+            # whose values are small next to it.
+            executor = functools.partial(executor, mu0=run.mu0)
+        if decision.selected in ("wilcoxon_signed_rank", "mann_whitney_u"):
+            # The router computes these two tests on the cleaned data: it judges ties against the
+            # size of the data the differences came from, chooses the method and names it.
+            executor = functools.partial(executor, run=run)
         try:
-            executor = self._get_executor(test_name)
-            if executor:
-                return executor(data_arrays, alpha)
-        except Exception as exc:
-            # Use logger.exception so the traceback lands in logs;
-            # silently returning None made it impossible to diagnose
-            # which test failed and why. See
-            # docs/CRITICAL_REVIEW_2026-05-06.md §P1-12.
-            logger.exception("Failed to execute test '%s': %s", test_name, exc)
-            return None
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                result = executor(arrays, ctx.alpha)
+        except GuardianExecutionError:
+            raise
+        except Exception as error:   # the last line of defence: one kind of error, with the reason
+            raise GuardianExecutionError(f"{spec.label} could not be computed: {error}") from error
+        if result.p_value is None or not math.isfinite(result.p_value):
+            raise GuardianExecutionError(f"{spec.label} did not return a finite p-value")
+        if 1.0 < result.p_value <= 1.0 + router.RELATIVE_TOLERANCE:
+            # Rounding above the largest value a p-value takes: on some of its versions and processors
+            # SciPy returns 1.0000000000000002 for some correlations of exactly 0. It is 1.
+            result.p_value = 1.0
+        if not 0.0 <= result.p_value <= 1.0:
+            # Any other p-value outside 0 to 1 is no probability. A p-value below 0 is never taken for 0:
+            # the result would say that the data cannot occur under the hypothesis.
+            raise GuardianExecutionError(f"{spec.label} did not return a p-value between 0 and 1")
+        if result.statistic != result.statistic:
+            # A statistic that is no number beside a p-value is no result. (One statistic can be infinite,
+            # the odds ratio of a 2 x 2 table with a zero cell, and it is a result.)
+            raise GuardianExecutionError(f"{spec.label} did not return a statistic")
+        return result
 
-        return None
+    @staticmethod
+    def _names(spec: procedures.ProcedureSpec) -> Dict[str, str]:
+        """Registry assumption name -> the name the same check has always had in reports."""
+        return {a.name: (procedures.BOUND.get(a.diagnostic, a.name) if a.diagnostic else a.name)
+                for a in spec.assumptions}
 
-    def _prepare_data(self, data: Any) -> List[np.ndarray]:
-        """Convert various data formats to list of numpy arrays."""
-        if isinstance(data, dict):
-            return [np.array(v, dtype=float) for v in data.values()]
-        elif isinstance(data, list):
-            if all(isinstance(x, (list, np.ndarray)) for x in data):
-                return [np.array(x, dtype=float) for x in data]
-            return [np.array(data, dtype=float)]
-        elif isinstance(data, np.ndarray):
-            return [data]
-        elif isinstance(data, pd.DataFrame):
-            return [col.dropna().values for _, col in data.items()]
-        return [np.array(data, dtype=float)]
+    def _path(self, decision: router.Decision) -> List[CascadeStep]:
+        steps = []
+        for step in decision.trace:
+            found = [o.message for o, action in zip(step.outcomes, step.actions)
+                     if o.status is Status.VIOLATED and action in ("warn", "stop", "reroute")]
+            if step.verdict != "selected" and step.because and step.because not in found:
+                found.append(step.because)
+            steps.append(CascadeStep(
+                test_attempted=step.procedure,
+                # True only when the test ran, every assumption was assessed and none was violated.
+                # A check that was not made is not a check that passed.
+                guardian_passed=step.verdict == "selected" and decision.assumptions_satisfied is True,
+                violations=found,
+                alternatives_suggested=[],
+            ))
+        if steps:
+            steps[-1].alternatives_suggested = list(dict.fromkeys(
+                procedures.api_name(name) for name, _why in decision.recommendations))
+        return steps
+
+    def _report(self, decision: router.Decision, requested_name: str) -> Dict[str, Any]:
+        """The decision as the dictionary this engine has always returned, with the router's
+        fields added. `violations` keeps its shape: the manuscript verifier reads it."""
+        last = decision.trace[-1]
+        spec = procedures.REGISTRY[last.procedure]
+        names = self._names(spec)
+        violations, information, not_evaluable, checked, design = [], [], [], [], []
+        kind = {a.name: a.kind for a in spec.assumptions}
+        for_information = {a.name for a in spec.assumptions if a.on_violation == "inform"}
+        for outcome, action in zip(last.outcomes, last.actions):
+            name = names.get(outcome.assumption, outcome.assumption)
+            if kind.get(outcome.assumption) == "declared":
+                # What was declared about the design, and where the declaration came from.
+                design.append({
+                    "assumption": outcome.assumption,
+                    "status": outcome.status.value,
+                    "basis": outcome.details.get("basis"),
+                    "message": outcome.message,
+                })
+            entry = {
+                "assumption": name,
+                "test_name": outcome.diagnostic,
+                "p_value": outcome.p_value,
+                "statistic": outcome.statistic,
+                "message": outcome.message,
+            }
+            if outcome.assumption in for_information:
+                # Never an assumption of this test, whatever the check found: it is not listed as
+                # checked when it finds nothing.
+                if outcome.status in (Status.VIOLATED, Status.NOT_EVALUABLE):
+                    information.append(entry)
+                continue
+            # "Checked" means assessed: what could not be assessed is listed under not_evaluable only.
+            if outcome.status in (Status.SATISFIED, Status.VIOLATED) and name not in checked:
+                checked.append(name)
+            if outcome.status is Status.VIOLATED:
+                violations.append(dict(entry, severity=outcome.severity, recommendation=outcome.recommendation))
+            elif outcome.status is Status.NOT_EVALUABLE:
+                not_evaluable.append({
+                    "assumption": name,
+                    "test_name": outcome.diagnostic,
+                    "reason": outcome.reason.value,
+                    "message": outcome.message,
+                })
+        return {
+            "test_type": requested_name,
+            "requested": decision.requested,
+            "selected": decision.selected,
+            "procedure": decision.selected or decision.requested,
+            "status": decision.status,
+            "rerouted": decision.rerouted,
+            "can_proceed": decision.can_proceed,
+            "assumptions_satisfied": decision.assumptions_satisfied,
+            "confidence_score": decision.confidence_score,
+            "assumptions_checked": checked,
+            "violations": violations,
+            "information": information,
+            "not_evaluable": not_evaluable,
+            "critical_findings": [names.get(name, name) for name in decision.critical_findings],
+            "alternative_tests": list(dict.fromkeys(procedures.api_name(k) for k, _why in decision.recommendations)),
+            "recommendations": [{"test": procedures.api_name(k), "because": why} for k, why in decision.recommendations],
+            "notes": list(decision.notes),
+            "design": design,
+            "check_assumptions": decision.check_assumptions,
+            "ruleset": decision.ruleset,
+        }
+
+    @staticmethod
+    def _prepare_data(data: Any) -> List[np.ndarray]:
+        """One array per group: guardian_core.read_groups, the one reader of a request's data."""
+        return read_groups(data)
 
     def _get_executor(self, test_name: str):
         """Get the execution function for a test name."""
@@ -358,8 +437,12 @@ class AutonomousCascadeEngine:
             "one_sample_t": self._exec_one_sample_t,
             "mann_whitney_u": self._exec_mann_whitney,
             "wilcoxon_signed_rank": self._exec_wilcoxon,
+            "sign_test": self._exec_sign_test,
             "one_way_anova": self._exec_anova,
+            "welch_anova": self._exec_welch_anova,
             "kruskal_wallis": self._exec_kruskal_wallis,
+            "repeated_measures_anova": self._exec_repeated_measures_anova,
+            "friedman": self._exec_friedman,
             "pearson": self._exec_pearson,
             "spearman": self._exec_spearman,
             "kendall": self._exec_kendall,
@@ -406,6 +489,7 @@ class AutonomousCascadeEngine:
             p_value=float(p),
             effect_size=float(cohens_d),
             effect_size_name="Cohen's d",
+            degrees_of_freedom=welch_degrees_of_freedom(arrays[0], arrays[1]),
             additional={
                 "mean_group1": float(np.mean(arrays[0])),
                 "mean_group2": float(np.mean(arrays[1])),
@@ -414,9 +498,16 @@ class AutonomousCascadeEngine:
             },
         )
 
+    @staticmethod
+    def _differences(arrays: List[np.ndarray]) -> np.ndarray:
+        """Within-unit differences: two columns, or one column that already holds them."""
+        return arrays[0] - arrays[1] if len(arrays) >= 2 else arrays[0]
+
     def _exec_paired_t(self, arrays: List[np.ndarray], alpha: float) -> TestResult:
-        stat, p = stats.ttest_rel(arrays[0], arrays[1])
-        diff = arrays[0] - arrays[1]
+        # On the differences, so that one column of differences is tested too. For two columns
+        # this is scipy.stats.ttest_rel exactly.
+        diff = self._differences(arrays)
+        stat, p = stats.ttest_1samp(diff, 0.0)
         cohens_d = float(np.mean(diff) / np.std(diff, ddof=1)) if np.std(diff, ddof=1) > 0 else 0
         return TestResult(
             test_name="Paired Samples t-test",
@@ -427,9 +518,10 @@ class AutonomousCascadeEngine:
             degrees_of_freedom=float(len(arrays[0]) - 1),
         )
 
-    def _exec_one_sample_t(self, arrays: List[np.ndarray], alpha: float) -> TestResult:
-        stat, p = stats.ttest_1samp(arrays[0], 0)
-        d = float(np.mean(arrays[0]) / np.std(arrays[0], ddof=1)) if np.std(arrays[0], ddof=1) > 0 else 0
+    def _exec_one_sample_t(self, arrays: List[np.ndarray], alpha: float, mu0: float = 0.0) -> TestResult:
+        stat, p = stats.ttest_1samp(arrays[0], mu0)
+        spread = np.std(arrays[0], ddof=1)
+        d = float((np.mean(arrays[0]) - mu0) / spread) if spread > 0 else 0
         return TestResult(
             test_name="One-Sample t-test",
             statistic=float(stat),
@@ -439,11 +531,18 @@ class AutonomousCascadeEngine:
             degrees_of_freedom=float(len(arrays[0]) - 1),
         )
 
-    def _exec_mann_whitney(self, arrays: List[np.ndarray], alpha: float) -> TestResult:
+    @staticmethod
+    def _as_context(arrays: List[np.ndarray]) -> router.CheckContext:
+        """The columns as the router's rank tests read them, for a caller that has no context."""
+        return router.CheckContext(groups=tuple(np.asarray(a, dtype=float) for a in arrays))
+
+    def _exec_mann_whitney(self, arrays: List[np.ndarray], alpha: float,
+                           run: Optional[router.CheckContext] = None) -> TestResult:
+        # The p-value and its method come from the router: the exact distribution without ties when
+        # a group has at most 8 values, every allocation of the midranks counted when there are ties
+        # and at most 10,000 allocations, the normal approximation otherwise. The result names it.
+        stat, p, _, details = router._run_mann_whitney(run if run is not None else self._as_context(arrays))
         n1, n2 = len(arrays[0]), len(arrays[1])
-        # Against a very large group SciPy's own choice of method can count for minutes
-        # (core/utils/mann_whitney_method.py); there the normal approximation is asked for by name.
-        stat, p = stats.mannwhitneyu(arrays[0], arrays[1], alternative="two-sided", method=mann_whitney_method(n1, n2))
         r = 1 - (2 * stat) / (n1 * n2)  # rank-biserial correlation
         return TestResult(
             test_name="Mann-Whitney U test",
@@ -451,22 +550,23 @@ class AutonomousCascadeEngine:
             p_value=float(p),
             effect_size=float(r),
             effect_size_name="Rank-biserial correlation",
-            additional={"n_group1": n1, "n_group2": n2},
+            additional={"n_group1": n1, "n_group2": n2, **details},
         )
 
-    def _exec_wilcoxon(self, arrays: List[np.ndarray], alpha: float) -> TestResult:
-        stat, p = stats.wilcoxon(arrays[0], arrays[1])
-        # scipy.stats.wilcoxon uses zero_method='wilcox' by default, which DROPS
-        # pairs with a zero difference before computing W and its p-value. The
-        # normal-approximation moments and the effect-size denominator must
-        # therefore use the number of NON-ZERO differences (n_eff), not the
-        # total pair count. Using the total count over-states mu_W/sigma_W, so
-        # the recovered Z (and the reported n_pairs) disagree with the W that
-        # scipy actually returned whenever any pair is unchanged. With no
-        # zero-difference pairs n_eff == total and the result is unchanged.
-        # (audit 2026-06-04, F-03.)
-        diffs = np.asarray(arrays[0], dtype=float) - np.asarray(arrays[1], dtype=float)
-        n_eff = int(np.count_nonzero(diffs))
+    def _exec_wilcoxon(self, arrays: List[np.ndarray], alpha: float,
+                       run: Optional[router.CheckContext] = None) -> TestResult:
+        # On the differences: two columns, or one column (the one-sample use of the test).
+        diffs = np.asarray(self._differences(arrays), dtype=float)
+        # The router computes the test, on the non-zero differences, which is Wilcoxon's own method.
+        # Differences that are equal up to rounding are ranked as ties there, so the result does not
+        # depend on the unit the data were typed in; with ties the p-value is exact up to 13
+        # differences; and the result names the method. SciPy 1.17.1 called on the differences as
+        # computed gave p = 0.17 for seven pairs that each differ by 0.3 on paper, and 0.45 for
+        # the same pairs in tenths.
+        stat, p, _, details = router._run_wilcoxon(run if run is not None else self._as_context(arrays))
+        # The moments of the normal approximation and the denominator of the effect size use the
+        # number of non-zero differences as well (n_eff), not the number of pairs.
+        n_eff = int(details["non_zero_differences"])
         n_zero = int(diffs.size - n_eff)
         # Effect size r = |Z| / sqrt(n_eff) (Rosenthal 1991; Fritz, Morris &
         # Richler 2012 J Exp Psychol). Z is recovered from the Wilcoxon test
@@ -491,11 +591,72 @@ class AutonomousCascadeEngine:
             p_value=float(p),
             effect_size=float(r),
             effect_size_name="r (|Z|/sqrt(N), Rosenthal 1991)",
-            additional={"z_approx": float(z), "n_pairs": n_eff, "n_zero_diffs": n_zero},
+            additional={"z_approx": float(z), "n_pairs": n_eff, "n_zero_diffs": n_zero, **details},
+        )
+
+    def _exec_sign_test(self, arrays: List[np.ndarray], alpha: float) -> TestResult:
+        diffs = np.asarray(self._differences(arrays), dtype=float)
+        nonzero = diffs[diffs != 0]
+        n_positive = int((nonzero > 0).sum())
+        p = stats.binomtest(n_positive, int(nonzero.size), 0.5).pvalue
+        return TestResult(
+            test_name="Sign test",
+            statistic=float(n_positive),
+            p_value=float(p),
+            additional={"n_nonzero": int(nonzero.size), "n_zero_diffs": int(diffs.size - nonzero.size)},
+        )
+
+    def _exec_welch_anova(self, arrays: List[np.ndarray], alpha: float) -> TestResult:
+        f, p, df2 = welch_anova(arrays)
+        return TestResult(
+            test_name="Welch's ANOVA",
+            statistic=f,
+            p_value=p,
+            degrees_of_freedom=df2,
+            additional={"df1": float(len(arrays) - 1), "df2": df2},
+        )
+
+    def _exec_repeated_measures_anova(self, arrays: List[np.ndarray], alpha: float) -> TestResult:
+        # The Greenhouse-Geisser p-value is the p-value, in every case. The uncorrected one is kept
+        # for the record only.
+        r = rm_anova_greenhouse_geisser(arrays)
+        return TestResult(
+            test_name="Repeated-measures ANOVA (Greenhouse-Geisser corrected)",
+            statistic=r["F"],
+            p_value=r["p_value"],
+            degrees_of_freedom=r["df2"] * r["epsilon"],
+            additional={
+                "greenhouse_geisser_epsilon": r["epsilon"],
+                "df1_corrected": r["df1"] * r["epsilon"],
+                "df2_corrected": r["df2"] * r["epsilon"],
+                "df1": r["df1"],
+                "df2": r["df2"],
+                "p_without_correction": r["p_uncorrected"],
+            },
+        )
+
+    def _exec_friedman(self, arrays: List[np.ndarray], alpha: float) -> TestResult:
+        # The statistic and its p-value come from the router. The values are ranked within each unit
+        # as they are written (0.1 + 0.2 and 0.3 are one value and one rank, as 3 and 3 are when the
+        # same data are written in tenths). The rank sums are whole numbers and the statistic is one
+        # exact fraction: 0 where the conditions have equal rank sums, and never below. SciPy takes
+        # the statistic as the difference of two numbers of one size in double precision: for 21 units
+        # that hold every rank of 7 conditions three times it returns -5.7e-14, and SciPy 1.17.1 has
+        # no p-value for a statistic below zero.
+        stat, p, _ = router._run_friedman(self._as_context(arrays))
+        n, k = len(arrays[0]), len(arrays)
+        return TestResult(
+            test_name="Friedman test",
+            statistic=float(stat),
+            p_value=float(p),
+            effect_size=float(stat / (n * (k - 1))),
+            effect_size_name="Kendall's W",
+            degrees_of_freedom=float(k - 1),
         )
 
     def _exec_anova(self, arrays: List[np.ndarray], alpha: float) -> TestResult:
-        stat, p = stats.f_oneway(*arrays)
+        # Not scipy.stats.f_oneway: see one_way_anova().
+        stat, p, _df_within = one_way_anova(arrays)
         # Eta-squared
         grand_mean = np.mean(np.concatenate(arrays))
         ss_between = sum(len(a) * (np.mean(a) - grand_mean) ** 2 for a in arrays)
@@ -519,7 +680,11 @@ class AutonomousCascadeEngine:
         )
 
     def _exec_kruskal_wallis(self, arrays: List[np.ndarray], alpha: float) -> TestResult:
-        stat, p = stats.kruskal(*arrays)
+        # The statistic and its p-value come from the router, like those of every rank test here: the
+        # values are ranked as they are written, and H is one exact fraction of whole numbers, 0 where
+        # the mean ranks are equal and never below. SciPy's own H is -8.1e-14 for three groups that
+        # each hold 32 times one value and 19 times another, and SciPy 1.17.1 has no p-value for it.
+        stat, p, _ = router._run_kruskal_wallis(self._as_context(arrays))
         n_total = sum(len(a) for a in arrays)
         k = len(arrays)
         # Two effect sizes are commonly reported for Kruskal-Wallis
@@ -561,94 +726,70 @@ class AutonomousCascadeEngine:
         )
 
     def _exec_spearman(self, arrays: List[np.ndarray], alpha: float) -> TestResult:
-        rho, p = stats.spearmanr(arrays[0], arrays[1])
+        # rho, the p-value and its method come from the router. Up to 9 pairs every ordering of one
+        # variable against the other is counted, ties included; with tied values the count goes on
+        # up to 49 pairs where the orderings that differ can be listed. Everywhere else it is the t
+        # approximation, and never below the smallest value an exact p-value of these data can
+        # take: SciPy alone gives 0 for a perfect correlation. The result names the method.
+        rho, p, details = router.spearman_test(arrays[0], arrays[1])
         return TestResult(
             test_name="Spearman Rank Correlation",
             statistic=float(rho),
             p_value=float(p),
             effect_size=float(rho**2),
             effect_size_name="rho-squared",
-            additional={"rho": float(rho)},
+            additional={"rho": float(rho), **details},
         )
 
     def _exec_kendall(self, arrays: List[np.ndarray], alpha: float) -> TestResult:
-        tau, p = stats.kendalltau(arrays[0], arrays[1])
+        # From the router as well: exact below 50 pairs without ties, and with ties where the
+        # orderings that differ can be listed; the normal approximation otherwise, never below the
+        # smallest exact value. The method follows from the number of pairs and the ties alone, and
+        # the result names it: SciPy's own choice depends on the data and on its version.
+        tau, p, details = router.kendall_test(arrays[0], arrays[1])
         return TestResult(
             test_name="Kendall's Tau",
             statistic=float(tau),
             p_value=float(p),
             effect_size=float(abs(tau)),
             effect_size_name="|tau|",
+            additional=dict(details),
         )
 
     def _exec_chi_square(self, arrays: List[np.ndarray], alpha: float) -> TestResult:
-        # Expects a contingency table or two categorical arrays.
-        # Build the table from the raw category labels. Previously these were
-        # coerced with .astype(int), which fails on string categories (e.g.
-        # "male"/"female") and forces integer-coded labels to be treated as
-        # ordinal magnitudes. pd.crosstab handles string/object labels natively
-        # (audit 2026-05-31, ST-5).
-        if len(arrays) == 2:
-            contingency = pd.crosstab(pd.Series(arrays[0]), pd.Series(arrays[1]))
-            chi2, p, dof, expected = stats.chi2_contingency(contingency.values)
-        else:
-            chi2, p, dof, expected = stats.chi2_contingency(
-                arrays[0].reshape(-1, 2) if arrays[0].ndim == 1 else arrays[0]
-            )
-
-        n = float(np.sum(contingency.values)) if len(arrays) == 2 else float(np.sum(arrays[0]))
-        cramers_v = float(np.sqrt(chi2 / (n * (min(contingency.shape) - 1)))) if n > 0 and len(arrays) == 2 else 0
-
+        # arrays[0] is the table of counts the router assessed (declared, or built from two
+        # columns of category labels by _contingency_table).
+        table = np.asarray(arrays[0], dtype=float)
+        # Without the continuity correction, for a table of any size, and the result says so. SciPy
+        # applies Yates' correction to a 2 x 2 table unless it is told not to, and its result does
+        # not say so. A 2 x 2 table reaches this test only when every expected count is at least 5.
+        chi2, p, dof, expected = stats.chi2_contingency(table, correction=False)
+        n = float(table.sum())
+        min_dim = min(table.shape) - 1
         return TestResult(
             test_name="Chi-Square Test of Independence",
             statistic=float(chi2),
             p_value=float(p),
-            effect_size=cramers_v,
+            effect_size=float(np.sqrt(chi2 / (n * min_dim))) if n > 0 and min_dim > 0 else None,
             effect_size_name="Cramer's V",
             degrees_of_freedom=float(dof),
+            additional={"method": router.CHI_SQUARE_METHOD, "continuity_correction": False},
         )
 
     def _exec_fisher_exact(self, arrays: List[np.ndarray], alpha: float) -> TestResult:
-        # Build the contingency table from raw category labels (no .astype(int);
-        # see _exec_chi_square — same string-category bug, audit 2026-05-31 ST-5).
-        if len(arrays) == 2:
-            contingency = pd.crosstab(pd.Series(arrays[0]), pd.Series(arrays[1]))
-            table = contingency.values
-        else:
-            table = arrays[0]
-
-        if table.shape == (2, 2):
-            odds_ratio, p = stats.fisher_exact(table)
-            if math.isfinite(odds_ratio):
-                why = ""
-            elif math.isnan(odds_ratio):
-                why = "not defined: a row or a column of the table is empty"
-            else:
-                why = "infinite: a cell of the table is zero"
-            return TestResult(
-                test_name="Fisher's Exact Test",
-                statistic=float(odds_ratio),
-                p_value=float(p),
-                effect_size=float(odds_ratio),
-                effect_size_name="Odds Ratio",
-                statistic_note=why,
-            )
-
-        # Fisher's exact is only defined for 2x2 tables here; fall back to
-        # chi-square for larger r x c tables and report it HONESTLY. Previously
-        # the chi-square statistic was returned as the "Odds Ratio", which is a
-        # mislabeled, meaningless value (audit 2026-05-31, F5).
-        chi2, p, dof, expected = stats.chi2_contingency(table)
-        n = float(np.sum(table))
-        min_dim = min(table.shape) - 1
-        cramers_v = float(np.sqrt(chi2 / (n * min_dim))) if n > 0 and min_dim > 0 else 0.0
+        table = np.asarray(arrays[0], dtype=float)
+        if table.shape != (2, 2):
+            # The router stops this request before it gets here. Until v1.3.0 this executor ran a
+            # chi-square test instead and returned it under a longer name.
+            raise GuardianExecutionError("Fisher's exact test is implemented for 2 x 2 tables")
+        odds_ratio, p = stats.fisher_exact(table)
         return TestResult(
-            test_name="Chi-Square Test of Independence (Fisher's exact requires a 2x2 table)",
-            statistic=float(chi2),
+            test_name="Fisher's Exact Test",
+            statistic=float(odds_ratio),
             p_value=float(p),
-            effect_size=cramers_v,
-            effect_size_name="Cramer's V",
-            degrees_of_freedom=float(dof),
+            effect_size=float(odds_ratio),
+            effect_size_name="Odds Ratio",
+            statistic_note="" if math.isfinite(odds_ratio) else "infinite: a cell of the table is zero",
         )
 
     def _exec_linear_regression(self, arrays: List[np.ndarray], alpha: float) -> TestResult:
@@ -667,23 +808,3 @@ class AutonomousCascadeEngine:
                 "std_err": float(std_err),
             },
         )
-
-    def _report_to_dict(self, report: GuardianReport) -> Dict[str, Any]:
-        """Convert GuardianReport to serializable dict."""
-        return {
-            "test_type": report.test_type,
-            "can_proceed": report.can_proceed,
-            "confidence_score": report.confidence_score,
-            "assumptions_checked": report.assumptions_checked,
-            "violations": [
-                {
-                    "assumption": v.assumption,
-                    "severity": v.severity,
-                    "message": v.message,
-                    "recommendation": v.recommendation,
-                    "p_value": v.p_value,
-                }
-                for v in report.violations
-            ],
-            "alternative_tests": report.alternative_tests,
-        }

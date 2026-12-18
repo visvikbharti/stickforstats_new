@@ -11,8 +11,8 @@
 | API Endpoints           | 195         |
 | Internationalization    | 16 languages|
 | Frontend Pages          | 25          |
-| Guardian Validators     | 8           |
-| SQS Rules               | 45 (6 categories) |
+| Kinds of Guardian check | 12          |
+| Reporting Checklist Rules | 45 (6 categories) |
 | Celery Async Tasks      | 13 (7 queues)     |
 | Guardian Tests           | 38/38 passing      |
 
@@ -24,7 +24,7 @@
 2. [Technical Architecture](#technical-architecture)
 3. [Core Statistical Engine](#core-statistical-engine)
 4. [Guardian Statistical Protection System](#guardian-statistical-protection-system)
-5. [Statistical Quality Score (SQS)](#statistical-quality-score-sqs)
+5. [Reporting checklist score (rule-based)](#reporting-checklist-score-rule-based)
 6. [Autonomous Intelligence (NEW in v2.0)](#autonomous-intelligence-new-in-v20)
 7. [Journal Integration (NEW in v2.0)](#journal-integration-new-in-v20)
 8. [AI-Powered Features](#ai-powered-features)
@@ -45,8 +45,8 @@ Built with Django REST Framework (backend) and React 18 (frontend), the platform
 
 ### What Changed from v1.0 to v2.0
 
-- **Guardian System**: 8 validators that automatically check statistical assumptions before every test
-- **SQS Scoring**: 45-rule quality scoring engine across 6 categories
+- **Guardian System**: checks the assumptions of a test before the test is run, for the procedures of its registry, on the routes that ask it
+- **Reporting checklist score (rule-based)**: the score counts points for what 45 rules in 6 categories find in the words of the text; it is not a measure of the quality of the statistics.
 - **Autonomous Intelligence**: SmartProfiler, cascade engine, natural language interface, guided wizard
 - **Journal Integration**: Manuscript parsing, claim extraction, STATCHECK-style validation, submission API
 - **Multi-Tenant Platform**: RBAC, project workspaces, SSO, GDPR compliance
@@ -92,7 +92,7 @@ String Serialization -> Frontend (Decimal.js) -> Display
 ### Key File Locations
 ```
 Guardian Core:          backend/core/guardian/guardian_core.py
-SQS Rules:             backend/core/sqs_rules.py
+Checklist Rules:       backend/core/sqs_rules.py
 High-Precision Engine:  backend/core/high_precision_calculator.py
 API Routes:            backend/api/v1/urls.py
 i18n Configuration:    frontend/src/i18n/index.js
@@ -235,16 +235,26 @@ The Guardian system is the core innovation of StickForStats. It automatically va
 - **GuardianWarning**: Requires 3 callback props (`onProceed`, `onSelectAlternative`, `onViewEvidence`)
 - **Expert Mode**: `frontend/src/context/SettingsContext.js` -- allows proceeding despite violations
 
-### 8 Validators
+### The kinds of check
 
-1. **Normality Validator** -- Shapiro-Wilk, Anderson-Darling, visual Q-Q checks
-2. **Homogeneity of Variance Validator** -- Levene's test, Bartlett's test
-3. **Sample Size Validator** -- Minimum sample requirements per test type
-4. **Independence Validator** -- Autocorrelation, Durbin-Watson checks
-5. **Outlier Validator** -- IQR, Z-score, and Grubbs' test detection
-6. **Missing Data Validator** -- Missingness pattern analysis (MCAR/MAR/MNAR)
-7. **Scale Type Validator** -- Ensures variable measurement level matches the test
-8. **Multicollinearity Validator** -- VIF checks for regression models
+<!-- The table of the checks begins. It is written by paper/replication/methods_of_the_checks_from_the_registry.py from the registry of procedures and from the answers of the router, and a test compares the two: change the registry, not the table. -->
+**The 12 kinds of check**, each with the way it is made and with its method under the name that a report gives it:
+
+| Kind of check | How it is made | Method |
+|---|---|---|
+| Independent units or rows | Read from what the request declares, and not computed from the values | Unit of analysis (declared design); Matching (declared design) |
+| The type of the outcome | Read from what the request declares, and not computed from the values | Outcome type (declared) |
+| Normality | Computed from the values | Shapiro-Wilk up to 5,000 values and Anderson-Darling above |
+| Equal variances | Computed from the values | Brown-Forsythe (median-centred Levene) |
+| Outliers | Computed from the values | Largest studentized residual (Grubbs' test) |
+| The smallest attainable exact p-value | From the sizes of the samples or from the table itself, and by no test on the values | Smallest attainable exact p-value |
+| Similar shapes of the groups | Computed from the values | Kolmogorov-Smirnov (median-centred) |
+| Linearity | Computed from the values | F test of a squared term |
+| Expected counts | From the sizes of the samples or from the table itself, and by no test on the values | Cochran's expected-frequency rule |
+| A table of two rows and two columns | From the sizes of the samples or from the table itself, and by no test on the values | Table shape |
+| Constant variance of the residuals | Computed from the values | Breusch-Pagan Test |
+| Serial independence of the residuals | Computed from the values | Lag-1 Autocorrelation (Pearson); made only when the rows are declared to be in the order of time or of a sequence |
+<!-- The table of the checks ends. -->
 
 ### Confidence Scoring Formula
 ```
@@ -262,25 +272,22 @@ When a violation is detected, Guardian automatically suggests appropriate altern
 
 ---
 
-## STATISTICAL QUALITY SCORE (SQS)
+## REPORTING CHECKLIST SCORE (RULE-BASED)
 
-### Overview
+The score counts points for what 45 rules in 6 categories find in the words of the text; it is not a measure of the quality of the statistics.
+
 - **File**: `backend/core/sqs_rules.py`
-- **Total Rules**: 45
-- **Categories**: 6
+- Each rule is a pattern of words. A rule that is found gives its points; one rule (a p-value reported only against a threshold) takes points off.
+- The score runs from 0 to 100. A research field can give the categories other weights.
 
-### 6 Rule Categories
-1. **Assumption Checking** -- Were all relevant assumptions tested?
-2. **Effect Size Reporting** -- Are effect sizes reported alongside p-values?
-3. **Confidence Interval Reporting** -- Are CIs provided for key estimates?
-4. **Sample Adequacy** -- Is the sample size sufficient for the analysis?
-5. **Multiple Comparison Correction** -- Are family-wise error rates controlled?
-6. **Reporting Completeness** -- Are all JARS-Quant / APA standards met?
-
-### Scoring
-- Each rule contributes to an overall quality percentage
-- Scores are broken down by category for targeted improvement
-- Thresholds: Excellent (90+), Good (75-89), Adequate (60-74), Needs Improvement (<60)
+| Category | Points | Rules | What its rules look for in the text |
+|----------|--------|-------|-------------------------------------|
+| Effect Sizes | 20 | 11 | Reporting of standardized and unstandardized effect sizes with confidence intervals |
+| Assumption Transparency | 15 | 8 | Documentation of statistical assumption testing and handling |
+| Sample and Power | 15 | 6 | Sample size reporting, power analysis, and attrition documentation |
+| Statistical Precision | 15 | 8 | Exact p-values, degrees of freedom, and test statistics |
+| Reproducibility Indicators | 20 | 7 | Data and code availability, software versions, pre-registration |
+| Guideline Compliance | 15 | 5 | Adherence to APA, JARS-Quant, CONSORT, and other reporting guidelines |
 
 ---
 
@@ -670,7 +677,7 @@ xl: 1536   (large screens)
 ## TESTING AND QUALITY ASSURANCE
 
 ### Guardian Tests: 38/38 Passing
-- 22 integration tests covering all 8 validators
+- integration tests of Guardian's checks; Guardian's own tests are counted by `paper/replication/guardian_tests_counted.py`
 - 16 middleware tests for request/response pipeline
 - Zero build errors, zero Django issues
 
@@ -721,7 +728,7 @@ Headers: {
 |------------------------|-----------|-----------------------------------------|
 | Statistical Tests      | 30+       | `/stats/ttest/`, `/stats/anova/`, `/stats/correlation/` |
 | Guardian               | 15+       | `/guardian/validate/`, `/guardian/report/` |
-| SQS                    | 10+       | `/sqs/score/`, `/sqs/rules/`            |
+| Reporting checklist    | 7         | `/sqs/analyze-text/`, `/sqs/rules/`     |
 | Journal Validation     | 20+       | `/journal/parse/`, `/journal/validate/` |
 | AI Advisor             | 8+        | `/ai/suggest/`, `/ai/interpret/`        |
 | Data Management        | 15+       | `/data/upload/`, `/data/profile/`       |

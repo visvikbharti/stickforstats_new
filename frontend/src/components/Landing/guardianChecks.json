@@ -1,0 +1,67 @@
+{
+  "written_by": "python manage.py write_guardian_checks, from backend/core/guardian/procedures.py",
+  "tests": 18,
+  "diagnostics": 21,
+  "checks": [
+    {
+      "name": "independence",
+      "tests": 18,
+      "diagnostics": 3
+    },
+    {
+      "name": "outcome_type",
+      "tests": 6,
+      "diagnostics": 1
+    },
+    {
+      "name": "normality",
+      "tests": 9,
+      "diagnostics": 4
+    },
+    {
+      "name": "variance_homogeneity",
+      "tests": 4,
+      "diagnostics": 1
+    },
+    {
+      "name": "outliers",
+      "tests": 8,
+      "diagnostics": 3
+    },
+    {
+      "name": "rank_resolution",
+      "tests": 3,
+      "diagnostics": 2
+    },
+    {
+      "name": "similar_shapes",
+      "tests": 2,
+      "diagnostics": 1
+    },
+    {
+      "name": "linearity",
+      "tests": 2,
+      "diagnostics": 2
+    },
+    {
+      "name": "expected_frequencies",
+      "tests": 1,
+      "diagnostics": 1
+    },
+    {
+      "name": "table_is_2x2",
+      "tests": 1,
+      "diagnostics": 1
+    },
+    {
+      "name": "homoscedasticity",
+      "tests": 1,
+      "diagnostics": 1
+    },
+    {
+      "name": "serial_independence",
+      "tests": 1,
+      "diagnostics": 1
+    }
+  ]
+}

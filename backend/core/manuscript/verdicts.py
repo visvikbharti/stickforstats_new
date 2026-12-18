@@ -14,8 +14,8 @@ Design notes:
 - Pure module: stdlib only (dataclasses, enum, typing). NO scipy / numpy / Django
   imports, so it loads anywhere (the local scipy build is ABI-broken) and is unit-
   testable in isolation.
-- The per-claim record is modelled on the genomics ``GeneResult``
-  (backend/core/services/genomics/differential_expression.py:31), including its
+- The per-claim record is modelled on the ``GeneResult`` of the per-gene genomics module of
+  version 1.2.0 (the module has left the application since), including its
   conservative ``test_failed`` / ``test_failure_reason`` discipline: a failed
   re-analysis must surface explicitly, never silently pass as "not significant".
 - ``calibrated_confidence`` is RESERVED and must stay ``None`` until the B3 manual
@@ -29,8 +29,20 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Dict, List, Optional, TYPE_CHECKING
 
+from .why_not import NO_DATA_MATCHED, PROCESSING_FAILED
+
 if TYPE_CHECKING:  # avoid runtime coupling to the (pure) extractor module
     from .claim_extractor import StatisticalClaim
+
+
+#: What a reader sees for the verdict whose code is VERIFIED, and what it means. The client shows the
+#: same two texts (frontend/src/components/manuscript/names.js), and a test holds the files together.
+STATISTIC_REPRODUCED = "Statistic reproduced"
+STATISTIC_REPRODUCED_MEANS = (
+    "The reported test statistic was computed again from the uploaded data and agrees with the report, "
+    "within its rounding or 2%; this does not say that the analysis was the right one, and the p-value "
+    "and the effect size are not compared."
+)
 
 
 class Verdict(str, Enum):
@@ -40,8 +52,9 @@ class Verdict(str, Enum):
     function (T19). ``str`` mixin so values JSON-serialize as their names.
     """
 
-    #: data found + re-analysis reproduces the claimed stat/p/effect within
-    #: tolerance, with an appropriate test whose assumptions hold.
+    #: data found; the reported test, computed again, gives the reported statistic within
+    #: tolerance, and no check of its assumptions found a critical violation. A reader sees
+    #: the name "Statistic reproduced", not this code.
     VERIFIED = "VERIFIED"
     #: data found, re-analysis materially disagrees with the claimed numbers.
     DISCREPANT = "DISCREPANT"
@@ -59,6 +72,11 @@ class Verdict(str, Enum):
     #: SECONDARY signal only (the no-raw-data fallback): statcheck-style
     #: internal inconsistency between reported stat/df/p. Never the headline.
     INCONSISTENT_REPORTING = "INCONSISTENT_REPORTING"
+
+    @property
+    def words(self) -> str:
+        """The name that a reader sees. The code stays the value of `verdict` in an answer."""
+        return STATISTIC_REPRODUCED if self is Verdict.VERIFIED else self.value.replace("_", " ").capitalize()
 
     @property
     def needs_raw_data(self) -> bool:
@@ -92,6 +110,13 @@ class ClaimDataSpec:
 
     #: group comparisons (t / ANOVA / Mann-Whitney / Kruskal): list of samples.
     groups: Optional[List[List[float]]] = None
+    #: The two levels as complete pairs, row by row, when they have the same number of rows: what a
+    #: paired test of these two levels would be computed on. Set only for a t statistic whose
+    #: sentence does not say which t-test it is.
+    paired_groups: Optional[List[List[float]]] = None
+    #: What a claim says when the paired test is the one that is named and a pair was left out of
+    #: `paired_groups` for a missing value.
+    paired_missing_note: Optional[str] = None
     #: correlation / regression: the two paired variables.
     x: Optional[List[float]] = None
     y: Optional[List[float]] = None
@@ -159,6 +184,11 @@ class ClaimVerdict:
     recomputed_p_value: Optional[float] = None
     recomputed_effect_size: Optional[float] = None
     recomputed_effect_name: Optional[str] = None
+    #: How the test of a t statistic was told: "words" (its sentence names the test), "reproduction"
+    #: (no such word; one of the t-tests that the printed degrees of freedom allow reproduces the
+    #: statistic), "not determined" (no such word; more than one reproduces it, or none). None for
+    #: every other claim.
+    test_determined_by: Optional[str] = None
 
     # --- claimed (from extraction) ---
     claimed_statistic: Optional[float] = None
@@ -191,6 +221,8 @@ class ClaimVerdict:
     # --- failure discipline (ported from genomics GeneResult) ---
     test_failed: bool = False
     test_failure_reason: str = ""
+    #: why this claim was not computed again: one of the cases of why_not.py, or None when it was
+    not_computed: Optional[str] = None
 
     # --- provenance ---
     section: Optional[str] = None
@@ -210,18 +242,19 @@ class ClaimVerdict:
     # ---- convenience constructors for the terminal (no-engine) verdicts ----
     @classmethod
     def insufficient_data(cls, claim_id: str, reason: str = "", **prov: Any) -> "ClaimVerdict":
-        return cls(claim_id=claim_id, verdict=Verdict.INSUFFICIENT_DATA,
+        return cls(claim_id=claim_id, verdict=Verdict.INSUFFICIENT_DATA, not_computed=NO_DATA_MATCHED,
                    data_available=False, notes=[reason] if reason else [], **prov)
 
     @classmethod
     def unverifiable_extraction(cls, claim_id: str, reason: str = "", **prov: Any) -> "ClaimVerdict":
-        return cls(claim_id=claim_id, verdict=Verdict.UNVERIFIABLE_EXTRACTION,
+        return cls(claim_id=claim_id, verdict=Verdict.UNVERIFIABLE_EXTRACTION, not_computed=PROCESSING_FAILED,
                    notes=[reason] if reason else [], **prov)
 
     def to_dict(self) -> Dict[str, Any]:
         return {
             "claim_id": self.claim_id,
             "verdict": self.verdict.value,
+            "verdict_name": self.verdict.words,
             "claim_text": self.claim_text,
             "recomputed": {
                 "test": self.recomputed_test,
@@ -229,6 +262,7 @@ class ClaimVerdict:
                 "p_value": self.recomputed_p_value,
                 "effect_size": self.recomputed_effect_size,
                 "effect_name": self.recomputed_effect_name,
+                "determined_by": self.test_determined_by,
             },
             "claimed": {
                 "statistic": self.claimed_statistic,
@@ -255,6 +289,7 @@ class ClaimVerdict:
             },
             "test_failed": self.test_failed,
             "test_failure_reason": self.test_failure_reason,
+            "not_computed": self.not_computed,
             "provenance": {
                 "section": self.section, "page": self.page, "position": self.position,
                 "source_file": self.source_file, "cited_references": self.cited_references,

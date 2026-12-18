@@ -52,9 +52,11 @@ import { calculateDescriptiveStats } from '../utils/statisticalUtils';
 import { runNormalityTests } from '../utils/hubTestService';
 import guardianService from '../../../services/GuardianService';
 import GuardianWarning from '../../Guardian/GuardianWarning';
+import { TestsOfThisTableNotAssessed } from '../../Guardian/NotAssessedByGuardian';
+import { normalityOutcomeAsReport } from './normalityOutcome';
 import { CodeExportPanel } from '../../common';
 import { DebuggerPanel } from '../../statistical-debugger';
-import { formatPValue } from '../../../utils/formatStats';
+import { formatPValue, formatPValueOrBound } from '../../../utils/formatStats';
 
 /**
  * A statistic the backend reports as null does not exist -- the test was not applicable to
@@ -111,14 +113,6 @@ const NormalityTests = ({ data }) => {
   const [guardianReport, setGuardianReport] = useState(null);
   const [guardianLoading, setGuardianLoading] = useState(false);
   const [guardianError, setGuardianError] = useState(null);
-  const [isTestBlocked, setIsTestBlocked] = useState(false);
-
-  /**
-   * Handle proceeding despite Guardian warnings
-   */
-  const handleGuardianProceed = () => {
-    setIsTestBlocked(false);
-  };
 
   /**
    * Handle visual evidence viewing from Guardian
@@ -225,6 +219,7 @@ const NormalityTests = ({ data }) => {
     return {
       statistic: test.statistic,
       pValue: test.pValue,
+      pValueIsUpperBound: test.pValueIsUpperBound === true,
       isNormal: test.normal,
       note: test.note,
       ran: test.pValue !== null,
@@ -303,7 +298,6 @@ const NormalityTests = ({ data }) => {
       // Reset previous Guardian state
       setGuardianReport(null);
       setGuardianError(null);
-      setIsTestBlocked(false); // Never block normality tests
 
       // Only check if we have selected column and data
       if (!selectedColumn || !columnData || columnData.length === 0) {
@@ -316,32 +310,18 @@ const NormalityTests = ({ data }) => {
       }
 
       try {
-        // Prepare data for Guardian - simple array format
-        const dataToCheck = {
-          'data': columnData
-        };
-
-        // Use t_test type for Guardian (it checks normality assumptions)
-        const backendTestType = 't_test';
-
-        // Call Guardian service (informational only)
+        // A normality check of this column, and nothing else: no test is named, no decision is
+        // made and there is no score. (The column used to be sent to the check as a "t_test".)
         setGuardianLoading(true);
-        const report = await guardianService.checkAssumptions(
-          dataToCheck,
-          backendTestType,
-          alpha
-        );
+        const outcome = await guardianService.checkNormality(columnData, alpha);
 
-        setGuardianReport(report);
-        // IMPORTANT: Never block normality tests - this is informational only
-        setIsTestBlocked(false);
+        setGuardianReport(normalityOutcomeAsReport(outcome));
         setGuardianLoading(false);
 
       } catch (error) {
         console.error('Guardian check failed:', error);
         setGuardianError(error.message || 'Failed to validate data quality');
         setGuardianLoading(false);
-        setIsTestBlocked(false);
       }
     };
 
@@ -448,14 +428,9 @@ const NormalityTests = ({ data }) => {
             ℹ️ Data Quality Information
           </Typography>
           <GuardianWarning
-            // This screen is a distributional check, not a group comparison, so
-            // the backend's two-sample "alternative tests" (Mann-Whitney, etc.)
-            // are semantically wrong here and used to dead-end in an alert.
-            // Suppress them; the normality verdict itself is still shown.
-            guardianReport={{ ...guardianReport, alternative_tests: [] }}
+            guardianReport={guardianReport}
             data={columnData}
             alpha={alpha}
-            onProceed={handleGuardianProceed}
             onViewEvidence={handleViewEvidence}
           />
           <Alert severity="info" sx={{ mt: 2 }}>
@@ -468,7 +443,7 @@ const NormalityTests = ({ data }) => {
       )}
 
       {/* Results */}
-      {selectedColumn && columnData.length > 0 && !isTestBlocked && (
+      {selectedColumn && columnData.length > 0 && (
         <>
           {/* Descriptive Statistics */}
           {stats && (
@@ -588,7 +563,9 @@ const NormalityTests = ({ data }) => {
                     <TableRow>
                       <TableCell>Anderson-Darling</TableCell>
                       <TableCell align="right">{fmtStat(andersonResult.statistic)}</TableCell>
-                      <TableCell align="right">{formatPValue(andersonResult.pValue)}</TableCell>
+                      <TableCell align="right">
+                        {formatPValueOrBound(andersonResult.pValue, andersonResult.pValueIsUpperBound)}
+                      </TableCell>
                       <TableCell align="center">
                         {andersonResult.isNormal ? (
                           <Chip
@@ -645,6 +622,10 @@ const NormalityTests = ({ data }) => {
                 </TableBody>
               </Table>
             </TableContainer>
+            {/* The panel above is Guardian's own check of the column. The tests of this table are
+                another result, computed on request, and the server says of them that Guardian does
+                not assess them. */}
+            <TestsOfThisTableNotAssessed answer={normality} />
 
             <Box sx={{ mt: 2 }}>
               <Divider sx={{ mb: 2 }} />

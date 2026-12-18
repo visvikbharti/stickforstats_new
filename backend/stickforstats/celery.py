@@ -21,8 +21,6 @@ app.autodiscover_tasks()
 
 # Task routing — send different task types to different queues
 app.conf.task_routes = {
-    "core.tasks.run_statistical_analysis": {"queue": "analysis"},
-    "core.tasks.run_guardian_check": {"queue": "analysis"},
     "core.tasks.process_manuscript": {"queue": "manuscript"},
     "core.tasks.batch_manuscript_analysis": {"queue": "manuscript"},
     "core.tasks.generate_full_report": {"queue": "reports"},
@@ -32,6 +30,11 @@ app.conf.task_routes = {
     "core.tasks.send_webhook_delivery": {"queue": "webhooks"},
     "core.tasks.sync_usage_aggregates": {"queue": "default"},
     "core.tasks.cleanup_expired_sessions": {"queue": "default"},
+    # A count model runs on a queue of its own, which a worker with R serves with one process.
+    "core.tasks.run_count_model_job": {"queue": "count_models"},
+    # The removal of the expired jobs runs on the same queue: its worker is the one that shares the
+    # folder of the jobs with the site.
+    "core.tasks.remove_expired_count_model_jobs": {"queue": "count_models"},
 }
 
 # Beat schedule — periodic tasks
@@ -51,6 +54,10 @@ app.conf.beat_schedule = {
     "check-subscription-expirations-daily": {
         "task": "core.tasks.check_subscription_expirations",
         "schedule": crontab(hour=6, minute=0),  # 6 AM daily
+    },
+    "remove-expired-count-model-jobs-hourly": {
+        "task": "core.tasks.remove_expired_count_model_jobs",
+        "schedule": crontab(minute=30),  # Every hour, at half past
     },
 }
 

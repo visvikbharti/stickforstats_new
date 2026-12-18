@@ -59,7 +59,7 @@ jobs:
         with:
           python-version: "3.11"
           cache: pip
-          cache-dependency-path: backend/requirements-pinned.txt
+          cache-dependency-path: backend/requirements.txt
 
       - name: Install lint tools
         run: pip install flake8==6.1.0 black==23.11.0
@@ -86,7 +86,7 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
 
       - name: Install dependencies
-        run: npm ci --legacy-peer-deps
+        run: npm ci
 
       # `eslint src/` expands a DIRECTORY to .js only (plus overrides[].files globs,
       # and react-app's only such glob is **/*.ts?(x)). It therefore linted 293 files
@@ -143,12 +143,11 @@ jobs:
             backend/image/constraints-live.txt
             backend/image/build-tools.txt
 
-      # The tests run under the library versions that the image is built with
-      # (backend/image/constraints-live.txt), not under the versions of the day.
+      # requirements.txt is the lock file: exact versions, each download checked against its hash.
       - name: Install dependencies
         run: |
-          pip install --upgrade -r image/build-tools.txt
-          pip install -r requirements.txt -c image/constraints-live.txt -c image/build-tools.txt --build-constraint image/build-tools.txt
+          pip install --upgrade pip
+          pip install --require-hashes -r requirements.txt
 
       - name: Run migrations
         run: python manage.py migrate --run-syncdb
@@ -175,7 +174,7 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
 
       - name: Install dependencies
-        run: npm ci --legacy-peer-deps
+        run: npm ci
 
       - name: Run tests
         run: npx react-scripts test --watchAll=false --passWithNoTests --ci
@@ -224,11 +223,11 @@ jobs:
             e2e/package-lock.json
 
       - name: Install backend deps
-        run: pip install -r backend/requirements.txt || pip install django djangorestframework django-cors-headers scipy numpy mpmath pandas
+        run: pip install --require-hashes -r backend/requirements.txt
 
       - name: Install frontend deps
         working-directory: frontend
-        run: npm ci --legacy-peer-deps
+        run: npm ci
 
       - name: Install e2e deps
         working-directory: e2e

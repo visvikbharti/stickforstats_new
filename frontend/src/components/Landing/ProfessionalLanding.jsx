@@ -1,6 +1,25 @@
 import React, { useState, useEffect } from 'react';
+import guardianChecks from './guardianChecks.json';
 import { motion } from 'framer-motion';
 import './ProfessionalLanding.css';
+
+// What a check of guardianChecks.json is called on this page, and its method where the page names
+// one. The file is written from Guardian's registry of procedures, so the number of checks and the
+// number of tests that have each are not typed here, and a check that no test has is not listed.
+const CHECKS_IN_WORDS = {
+  independence: { words: 'Independence of the units or rows' },
+  outcome_type: { words: 'Type of the outcome' },
+  normality: { words: 'Normality', method: 'Shapiro-Wilk (Anderson-Darling above 5,000 observations); Q-Q plots in the PDF report' },
+  variance_homogeneity: { words: 'Homogeneity', method: "Levene's test for equal variances" },
+  outliers: { words: 'Outliers', method: 'IQR and Z-score detection methods' },
+  rank_resolution: { words: 'Smallest p-value a rank test can reach' },
+  similar_shapes: { words: 'Similar shapes', method: 'Kolmogorov-Smirnov on median-centred groups, for rank tests' },
+  linearity: { words: 'Linearity', method: 'Runs test on the residuals, and a linear versus quadratic fit' },
+  expected_frequencies: { words: 'Expected counts of a table' },
+  table_is_2x2: { words: 'A table of two rows and two columns' },
+  homoscedasticity: { words: 'Homoscedasticity', method: 'Breusch-Pagan test on regression residuals' },
+  serial_independence: { words: 'Serial independence', method: 'Lag-1 autocorrelation, when a request declares its data time-ordered' },
+};
 
 const ProfessionalLanding = ({ onEnter }) => {
   const [statsVisible, setStatsVisible] = useState(false);
@@ -133,7 +152,7 @@ const ProfessionalLanding = ({ onEnter }) => {
                 <div className="feature-icon guardian-icon">🛡️</div>
                 <div className="feature-content">
                   <h3>Guardian System</h3>
-                  <p>9 assumption validators; each test runs the ones that apply to it</p>
+                  <p>{guardianChecks.checks.length} assumption checks; each test runs the ones that apply to it</p>
                 </div>
               </div>
               <div className="feature-item">
@@ -163,14 +182,15 @@ const ProfessionalLanding = ({ onEnter }) => {
               </button>
             </div>
 
-            {/* Two things the platform has, without a number: not every result is computed to 50
-                decimals, and one of the nine validators is run by no check. */}
+            {/* The first label has no number: not every result is computed to 50 decimals. The
+                second has the number of kinds of check in the file written from the registry. */}
             <div className="trust-indicators">
               <div className="trust-item">
                 <span className="trust-label">High-precision arithmetic</span>
               </div>
               <div className="trust-item">
-                <span className="trust-label">Guardian assumption checks</span>
+                <span className="trust-number">{guardianChecks.checks.length}</span>
+                <span className="trust-label">Guardian Checks</span>
               </div>
             </div>
           </motion.div>
@@ -228,10 +248,6 @@ const ProfessionalLanding = ({ onEnter }) => {
               <div className="guardian-feature">
                 <h4>Outlier Detection</h4>
                 <p>IQR fences and z-scores</p>
-              </div>
-              <div className="guardian-feature">
-                <h4>Sample Size Adequacy</h4>
-                <p>Minimum group size: a warning below 20, critical below 3 (factor analysis and PCA)</p>
               </div>
               <div className="guardian-feature">
                 <h4>Similar Group Shapes</h4>
@@ -302,25 +318,24 @@ const ProfessionalLanding = ({ onEnter }) => {
                   Guardian checks the assumptions of a test before it runs and reports what it
                   finds. Not every test has such a check yet.
                 </p>
-                <h4>9 Validators</h4>
+                <h4>{guardianChecks.checks.length} Checks</h4>
                 <ul className="doc-list">
-                  <li><strong>Normality:</strong> Shapiro-Wilk (Anderson-Darling above 5,000 observations); Q-Q plots in the PDF report</li>
-                  <li><strong>Sample Size:</strong> Minimum group size requirements (factor analysis and PCA)</li>
-                  <li><strong>Homogeneity:</strong> Levene's test for equal variances</li>
-                  <li><strong>Independence:</strong> Lag-1 autocorrelation, when a request declares its data time-ordered</li>
-                  <li><strong>Outliers:</strong> IQR and Z-score detection methods</li>
-                  <li><strong>Modality:</strong> Peaks in a kernel density estimate (implemented, but no test uses it yet)</li>
-                  <li><strong>Linearity:</strong> Runs test on the residuals, and a linear versus quadratic fit</li>
-                  <li><strong>Homoscedasticity:</strong> Breusch-Pagan test on regression residuals</li>
-                  <li><strong>Similar shapes:</strong> Kolmogorov-Smirnov on median-centred groups, for rank tests</li>
+                  {guardianChecks.checks.map((check) => (
+                    <li key={check.name}>
+                      <strong>{CHECKS_IN_WORDS[check.name].words}:</strong>{' '}
+                      {CHECKS_IN_WORDS[check.name].method ? `${CHECKS_IN_WORDS[check.name].method}; ` : ''}
+                      for {check.tests} of the {guardianChecks.tests} tests
+                    </li>
+                  ))}
                 </ul>
                 <h4>Confidence Scoring</h4>
                 <p>
-                  Each check reports a severity (minor, warning or critical); a critical violation
-                  stops the test unless you override it in expert mode, and alternatives are suggested
-                  according to which assumption failed. The confidence score summarises the average
-                  severity: 100% with no violations (also when a check could not run), 72% if all are
-                  minor, 44% for warnings and 17% for critical ones.
+                  Each finding has a severity (minor, warning or critical). No finding stops a test: it is
+                  reported with the result, and where the rules name another test for it, the answer names
+                  that test with the reason. The confidence score summarises the severities: 100% with no
+                  finding, 72% if all are minor, 44% if all are warnings and 17% if all are critical. A test
+                  whose assumptions were not all assessed has no score, and neither has a test that does
+                  not run.
                 </p>
               </div>
             </div>
@@ -420,11 +435,11 @@ const ProfessionalLanding = ({ onEnter }) => {
                 </ol>
                 <h4>Common Pitfalls to Avoid</h4>
                 <ul className="doc-list">
-                  <li>❌ Running parametric tests on non-normal data</li>
+                  <li>❌ Analysing repeated samples of one subject as if they were independent</li>
                   <li>❌ Ignoring unequal variance warnings</li>
-                  <li>❌ Using t-tests with sample sizes &lt; 30</li>
+                  <li>❌ Choosing the test from a preliminary test of its assumptions</li>
                   <li>❌ P-hacking by running multiple tests without correction</li>
-                  <li>✅ Use Guardian recommendations for alternative tests</li>
+                  <li>✅ Decide the test from the design of the study, before you look at the data</li>
                   <li>✅ Apply Bonferroni correction for multiple comparisons</li>
                 </ul>
               </div>

@@ -29,16 +29,17 @@ from .consistency_adapter import evaluate_consistency
 from .reanalysis_engine import verify_claim
 from .reference_grammar import detect_references
 from .reference_resolver import best_link, resolve_in_text
-from .verdicts import ClaimVerdict, ClaimVerificationRequest, Verdict
+from . import why_not
+from .verdicts import STATISTIC_REPRODUCED, STATISTIC_REPRODUCED_MEANS, ClaimVerdict, ClaimVerificationRequest, Verdict
 
 _ATTEMPTED = {Verdict.VERIFIED, Verdict.DISCREPANT, Verdict.ASSUMPTION_VIOLATED}
 
 CERTIFY_NOTE = (
     "This report checks the internal consistency of the reported statistics and, where raw "
     "data were available, re-runs the authors' tests and audits their assumptions. It does NOT "
-    "certify the scientific validity, design, or conclusions of the study. Claims marked "
-    "INSUFFICIENT_DATA could not be verified because the underlying data were unavailable or "
-    "not linkable."
+    "certify the scientific validity, design, or conclusions of the study. "
+    f'"{STATISTIC_REPRODUCED}": {STATISTIC_REPRODUCED_MEANS[0].lower()}{STATISTIC_REPRODUCED_MEANS[1:]} '
+    "A claim that was not computed again says why, and what can be done."
 )
 
 
@@ -70,6 +71,7 @@ class VerificationProfile:
             "n_references_resolved": self.n_references_resolved,
             "n_citation_conflicts": self.n_citation_conflicts,
             "certify_note": self.certify_note,
+            "not_computed": why_not.of_a_report(self.claim_verdicts),
             "claims": [v.to_dict() for v in self.claim_verdicts],
         }
 
@@ -199,6 +201,7 @@ def verify_segments(segments, dataframe=None, full_text: Optional[str] = None,
 
         spec = None
         link_reason = ""
+        not_tested_as_numbers = ""
         if dataframe is not None:
             lr = linker(claim, dataframe, context_text=sentence)
             if lr is not None and lr.status == "linked":
@@ -206,10 +209,16 @@ def verify_segments(segments, dataframe=None, full_text: Optional[str] = None,
                 if spec is not None:
                     spec.link_confidence = getattr(lr, "confidence", None)
                     link_reason = getattr(lr, "reason", "") or ""
+            elif lr is not None and "true_false" in (getattr(lr, "candidates", None) or {}):
+                # Not linked because the values would be a column of TRUE and FALSE, which is a
+                # column of categories. The verdict says so; the test is not re-run on 1 and 0.
+                not_tested_as_numbers = getattr(lr, "reason", "") or ""
 
         cv = verify_claim(ClaimVerificationRequest(claim=claim, data_spec=spec, alpha=alpha))
         cv.claim_text = getattr(claim, "raw_text", "") or cv.claim_text
         cv.notes.extend(ref_notes)
+        if not_tested_as_numbers:
+            cv.notes.append(f"data link: {not_tested_as_numbers}")
         if spec is not None and getattr(spec, "missing_note", None):
             cv.notes.append(spec.missing_note)      # how many rows were left out for a missing value
 

@@ -1,7 +1,7 @@
 """
-Correlation and Test Selection API Views
-========================================
-High-precision correlation analysis and automatic test selection endpoints.
+Correlation API Views
+=====================
+High-precision correlation analysis: Pearson's, Spearman's or Kendall's correlation, as the request names it.
 """
 
 from rest_framework.views import APIView
@@ -12,28 +12,76 @@ import numpy as np
 import logging
 
 from core.assumption_checker import AssumptionChecker
+from core.guardian.guardian_core import GuardianInputError
+
+from .guardian_first import ask as ask_guardian
+from .guardian_first import stopped as stopped_by_guardian
 from .serializers import CorrelationRequestSerializer
 from .parameter_adapter import parameter_adapter
 
 logger = logging.getLogger(__name__)
 
 
+
+#: The name of each method of this route in Guardian's registry.
+PROCEDURE_OF_A_METHOD = {"pearson": "pearson", "spearman": "spearman", "kendall": "kendall"}
+
+
+def what_guardian_says_of_the_two_columns(method, x, y):
+    """The answer of the route to two columns that Guardian refuses or stops, or None where the test runs.
+
+    The route puts to Guardian what it reads and computes with: the procedure and the two columns.
+    It hands over no identifiers and no declarations, because it reads none. A request that sends
+    them gets the answer of its two columns.
+
+    Guardian refuses the two columns (both take a single value, so nothing varies; or they hold
+    values too large for double precision): status 400, with the sentence of the refusal.
+
+    The decision stops (a variable takes a single value, as its values are counted or, for a rank
+    correlation, as a rank test reads them): the answer every route gives to a stopped request,
+    status 422, "error" with the sentence of the decision, "results" null and "guardian" with the
+    decision. Nothing is computed in either case.
+    """
+    procedure = PROCEDURE_OF_A_METHOD.get(method)
+    if procedure is None:
+        return None
+    try:
+        asked = ask_guardian(procedure, [list(x), list(y)], {})
+    except GuardianInputError as refusal:
+        return {"error": str(refusal), "error_type": "GuardianInputError"}, status.HTTP_400_BAD_REQUEST
+    if asked.runs:
+        return None
+    return stopped_by_guardian(asked, method=method)
+
+
 class HighPrecisionCorrelationView(APIView):
     """
-    High-precision correlation analysis with automatic test selection.
+    High-precision correlation analysis.
 
     Supports:
-    - Pearson, Spearman, Kendall's Tau correlations
-    - Automatic test selection based on data distribution
-    - Comprehensive user guidance
+    - Pearson, Spearman, Kendall's Tau correlations, as the request names one in "method"
     - 50 decimal precision
+
+    The route does not choose among the three. It used to, on request ("auto_select"), from normality
+    tests and an outlier rule applied to the two columns; such a request is refused now.
+
+    The interval of a coefficient c ("confidence_interval_lower", "confidence_interval_upper") is
+    computed on Fisher's scale, tanh(atanh(c) - z * se) to tanh(atanh(c) + z * se), where z is the
+    normal quantile of the confidence level and n the number of pairs:
+    - Pearson's r: se = sqrt(1 / (n - 3)), for n > 3
+    - Spearman's rho: se = sqrt((1 + rho^2 / 2) / (n - 3)), for n > 3 (Bonett and Wright,
+      Psychometrika 2000)
+    - Kendall's tau: se = sqrt(0.437 / (n - 4)), for n > 4 (Fieller, Hartley and Pearson,
+      Biometrika 1957)
+    The two limits are null for fewer pairs and for a coefficient of 1 or -1. For a rank
+    correlation c is the coefficient that the answer shows.
     """
 
     permission_classes = [AllowAny]
 
     def post(self, request):
         """
-        Perform correlation analysis with automatic test selection
+        Perform the correlation analysis the request names
         """
         from core.hp_correlation_comprehensive import HighPrecisionCorrelation
 
@@ -56,7 +104,7 @@ class HighPrecisionCorrelationView(APIView):
             # Extract data
             x = validated_data["x"]
             y = validated_data["y"]
-            method = validated_data.get("method", "auto")
+            method = validated_data["method"]
             confidence_level = validated_data.get("parameters", {}).get("confidence_level", 0.95)
             options = validated_data.get("options", {})
 
@@ -66,51 +114,56 @@ class HighPrecisionCorrelationView(APIView):
                 "metadata": {"precision": 50, "algorithm": "high_precision_decimal", "version": "1.0.0"},
             }
 
-            # Auto correlation with all methods
-            if method == "auto" or options.get("auto_select", False):
-                logger.info("Performing automatic correlation test selection")
-
-                # Get automatic test selection
-                result = correlation.auto_correlation(x, y, confidence_level)
-
-                # Store primary result in high_precision_result
-                response_data["high_precision_result"] = self._serialize_correlation_result(result["primary_result"])
-
-                response_data.update(
-                    {
-                        "recommendation": result["recommendation"],
-                        "primary_result": self._serialize_correlation_result(result["primary_result"]),
-                        "all_results": {
-                            k: self._serialize_correlation_result(v) if v else None
-                            for k, v in result["all_results"].items()
-                        },
-                        "comparison": result["comparison"],
-                        "interpretation_guide": result["interpretation_guide"],
-                        "visualization_data": result["visualization_data"],
-                    }
+            if options.get("auto_select"):
+                return Response(
+                    {"error": "This route does not choose a correlation method from the data. Name one in \"method\": "
+                              "pearson, spearman or kendall."},
+                    status=status.HTTP_400_BAD_REQUEST,
                 )
 
+            # Specific correlation method
+            logger.info(f"Performing {method} correlation")
+
+            # Guardian is asked before anything is computed, about the two columns this route reads:
+            # the procedure and x and y, without identifiers or declarations, which the route does
+            # not read. A refusal of the two columns is answered with status 400 and its sentence; a
+            # decision that stops them, because a variable takes a single value, with status 422
+            # and the sentence of the decision. Such requests were answered in three ways: status
+            # 400 for Kendall's tau, status 500 for Pearson's and Spearman's correlation (from the
+            # normality check of this route), and status 200 without a coefficient for values that
+            # only a rank test reads as one.
+            answered = what_guardian_says_of_the_two_columns(method, x, y)
+            if answered is not None:
+                body, code = answered
+                return Response(body, status=code)
+
+            if method in ("spearman", "kendall"):
+                # A rank correlation ranks the values. Two different whole numbers that one double
+                # holds (2**53 and 2**53 + 1) would be one value and one rank: the router refuses
+                # them, and it is asked with each variable as it was sent, before the numbers of the
+                # request became doubles.
+                from core.guardian import router
+
+                for sent in (adapted_data.get("x"), adapted_data.get("y")):
+                    router._refuse_whole_numbers_read_as_one(sent)
+
+            if method == "pearson":
+                result = correlation.pearson_correlation(x, y, confidence_level)
+            elif method == "spearman":
+                result = correlation.spearman_correlation(x, y, confidence_level)
+            elif method == "kendall":
+                result = correlation.kendall_tau(x, y, confidence_level)
             else:
-                # Specific correlation method
-                logger.info(f"Performing {method} correlation")
+                return Response(
+                    {"error": f"Unknown correlation method: {method}"}, status=status.HTTP_400_BAD_REQUEST
+                )
 
-                if method == "pearson":
-                    result = correlation.pearson_correlation(x, y, confidence_level)
-                elif method == "spearman":
-                    result = correlation.spearman_correlation(x, y, confidence_level)
-                elif method == "kendall":
-                    result = correlation.kendall_tau(x, y, confidence_level)
-                else:
-                    return Response(
-                        {"error": f"Unknown correlation method: {method}"}, status=status.HTTP_400_BAD_REQUEST
-                    )
+            # Store result in high_precision_result
+            response_data["high_precision_result"] = self._serialize_correlation_result(result)
+            response_data["primary_result"] = self._serialize_correlation_result(result)
 
-                # Store result in high_precision_result
-                response_data["high_precision_result"] = self._serialize_correlation_result(result)
-                response_data["primary_result"] = self._serialize_correlation_result(result)
-
-                # Generate interpretation
-                response_data["interpretation"] = result.interpretation
+            # Generate interpretation
+            response_data["interpretation"] = result.interpretation
 
             # Check assumptions
             if options.get("check_assumptions", True):
@@ -128,6 +181,12 @@ class HighPrecisionCorrelationView(APIView):
 
             return Response(response_data, status=status.HTTP_200_OK)
 
+        except GuardianInputError as refusal:
+            # The router read the two variables for a rank correlation and refused them, in its own
+            # sentence: two different whole numbers that one double holds, a variable of one value,
+            # fewer than 3 rows. That is the caller's to correct, and no failure of the server.
+            return Response({"error": str(refusal), "error_type": "GuardianInputError"},
+                            status=status.HTTP_400_BAD_REQUEST)
         except Exception as e:
             logger.error(f"Error: {str(e)}")
             return Response(
@@ -161,87 +220,7 @@ class HighPrecisionCorrelationView(APIView):
             "r_squared": _s(result.r_squared),
             "standard_error": _s(result.standard_error),
             "interpretation": result.interpretation,
+            # for a rank correlation: how its p-value was computed, in the engine's words
+            "p_value_method": result.p_value_method,
+            "tied_values": result.tied_values,
         }
-
-
-class AutomaticTestSelectorView(APIView):
-    """
-    Automatic statistical test selection based on data characteristics.
-
-    Analyzes data distribution and research question to recommend
-    the most appropriate statistical test.
-    """
-
-    permission_classes = [AllowAny]
-
-    def post(self, request):
-        """
-        Get test recommendation based on data and research question
-        """
-        from core.automatic_test_selector import AutomaticTestSelector, ResearchQuestion, generate_user_guidance
-
-        try:
-            # Parse request
-            data = request.data.get("data", [])
-            question_str = request.data.get("research_question", "difference")
-            context = request.data.get("context", {})
-
-            # Map question string to enum
-            question_map = {
-                "difference": ResearchQuestion.DIFFERENCE,
-                "correlation": ResearchQuestion.CORRELATION,
-                "prediction": ResearchQuestion.PREDICTION,
-                "association": ResearchQuestion.ASSOCIATION,
-                "trend": ResearchQuestion.TREND,
-                "normality": ResearchQuestion.NORMALITY,
-            }
-            research_question = question_map.get(question_str, ResearchQuestion.DIFFERENCE)
-
-            # Initialize selector
-            selector = AutomaticTestSelector()
-
-            # Analyze data
-            logger.info("Analyzing data characteristics")
-            data_profile = selector.analyze_data(data)
-
-            # Get recommendation
-            logger.info(f"Getting test recommendation for {research_question.value}")
-            recommendation = selector.recommend_test(data_profile, research_question, context)
-
-            # Generate user guidance
-            guidance = generate_user_guidance(recommendation)
-
-            # Prepare response
-            response_data = {
-                "recommendation": {
-                    "primary_test": recommendation.primary_test,
-                    "test_category": recommendation.test_category.value,
-                    "confidence_score": recommendation.confidence_score,
-                    "alternatives": recommendation.alternatives,
-                    "reasoning": recommendation.reasoning,
-                    "assumptions_violated": recommendation.assumptions_violated,
-                    "warnings": recommendation.warnings,
-                    "prerequisites": recommendation.prerequisites,
-                    "interpretation_notes": recommendation.interpretation_notes,
-                    "when_to_use": recommendation.when_to_use,
-                    "when_not_to_use": recommendation.when_not_to_use,
-                    "example_interpretation": recommendation.example_interpretation,
-                },
-                "data_profile": {
-                    "sample_size": data_profile.sample_size,
-                    "num_variables": data_profile.num_variables,
-                    "variable_types": {k: v.value for k, v in data_profile.variable_types.items()},
-                    "normality": data_profile.normality,
-                    "outliers": data_profile.outliers,
-                    "missing_data": data_profile.missing_data,
-                },
-                "user_guidance": guidance,
-            }
-
-            return Response(response_data, status=status.HTTP_200_OK)
-
-        except Exception as e:
-            logger.error(f"Error in test selection: {str(e)}")
-            return Response(
-                {"error": "Test selection failed", "message": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR
-            )

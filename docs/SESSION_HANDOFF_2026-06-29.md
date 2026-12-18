@@ -51,7 +51,7 @@ double-coding, pick venues) — all captured in the action plan.
 
 **Live / deployed**
 - Web app: `https://stickforstats.com` (closed beta, Basic-Auth). Manuscript Verifier at `/manuscript-verifier`.
-- Prod VPS: Hetzner `91.98.93.98`, `/opt/stickforstats_new`, Docker Compose. Currently tracks the feature branch
+- Prod VPS: Hetzner `<server-address>`, `/opt/stickforstats_new`, Docker Compose. Currently tracks the feature branch
   (could be repointed to `main` now — optional).
 - PyPI: `stickforstats` **0.4.0** (library + `sfs` CLI).
 - bioRxiv: platform paper v1 LIVE (doi **10.64898/2026.06.15.732278**) — needs a **v2** with the integrity fixes.

@@ -27,8 +27,10 @@ Never hand-roll the deploy, and never `git pull` on the host (see `docs/DEPLOYME
 
 The password file has three accounts: `beta`, `bmc-reviewer` and `vishal`, the login shared with collaborators. Delete `vishal` before anything else, before pushing too. The open site doesn't need it, and rollback B below brings the gate back with this same file, so any account still in it would work again. Collaborators who used it lose access until the deploy opens the site.
 
+`<server-address>` stands for the address of the server. It is not written in this repository.
+
 ```bash
-ssh root@91.98.93.98
+ssh root@<server-address>
 cd /opt/stickforstats_new
 cut -d: -f1 nginx/ssl/.htpasswd                        # beta, bmc-reviewer, vishal
 htpasswd -D nginx/ssl/.htpasswd vishal                 # Deleting password for user vishal
@@ -76,7 +78,7 @@ The push to `main` starts CI: lint, tests and host-secrets, then **Docker Build*
 Work inside `tmux` (or `screen`). A dropped SSH connection then cannot kill the deploy halfway: the script ignores hangups and its revert ignores Ctrl-C, but you also want to see the end of it.
 
 ```bash
-ssh root@91.98.93.98
+ssh root@<server-address>
 tmux new -s release        # reattach after a disconnect with: tmux attach -t release
 cd /opt/stickforstats_new
 SHA=<the merge commit from step 1>
@@ -197,11 +199,9 @@ curl -s -X POST "$B/api/v1/stats/ttest/" -H 'Content-Type: application/json' \
   -d '{"data1":[2,2,3,3,3,4,4,5,6,9,14,22,48,95],"data2":[3,3,4,4,4,5,5,6,8,12,19,30,60,110],"test_type":"two_sample"}' \
   | python3 -c 'import json,sys; h=json.load(sys.stdin)["high_precision_result"]; print(all(k in h for k in ("mean_difference","ci_lower","ci_upper","effect_size")))'
 
-# 6. Genomics on log2 input reports the difference of means (#31 item 1).
-#    Expect: log2 {'UP4': 2.0, 'FLAT': 0.0}
-curl -s -X POST "$B/api/v1/genomics/differential-expression/" -H 'Content-Type: application/json' \
-  -d '{"csv_data":"gene,c1,c2,c3,t1,t2,t3\nUP4,5.0,5.2,4.8,7.0,7.2,6.8\nFLAT,3.0,3.1,2.9,3.0,3.1,2.9","sample_groups":["control","control","control","treatment","treatment","treatment"],"input_scale":"log2"}' \
-  | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["summary"]["input_scale"], {g["gene_name"]: g["log2_fold_change"] for g in d["gene_results"]})'
+# 6. The two routes of the per-gene genomics test are gone: the genomics page fits count models.
+#    Expect: 404 404
+for gone in differential-expression volcano-plot; do curl -s -o /dev/null -w '%{http_code} ' -X POST "$B/api/v1/genomics/$gone/" -H 'Content-Type: application/json' -d '{}'; done; echo
 
 # 7. The corrected privacy information, and the rate limiter.
 #    Expect: "Not stored by most tools", then "X-RateLimit-Limit: 600".
@@ -223,7 +223,7 @@ curl -s -o /dev/null -w '%{http_code}\n' "$B/api/v1/pca-analysis/projects/"
 
 In a private browser window (hard-refresh if you see the old app; it has a service worker):
 
-- **Landing page:** `https://stickforstats.com` opens with no password dialog. The page says "9 assumption validators", and its Data Privacy note links to the Privacy & data page. The beta banner isn't on the landing page; it shows on every other page, for example `/privacy` (as in v1.2.0).
+- **Landing page:** `https://stickforstats.com` opens with no password dialog. The page says "12 assumption checks" (the number of checks in `frontend/src/components/Landing/guardianChecks.json`), and its Data Privacy note links to the Privacy & data page. The beta banner isn't on the landing page; it shows on every other page, for example `/privacy` (as in v1.2.0).
 - **Privacy & data page:** `/privacy` starts "StickForStats is in beta and open to everyone".
 - **`/modules/anova`:** on the Analysis tab, enter three groups. The Guardian chip shows a percentage such as 72% or 100%, not 1%.
 - **`/pca-analysis`:** an information notice, "Running PCA on your own data isn't available yet", above the introduction, and no upload step. Its button opens the PCA learning hub (`/pca-learn`).

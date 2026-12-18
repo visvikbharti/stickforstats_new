@@ -4,7 +4,7 @@ Meta-Analysis Engine for StickForStats
 Provides comprehensive meta-analysis functionality including:
 - Fixed-effects and random-effects models
 - Heterogeneity statistics (Q, I², τ²)
-- Publication bias detection (Egger's test, funnel plot)
+- Funnel-plot asymmetry and small-study effects (Egger's test, Begg's test, funnel plot)
 - Forest plot data generation
 - Subgroup analysis
 - Meta-regression
@@ -21,6 +21,16 @@ import numpy as np
 from scipy import stats
 from dataclasses import dataclass
 from typing import List, Dict, Optional, Tuple, Any
+
+
+# What a test of funnel-plot asymmetry shows and what it does not. Egger's and Begg's tests detect
+# small-study effects. They do not say what caused them, so their interpretation names the finding
+# and lists the causes; it never says "publication bias" was found.
+CAUSES_OF_ASYMMETRY = (
+    "Publication bias is one possible cause; heterogeneity between the studies, differences in their "
+    "methods or their quality, and chance are others."
+)
+NO_ASYMMETRY = "No significant funnel-plot asymmetry. This is not evidence that publication bias is absent."
 
 
 @dataclass
@@ -279,10 +289,11 @@ class MetaAnalysisEngine:
 
     def eggers_test(self, studies: List[StudyData]) -> Dict[str, float]:
         """
-        Egger's regression test for publication bias.
+        Egger's regression test for funnel-plot asymmetry (small-study effects).
 
         Tests asymmetry in funnel plot using regression of
-        standardized effect on precision.
+        standardized effect on precision. Asymmetry has several possible causes, of which
+        publication bias is one: see CAUSES_OF_ASYMMETRY.
 
         Returns:
             Dictionary with intercept, se, t-statistic, p-value
@@ -377,7 +388,7 @@ class MetaAnalysisEngine:
 
         # Egger's own recommendation, and Cochrane's: below ~10 studies the test has so little
         # power that a non-significant result says nothing. Say so rather than let the caller
-        # read "No significant evidence of publication bias" as evidence of no bias.
+        # read "No significant funnel-plot asymmetry" as evidence of no bias.
         if n < 10:
             result["underpowered"] = True
             result["power_note"] = (
@@ -405,19 +416,20 @@ class MetaAnalysisEngine:
         }
 
     def _interpret_eggers(self, p_value: float) -> str:
-        """Interpret Egger's test result."""
+        """Interpret Egger's test result: what it found, and that the cause is not known from it."""
         if p_value < 0.01:
-            return "Strong evidence of publication bias (p < 0.01)"
+            found = "Strong evidence of funnel-plot asymmetry (small-study effects), p < 0.01."
         elif p_value < 0.05:
-            return "Evidence of publication bias (p < 0.05)"
+            found = "Evidence of funnel-plot asymmetry (small-study effects), p < 0.05."
         elif p_value < 0.10:
-            return "Weak evidence of possible publication bias (p < 0.10)"
+            found = "Weak evidence of funnel-plot asymmetry (small-study effects), p < 0.10."
         else:
-            return "No significant evidence of publication bias"
+            return NO_ASYMMETRY
+        return f"{found} {CAUSES_OF_ASYMMETRY}"
 
     def beggs_test(self, studies: List[StudyData]) -> Dict[str, float]:
         """
-        Begg's rank correlation test for publication bias.
+        Begg's rank correlation test for funnel-plot asymmetry (small-study effects).
 
         Tests correlation between effect sizes and variances
         using Kendall's tau.
@@ -518,11 +530,10 @@ class MetaAnalysisEngine:
         }
 
     def _interpret_beggs(self, p_value: float) -> str:
-        """Interpret Begg's test result."""
+        """Interpret Begg's test result: what it found, and that the cause is not known from it."""
         if p_value < 0.05:
-            return "Evidence of publication bias detected"
-        else:
-            return "No significant evidence of publication bias"
+            return f"Evidence of funnel-plot asymmetry (small-study effects), p < 0.05. {CAUSES_OF_ASYMMETRY}"
+        return NO_ASYMMETRY
 
     def funnel_plot_data(self, studies: List[StudyData], pooled_effect: float) -> Dict[str, Any]:
         """
@@ -571,7 +582,12 @@ class MetaAnalysisEngine:
         Analyzes each subgroup separately and tests for differences.
 
         Returns:
-            Dictionary with subgroup results and between-group heterogeneity
+            Dictionary with subgroup results and between-group heterogeneity. A subgroup with one
+            study is not pooled and takes no part in the test; it is named in
+            ``dropped_subgroups``. When there is nothing to test (fewer than two subgroups with
+            two or more studies) or the statistic is not a finite number, ``q_between``,
+            ``df_between``, ``p_between`` and ``significant_difference`` are None and
+            ``not_evaluated`` says why.
         """
         # Group studies by subgroup
         subgroups = {}
@@ -585,6 +601,7 @@ class MetaAnalysisEngine:
         subgroup_results = {}
         pooled_effects = []
         pooled_vars = []
+        dropped = [group_name for group_name, group_studies in subgroups.items() if len(group_studies) < 2]
 
         for group_name, group_studies in subgroups.items():
             if len(group_studies) >= 2:
@@ -603,24 +620,34 @@ class MetaAnalysisEngine:
                 pooled_vars.append(result.pooled_se**2)
 
         # Test for between-group heterogeneity (Q-between)
+        not_evaluated = None
+        q_between = df_between = p_between = None
         if len(pooled_effects) >= 2:
             effects = np.array(pooled_effects)
-            weights = 1.0 / np.array(pooled_vars)
-            overall_pooled = np.sum(weights * effects) / np.sum(weights)
-            q_between = np.sum(weights * (effects - overall_pooled) ** 2)
+            with np.errstate(divide="ignore", invalid="ignore"):
+                weights = 1.0 / np.array(pooled_vars)
+                overall_pooled = np.sum(weights * effects) / np.sum(weights)
+                q_between = float(np.sum(weights * (effects - overall_pooled) ** 2))
             df_between = len(pooled_effects) - 1
-            p_between = stats.chi2.sf(q_between, df_between)
+            p_between = float(stats.chi2.sf(q_between, df_between))
+            if not (np.isfinite(q_between) and np.isfinite(p_between)):
+                q_between = df_between = p_between = None
+                not_evaluated = (
+                    "not evaluated: the test statistic is not a finite number "
+                    "(a pooled standard error of zero in a subgroup)"
+                )
         else:
-            q_between = 0
-            df_between = 0
-            p_between = 1.0
+            # Nothing to compare. This was reported as Q = 0, df = 0, p = 1: "no significant difference".
+            not_evaluated = "not evaluated: fewer than two subgroups with two or more studies"
 
         return {
             "subgroups": subgroup_results,
-            "q_between": float(q_between),
-            "df_between": int(df_between),
-            "p_between": float(p_between),
-            "significant_difference": p_between < 0.05,
+            "q_between": q_between,
+            "df_between": df_between,
+            "p_between": p_between,
+            "significant_difference": None if p_between is None else bool(p_between < 0.05),
+            "not_evaluated": not_evaluated,
+            "dropped_subgroups": dropped,
         }
 
     def sensitivity_analysis(self, studies: List[StudyData], model: str = "random") -> List[Dict[str, Any]]:

@@ -16,7 +16,10 @@ import PostHocTests from '../PostHocTests';
 jest.mock('../../../../services/GuardianService', () => ({
   __esModule: true,
   // A plain function: CRA's resetMocks would clear a jest.fn implementation before the test.
-  default: { checkAssumptions: () => Promise.resolve({ can_proceed: true, violations: [] }) },
+  default: {
+    checkAssumptions: () => Promise.resolve({ can_proceed: true, violations: [] }),
+    requestFor: () => undefined,
+  },
 }));
 jest.mock('../../../Guardian/GuardianWarning', () => () => null);
 

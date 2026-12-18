@@ -7,471 +7,32 @@ from rest_framework import status
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.permissions import AllowAny
-from rest_framework.parsers import MultiPartParser, FormParser, JSONParser
-from django.core.cache import cache
+from rest_framework.parsers import JSONParser
 import logging
 import pandas as pd
 import numpy as np
-import uuid
-import io
-from typing import Dict, List, Any
+from typing import Dict, Any
 
 logger = logging.getLogger(__name__)
 
 # Import our core modules
-from .test_recommender import TestRecommendationEngine as TestRecommender
-from .assumption_checker import AssumptionChecker
 from .multiplicity import MultiplicityCorrector
 from .power_analysis import PowerAnalyzer
-from .effect_sizes import EffectSizeCalculator
 
-# Guardian integration for Design Contract compliance
-# "No statistical result may exist without an explicit, traceable assumption context."
-from .guardian import GuardianServiceWrapper, resolve_test_type
+from .guardian import scope as guardian_scope
+from core.utils.request_flags import read_optional_boolean
 
 # Import serializers
 from .serializers import (
-    DataUploadSerializer,
-    DataSummarySerializer,
-    AssumptionCheckRequestSerializer,
-    TestRecommendationRequestSerializer,
-    TestExecutionRequestSerializer,
     MultiplicityCorrectionRequestSerializer,
     PowerCalculationRequestSerializer,
 )
 
 
-class DataUploadView(APIView):
-    """Handle data file uploads and return summary"""
-
-    parser_classes = (MultiPartParser, FormParser)
-
-    def post(self, request):
-        serializer = DataUploadSerializer(data=request.data)
-
-        if not serializer.is_valid():
-            return Response({"error": "Invalid data", "details": serializer.errors}, status=status.HTTP_400_BAD_REQUEST)
-
-        try:
-            # Get the uploaded file
-            uploaded_file = serializer.validated_data["file"]
-            file_type = serializer.validated_data.get("file_type", "csv")
-
-            # Read the file into a pandas DataFrame
-            if file_type == "csv":
-                delimiter = serializer.validated_data.get("delimiter", ",")
-                has_header = serializer.validated_data.get("has_header", True)
-                df = pd.read_csv(
-                    io.BytesIO(uploaded_file.read()), delimiter=delimiter, header=0 if has_header else None
-                )
-            elif file_type in ["excel", "xlsx", "xls"]:
-                df = pd.read_excel(io.BytesIO(uploaded_file.read()))
-            else:
-                return Response({"error": f"Unsupported file type: {file_type}"}, status=status.HTTP_400_BAD_REQUEST)
-
-            # Generate unique data ID
-            data_id = str(uuid.uuid4())
-
-            # Store DataFrame in cache (for demo purposes)
-            # In production, use proper storage (database, Redis, etc.)
-            cache.set(f"data_{data_id}", df.to_json(), timeout=3600)  # 1 hour timeout
-
-            # Prepare variable information
-            variables = []
-            for col in df.columns:
-                var_info = {
-                    "name": str(col),
-                    "dtype": str(df[col].dtype),
-                    "missing_count": int(df[col].isna().sum()),
-                    "unique_count": int(df[col].nunique()),
-                    "sample_values": df[col].dropna().head(5).tolist(),
-                }
-
-                # Determine variable type
-                if pd.api.types.is_numeric_dtype(df[col]):
-                    if df[col].nunique() == 2:
-                        var_info["type"] = "binary"
-                    elif df[col].nunique() < 10:
-                        var_info["type"] = "ordinal"
-                    else:
-                        var_info["type"] = "continuous"
-                else:
-                    var_info["type"] = "nominal"
-
-                variables.append(var_info)
-
-            # Prepare summary
-            summary_data = {
-                "data_id": data_id,
-                "n_rows": len(df),
-                "n_cols": len(df.columns),
-                "variables": variables,
-                "missing_summary": {
-                    "total_missing": int(df.isna().sum().sum()),
-                    "complete_rows": int(df.dropna().shape[0]),
-                    "complete_cols": int(df.dropna(axis=1).shape[1]),
-                },
-                "data_types": {
-                    "numeric": sum(pd.api.types.is_numeric_dtype(df[col]) for col in df.columns),
-                    "categorical": sum(pd.api.types.is_object_dtype(df[col]) for col in df.columns),
-                },
-                "preview": df.head(5).to_dict("records"),
-            }
-
-            response_serializer = DataSummarySerializer(data=summary_data)
-            if response_serializer.is_valid():
-                return Response(response_serializer.data, status=status.HTTP_200_OK)
-            else:
-                return Response(
-                    {"error": "Failed to serialize response", "details": response_serializer.errors},
-                    status=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                )
-
-        except Exception as e:
-            return Response(
-                {"error": f"Failed to process file: {str(e)}"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR
-            )
-
-
-class AssumptionCheckView(APIView):
-    """Check statistical assumptions for the data"""
-
-    parser_classes = (JSONParser,)
-
-    def post(self, request):
-        serializer = AssumptionCheckRequestSerializer(data=request.data)
-
-        if not serializer.is_valid():
-            return Response(
-                {"error": "Invalid request", "details": serializer.errors}, status=status.HTTP_400_BAD_REQUEST
-            )
-
-        try:
-            # Retrieve data from cache
-            data_id = serializer.validated_data["data_id"]
-            df_json = cache.get(f"data_{data_id}")
-
-            if not df_json:
-                return Response(
-                    {"error": "Data not found. Please upload data first."}, status=status.HTTP_404_NOT_FOUND
-                )
-
-            df = pd.read_json(df_json)
-
-            # Get test parameters
-            test_type = serializer.validated_data.get("test_type", "normality")
-            variables = serializer.validated_data.get("variables", df.columns.tolist())
-            alpha = serializer.validated_data.get("alpha", 0.05)
-
-            # Initialize assumption checker
-            checker = AssumptionChecker(df)
-
-            # Run appropriate tests
-            results = []
-
-            if test_type == "normality":
-                for var in variables:
-                    if pd.api.types.is_numeric_dtype(df[var]):
-                        result = checker.check_normality(var, alpha=alpha)
-                        results.append(result)
-
-            elif test_type == "homogeneity":
-                if len(variables) >= 2:
-                    result = checker.check_homogeneity_of_variance(
-                        variables[0], variables[1] if len(variables) > 1 else None, alpha=alpha
-                    )
-                    results.append(result)
-
-            elif test_type == "independence":
-                result = checker.check_independence(variables[0] if variables else None)
-                results.append(result)
-
-            elif test_type == "outliers":
-                for var in variables:
-                    if pd.api.types.is_numeric_dtype(df[var]):
-                        result = checker.detect_outliers(var)
-                        results.append(result)
-
-            # Format results
-            formatted_results = []
-            for result in results:
-                formatted_result = {
-                    "test_name": result.get("test", test_type),
-                    "statistic": float(result.get("statistic", 0)),
-                    "p_value": float(result.get("p_value", 1)),
-                    "passed": result.get("passed", False),
-                    "interpretation": result.get("interpretation", ""),
-                    "recommendations": result.get("recommendations", []),
-                }
-                formatted_results.append(formatted_result)
-
-            return Response(formatted_results, status=status.HTTP_200_OK)
-
-        except Exception as e:
-            return Response(
-                {"error": f"Assumption check failed: {str(e)}"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR
-            )
-
-
-class TestRecommendationView(APIView):
-    """Recommend appropriate statistical tests based on data"""
-
-    parser_classes = (JSONParser,)
-
-    def post(self, request):
-        serializer = TestRecommendationRequestSerializer(data=request.data)
-
-        if not serializer.is_valid():
-            return Response(
-                {"error": "Invalid request", "details": serializer.errors}, status=status.HTTP_400_BAD_REQUEST
-            )
-
-        try:
-            # Retrieve data from cache
-            data_id = serializer.validated_data["data_id"]
-            df_json = cache.get(f"data_{data_id}")
-
-            if not df_json:
-                return Response(
-                    {"error": "Data not found. Please upload data first."}, status=status.HTTP_404_NOT_FOUND
-                )
-
-            df = pd.read_json(df_json)
-
-            # Get recommendation parameters
-            dependent_var = serializer.validated_data["dependent_var"]
-            independent_vars = serializer.validated_data["independent_vars"]
-            hypothesis_type = serializer.validated_data.get("hypothesis_type", "difference")
-            is_paired = serializer.validated_data.get("is_paired", False)
-            alpha = serializer.validated_data.get("alpha", 0.05)
-
-            # Initialize test recommender
-            recommender = TestRecommender(df)
-
-            # Get recommendations
-            recommendations = recommender.recommend_test(
-                dependent_var=dependent_var,
-                independent_vars=independent_vars,
-                hypothesis_type=hypothesis_type,
-                is_paired=is_paired,
-                alpha=alpha,
-            )
-
-            # Format recommendations
-            formatted_recommendations = []
-            for rec in recommendations:
-                formatted_rec = {
-                    "test_name": rec["test_name"],
-                    "test_type": rec["test_type"],
-                    "suitability_score": float(rec.get("score", 0.5)),
-                    "reasons": rec.get("reasons", []),
-                    "assumptions_met": rec.get("assumptions_met", []),
-                    "assumptions_violated": rec.get("assumptions_violated", []),
-                    "power_estimate": float(rec.get("power", 0.8)),
-                    "sample_size_adequate": rec.get("sample_size_adequate", True),
-                    "alternatives": rec.get("alternatives", []),
-                }
-                formatted_recommendations.append(formatted_rec)
-
-            return Response(formatted_recommendations, status=status.HTTP_200_OK)
-
-        except Exception as e:
-            return Response(
-                {"error": f"Test recommendation failed: {str(e)}"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR
-            )
-
-
-class TestExecutionView(APIView):
-    """
-    Execute a specific statistical test with Guardian protection.
-
-    DESIGN CONTRACT COMPLIANCE:
-    - All statistical results include Guardian assumption context
-    - Guardian check runs BEFORE statistical computation
-    - Response always includes: guardian_report, assumptions_checked,
-      violations, confidence_score, alternative_tests
-    - Supports expert_mode to proceed despite critical violations
-
-    "No statistical result may exist without an explicit, traceable assumption context."
-    """
-
-    parser_classes = (JSONParser,)
-
-    def post(self, request):
-        serializer = TestExecutionRequestSerializer(data=request.data)
-
-        if not serializer.is_valid():
-            return Response(
-                {"error": "Invalid request", "details": serializer.errors}, status=status.HTTP_400_BAD_REQUEST
-            )
-
-        try:
-            # Retrieve data from cache
-            data_id = serializer.validated_data["data_id"]
-            df_json = cache.get(f"data_{data_id}")
-
-            if not df_json:
-                return Response(
-                    {"error": "Data not found. Please upload data first."}, status=status.HTTP_404_NOT_FOUND
-                )
-
-            df = pd.read_json(df_json)
-
-            # Get test parameters
-            test_type = serializer.validated_data["test_type"]
-            dependent_var = serializer.validated_data["dependent_var"]
-            independent_vars = serializer.validated_data.get("independent_vars", [])
-            parameters = serializer.validated_data.get("parameters", {})
-            options = serializer.validated_data.get("options", {})
-
-            # Guardian integration parameters
-            expert_mode = options.get("expert_mode", False)
-            alpha = parameters.get("alpha", 0.05)
-
-            # Initialize Guardian wrapper for assumption checking
-            guardian_wrapper = GuardianServiceWrapper()
-
-            # Prepare data for Guardian based on test type
-            guardian_data = self._prepare_guardian_data(df, test_type, dependent_var, independent_vars)
-
-            # Resolve test type to Guardian's registry key
-            guardian_test_type = resolve_test_type(test_type)
-
-            # Define the computation function
-            def compute_test(data):
-                recommender = TestRecommender(df)
-                result = recommender.run_test(
-                    test_type=test_type, dependent_var=dependent_var, independent_vars=independent_vars, **parameters
-                )
-
-                # Calculate effect size if not included
-                if "effect_size" not in result:
-                    effect_calc = EffectSizeCalculator()
-                    effect_size = effect_calc.calculate(
-                        data=df, dependent_var=dependent_var, independent_vars=independent_vars, test_type=test_type
-                    )
-                    result["effect_size"] = effect_size
-
-                return result
-
-            # Execute with Guardian protection (DESIGN CONTRACT REQUIREMENT)
-            enriched_result = guardian_wrapper.execute_with_guardian(
-                test_type=guardian_test_type,
-                data=guardian_data,
-                compute_function=compute_test,
-                alpha=alpha,
-                expert_mode=expert_mode,
-            )
-
-            # Format the complete response with Guardian context
-            if enriched_result.can_proceed or expert_mode:
-                # Test was executed - include full results
-                stat_results = enriched_result.statistical_results
-                formatted_result = {
-                    # Statistical results
-                    "test_name": stat_results.get("test_name", test_type),
-                    "statistic": float(stat_results.get("statistic", 0)),
-                    "p_value": float(stat_results.get("p_value", 1)),
-                    "degrees_of_freedom": float(stat_results.get("df", 0)) if "df" in stat_results else None,
-                    "effect_size": stat_results.get("effect_size", {}),
-                    "confidence_interval": stat_results.get("confidence_interval", []),
-                    "summary_statistics": stat_results.get("summary_stats", {}),
-                    "interpretation": stat_results.get("interpretation", ""),
-                    "apa_format": stat_results.get("apa_format", ""),
-                    "post_hoc": stat_results.get("post_hoc", None),
-                    "visualizations": [],
-                    # GUARDIAN CONTEXT (DESIGN CONTRACT REQUIREMENT)
-                    "guardian_report": enriched_result.guardian_report,
-                    "assumptions_checked": enriched_result.assumptions_checked,
-                    "violations": enriched_result.violations,
-                    "confidence_score": enriched_result.confidence_score,
-                    "can_proceed": enriched_result.can_proceed,
-                    "alternative_tests": enriched_result.alternative_tests,
-                    "expert_mode_override": enriched_result.expert_mode_override,
-                    # Contract compliance flags
-                    "_guardian_context": True,
-                    "_contract_compliant": True,
-                }
-            else:
-                # Test blocked due to critical violations - return Guardian report only
-                formatted_result = {
-                    "blocked": True,
-                    "reason": "Critical assumption violations detected",
-                    "message": "Enable expert_mode in options to proceed despite violations",
-                    # GUARDIAN CONTEXT (always included even when blocked)
-                    "guardian_report": enriched_result.guardian_report,
-                    "assumptions_checked": enriched_result.assumptions_checked,
-                    "violations": enriched_result.violations,
-                    "confidence_score": enriched_result.confidence_score,
-                    "can_proceed": False,
-                    "alternative_tests": enriched_result.alternative_tests,
-                    "expert_mode_override": False,
-                    # Contract compliance flags
-                    "_guardian_context": True,
-                    "_contract_compliant": True,
-                }
-
-            return Response(formatted_result, status=status.HTTP_200_OK)
-
-        except Exception as e:
-            return Response({"error": f"Test execution failed: {str(e)}"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
-
-    def _prepare_guardian_data(
-        self, df: pd.DataFrame, test_type: str, dependent_var: str, independent_vars: List[str]
-    ) -> Any:
-        """
-        Prepare data arrays for Guardian validation.
-
-        Guardian expects data as list of numpy arrays for most tests.
-        This method extracts relevant data based on test type.
-        """
-        test_type_lower = test_type.lower()
-
-        # Two-group comparisons (t-tests, Mann-Whitney)
-        if any(t in test_type_lower for t in ["t_test", "ttest", "mann_whitney", "welch"]):
-            if independent_vars and len(independent_vars) > 0:
-                group_var = independent_vars[0]
-                unique_groups = df[group_var].unique()
-                if len(unique_groups) >= 2:
-                    return [
-                        df[df[group_var] == unique_groups[0]][dependent_var].dropna().values,
-                        df[df[group_var] == unique_groups[1]][dependent_var].dropna().values,
-                    ]
-
-        # Paired comparisons
-        elif "paired" in test_type_lower or "wilcoxon" in test_type_lower:
-            if independent_vars and len(independent_vars) > 0:
-                # the two columns are two measurements of the same rows: complete rows only
-                pair = df[[dependent_var, independent_vars[0]]].dropna()
-                return [pair.iloc[:, 0].values, pair.iloc[:, 1].values]
-
-        # ANOVA / Kruskal-Wallis (multiple groups)
-        elif any(t in test_type_lower for t in ["anova", "kruskal"]):
-            if independent_vars and len(independent_vars) > 0:
-                group_var = independent_vars[0]
-                return [
-                    df[df[group_var] == g][dependent_var].dropna().values
-                    for g in df[group_var].unique()
-                    if len(df[df[group_var] == g][dependent_var].dropna()) > 0
-                ]
-
-        # Correlation
-        elif any(t in test_type_lower for t in ["correlation", "pearson", "spearman"]):
-            if independent_vars and len(independent_vars) > 0:
-                mask = ~(df[dependent_var].isna() | df[independent_vars[0]].isna())
-                return [df.loc[mask, dependent_var].values, df.loc[mask, independent_vars[0]].values]
-
-        # Chi-square
-        elif "chi" in test_type_lower:
-            if independent_vars and len(independent_vars) > 0:
-                return {"var1": df[dependent_var].values, "var2": df[independent_vars[0]].values}
-
-        # Default: return dependent variable as single array
-        return [df[dependent_var].dropna().values]
-
-
-class MultiplicityCorrectionView(APIView):
+class MultiplicityCorrectionView(guardian_scope.NotAssessedByGuardianMixin, APIView):
     """Apply multiplicity correction to p-values"""
+
+    guardian_analysis = "multiplicity_correction"
 
     # Every statistics endpoint under api/v1/ is explicitly AllowAny; this module sets no
     # permission_classes at all and so inherits the project default of IsAuthenticated, which
@@ -546,8 +107,10 @@ class MultiplicityCorrectionView(APIView):
             )
 
 
-class PowerAnalysisView(APIView):
+class PowerAnalysisView(guardian_scope.NotAssessedByGuardianMixin, APIView):
     """Calculate statistical power or required sample size"""
+
+    guardian_analysis = "power_analysis"
 
     parser_classes = (JSONParser,)
 
@@ -618,67 +181,30 @@ class PowerAnalysisView(APIView):
 # ===============================
 # Bayesian Statistics Views
 # ===============================
-# DESIGN CONTRACT: All Bayesian views include Guardian assumption context
-# "No statistical result may exist without an explicit, traceable assumption context."
+# Guardian has no procedure for a Bayesian test. These views return their result with the
+# statement that Guardian did not assess it (core.guardian.scope).
 
 
-def _create_guardian_enriched_response(
-    statistical_result: Dict, guardian_data: Any, test_type: str, expert_mode: bool = False
-) -> Dict[str, Any]:
+def _result_marked_not_assessed(statistical_result: Dict, guardian_data: Any, test_type: str) -> Dict[str, Any]:
     """
-    Helper function to create Guardian-enriched response for Bayesian tests.
+    The answer of an analysis endpoint that is not one of Guardian's procedures.
 
-    This ensures Design Contract compliance by adding assumption context
-    to all statistical results.
+    Guardian assesses the procedures of its registry and nothing else. None of the analyses that
+    call this function is one of them (Bayesian tests, mixed models, propensity scores, mediation,
+    difference in differences), so the answer is the statistical result and the statement that
+    Guardian did not assess it (see core.guardian.scope). `guardian_data` is not used: there is no
+    check to run.
+
+    A procedure of the registry must not come through here. Its check has to run before the
+    statistic is computed (GuardianServiceWrapper.execute_with_guardian); this function is called
+    after.
     """
-    guardian_wrapper = GuardianServiceWrapper()
-
-    # Run Guardian check on the data
-    guardian_report = guardian_wrapper.guardian.check(guardian_data, test_type, 0.05)
-
-    # Create enriched response
-    return {
-        # Statistical results
-        **statistical_result,
-        # GUARDIAN CONTEXT (DESIGN CONTRACT REQUIREMENT)
-        "guardian_report": {
-            "test_type": guardian_report.test_type,
-            "data_summary": guardian_report.data_summary,
-            "assumptions_checked": guardian_report.assumptions_checked,
-            "violations": [
-                {
-                    "assumption": v.assumption,
-                    "test_name": v.test_name,
-                    "severity": v.severity,
-                    "p_value": v.p_value,
-                    "statistic": v.statistic,
-                    "message": v.message,
-                    "recommendation": v.recommendation,
-                }
-                for v in guardian_report.violations
-            ],
-            "can_proceed": guardian_report.can_proceed,
-            "alternative_tests": guardian_report.alternative_tests,
-            "confidence_score": guardian_report.confidence_score,
-        },
-        "assumptions_checked": guardian_report.assumptions_checked,
-        "violations": [
-            {
-                "assumption": v.assumption,
-                "severity": v.severity,
-                "message": v.message,
-                "recommendation": v.recommendation,
-            }
-            for v in guardian_report.violations
-        ],
-        "confidence_score": guardian_report.confidence_score,
-        "can_proceed": guardian_report.can_proceed,
-        "alternative_tests": guardian_report.alternative_tests,
-        "expert_mode_override": expert_mode and not guardian_report.can_proceed,
-        # Contract compliance flags
-        "_guardian_context": True,
-        "_contract_compliant": True,
-    }
+    if guardian_scope.is_procedure(test_type):
+        raise RuntimeError(
+            f"'{test_type}' is a procedure of the Guardian registry: compute it through "
+            "GuardianServiceWrapper.execute_with_guardian, which checks before it computes."
+        )
+    return {**statistical_result, **guardian_scope.not_assessed(test_type)}
 
 
 class BayesianTTestView(APIView):
@@ -688,9 +214,8 @@ class BayesianTTestView(APIView):
     Uses JZS (Jeffreys-Zellner-Siow) priors for effect sizes.
     Returns Bayes Factor, posterior distribution, ROPE analysis, and more.
 
-    DESIGN CONTRACT COMPLIANCE:
-    - All results include Guardian assumption context
-    - Supports expert_mode to proceed despite violations
+    Guardian does not assess this analysis: it is not one of the procedures Guardian has
+    rules for. The response says so under "guardian" and carries no Guardian report.
     """
 
     parser_classes = (JSONParser,)
@@ -709,7 +234,6 @@ class BayesianTTestView(APIView):
         try:
             data = serializer.validated_data
             test_type = data["test_type"]
-            expert_mode = data.get("expert_mode", False)
 
             # Convert prior scale to float if numeric string
             prior_scale = data.get("prior_scale", "medium")
@@ -761,12 +285,11 @@ class BayesianTTestView(APIView):
             else:
                 return Response({"error": f"Unknown test type: {test_type}"}, status=status.HTTP_400_BAD_REQUEST)
 
-            # Create Guardian-enriched response (DESIGN CONTRACT COMPLIANCE)
-            enriched_response = _create_guardian_enriched_response(
+            # The result, marked as not assessed by Guardian
+            enriched_response = _result_marked_not_assessed(
                 statistical_result=result.to_dict(),
                 guardian_data=guardian_data,
                 test_type="bayesian_t_test",
-                expert_mode=expert_mode,
             )
 
             return Response(enriched_response, status=status.HTTP_200_OK)
@@ -784,9 +307,8 @@ class BayesianAnovaView(APIView):
     Compares multiple group means using JZS approach.
     Returns Bayes Factor, effect sizes, and optional pairwise comparisons.
 
-    DESIGN CONTRACT COMPLIANCE:
-    - All results include Guardian assumption context
-    - Supports expert_mode to proceed despite violations
+    Guardian does not assess this analysis: it is not one of the procedures Guardian has
+    rules for. The response says so under "guardian" and carries no Guardian report.
     """
 
     parser_classes = (JSONParser,)
@@ -805,7 +327,6 @@ class BayesianAnovaView(APIView):
         try:
             data = serializer.validated_data
             groups = [np.array(g) for g in data["groups"]]
-            expert_mode = data.get("expert_mode", False)
 
             # Convert prior scale
             prior_scale = data.get("prior_scale", "medium")
@@ -822,12 +343,11 @@ class BayesianAnovaView(APIView):
                 robustness_check=data.get("robustness_check", True),
             )
 
-            # Create Guardian-enriched response (DESIGN CONTRACT COMPLIANCE)
-            enriched_response = _create_guardian_enriched_response(
+            # The result, marked as not assessed by Guardian
+            enriched_response = _result_marked_not_assessed(
                 statistical_result=result.to_dict(),
                 guardian_data=groups,  # List of arrays for ANOVA
                 test_type="bayesian_anova",
-                expert_mode=expert_mode,
             )
 
             return Response(enriched_response, status=status.HTTP_200_OK)
@@ -843,9 +363,8 @@ class BayesianCorrelationView(APIView):
     Tests H0: rho = 0 vs H1: rho != 0 using stretched beta prior.
     Returns Bayes Factor, posterior distribution, and credible interval.
 
-    DESIGN CONTRACT COMPLIANCE:
-    - All results include Guardian assumption context
-    - Supports expert_mode to proceed despite violations
+    Guardian does not assess this analysis: it is not one of the procedures Guardian has
+    rules for. The response says so under "guardian" and carries no Guardian report.
     """
 
     parser_classes = (JSONParser,)
@@ -863,7 +382,6 @@ class BayesianCorrelationView(APIView):
 
         try:
             data = serializer.validated_data
-            expert_mode = data.get("expert_mode", False)
 
             if len(data["x"]) != len(data["y"]):
                 return Response({"error": "x and y must have the same length"}, status=status.HTTP_400_BAD_REQUEST)
@@ -879,12 +397,11 @@ class BayesianCorrelationView(APIView):
                 robustness_check=data.get("robustness_check", True),
             )
 
-            # Create Guardian-enriched response (DESIGN CONTRACT COMPLIANCE)
-            enriched_response = _create_guardian_enriched_response(
+            # The result, marked as not assessed by Guardian
+            enriched_response = _result_marked_not_assessed(
                 statistical_result=result.to_dict(),
                 guardian_data=[x_array, y_array],  # Two arrays for correlation
                 test_type="bayesian_correlation",
-                expert_mode=expert_mode,
             )
 
             return Response(enriched_response, status=status.HTTP_200_OK)
@@ -895,7 +412,9 @@ class BayesianCorrelationView(APIView):
             )
 
 
-class BayesFactorInterpretView(APIView):
+class BayesFactorInterpretView(guardian_scope.NotAssessedByGuardianMixin, APIView):
+    guardian_analysis = "bayes_factor"
+
     """
     Interpret a Bayes Factor value using Jeffreys' scale.
 
@@ -935,7 +454,9 @@ class BayesFactorInterpretView(APIView):
             return Response({"error": f"Interpretation failed: {str(e)}"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
-class PriorScalesView(APIView):
+class PriorScalesView(guardian_scope.NotAssessedByGuardianMixin, APIView):
+    guardian_analysis = "bayes_factor"
+
     """
     Get available prior scales and their descriptions.
 
@@ -1138,10 +659,12 @@ class HypothesisFormulatorView(APIView):
             )
 
 
-class SampleSizeJustificationView(APIView):
+class SampleSizeJustificationView(guardian_scope.NotAssessedByGuardianMixin, APIView):
     """
     Create sample size justification.
     """
+
+    guardian_analysis = "power_analysis"
 
     parser_classes = (JSONParser,)
 
@@ -1187,7 +710,9 @@ class SampleSizeJustificationView(APIView):
 # ===============================
 
 
-class PCurveAnalysisView(APIView):
+class PCurveAnalysisView(guardian_scope.NotAssessedByGuardianMixin, APIView):
+    guardian_analysis = "p_curve"
+
     """
     Perform p-curve analysis on a set of studies.
 
@@ -1251,7 +776,9 @@ class PCurveAnalysisView(APIView):
             )
 
 
-class PCurveParseView(APIView):
+class PCurveParseView(guardian_scope.NotAssessedByGuardianMixin, APIView):
+    guardian_analysis = "p_curve"
+
     """
     Parse a test statistic string and convert to p-value.
 
@@ -1286,7 +813,9 @@ class PCurveParseView(APIView):
             return Response({"error": f"Parsing failed: {str(e)}"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
-class PCurveVisualizationView(APIView):
+class PCurveVisualizationView(guardian_scope.NotAssessedByGuardianMixin, APIView):
+    guardian_analysis = "p_curve"
+
     """
     Get visualization data for p-curve analysis.
     """
@@ -1318,8 +847,8 @@ class PCurveVisualizationView(APIView):
 # ===============================
 # Mixed Effects Models Views
 # ===============================
-# DESIGN CONTRACT: All Mixed Models views include Guardian assumption context
-# "No statistical result may exist without an explicit, traceable assumption context."
+# Guardian has no procedure for a mixed model or an ICC. These views return their result with
+# the statement that Guardian did not assess it (core.guardian.scope).
 
 
 class ICCCalculationView(APIView):
@@ -1329,9 +858,8 @@ class ICCCalculationView(APIView):
     ICC measures the proportion of variance at different levels
     in hierarchical/nested data structures.
 
-    DESIGN CONTRACT COMPLIANCE:
-    - All results include Guardian assumption context
-    - Supports expert_mode to proceed despite violations
+    Guardian does not assess this analysis: it is not one of the procedures Guardian has
+    rules for. The response says so under "guardian" and carries no Guardian report.
     """
 
     parser_classes = (JSONParser,)
@@ -1344,7 +872,6 @@ class ICCCalculationView(APIView):
         data = request.data.get("data")
         icc_type = request.data.get("icc_type", "ICC(2,1)")
         confidence_level = request.data.get("confidence_level", 0.95)
-        expert_mode = request.data.get("expert_mode", False)
 
         # For long format data
         grouping_var = request.data.get("grouping_var")
@@ -1362,11 +889,10 @@ class ICCCalculationView(APIView):
                     guardian_data = [df[values_var].values]
                     result_dict = icc_for_multilevel_decision(df[values_var].values, df[grouping_var].values)
                     # Add Guardian context to long-format result
-                    enriched_response = _create_guardian_enriched_response(
+                    enriched_response = _result_marked_not_assessed(
                         statistical_result=result_dict,
                         guardian_data=guardian_data,
                         test_type="mixed_model",
-                        expert_mode=expert_mode,
                     )
                     return Response(enriched_response, status=status.HTTP_200_OK)
                 else:
@@ -1386,13 +912,12 @@ class ICCCalculationView(APIView):
             design_effect = calculate_design_effect(result.icc_value, result.n_raters)
             response_data["design_effect_analysis"] = design_effect
 
-            # Add Guardian context (DESIGN CONTRACT COMPLIANCE)
+            # The result, marked as not assessed by Guardian
             guardian_data = [data_array.flatten()]  # Flatten for Guardian validation
-            enriched_response = _create_guardian_enriched_response(
+            enriched_response = _result_marked_not_assessed(
                 statistical_result=response_data,
                 guardian_data=guardian_data,
                 test_type="mixed_model",
-                expert_mode=expert_mode,
             )
 
             return Response(enriched_response, status=status.HTTP_200_OK)
@@ -1409,10 +934,8 @@ class LMMFitView(APIView):
 
     Supports random intercepts and random slopes for hierarchical data.
 
-    DESIGN CONTRACT COMPLIANCE:
-    - All results include Guardian assumption context
-    - Validates LMM assumptions (normality, independence, etc.)
-    - Supports expert_mode to proceed despite violations
+    Guardian does not assess this analysis: it is not one of the procedures Guardian has
+    rules for. The response says so under "guardian" and carries no Guardian report.
     """
 
     parser_classes = (JSONParser,)
@@ -1426,7 +949,6 @@ class LMMFitView(APIView):
         fixed_effects = request.data.get("fixed_effects", [])
         grouping_var = request.data.get("grouping_var")
         random_slope_var = request.data.get("random_slope_var")
-        expert_mode = request.data.get("expert_mode", False)
 
         if not data or not outcome or not grouping_var:
             return Response(
@@ -1459,11 +981,11 @@ class LMMFitView(APIView):
                 outcome=outcome, fixed_effects=fixed_effects, grouping_var=grouping_var, random_slope=random_slope_var
             )
 
-            # Add Guardian context (DESIGN CONTRACT COMPLIANCE)
+            # The result, marked as not assessed by Guardian
             # Prepare outcome data for Guardian validation
             guardian_data = [df[outcome].dropna().values]
-            enriched_response = _create_guardian_enriched_response(
-                statistical_result=response_data, guardian_data=guardian_data, test_type="lmm", expert_mode=expert_mode
+            enriched_response = _result_marked_not_assessed(
+                statistical_result=response_data, guardian_data=guardian_data, test_type="lmm"
             )
 
             return Response(enriched_response, status=status.HTTP_200_OK)
@@ -1476,8 +998,8 @@ class LMMCompareView(APIView):
     """
     Compare two nested Linear Mixed Models using LRT.
 
-    DESIGN CONTRACT COMPLIANCE:
-    - All results include Guardian assumption context
+    Guardian does not assess this analysis: it is not one of the procedures Guardian has
+    rules for. The response says so under "guardian" and carries no Guardian report.
     """
 
     parser_classes = (JSONParser,)
@@ -1489,7 +1011,6 @@ class LMMCompareView(APIView):
         data = request.data.get("data")
         outcome = request.data.get("outcome")
         grouping_var = request.data.get("grouping_var")
-        expert_mode = request.data.get("expert_mode", False)
 
         # Model specifications
         model1_fixed = request.data.get("model1_fixed_effects", [])
@@ -1528,13 +1049,12 @@ class LMMCompareView(APIView):
             # Perform LRT
             lrt_result = likelihood_ratio_test(model1, model2)
 
-            # Add Guardian context (DESIGN CONTRACT COMPLIANCE)
+            # The result, marked as not assessed by Guardian
             guardian_data = [df[outcome].dropna().values]
-            enriched_response = _create_guardian_enriched_response(
+            enriched_response = _result_marked_not_assessed(
                 statistical_result={"model1": model1.to_dict(), "model2": model2.to_dict(), "comparison": lrt_result},
                 guardian_data=guardian_data,
                 test_type="lmm",
-                expert_mode=expert_mode,
             )
 
             return Response(enriched_response, status=status.HTTP_200_OK)
@@ -1549,9 +1069,8 @@ class LMMDiagnosticsView(APIView):
     """
     Get diagnostics for a fitted Linear Mixed Model.
 
-    DESIGN CONTRACT COMPLIANCE:
-    - All results include Guardian assumption context
-    - Diagnostics complement Guardian's assumption validation
+    Guardian does not assess this analysis: it is not one of the procedures Guardian has
+    rules for. The response says so under "guardian" and carries no Guardian report.
     """
 
     parser_classes = (JSONParser,)
@@ -1565,7 +1084,6 @@ class LMMDiagnosticsView(APIView):
         fixed_effects = request.data.get("fixed_effects", [])
         grouping_var = request.data.get("grouping_var")
         random_slope_var = request.data.get("random_slope_var")
-        expert_mode = request.data.get("expert_mode", False)
 
         if not data or not outcome or not grouping_var:
             return Response(
@@ -1588,13 +1106,12 @@ class LMMDiagnosticsView(APIView):
             # Get diagnostics
             diagnostics = full_diagnostics(result, df, grouping_var)
 
-            # Add Guardian context (DESIGN CONTRACT COMPLIANCE)
+            # The result, marked as not assessed by Guardian
             guardian_data = [df[outcome].dropna().values]
-            enriched_response = _create_guardian_enriched_response(
+            enriched_response = _result_marked_not_assessed(
                 statistical_result={"model_summary": result.to_dict(), "diagnostics": diagnostics.to_dict()},
                 guardian_data=guardian_data,
                 test_type="lmm",
-                expert_mode=expert_mode,
             )
 
             return Response(enriched_response, status=status.HTTP_200_OK)
@@ -1607,8 +1124,8 @@ class LMMRandomEffectsView(APIView):
     """
     Get random effects (BLUPs) and visualization data.
 
-    DESIGN CONTRACT COMPLIANCE:
-    - All results include Guardian assumption context
+    Guardian does not assess this analysis: it is not one of the procedures Guardian has
+    rules for. The response says so under "guardian" and carries no Guardian report.
     """
 
     parser_classes = (JSONParser,)
@@ -1627,7 +1144,6 @@ class LMMRandomEffectsView(APIView):
         fixed_effects = request.data.get("fixed_effects", [])
         grouping_var = request.data.get("grouping_var")
         random_slope_var = request.data.get("random_slope_var")
-        expert_mode = request.data.get("expert_mode", False)
 
         if not data or not outcome or not grouping_var:
             return Response(
@@ -1656,9 +1172,9 @@ class LMMRandomEffectsView(APIView):
             # Variance partition
             variance = random_effects_variance(result)
 
-            # Add Guardian context (DESIGN CONTRACT COMPLIANCE)
+            # The result, marked as not assessed by Guardian
             guardian_data = [df[outcome].dropna().values]
-            enriched_response = _create_guardian_enriched_response(
+            enriched_response = _result_marked_not_assessed(
                 statistical_result={
                     "random_effects": re_result.to_dict(),
                     "caterpillar_plot": caterpillar,
@@ -1666,7 +1182,6 @@ class LMMRandomEffectsView(APIView):
                 },
                 guardian_data=guardian_data,
                 test_type="lmm",
-                expert_mode=expert_mode,
             )
 
             return Response(enriched_response, status=status.HTTP_200_OK)
@@ -1680,13 +1195,16 @@ class LMMRandomEffectsView(APIView):
 # ============================================================================
 # CAUSAL INFERENCE VIEWS
 # ============================================================================
-# DESIGN CONTRACT: Statistical causal inference views include Guardian context
+# Guardian has no procedure for these analyses. The views that estimate something return their
+# result with the statement that Guardian did not assess it (core.guardian.scope).
 # DAG structural views (DAGCreateView, DAGAnalyzeView) are logical/structural
 # analysis and don't require Guardian statistical assumption validation.
 # Statistical views (Propensity, Matching, Effects, Mediation, DiD) DO require it.
 
 
-class DAGCreateView(APIView):
+class DAGCreateView(guardian_scope.NotAssessedByGuardianMixin, APIView):
+    guardian_analysis = "causal_dag"
+
     """Create and analyze a causal DAG."""
 
     parser_classes = [JSONParser]
@@ -1742,7 +1260,9 @@ class DAGCreateView(APIView):
             return Response({"error": f"DAG creation failed: {str(e)}"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
-class DAGAnalyzeView(APIView):
+class DAGAnalyzeView(guardian_scope.NotAssessedByGuardianMixin, APIView):
+    guardian_analysis = "causal_dag"
+
     """Analyze a DAG for d-separation and adjustment sets."""
 
     parser_classes = [JSONParser]
@@ -1796,7 +1316,9 @@ class DAGAnalyzeView(APIView):
             return Response({"error": f"DAG analysis failed: {str(e)}"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
-class AdjustmentSetView(APIView):
+class AdjustmentSetView(guardian_scope.NotAssessedByGuardianMixin, APIView):
+    guardian_analysis = "causal_dag"
+
     """Calculate adjustment sets for causal effect identification."""
 
     parser_classes = [JSONParser]
@@ -1849,8 +1371,8 @@ class PropensityScoreView(APIView):
     """
     Estimate propensity scores.
 
-    DESIGN CONTRACT COMPLIANCE:
-    - All results include Guardian assumption context
+    Guardian does not assess this analysis: it is not one of the procedures Guardian has
+    rules for. The response says so under "guardian" and carries no Guardian report.
     """
 
     parser_classes = [JSONParser]
@@ -1864,8 +1386,7 @@ class PropensityScoreView(APIView):
             "data": [...],
             "treatment": "treatment_var",
             "covariates": ["cov1", "cov2"],
-            "regularization": 0.0  (optional),
-            "expert_mode": false (optional)
+            "regularization": 0.0  (optional)
         }
         """
         from .services.causal.propensity import estimate_propensity_scores
@@ -1874,7 +1395,6 @@ class PropensityScoreView(APIView):
         treatment = request.data.get("treatment")
         covariates = request.data.get("covariates", [])
         regularization = request.data.get("regularization", 0.0)
-        expert_mode = request.data.get("expert_mode", False)
 
         if not data or not treatment or not covariates:
             return Response(
@@ -1900,13 +1420,12 @@ class PropensityScoreView(APIView):
                 }
                 response_data["scores"] = response_data["scores"][:100]  # First 100
 
-            # Add Guardian context (DESIGN CONTRACT COMPLIANCE)
+            # The result, marked as not assessed by Guardian
             guardian_data = [df[treatment].values]
-            enriched_response = _create_guardian_enriched_response(
+            enriched_response = _result_marked_not_assessed(
                 statistical_result=response_data,
                 guardian_data=guardian_data,
                 test_type="propensity_score",
-                expert_mode=expert_mode,
             )
 
             return Response(enriched_response, status=status.HTTP_200_OK)
@@ -1921,8 +1440,8 @@ class MatchingView(APIView):
     """
     Perform propensity score matching.
 
-    DESIGN CONTRACT COMPLIANCE:
-    - All results include Guardian assumption context
+    Guardian does not assess this analysis: it is not one of the procedures Guardian has
+    rules for. The response says so under "guardian" and carries no Guardian report.
     """
 
     parser_classes = [JSONParser]
@@ -1939,8 +1458,7 @@ class MatchingView(APIView):
             "outcome": "outcome_var" (optional),
             "method": "nearest" (or "optimal"),
             "ratio": 1,
-            "caliper": null (optional),
-            "expert_mode": false (optional)
+            "caliper": null (optional)
         }
         """
         from .services.causal.propensity import estimate_propensity_scores
@@ -1953,7 +1471,6 @@ class MatchingView(APIView):
         method = request.data.get("method", "nearest")
         ratio = request.data.get("ratio", 1)
         caliper = request.data.get("caliper")
-        expert_mode = request.data.get("expert_mode", False)
 
         if not data or not treatment or not covariates:
             return Response(
@@ -1986,15 +1503,14 @@ class MatchingView(APIView):
                 effect = estimate_effect_matched(match_result.matched_data, treatment, outcome)
                 response["treatment_effect"] = effect
 
-            # Add Guardian context (DESIGN CONTRACT COMPLIANCE)
+            # The result, marked as not assessed by Guardian
             guardian_data = [df[treatment].values]
             if outcome:
                 guardian_data.append(df[outcome].dropna().values)
-            enriched_response = _create_guardian_enriched_response(
+            enriched_response = _result_marked_not_assessed(
                 statistical_result=response,
                 guardian_data=guardian_data,
                 test_type="propensity_score",
-                expert_mode=expert_mode,
             )
 
             return Response(enriched_response, status=status.HTTP_200_OK)
@@ -2007,8 +1523,8 @@ class TreatmentEffectView(APIView):
     """
     Estimate causal treatment effects.
 
-    DESIGN CONTRACT COMPLIANCE:
-    - All results include Guardian assumption context
+    Guardian does not assess this analysis: it is not one of the procedures Guardian has
+    rules for. The response says so under "guardian" and carries no Guardian report.
     """
 
     parser_classes = [JSONParser]
@@ -2024,8 +1540,7 @@ class TreatmentEffectView(APIView):
             "outcome": "outcome_var",
             "covariates": ["cov1", "cov2"],
             "estimand": "ate" (or "att"),
-            "method": "doubly_robust" (or "regression", "ipw", "unadjusted"),
-            "expert_mode": false (optional)
+            "method": "doubly_robust" (or "regression", "ipw", "unadjusted")
         }
         """
         from .services.causal.effects import estimate_ate, estimate_att, doubly_robust_estimator
@@ -2036,7 +1551,6 @@ class TreatmentEffectView(APIView):
         covariates = request.data.get("covariates", [])
         estimand = request.data.get("estimand", "ate")
         method = request.data.get("method", "doubly_robust")
-        expert_mode = request.data.get("expert_mode", False)
 
         if not data or not treatment or not outcome:
             return Response({"error": "data, treatment, and outcome are required"}, status=status.HTTP_400_BAD_REQUEST)
@@ -2051,13 +1565,12 @@ class TreatmentEffectView(APIView):
             else:
                 result = estimate_att(df, treatment, outcome, covariates, method)
 
-            # Add Guardian context (DESIGN CONTRACT COMPLIANCE)
+            # The result, marked as not assessed by Guardian
             guardian_data = [df[outcome].dropna().values]
-            enriched_response = _create_guardian_enriched_response(
+            enriched_response = _result_marked_not_assessed(
                 statistical_result=result.to_dict(),
                 guardian_data=guardian_data,
                 test_type="difference_in_differences",  # Use DiD type for treatment effects
-                expert_mode=expert_mode,
             )
 
             return Response(enriched_response, status=status.HTTP_200_OK)
@@ -2068,7 +1581,9 @@ class TreatmentEffectView(APIView):
             )
 
 
-class SensitivityAnalysisView(APIView):
+class SensitivityAnalysisView(guardian_scope.NotAssessedByGuardianMixin, APIView):
+    guardian_analysis = "treatment_effect"
+
     """Perform sensitivity analysis for unmeasured confounding."""
 
     parser_classes = [JSONParser]
@@ -2121,8 +1636,8 @@ class MediationBaronKennyView(APIView):
     """
     Perform Baron-Kenny mediation analysis.
 
-    DESIGN CONTRACT COMPLIANCE:
-    - All results include Guardian assumption context
+    Guardian does not assess this analysis: it is not one of the procedures Guardian has
+    rules for. The response says so under "guardian" and carries no Guardian report.
     """
 
     parser_classes = [JSONParser]
@@ -2139,8 +1654,7 @@ class MediationBaronKennyView(APIView):
             "outcome": "Y",
             "covariates": ["cov1", "cov2"] (optional),
             "bootstrap": true,
-            "n_bootstrap": 5000,
-            "expert_mode": false (optional)
+            "n_bootstrap": 5000
         }
         """
         from .services.causal.mediation import baron_kenny_mediation
@@ -2150,9 +1664,10 @@ class MediationBaronKennyView(APIView):
         mediator = request.data.get("mediator")
         outcome = request.data.get("outcome")
         covariates = request.data.get("covariates")
-        bootstrap = request.data.get("bootstrap", True)
+        bootstrap, unreadable = read_optional_boolean(request, "bootstrap", default=True)
+        if unreadable:
+            return Response({"error": unreadable}, status=status.HTTP_400_BAD_REQUEST)
         n_bootstrap = request.data.get("n_bootstrap", 5000)
-        expert_mode = request.data.get("expert_mode", False)
 
         if not data or not treatment or not mediator or not outcome:
             return Response(
@@ -2172,13 +1687,12 @@ class MediationBaronKennyView(APIView):
                 n_bootstrap=n_bootstrap,
             )
 
-            # Add Guardian context (DESIGN CONTRACT COMPLIANCE)
+            # The result, marked as not assessed by Guardian
             guardian_data = [df[outcome].dropna().values]
-            enriched_response = _create_guardian_enriched_response(
+            enriched_response = _result_marked_not_assessed(
                 statistical_result=result.to_dict(),
                 guardian_data=guardian_data,
                 test_type="mediation",
-                expert_mode=expert_mode,
             )
 
             return Response(enriched_response, status=status.HTTP_200_OK)
@@ -2189,7 +1703,9 @@ class MediationBaronKennyView(APIView):
             )
 
 
-class CausalMediationView(APIView):
+class CausalMediationView(guardian_scope.NotAssessedByGuardianMixin, APIView):
+    guardian_analysis = "mediation"
+
     """Perform causal mediation analysis (Imai et al.)."""
 
     parser_classes = [JSONParser]
@@ -2245,7 +1761,9 @@ class CausalMediationView(APIView):
             )
 
 
-class MediationSensitivityView(APIView):
+class MediationSensitivityView(guardian_scope.NotAssessedByGuardianMixin, APIView):
+    guardian_analysis = "mediation"
+
     """Perform sensitivity analysis for mediation."""
 
     parser_classes = [JSONParser]
@@ -2298,7 +1816,9 @@ class MediationSensitivityView(APIView):
             )
 
 
-class MultipleMediatorsView(APIView):
+class MultipleMediatorsView(guardian_scope.NotAssessedByGuardianMixin, APIView):
+    guardian_analysis = "mediation"
+
     """Analyze multiple mediators."""
 
     parser_classes = [JSONParser]
@@ -2353,8 +1873,8 @@ class DiDView(APIView):
     """
     Perform Difference-in-Differences analysis.
 
-    DESIGN CONTRACT COMPLIANCE:
-    - All results include Guardian assumption context
+    Guardian does not assess this analysis: it is not one of the procedures Guardian has
+    rules for. The response says so under "guardian" and carries no Guardian report.
     """
 
     parser_classes = [JSONParser]
@@ -2370,8 +1890,7 @@ class DiDView(APIView):
             "treatment_group": "treated",
             "post_period": "post",
             "covariates": [],
-            "cluster_var": "unit_id" (optional),
-            "expert_mode": false (optional)
+            "cluster_var": "unit_id" (optional)
         }
         """
         from .services.causal.did import difference_in_differences
@@ -2382,7 +1901,6 @@ class DiDView(APIView):
         post_period = request.data.get("post_period")
         covariates = request.data.get("covariates")
         cluster_var = request.data.get("cluster_var")
-        expert_mode = request.data.get("expert_mode", False)
 
         if not data or not outcome or not treatment_group or not post_period:
             return Response(
@@ -2402,13 +1920,12 @@ class DiDView(APIView):
                 cluster_var=cluster_var,
             )
 
-            # Add Guardian context (DESIGN CONTRACT COMPLIANCE)
+            # The result, marked as not assessed by Guardian
             guardian_data = [df[outcome].dropna().values]
-            enriched_response = _create_guardian_enriched_response(
+            enriched_response = _result_marked_not_assessed(
                 statistical_result=result.to_dict(),
                 guardian_data=guardian_data,
                 test_type="difference_in_differences",
-                expert_mode=expert_mode,
             )
 
             return Response(enriched_response, status=status.HTTP_200_OK)
@@ -2417,7 +1934,9 @@ class DiDView(APIView):
             return Response({"error": f"DiD analysis failed: {str(e)}"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
-class EventStudyView(APIView):
+class EventStudyView(guardian_scope.NotAssessedByGuardianMixin, APIView):
+    guardian_analysis = "difference_in_differences"
+
     """Perform event study analysis."""
 
     parser_classes = [JSONParser]
@@ -2475,7 +1994,9 @@ class EventStudyView(APIView):
             return Response({"error": f"Event study failed: {str(e)}"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
-class ParallelTrendsTestView(APIView):
+class ParallelTrendsTestView(guardian_scope.NotAssessedByGuardianMixin, APIView):
+    guardian_analysis = "difference_in_differences"
+
     """Test parallel trends assumption."""
 
     parser_classes = [JSONParser]
@@ -2522,7 +2043,9 @@ class ParallelTrendsTestView(APIView):
             )
 
 
-class StaggeredDiDView(APIView):
+class StaggeredDiDView(guardian_scope.NotAssessedByGuardianMixin, APIView):
+    guardian_analysis = "difference_in_differences"
+
     """Perform staggered DiD (Callaway & Sant'Anna approach)."""
 
     parser_classes = [JSONParser]

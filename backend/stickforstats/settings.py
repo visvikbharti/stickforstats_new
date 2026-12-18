@@ -98,6 +98,8 @@ MIDDLEWARE = [
     # Guardian Design Contract Compliance Middleware
     # Ensures all statistical API responses include assumption context
     "core.middleware.GuardianComplianceMiddleware",
+    # A request that still names Expert Mode is answered as any other, with one line on it
+    "core.middleware.RetiredModeMiddleware",
     # Platform: Tenant context resolution (org from header/API key)
     "core.middleware.TenantContextMiddleware",
     # Platform: Usage metering (records API calls)
@@ -349,13 +351,11 @@ LOGGING = {
 # - STRICT_MODE: Block non-compliant responses (default: False for development)
 # - LOG_LEVEL: Logging severity for violations (WARNING, ERROR, INFO)
 # - STATISTICAL_ENDPOINTS: URL patterns to monitor
-# - INJECT_CONTEXT: Enable legacy context injection (default: False)
 
 GUARDIAN_MIDDLEWARE = {
     "ENABLED": True,
     "STRICT_MODE": False,  # Set to True in production to enforce compliance
     "LOG_LEVEL": "WARNING",
-    "INJECT_CONTEXT": False,  # Don't inject - require proper integration
     "STATISTICAL_ENDPOINTS": [
         "/api/core/test/execute/",
         "/api/core/bayesian/",
@@ -404,6 +404,26 @@ MAX_FILE_UPLOAD_BYTES = MAX_FILE_UPLOAD_MB * 1024 * 1024
 DATA_UPLOAD_MAX_MEMORY_SIZE = MAX_FILE_UPLOAD_BYTES        # bytes
 FILE_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024            # 10 MB then spill to a temp file
 DATA_UPLOAD_MAX_NUMBER_FIELDS = 2000
+
+# =============================================================================
+# COUNT MODELS FOR RNA-SEQ COUNTS  (core/services/genomics/count_model_jobs.py)
+# =============================================================================
+# A count model takes a minute or more, so it runs as a job of a worker with R, never inside a
+# request. Whether this machine runs count models: off unless it is set. Where it is off, a
+# request gets Guardian's design check, the design and the script, and is told that the analysis
+# was not run here.
+COUNT_MODELS_RUN_HERE = os.environ.get("COUNT_MODELS_RUN_HERE", "false").lower() == "true"
+# The queue of its own on which the jobs wait, and the folder that the worker shares with the site.
+COUNT_MODEL_QUEUE = "count_models"
+COUNT_MODEL_JOBS_DIR = Path(os.environ.get("COUNT_MODEL_JOBS_DIR", BASE_DIR / "count_model_jobs"))
+# The limits, each with its default.
+COUNT_MODEL_JOBS_AT_A_TIME = int(os.environ.get("COUNT_MODEL_JOBS_AT_A_TIME", "1"))
+COUNT_MODEL_JOBS_WAITING_AT_MOST = int(os.environ.get("COUNT_MODEL_JOBS_WAITING_AT_MOST", "5"))
+COUNT_MODEL_JOB_SECONDS = int(os.environ.get("COUNT_MODEL_JOB_SECONDS", "600"))
+COUNT_MODEL_UPLOAD_BYTES = int(os.environ.get("COUNT_MODEL_UPLOAD_MB", "50")) * 1024 * 1024
+COUNT_MODEL_GENES_AT_MOST = int(os.environ.get("COUNT_MODEL_GENES_AT_MOST", "100000"))
+COUNT_MODEL_SAMPLES_AT_MOST = int(os.environ.get("COUNT_MODEL_SAMPLES_AT_MOST", "200"))
+COUNT_MODEL_JOB_KEPT_HOURS = int(os.environ.get("COUNT_MODEL_JOB_KEPT_HOURS", "24"))
 
 # =============================================================================
 # SECURITY HARDENING

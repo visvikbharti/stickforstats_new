@@ -18,14 +18,15 @@ import {
 } from '@mui/icons-material';
 import { HighPrecisionStatisticalService } from '../services/HighPrecisionStatisticalService';
 import ProfessionalContainer from '../components/common/ProfessionalContainer';
+import { useNavigate } from 'react-router-dom';
 
-// Guardian Design Contract compliance
-// "No statistical result may exist without an explicit, traceable assumption context."
-import useGuardianReport from '../hooks/useGuardianReport';
-import { GuardianReportDisplay, GuardianBadge } from '../components/Guardian';
-import { formatPValue } from '../utils/formatStats';
+import GuardiansAnswer from '../components/Guardian/GuardiansAnswer';
+import TheTestDoesNotRun from '../components/Guardian/TheTestDoesNotRun';
+import { doesNotRun } from '../components/Guardian/theAnswer';
+import { RANK_TESTS_PAGE, handOverTo } from '../components/Guardian/whereATestRuns';
 
 const ANOVARealBackend = () => {
+  const navigate = useNavigate();
   // Get dark mode state from local storage
   const [darkMode] = useState(() => {
     const saved = localStorage.getItem('professionalDarkMode');
@@ -42,15 +43,15 @@ const ANOVARealBackend = () => {
 
   const [loading, setLoading] = useState(false);
   const [results, setResults] = useState(null);
-  const [assumptions, setAssumptions] = useState(null);
+  // What Guardian is asked about the submitted groups (the route computes Welch's ANOVA for a one-way
+  // request), and its answer to it.
+  const [guardianRequest, setGuardianRequest] = useState(null);
+  const [guardianReport, setGuardianReport] = useState(null);
   const [effectSizes, setEffectSizes] = useState(null);
   const [error, setError] = useState(null);
 
   // Service instance
   const service = new HighPrecisionStatisticalService();
-
-  // Guardian context for Design Contract compliance
-  const resultsGuardian = useGuardianReport(results);
 
   // Parse data helper
   const parseData = (dataString) => {
@@ -94,7 +95,7 @@ const ANOVARealBackend = () => {
     setLoading(true);
     setError(null);
     setResults(null);
-    setAssumptions(null);
+    setGuardianRequest(null);
     setEffectSizes(null);
 
     try {
@@ -104,6 +105,7 @@ const ANOVARealBackend = () => {
       if (groupsData.length < 2) {
         throw new Error('At least 2 groups with data are required');
       }
+      setGuardianRequest({ data: groupsData, testType: 'welch_anova', alpha: 0.05, options: { design: 'between' } });
 
       // Call REAL backend API
       const response = await service.performANOVA({
@@ -117,7 +119,6 @@ const ANOVARealBackend = () => {
 
       // Extract results
       setResults(response.high_precision_result);
-      setAssumptions(response.assumptions);
       setEffectSizes(response.effect_sizes);
 
       // Log precision
@@ -130,77 +131,10 @@ const ANOVARealBackend = () => {
     }
   };
 
-  // Render assumptions with traffic light system
-  const renderAssumptions = () => {
-    if (!assumptions) return null;
-
-    const getAssumptionStatus = (assumption) => {
-      if (!assumption) return 'unknown';
-      return assumption.is_met ? 'success' : 'warning';
-    };
-
-    return (
-      <Fade in timeout={800}>
-        <Card sx={{ mt: 3 }}>
-          <CardContent>
-          <Typography variant="h6" gutterBottom color="primary">
-            ✅ Assumption Checks (Assumption-First Approach)
-          </Typography>
-          <Divider sx={{ mb: 2 }} />
-
-          <Grid container spacing={2}>
-            {/* Normality checks for each group */}
-            {Object.entries(assumptions)
-              .filter(([key]) => key.startsWith('normality_group'))
-              .map(([key, value]) => (
-                <Grid item xs={12} md={4} key={key}>
-                  <Alert severity={getAssumptionStatus(value)}>
-                    <Typography variant="body2">
-                      <strong>{key.replace('_', ' ').replace('normality group', 'Group')}</strong>
-                    </Typography>
-                    <Typography variant="body2">
-                      Normality: {value.is_met ? '✅ Met' : '⚠️ Violated'}
-                    </Typography>
-                    <Typography variant="caption">
-                      p-value: {formatPValue(value.p_value)}
-                    </Typography>
-                  </Alert>
-                </Grid>
-              ))}
-
-            {/* Homogeneity of variance */}
-            {assumptions.homogeneity && (
-              <Grid item xs={12}>
-                <Alert severity={getAssumptionStatus(assumptions.homogeneity)}>
-                  <Typography variant="body2">
-                    <strong>Homogeneity of Variance (Levene's Test)</strong>
-                  </Typography>
-                  <Typography variant="body2">
-                    {assumptions.homogeneity.is_met ? '✅ Equal variances' : '⚠️ Unequal variances'}
-                  </Typography>
-                  <Typography variant="caption">
-                    p-value: {formatPValue(assumptions.homogeneity.p_value)}
-                  </Typography>
-                </Alert>
-              </Grid>
-            )}
-          </Grid>
-
-          {/* Recommendations based on assumptions */}
-          {(!assumptions.homogeneity?.is_met ||
-            Object.values(assumptions).some(a => a.is_met === false)) && (
-            <Alert severity="info" sx={{ mt: 2 }}>
-              <Typography variant="body2">
-                <strong>Recommendation:</strong> Consider using Welch's ANOVA or
-                Kruskal-Wallis test due to assumption violations
-              </Typography>
-            </Alert>
-          )}
-        </CardContent>
-      </Card>
-    </Fade>
-    );
-  };
+  // A rank test that Guardian's answer names runs on the page of the rank tests, on the submitted groups.
+  const handOver = (test) => handOverTo(test, {
+    groups: Object.fromEntries((guardianRequest?.data || []).map((values, i) => [`Group ${i + 1}`, values])),
+  }, 'ANOVA');
 
   // Render results with 50 decimal precision
   const renderResults = () => {
@@ -223,13 +157,6 @@ const ANOVARealBackend = () => {
             <Typography variant="h6" color="primary">
               📊 ANOVA Results (50 Decimal Precision)
             </Typography>
-            {resultsGuardian.hasGuardianContext && (
-              <GuardianBadge
-                confidenceScore={resultsGuardian.confidenceScore}
-                violations={resultsGuardian.violations}
-                canProceed={resultsGuardian.canProceed}
-              />
-            )}
           </Box>
           <Divider sx={{ mb: 2 }} />
 
@@ -471,7 +398,7 @@ const ANOVARealBackend = () => {
                 { name: 'Group 3', data: '' }
               ]);
               setResults(null);
-              setAssumptions(null);
+              setGuardianRequest(null);
               setEffectSizes(null);
               setError(null);
             }}
@@ -497,17 +424,23 @@ const ANOVARealBackend = () => {
           </Alert>
         )}
 
-        {/* Guardian Report - Design Contract Compliance */}
-        {results && resultsGuardian.hasGuardianContext && (
-          <Box sx={{ mt: 3 }}>
-            <GuardianReportDisplay {...resultsGuardian.guardianProps} />
-          </Box>
+        {/* Guardian's answer about the test that this page computes */}
+        {guardianRequest && (
+          <>
+            <GuardiansAnswer
+              sx={{ mt: 3 }}
+              request={guardianRequest}
+              onAnswer={setGuardianReport}
+              onSelectAlternative={(test) => navigate(RANK_TESTS_PAGE, { state: handOver(test) })}
+              runsHere={(test) => Boolean(handOver(test))}
+            />
+            <TheTestDoesNotRun report={guardianReport} />
+          </>
         )}
 
         {/* Results */}
-        {renderAssumptions()}
-        {renderResults()}
-        {renderEffectSizes()}
+        {!doesNotRun(guardianReport) && renderResults()}
+        {!doesNotRun(guardianReport) && renderEffectSizes()}
 
         {/* Proof of real backend */}
         {results && (

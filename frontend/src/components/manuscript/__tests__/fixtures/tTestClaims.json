@@ -1,0 +1,518 @@
+{
+  "tables": {
+    "two groups of 8 and 14": {
+      "group": [
+        "control",
+        "control",
+        "control",
+        "control",
+        "control",
+        "control",
+        "control",
+        "control",
+        "treated",
+        "treated",
+        "treated",
+        "treated",
+        "treated",
+        "treated",
+        "treated",
+        "treated",
+        "treated",
+        "treated",
+        "treated",
+        "treated",
+        "treated",
+        "treated"
+      ],
+      "score": [
+        5.1,
+        4.8,
+        6.0,
+        5.5,
+        4.9,
+        5.7,
+        6.2,
+        5.0,
+        7.9,
+        9.4,
+        6.6,
+        10.8,
+        8.1,
+        7.2,
+        11.5,
+        9.0,
+        6.1,
+        12.3,
+        8.8,
+        7.5,
+        10.1,
+        9.6
+      ]
+    },
+    "two levels of 10 rows": {
+      "time": [
+        "before",
+        "before",
+        "before",
+        "before",
+        "before",
+        "before",
+        "before",
+        "before",
+        "before",
+        "before",
+        "after",
+        "after",
+        "after",
+        "after",
+        "after",
+        "after",
+        "after",
+        "after",
+        "after",
+        "after"
+      ],
+      "score": [
+        12.1,
+        9.4,
+        14.2,
+        11.0,
+        13.3,
+        10.2,
+        12.8,
+        9.9,
+        11.6,
+        13.0,
+        13.0,
+        10.1,
+        14.9,
+        11.8,
+        14.4,
+        10.9,
+        13.3,
+        10.8,
+        12.6,
+        13.6
+      ]
+    }
+  },
+  "claims": {
+    "named_by_words": {
+      "table": "two groups of 8 and 14",
+      "sentence": "Welch's t-test showed that the score differed by group, t(16) = -6.71, p < .001.",
+      "claim": {
+        "claim_id": "C001",
+        "verdict": "VERIFIED",
+        "verdict_name": "Statistic reproduced",
+        "claim_text": "t(16) = -6.71, p < .001",
+        "recomputed": {
+          "test": "welch_t",
+          "statistic": -6.710840244485954,
+          "p_value": 4.381997484463002e-06,
+          "effect_size": -2.608504929597826,
+          "effect_name": "Cohen's d",
+          "determined_by": "words"
+        },
+        "claimed": {
+          "statistic": -6.71,
+          "p_value": 0.001,
+          "effect_size": null
+        },
+        "match": {
+          "statistic": true,
+          "p_value": null,
+          "effect_size": null,
+          "deltas": {
+            "claimed": -6.71,
+            "recomputed": -6.710840244485954
+          }
+        },
+        "assumptions": {
+          "checked": true,
+          "satisfied": true,
+          "violations": [],
+          "reported_in_text": null
+        },
+        "data_available": true,
+        "linked_dataset_id": null,
+        "confidence": {
+          "uncalibrated_engine": null,
+          "calibrated": null
+        },
+        "test_failed": false,
+        "test_failure_reason": "",
+        "not_computed": null,
+        "provenance": {
+          "section": "Results",
+          "page": null,
+          "position": 56,
+          "source_file": "",
+          "cited_references": [],
+          "resolved_reference": null,
+          "resolution_confidence": null,
+          "link_method": null,
+          "extraction_method": "text"
+        },
+        "notes": []
+      }
+    },
+    "named_by_reproduction": {
+      "table": "two groups of 8 and 14",
+      "sentence": "The score differed by group, t(16) = -6.71, p < .001.",
+      "claim": {
+        "claim_id": "C001",
+        "verdict": "VERIFIED",
+        "verdict_name": "Statistic reproduced",
+        "claim_text": "t(16) = -6.71, p < .001",
+        "recomputed": {
+          "test": "welch_t",
+          "statistic": -6.710840244485954,
+          "p_value": 4.381997484463002e-06,
+          "effect_size": -2.608504929597826,
+          "effect_name": "Cohen's d",
+          "determined_by": "reproduction"
+        },
+        "claimed": {
+          "statistic": -6.71,
+          "p_value": 0.001,
+          "effect_size": null
+        },
+        "match": {
+          "statistic": true,
+          "p_value": null,
+          "effect_size": null,
+          "deltas": {
+            "claimed": -6.71,
+            "recomputed": -6.710840244485954
+          }
+        },
+        "assumptions": {
+          "checked": true,
+          "satisfied": true,
+          "violations": [],
+          "reported_in_text": null
+        },
+        "data_available": true,
+        "linked_dataset_id": null,
+        "confidence": {
+          "uncalibrated_engine": null,
+          "calibrated": null
+        },
+        "test_failed": false,
+        "test_failure_reason": "",
+        "not_computed": null,
+        "provenance": {
+          "section": "Results",
+          "page": null,
+          "position": 29,
+          "source_file": "",
+          "cited_references": [],
+          "resolved_reference": null,
+          "resolution_confidence": null,
+          "link_method": null,
+          "extraction_method": "text"
+        },
+        "notes": [
+          "the sentence does not say which t-test; the printed degrees of freedom (16) allow Welch's t-test alone, which reproduces the statistic"
+        ]
+      }
+    },
+    "two_reproduce": {
+      "table": "two levels of 10 rows",
+      "sentence": "The score did not differ by time, t(18) = -1.10, p = 0.285.",
+      "claim": {
+        "claim_id": "C001",
+        "verdict": "VERIFIED",
+        "verdict_name": "Statistic reproduced",
+        "claim_text": "t(18) = -1.10, p = 0.285",
+        "recomputed": {
+          "test": null,
+          "statistic": null,
+          "p_value": null,
+          "effect_size": null,
+          "effect_name": null,
+          "determined_by": "not determined"
+        },
+        "claimed": {
+          "statistic": -1.1,
+          "p_value": 0.285,
+          "effect_size": null
+        },
+        "match": {
+          "statistic": true,
+          "p_value": null,
+          "effect_size": null,
+          "deltas": {
+            "claimed": -1.1,
+            "recomputed": null
+          }
+        },
+        "assumptions": {
+          "checked": false,
+          "satisfied": null,
+          "violations": [],
+          "reported_in_text": null
+        },
+        "data_available": true,
+        "linked_dataset_id": null,
+        "confidence": {
+          "uncalibrated_engine": null,
+          "calibrated": null
+        },
+        "test_failed": false,
+        "test_failure_reason": "",
+        "not_computed": null,
+        "provenance": {
+          "section": "Results",
+          "page": null,
+          "position": 34,
+          "source_file": "",
+          "cited_references": [],
+          "resolved_reference": null,
+          "resolution_confidence": null,
+          "link_method": null,
+          "extraction_method": "text"
+        },
+        "notes": [
+          "the test is not determined: the sentence does not say which t-test; the printed degrees of freedom (18) allow Student's t-test and Welch's t-test, and both reproduce the statistic; no verdict on assumptions is given",
+          "recomputed: Student's t-test: t = -1.1016, df = 18.00, p = 0.2852; Welch's t-test: t = -1.1016, df = 18.00, p = 0.2852"
+        ]
+      }
+    },
+    "none_reproduces": {
+      "table": "two groups of 8 and 14",
+      "sentence": "The score differed by group, t(20) = -9.99, p < .001.",
+      "claim": {
+        "claim_id": "C001",
+        "verdict": "DISCREPANT",
+        "verdict_name": "Discrepant",
+        "claim_text": "t(20) = -9.99, p < .001",
+        "recomputed": {
+          "test": null,
+          "statistic": null,
+          "p_value": null,
+          "effect_size": null,
+          "effect_name": null,
+          "determined_by": "not determined"
+        },
+        "claimed": {
+          "statistic": -9.99,
+          "p_value": 0.001,
+          "effect_size": null
+        },
+        "match": {
+          "statistic": false,
+          "p_value": null,
+          "effect_size": null,
+          "deltas": {
+            "claimed": -9.99,
+            "recomputed": null
+          }
+        },
+        "assumptions": {
+          "checked": false,
+          "satisfied": null,
+          "violations": [],
+          "reported_in_text": null
+        },
+        "data_available": true,
+        "linked_dataset_id": null,
+        "confidence": {
+          "uncalibrated_engine": null,
+          "calibrated": null
+        },
+        "test_failed": false,
+        "test_failure_reason": "",
+        "not_computed": null,
+        "provenance": {
+          "section": "Results",
+          "page": null,
+          "position": 29,
+          "source_file": "",
+          "cited_references": [],
+          "resolved_reference": null,
+          "resolution_confidence": null,
+          "link_method": null,
+          "extraction_method": "text"
+        },
+        "notes": [
+          "the test is not determined: the sentence does not say which t-test; the printed degrees of freedom (20) allow Student's t-test alone, which does not reproduce the statistic; no verdict on assumptions is given",
+          "recomputed: Student's t-test: t = -5.2560, df = 20.00, p = 3.826e-05"
+        ]
+      }
+    },
+    "no_test_allowed": {
+      "table": "two groups of 8 and 14",
+      "sentence": "The score differed by group, t(33) = -5.26, p < .001.",
+      "claim": {
+        "claim_id": "C001",
+        "verdict": "INSUFFICIENT_DATA",
+        "verdict_name": "Insufficient data",
+        "claim_text": "t(33) = -5.26, p < .001",
+        "recomputed": {
+          "test": null,
+          "statistic": null,
+          "p_value": null,
+          "effect_size": null,
+          "effect_name": null,
+          "determined_by": "not determined"
+        },
+        "claimed": {
+          "statistic": -5.26,
+          "p_value": 0.001,
+          "effect_size": null
+        },
+        "match": {
+          "statistic": null,
+          "p_value": null,
+          "effect_size": null,
+          "deltas": {}
+        },
+        "assumptions": {
+          "checked": false,
+          "satisfied": null,
+          "violations": [],
+          "reported_in_text": null
+        },
+        "data_available": true,
+        "linked_dataset_id": null,
+        "confidence": {
+          "uncalibrated_engine": null,
+          "calibrated": null
+        },
+        "test_failed": true,
+        "test_failure_reason": "the printed degrees of freedom (33) fit no t-test on the linked data: Student's t-test has 20.00; Welch's t-test has 16.42; the paired t-test is not defined on them",
+        "not_computed": "no_data_matched",
+        "provenance": {
+          "section": "Results",
+          "page": null,
+          "position": 29,
+          "source_file": "",
+          "cited_references": [],
+          "resolved_reference": null,
+          "resolution_confidence": null,
+          "link_method": null,
+          "extraction_method": "text"
+        },
+        "notes": []
+      }
+    },
+    "no_table": {
+      "table": null,
+      "sentence": "The score differed by group, t(16) = -6.71, p < .001.",
+      "claim": {
+        "claim_id": "C001",
+        "verdict": "INSUFFICIENT_DATA",
+        "verdict_name": "Insufficient data",
+        "claim_text": "t(16) = -6.71, p < .001",
+        "recomputed": {
+          "test": null,
+          "statistic": null,
+          "p_value": null,
+          "effect_size": null,
+          "effect_name": null,
+          "determined_by": "not determined"
+        },
+        "claimed": {
+          "statistic": -6.71,
+          "p_value": 0.001,
+          "effect_size": null
+        },
+        "match": {
+          "statistic": null,
+          "p_value": null,
+          "effect_size": null,
+          "deltas": {}
+        },
+        "assumptions": {
+          "checked": false,
+          "satisfied": null,
+          "violations": [],
+          "reported_in_text": null
+        },
+        "data_available": false,
+        "linked_dataset_id": null,
+        "confidence": {
+          "uncalibrated_engine": null,
+          "calibrated": null
+        },
+        "test_failed": false,
+        "test_failure_reason": "",
+        "not_computed": "no_data_matched",
+        "provenance": {
+          "section": "Results",
+          "page": null,
+          "position": 29,
+          "source_file": "",
+          "cited_references": [],
+          "resolved_reference": null,
+          "resolution_confidence": null,
+          "link_method": null,
+          "extraction_method": "text"
+        },
+        "notes": [
+          "no linked dataset for this claim"
+        ]
+      }
+    },
+    "no_table_named_by_words": {
+      "table": null,
+      "sentence": "Welch's t-test showed that the score differed by group, t(16) = -6.71, p < .001.",
+      "claim": {
+        "claim_id": "C001",
+        "verdict": "INSUFFICIENT_DATA",
+        "verdict_name": "Insufficient data",
+        "claim_text": "t(16) = -6.71, p < .001",
+        "recomputed": {
+          "test": "welch_t",
+          "statistic": null,
+          "p_value": null,
+          "effect_size": null,
+          "effect_name": null,
+          "determined_by": "words"
+        },
+        "claimed": {
+          "statistic": -6.71,
+          "p_value": 0.001,
+          "effect_size": null
+        },
+        "match": {
+          "statistic": null,
+          "p_value": null,
+          "effect_size": null,
+          "deltas": {}
+        },
+        "assumptions": {
+          "checked": false,
+          "satisfied": null,
+          "violations": [],
+          "reported_in_text": null
+        },
+        "data_available": false,
+        "linked_dataset_id": null,
+        "confidence": {
+          "uncalibrated_engine": null,
+          "calibrated": null
+        },
+        "test_failed": false,
+        "test_failure_reason": "",
+        "not_computed": "no_data_matched",
+        "provenance": {
+          "section": "Results",
+          "page": null,
+          "position": 56,
+          "source_file": "",
+          "cited_references": [],
+          "resolved_reference": null,
+          "resolution_confidence": null,
+          "link_method": null,
+          "extraction_method": "text"
+        },
+        "notes": [
+          "no linked dataset for this claim"
+        ]
+      }
+    }
+  }
+}

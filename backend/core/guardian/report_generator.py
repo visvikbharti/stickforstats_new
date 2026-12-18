@@ -33,6 +33,13 @@ class GuardianReportGenerator:
     - JSON: Machine-readable format for programmatic access
     """
 
+    _LEVEL_COLOURS = {"success": "#2e7d32", "info": "#455a64", "warning": "#ef6c00", "danger": "#d32f2f"}
+
+    @staticmethod
+    def _escape(value) -> str:
+        """Text for reportlab's paragraph parser, which reads a small XML dialect."""
+        return html.escape(str(value), quote=False)
+
     def __init__(self):
         """Initialize report generator with styling"""
         self.styles = getSampleStyleSheet()
@@ -199,13 +206,10 @@ class GuardianReportGenerator:
         elements.append(subtitle)
         elements.append(Spacer(1, 0.3 * inch))
 
-        # Status badge
-        if report.can_proceed:
-            status_text = "✅ VALIDATION PASSED"
-            status_color = colors.HexColor("#2e7d32")
-        else:
-            status_text = "⛔ VALIDATION FAILED - CRITICAL VIOLATIONS DETECTED"
-            status_color = colors.HexColor("#d32f2f")
+        # Status: the sentence the check endpoint returns for the same decision.
+        said = report.verdict()
+        status_text = self._escape(said["message"])
+        status_color = colors.HexColor(self._LEVEL_COLOURS[said["level"]])
 
         status_para = Paragraph(
             f"<font color='{status_color}' size=12><b>{status_text}</b></font>", self.styles["GuardianBodyText"]
@@ -234,6 +238,17 @@ class GuardianReportGenerator:
             if e.result in ("not_applicable", "skipped")
         }
         tested_count = sum(1 for a in report.assumptions_checked if a not in not_tested)
+        # No score when a check that applies could not be evaluated: say so instead of printing one.
+        not_evaluable_count = sum(
+            1 for e in (getattr(report, "audit_trail", None) or []) if e.result == "not_evaluable"
+        )
+        if report.confidence_score is None:
+            score_text = (
+                f"not given ({not_evaluable_count} check{'s' if not_evaluable_count != 1 else ''} "
+                "could not be computed on these data)"
+            )
+        else:
+            score_text = f"{report.confidence_score * 100:.1f}%"
 
         summary_text = f"""
         This report documents the automatic validation performed by the Guardian system
@@ -243,8 +258,8 @@ class GuardianReportGenerator:
         • Total assumptions checked: <b>{tested_count}</b><br/>
         • Critical violations: <b>{critical_count}</b><br/>
         • Warnings: <b>{warning_count}</b><br/>
-        • Confidence score: <b>{report.confidence_score * 100:.1f}%</b><br/>
-        • Decision: <b>{'PROCEED' if report.can_proceed else 'BLOCKED'}</b>
+        • Confidence score: <b>{score_text}</b><br/>
+        • Decision: <b>{self._escape(report.verdict()["message"])}</b>
         """
 
         elements.append(Paragraph(summary_text, self.styles["GuardianBodyText"]))
@@ -271,10 +286,20 @@ class GuardianReportGenerator:
 
         test_full_name = test_names.get(report.test_type, report.test_type)
 
+        # The ruleset names the rules that made this decision. The check and the JSON export carry
+        # the same value for the same request, so a reader of the PDF can tell which rules decided.
+        # Every report is a decision of the router and names its rules. One without a ruleset is not
+        # printed: an analysis outside the registry has no report (NotAssessedByGuardian).
+        ruleset = getattr(report, "ruleset", None)
+        if not ruleset:
+            raise ValueError("a report without a ruleset is not a decision of the router and is not printed")
+        ruleset_text = self._escape(ruleset)
+
         test_info = f"""
         <b>Test Type:</b> {test_full_name}<br/>
         <b>Test Code:</b> {report.test_type}<br/>
-        <b>Assumptions Checked:</b> {', '.join(report.assumptions_checked)}
+        <b>Assumptions Checked:</b> {', '.join(report.assumptions_checked)}<br/>
+        <b>Ruleset:</b> {ruleset_text}
         """
 
         elements.append(Paragraph(test_info, self.styles["GuardianBodyText"]))
@@ -370,6 +395,11 @@ class GuardianReportGenerator:
                 stat = f"{violation.statistic:.4f}" if violation.statistic else "N/A"
                 pval = format_p(violation.p_value) if violation.p_value is not None else "N/A"
                 severity = violation.severity.upper()
+            elif outcome == "not_evaluable":
+                status = "❔ Not verified"
+                stat = "N/A"
+                pval = "N/A"
+                severity = "COULD NOT BE COMPUTED"
             elif outcome in ("not_applicable", "skipped"):
                 status = "➖ Not tested"
                 stat = "N/A"
@@ -566,7 +596,7 @@ class GuardianReportGenerator:
             #
             # Escaping here rather than in the validators is deliberate: the
             # validators' job is to write the clearest sentence for a human,
-            # and there are dozens of message strings across nine validators.
+            # and there are dozens of message strings across the validators.
             # Requiring every future author to remember that one consumer parses
             # their prose as XML is a trap that will be sprung again. This is the
             # single place all of them converge.
@@ -594,34 +624,17 @@ class GuardianReportGenerator:
         elements.append(PageBreak())  # Start on new page
         elements.append(Paragraph("Guardian Recommendations & Guidance", self.styles["SectionHeader"]))
 
-        if report.can_proceed:
-            recommendation_text = """
-            <font color='#2e7d32'><b>✅ APPROVED TO PROCEED</b></font><br/><br/>
-            The Guardian system has validated your data and found no critical violations
-            of statistical assumptions. You may proceed with the planned analysis with confidence.
-            <br/><br/>
-            <b>Next Steps:</b><br/>
-            1. Execute your planned statistical test<br/>
-            2. Report results including effect sizes (see Effect Size Analysis section above)<br/>
-            3. Include this validation report as supplementary material in your publication<br/>
-            4. Cite the Guardian system in your methods section
-            """
-            if report.violations:
-                recommendation_text += """<br/><br/>
-                <b>⚠️ Minor Warnings Detected:</b><br/>
-                Some non-critical warnings were detected. Please review the violation
-                details and diagnostic plots above. Consider whether they impact your specific
-                research context and report them in your manuscript's limitations section.
-                """
-        else:
-            recommendation_text = """
-            <font color='#d32f2f'><b>⛔ ANALYSIS BLOCKED</b></font><br/><br/>
-            The Guardian system has detected critical violations of statistical assumptions
-            that would make the results of this test unreliable or invalid. To ensure
-            scientific integrity, this test has been blocked from execution.<br/><br/>
-            <b>⚠️ DO NOT proceed with this analysis.</b> Using inappropriate statistical methods
-            can lead to Type I errors, false discoveries, and irreproducible research.
-            """
+        # The decision, in the words the check endpoint uses, and everything that is shown next to
+        # the result. Nothing is "approved": a test that runs is a test that runs.
+        said = report.verdict()
+        recommendation_text = (
+            f"<font color='{self._LEVEL_COLOURS[said['level']]}'><b>" + self._escape(said["message"]) + "</b></font>"
+        )
+        for note in getattr(report, "notes", None) or []:
+            recommendation_text += "<br/>• " + self._escape(note)
+        for named in getattr(report, "recommendations", None) or []:
+            recommendation_text += ("<br/>• Named: <b>" + self._escape(named["test"]) + "</b>. "
+                                    + self._escape(named["because"]))
 
         elements.append(Paragraph(recommendation_text, self.styles["GuardianBodyText"]))
         elements.append(Spacer(1, 0.2 * inch))
@@ -638,67 +651,56 @@ class GuardianReportGenerator:
                     "full_name": "Mann-Whitney U Test",
                     "why": "Non-parametric alternative that does not assume normal distributions",
                     "how": "Navigate to Module 4 → Statistical Tests → Non-Parametric Tests → Mann-Whitney U Test",
-                    "reporting": "A Mann-Whitney U test was used due to non-normal distributions (Shapiro-Wilk p < 0.05). Results showed U = X, p = Y, r = Z.",
                 },
                 "welch_t_test": {
                     "full_name": "Welch's t-Test",
                     "why": "Robust to unequal variances (does not assume equal variance)",
                     "how": "Navigate to Module 4 → Statistical Tests → Parametric Tests → Welch's t-Test",
-                    "reporting": "A Welch's t-test was used due to unequal variances (Levene's test p < 0.05). Results showed t(df) = X, p = Y, d = Z.",
                 },
                 "permutation_test": {
                     "full_name": "Permutation Test",
                     "why": "Distribution-free method using randomization, makes no assumptions about data distribution",
                     "how": "Navigate to Module 4 → Statistical Tests → Non-Parametric Tests → Permutation Test",
-                    "reporting": "A permutation test (10,000 iterations) was used due to assumption violations. Results showed p = X.",
                 },
                 "bootstrap": {
                     "full_name": "Bootstrap Confidence Intervals",
                     "why": "Resampling method that estimates sampling distribution without parametric assumptions",
                     "how": "Navigate to Module 4 → Statistical Tests → Non-Parametric Tests → Bootstrap Methods",
-                    "reporting": "Bootstrap confidence intervals (10,000 iterations, BCa method) were computed. 95% CI = [X, Y].",
                 },
                 "kruskal_wallis": {
                     "full_name": "Kruskal-Wallis H Test",
                     "why": "Non-parametric alternative to one-way ANOVA, does not assume normality",
                     "how": "Navigate to Module 4 → Statistical Tests → Non-Parametric Tests → Kruskal-Wallis Test",
-                    "reporting": "A Kruskal-Wallis H test was used due to non-normal distributions. Results showed H = X, p = Y, η² = Z.",
                 },
                 "spearman": {
                     "full_name": "Spearman's Rank Correlation",
                     "why": "Non-parametric correlation that assesses monotonic (not just linear) relationships",
                     "how": "Navigate to Module 4 → Statistical Tests → Correlation Tests → Spearman Correlation",
-                    "reporting": "Spearman's rank correlation was used due to non-normal distributions. Results showed rs = X, p = Y.",
                 },
                 "wilcoxon_signed_rank": {
                     "full_name": "Wilcoxon Signed-Rank Test",
                     "why": "Non-parametric alternative to the one-sample / paired t-test; tests the median of a single sample or of the paired differences without assuming normality",
                     "how": "Navigate to Module 4 → Statistical Tests → Non-Parametric Tests → Wilcoxon Signed-Rank Test",
-                    "reporting": "A Wilcoxon signed-rank test was used due to non-normal differences (Shapiro-Wilk p < 0.05). Results showed W = X, p = Y, r = Z.",
                 },
                 "sign_test": {
                     "full_name": "Sign Test",
                     "why": "Distribution-free test of the median for one-sample / paired data; makes no shape assumption beyond a meaningful median",
                     "how": "Navigate to Module 4 → Statistical Tests → Non-Parametric Tests → Sign Test",
-                    "reporting": "A sign test was used for the median. Results showed p = X.",
                 },
                 "friedman": {
                     "full_name": "Friedman Test",
                     "why": "Non-parametric alternative to repeated-measures ANOVA (each subject measured under every condition)",
                     "how": "Navigate to Module 4 → Statistical Tests → Non-Parametric Tests → Friedman Test",
-                    "reporting": "A Friedman test was used for the repeated-measures design due to non-normal distributions. Results showed χ² = X, p = Y.",
                 },
                 "permutation_anova": {
                     "full_name": "Permutation ANOVA",
                     "why": "Distribution-free one-way test using randomization; makes no distributional assumption",
                     "how": "Navigate to Module 4 → Statistical Tests → Non-Parametric Tests → Permutation ANOVA",
-                    "reporting": "A permutation ANOVA (10,000 iterations) was used due to assumption violations. Results showed p = X.",
                 },
                 "kendall": {
                     "full_name": "Kendall's Tau",
                     "why": "Rank-based correlation robust to non-normality and small samples with ties",
                     "how": "Navigate to Module 4 → Statistical Tests → Correlation Tests → Kendall's Tau",
-                    "reporting": "Kendall's tau was used due to non-normal distributions. Results showed τ = X, p = Y.",
                 },
             }
 
@@ -711,8 +713,6 @@ class GuardianReportGenerator:
                         "<font size=11><b>" + guidance["full_name"] + "</b></font><br/><br/>"
                         "<b>Why Recommended:</b><br/>" + guidance["why"] + "<br/><br/>"
                         "<b>How to Run in StickForStats:</b><br/>" + guidance["how"] + "<br/><br/>"
-                        "<b>Reporting Template:</b><br/>"
-                        "<font color='#0066cc'><i>\"" + guidance["reporting"] + '"</i></font><br/><br/>'
                         "<b>References:</b><br/>"
                         "See your statistics textbook or consult appropriate methodology papers "
                         "for detailed information about this test.<br/>"
@@ -761,9 +761,9 @@ class GuardianReportGenerator:
         footer_text = """
         <font size=8 color='#666666'>
         <b>About Guardian System:</b><br/>
-        The Guardian system is an automatic assumption validation system that protects
-        researchers from statistical malpractice by validating assumptions before test
-        execution. It implements evidence-based blocking to ensure scientific integrity.<br/><br/>
+        Guardian checks the assumptions of a test before the test is run, and reports what it
+        found with the result. No finding stops a test. A test does not run when the request does
+        not fit it, and the report then gives the reason.<br/><br/>
 
         <b>Citation:</b> If you use this validation report in your research, please cite:<br/>
         StickForStats Platform (2025). Guardian Validation System. https://stickforstats.com<br/><br/>
@@ -810,10 +810,27 @@ class GuardianReportGenerator:
             },
             "test_information": {
                 "test_type": report.test_type,
+                "procedure": getattr(report, "procedure", None),
                 "assumptions_checked": report.assumptions_checked,
+                # None when a check could not be made: see "not_evaluable" below
                 "confidence_score": report.confidence_score,
             },
             "data_summary": report.data_summary,
+            # What the router decided, as the check endpoint returned it for the same request.
+            "decision": {
+                "status": getattr(report, "status", None),
+                "requested": getattr(report, "requested", None),
+                "selected": getattr(report, "selected", None),
+                "rerouted": getattr(report, "rerouted", False),
+                "assumptions_satisfied": getattr(report, "assumptions_satisfied", None),
+                "critical_findings": list(getattr(report, "critical_findings", None) or []),
+                "recommendations": list(getattr(report, "recommendations", None) or []),
+                "notes": list(getattr(report, "notes", None) or []),
+                "design": list(getattr(report, "design", None) or []),
+                "information": list(getattr(report, "information", None) or []),
+                "ruleset": getattr(report, "ruleset", None),
+                "summary": report.verdict()["message"],
+            },
             "validation_results": {
                 "can_proceed": report.can_proceed,
                 "total_violations": len(report.violations),
@@ -821,6 +838,8 @@ class GuardianReportGenerator:
                 "warnings": sum(1 for v in report.violations if v.severity == "warning"),
                 "minor_issues": sum(1 for v in report.violations if v.severity == "minor"),
             },
+            # Checks that apply and were not made: too few observations, no variation, or no check exists.
+            "not_evaluable": list(getattr(report, "not_evaluable", None) or []),
             "violations": [
                 {
                     "assumption": v.assumption,

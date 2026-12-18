@@ -61,7 +61,6 @@ import DashboardIcon from '@mui/icons-material/Dashboard';
 import SmartToyIcon from '@mui/icons-material/SmartToy';
 import { useAuth } from '../context/AuthContext';
 import DarkModeToggle from './common/DarkModeToggle';
-import ExpertModeToggle from './common/ExpertModeToggle';
 import LanguageSelector from './common/LanguageSelector';
 
 // Navigation structure with dropdown categories
@@ -150,7 +149,6 @@ const NAV_CATEGORIES = [
     icon: <SchoolIcon fontSize="small" />,
     items: [
       { name: 'Learning Hub', path: '/learn', icon: <SchoolIcon fontSize="small" /> },
-      { name: 'Why Guardian?', path: '/why-guardian', icon: <SecurityIcon fontSize="small" /> },
     ],
   },
 ];
@@ -401,11 +399,6 @@ const SimpleNavigation = () => {
             {/* Dark Mode Toggle */}
             <DarkModeToggle />
 
-            {/* Expert Mode Toggle */}
-            <Box sx={{ display: { xs: 'none', sm: 'flex' } }}>
-              <ExpertModeToggle variant="chip" />
-            </Box>
-
             {/* User section */}
             <Box sx={{ ml: 0.5 }}>
               {isDemoMode ? (
@@ -546,18 +539,6 @@ const SimpleNavigation = () => {
             );
           })}
         </List>
-
-        {/* Mobile Expert Mode (shown at bottom of drawer) */}
-        <Box sx={{
-          mt: 'auto',
-          px: 2,
-          py: 1.5,
-          borderTop: `1px solid ${theme.palette.divider}`,
-          display: 'flex',
-          justifyContent: 'center',
-        }}>
-          <ExpertModeToggle variant="chip" />
-        </Box>
       </Drawer>
     </AppBar>
   );

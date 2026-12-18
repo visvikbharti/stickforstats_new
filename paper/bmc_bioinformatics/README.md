@@ -15,7 +15,7 @@ must not be used for this submission.
 | # | Portal slot | File here | Notes |
 |---|---|---|---|
 | 1 | Manuscript | **`manuscript.docx`** | The only acceptable format. **Not a PDF** — BMC requires an editable file with figures placed in the body |
-| 2 | Additional file 1 | **`additional_file_1.md`** → export to PDF | Supplementary information, sections S1.1–S1.5 |
+| 2 | Additional file 1 | **`additional_file_1.md`** → export to PDF | Supplementary information, sections S1.1–S1.6 |
 | 3 | Additional file 2 | a source archive of the released tag | BMC "strongly recommends" shipping the software, because weblinks rot. Use the Zenodo zip for the version the paper cites |
 | — | Cover letter | **`cover_letter.md`** | Paste the body into the portal field |
 | — | Suggested reviewers | **`suggested_reviewers.md`** | Six named, conflict-checked. Fill any blank emails first |
@@ -31,11 +31,11 @@ items that still need an author decision.
 ```
 manuscript.md            the editable source of truth — edit this, never the .docx
 manuscript.docx          built from manuscript.md by ../build_bmc_docx.sh; do not hand-edit
-additional_file_1.md     supplementary information (S1.1–S1.5)
+additional_file_1.md     supplementary information (S1.1–S1.6)
 cover_letter.md          BMC cover letter
 suggested_reviewers.md   preferred reviewers, with conflict notes
 SUBMISSION_STEPS.md      the step-by-step procedure and what is still open
-figures/                 fig1…fig7 PNGs + vector PDFs where available
+figures/                 fig1…fig5 PNGs + vector PDFs where available
 README.md                this file
 ```
 

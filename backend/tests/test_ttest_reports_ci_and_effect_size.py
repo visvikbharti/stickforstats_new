@@ -56,6 +56,9 @@ class TwoSampleTTestReportsAnIntervalAndAnEffectSize(TestCase):
                 "data1": DATA1,
                 "data2": DATA2,
                 "test_type": "two_sample",
+                # the pooled interval and Cohen's d of this module belong to Student's t-test,
+                # which the route computes when it is asked for equal variances
+                "equal_var": True,
                 "options": {"check_assumptions": True, "compare_standard": False},
             },
             format="json",
@@ -165,7 +168,9 @@ class DegenerateInputMustNotYieldAnIntervalTests(SimpleTestCase):
         ev = r.json()["assumptions"]["equal_variance"]
         self.assertIsNone(ev["p_value"], "a non-finite p must serialise as null")
         self.assertIsNone(ev["test_statistic"])
-        self.assertIn("could not be computed", ev["warning"] or "")
+        # a check that could not be made is not evaluated: neither met nor unmet
+        self.assertEqual((ev["status"], ev["is_met"]), ("not_evaluated", None))
+        self.assertIn("The check was not made", ev["message"])
 
     def test_confidence_level_as_a_percentage_is_not_silently_nan(self):
         """The two serializers disagree on this field's scale.

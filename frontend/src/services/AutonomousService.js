@@ -41,7 +41,7 @@ const withVariableList = (profile) =>
   profile && typeof profile === 'object' ? { ...profile, variables: variableList(profile.variables) } : profile;
 
 /**
- * Profile uploaded data — returns health card, inferred questions, recommendations.
+ * Profile uploaded data — returns health card and inferred questions.
  * @param {File|Object} dataSource - CSV/Excel File object, or {data: [...]} object
  * @param {string} [userHint] - Optional hint about research goal
  * @returns {Promise<Object>} Profile result

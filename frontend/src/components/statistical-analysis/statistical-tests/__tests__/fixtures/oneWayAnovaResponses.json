@@ -1,0 +1,78 @@
+{
+  "what": "What POST /api/v1/stats/anova/ answers for these three groups when it is asked for Welch's ANOVA and for the classical one-way F test, each by its name. Written by a script from the route; a test of the backend compares.",
+  "groups": {
+    "low": [
+      5.1,
+      4.8,
+      6.0,
+      5.5,
+      4.9,
+      5.7
+    ],
+    "middle": [
+      6.9,
+      7.4,
+      6.6,
+      7.8,
+      7.1,
+      6.8
+    ],
+    "high": [
+      5.9,
+      6.4,
+      5.6,
+      6.8,
+      6.1,
+      9.9
+    ]
+  },
+  "welch_anova": {
+    "procedure": "welch_anova",
+    "test_name": "Welch's ANOVA",
+    "anova_type": "welch_anova",
+    "high_precision_result": {
+      "f_statistic": "21.09889870460341",
+      "p_value": "0.00038303762334733916",
+      "df_between": 2,
+      "df_within": 9.097195550958117,
+      "df_total": 17,
+      "ss_between": "10.647777777777777777777777777777777777777777777778",
+      "ss_within": "14.601666666666666666666666666666666666666666666666",
+      "ss_total": "25.249444444444444444444444444444444444444444444444",
+      "ms_between": "5.323888888888888888888888888888888888888888888889",
+      "ms_within": "0.9734444444444444444444444444444444444444444444444",
+      "eta_squared": "0.42170344782063411736231820282074413078395564258841",
+      "partial_eta_squared": "0.42170344782063411736231820282074413078395564258841",
+      "omega_squared": "0.33180512359855257917171597332271213443726006965927",
+      "cohen_f": "0.85394180357237752602765216027080919743798297467178",
+      "effect_sizes_note": "Eta squared, omega squared and Cohen's f are computed from the sums of squares of the classical one-way table, whichever F test ran.",
+      "observed_power": null,
+      "observed_power_note": "Observed power belongs to the classical F test. It is not reported with Welch's ANOVA.",
+      "table_note": "The sums of squares and the mean squares are those of the classical one-way table. Welch's F is not their ratio: it weights each group by its size over its variance, and its second degrees of freedom are estimated from the data."
+    }
+  },
+  "one_way_anova": {
+    "procedure": "one_way_anova",
+    "test_name": "One-way ANOVA (equal variances)",
+    "anova_type": "one_way_anova",
+    "high_precision_result": {
+      "f_statistic": "5.4691245291633375185481109462390138112087661225891",
+      "p_value": "0.016448622091453343650539122609569758764423627022196",
+      "df_between": 2,
+      "df_within": 15,
+      "df_total": 17,
+      "ss_between": "10.647777777777777777777777777777777777777777777778",
+      "ss_within": "14.601666666666666666666666666666666666666666666666",
+      "ss_total": "25.249444444444444444444444444444444444444444444444",
+      "ms_between": "5.323888888888888888888888888888888888888888888889",
+      "ms_within": "0.9734444444444444444444444444444444444444444444444",
+      "eta_squared": "0.42170344782063411736231820282074413078395564258841",
+      "partial_eta_squared": "0.42170344782063411736231820282074413078395564258841",
+      "omega_squared": "0.33180512359855257917171597332271213443726006965927",
+      "cohen_f": "0.85394180357237752602765216027080919743798297467178",
+      "effect_sizes_note": "Eta squared, omega squared and Cohen's f are computed from the sums of squares of the classical one-way table, whichever F test ran.",
+      "observed_power": "0.8409484700708506",
+      "observed_power_note": "Observed (post-hoc) power via the non-central F distribution; it is a monotone transform of the p-value and is not a substitute for an a-priori power analysis."
+    }
+  }
+}

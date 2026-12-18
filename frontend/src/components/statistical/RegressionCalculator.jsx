@@ -17,8 +17,6 @@
 
 import React, { useState, useCallback, useMemo, useEffect } from 'react';
 
-// Import settings context for Expert Mode
-import { useSettings } from '../../context/SettingsContext';
 import { significanceStars, formatPValue, formatPClause } from '../../utils/formatStats';
 import {
   Box,
@@ -91,14 +89,13 @@ import { saveAs } from 'file-saver';
 import { RegressionAnalysisService } from '../../services/RegressionAnalysisService';
 import GuardianService from '../../services/GuardianService';
 import GuardianWarning from '../Guardian/GuardianWarning';
+import TheTestDoesNotRun from '../Guardian/TheTestDoesNotRun';
+import { doesNotRun } from '../Guardian/theAnswer';
 
 // Configure Decimal precision
 Decimal.set({ precision: 50, rounding: Decimal.ROUND_HALF_UP });
 
 const RegressionCalculator = () => {
-  // Get Expert Mode setting - allows bypassing Guardian blocking
-  const { shouldBlockTest, expertMode } = useSettings();
-
   // State management
   const [activeTab, setActiveTab] = useState(0);
   const [regressionType, setRegressionType] = useState('linear');
@@ -153,7 +150,8 @@ const RegressionCalculator = () => {
   // Guardian Integration State
   const [guardianResult, setGuardianResult] = useState(null);
   const [isCheckingAssumptions, setIsCheckingAssumptions] = useState(false);
-  const [isTestBlocked, setIsTestBlocked] = useState(false);
+  // True only when the answer says that the test does not run. A finding stops nothing.
+  const stopped = doesNotRun(guardianResult);
 
   // Regression types configuration
   const regressionTypes = {
@@ -225,7 +223,6 @@ const RegressionCalculator = () => {
       // Skip polynomial, logistic, ridge, lasso, elasticnet, robust (different assumptions or robust to violations)
       if (!['linear', 'multiple'].includes(regressionType)) {
         setGuardianResult(null);
-        setIsTestBlocked(false);
         return;
       }
 
@@ -233,30 +230,18 @@ const RegressionCalculator = () => {
       if (!dataPoints.y || dataPoints.y.length < 3 ||
           !dataPoints.X || dataPoints.X.length < 3) {
         setGuardianResult(null);
-        setIsTestBlocked(false);
         return;
       }
 
       try {
         setIsCheckingAssumptions(true);
 
-        // For Guardian API, we need to format the data appropriately
-        // Linear regression: single X variable
-        // Multiple regression: multiple X variables
-        let formattedData;
-        if (regressionType === 'linear') {
-          // Simple linear: extract first X variable
-          formattedData = [
-            dataPoints.X.map(row => row[0]), // X values (first column)
-            dataPoints.y  // Y values
-          ];
-        } else {
-          // Multiple regression: all X variables + Y
-          const xTransposed = dataPoints.X[0].map((_, colIndex) =>
-            dataPoints.X.map(row => row[colIndex])
-          );
-          formattedData = [...xTransposed, dataPoints.y];
-        }
+        // Guardian reads the first column as the outcome and the others as the predictors. (The outcome
+        // used to be sent last, so the checks were those of a regression of the predictor on it.)
+        const predictors = regressionType === 'linear'
+          ? [dataPoints.X.map(row => row[0])]
+          : dataPoints.X[0].map((_, colIndex) => dataPoints.X.map(row => row[colIndex]));
+        const formattedData = [dataPoints.y, ...predictors];
 
         // Call Guardian API for linear regression validation. The backend key
         // is 'regression'; 'linear_regression' matched no requirement map, so
@@ -269,23 +254,11 @@ const RegressionCalculator = () => {
 
         setGuardianResult(result);
 
-        // Block test if critical violations detected (respects Expert Mode setting).
-        // Backend returns snake_case `violations`/`can_proceed`; the old camelCase
-        // keys never existed so the block never fired in normal mode.
-        const violations = result.violations || [];
-        const hasCritical =
-          violations.some(v => v.severity === 'critical') || result.can_proceed === false;
-        setIsTestBlocked(
-          shouldBlockTest(violations.length > 0, hasCritical)
-        );
-
         // Guardian validation result received
 
       } catch (error) {
         console.error('[RegressionCalculator] Guardian validation error:', error);
-        // Don't block on Guardian errors - allow test to proceed
         setGuardianResult(null);
-        setIsTestBlocked(false);
       } finally {
         setIsCheckingAssumptions(false);
       }
@@ -889,7 +862,7 @@ const RegressionCalculator = () => {
             <Button
               variant="contained"
               onClick={performRegression}
-              disabled={loading || isCheckingAssumptions || isTestBlocked || dataPoints.y.length < 3}
+              disabled={loading || isCheckingAssumptions || stopped || dataPoints.y.length < 3}
               startIcon={
                 loading || isCheckingAssumptions ? (
                   <CircularProgress size={20} color="inherit" />
@@ -902,8 +875,8 @@ const RegressionCalculator = () => {
                 ? 'Validating Assumptions...'
                 : loading
                 ? 'Calculating...'
-                : isTestBlocked
-                ? '⛔ Test Blocked - Fix Violations'
+                : stopped
+                ? 'This regression does not run'
                 : 'Perform Regression'}
             </Button>
             <Button
@@ -915,24 +888,7 @@ const RegressionCalculator = () => {
             </Button>
           </Box>
 
-          {isTestBlocked && (
-            <Alert severity="error">
-              <AlertTitle>⛔ Test Execution Blocked</AlertTitle>
-              Critical assumption violations detected for linear regression. Please address the
-              violations above using the "Fix Data" button, or switch to a robust regression method
-              (Ridge, Lasso, or Robust Regression).
-              <Typography variant="caption" display="block" sx={{ mt: 1, fontStyle: 'italic' }}>
-                Tip: Enable "Expert Mode" in settings to proceed with caution despite violations.
-              </Typography>
-            </Alert>
-          )}
-          {expertMode && guardianResult?.violations?.some(v => v.severity === 'critical') && !isTestBlocked && (
-            <Alert severity="warning">
-              <AlertTitle>⚠️ Expert Mode Active</AlertTitle>
-              Critical violations detected but Expert Mode is enabled. Proceeding with caution.
-              Results may be unreliable due to assumption violations.
-            </Alert>
-          )}
+          <TheTestDoesNotRun report={guardianResult} />
         </Box>
       </CardContent>
     </Card>
@@ -1545,24 +1501,6 @@ const RegressionCalculator = () => {
         <Box sx={{ mb: 2 }}>
           <GuardianWarning
             guardianReport={guardianResult}
-            onProceed={() => setIsTestBlocked(false)}
-            onSelectAlternative={(test) => {
-              // Route the Guardian's regression alternatives to the nearest
-              // method this calculator can actually run. The backend returns
-              // robust_regression / quantile_regression / gam; quantile and GAM
-              // have no dedicated type here, so map them to their closest
-              // runnable analogue (robust for outlier/heavy-tail violations,
-              // polynomial for a non-linearity violation) instead of silently
-              // doing nothing.
-              const t = String(test).toLowerCase();
-              if (t.includes('robust') || t.includes('quantile')) {
-                setRegressionType('robust');
-              } else if (t.includes('ridge')) {
-                setRegressionType('ridge');
-              } else if (t.includes('gam') || t.includes('polynomial') || t.includes('spline')) {
-                setRegressionType('polynomial');
-              }
-            }}
             onViewEvidence={() => {
               // Visual evidence requested
             }}

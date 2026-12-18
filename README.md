@@ -1,18 +1,18 @@
 # StickForStats
 
-**The Comprehensive Statistical Analysis Platform -- From Data Upload to Journal Submission**
+**A statistical analysis platform that checks the assumptions of a test before it runs**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
+[![Python 3.11](https://img.shields.io/badge/python-3.11-blue.svg)](https://www.python.org/downloads/)
 [![Django 4.2](https://img.shields.io/badge/django-4.2-green.svg)](https://www.djangoproject.com/)
 [![React 18](https://img.shields.io/badge/react-18-61dafb.svg)](https://reactjs.org/)
 [![API Endpoints](https://img.shields.io/badge/API_endpoints-195-brightgreen.svg)](#api-endpoints)
 [![Languages](https://img.shields.io/badge/i18n-16_languages-blueviolet.svg)](#internationalization)
 [![Guardian Tests](https://img.shields.io/badge/Guardian_tests-38%2F38_passing-success.svg)](#guardian-system)
-[![SQS Rules](https://img.shields.io/badge/SQS_rules-45-informational.svg)](#statistical-quality-score)
+[![Checklist Rules](https://img.shields.io/badge/checklist_rules-45-informational.svg)](#reporting-checklist-score-rule-based)
 [![Pages](https://img.shields.io/badge/frontend_pages-25-orange.svg)](#project-structure)
 
-StickForStats is an open-source statistical analysis platform that takes researchers from raw data to journal-ready results with automatic assumption validation, manuscript review, and multi-tenant collaboration. Upload your data, describe your research question in plain English, and receive validated results with Guardian-checked assumptions, plain-language interpretation, and publication-quality reports. This version does not read the question: the route answers that it cannot. See KNOWN_ISSUES.md.
+StickForStats is an open-source statistical analysis platform. Guardian checks the assumptions of a test before the test is run, for the 18 procedures of its registry, on the routes that ask it, and reports what it found with the result. Upload your data, choose a test, and receive the result with Guardian's report and a plain-language interpretation.
 
 ---
 
@@ -22,7 +22,7 @@ Most statistical tools force researchers to choose between power and usability. 
 
 | Pillar | Problem it Solves | Key Capability |
 |--------|-------------------|----------------|
-| **Autonomous Intelligence** | "I have data but don't know which test to run" | Upload data + ask a question in plain English -- get validated results and a report. This version does not read the question: the route answers that it cannot. See KNOWN_ISSUES.md. |
+| **Autonomous Intelligence** | "I have data but don't know which test to run" | Upload data and get a profile of its variables. This version does not read the question: the route answers that it cannot. See KNOWN_ISSUES.md. |
 | **Journal Integration** | "I need to verify the statistics in this manuscript" | Parse manuscripts, extract claims, validate consistency -- a statistical-verification layer for research papers |
 | **Universal Platform** | "My whole lab / department / journal needs this" | Multi-tenant RBAC, Python and R SDKs, LMS integration, GDPR compliance, SSO |
 
@@ -36,7 +36,7 @@ StickForStats makes statistical analysis accessible to researchers at every skil
 
 **Natural Language Interface** -- Describe your research question in plain English via the NaturalLanguageBar. Intent detection parses your query, maps it to the appropriate statistical test, and returns results with full Guardian validation. This version does not read the question: the route answers that it cannot. See KNOWN_ISSUES.md.
 
-**AutonomousCascadeEngine** -- When the Guardian system detects assumption violations, the cascade engine automatically falls back to appropriate alternative tests. A parametric t-test that fails the normality check is seamlessly rerouted to Mann-Whitney U with full documentation of the decision path.
+**The cascade engine** -- Guardian's answer says whether the requested test runs. When a finding stops it, the answer says why and, where the rule names one, names the test that fits. The one computation put in the place of a requested one is the exact test for a sparse 2 x 2 table.
 
 **PlainLanguageTranslator** -- Every statistical result is accompanied by a plain-English interpretation. Not just "p = 0.003" but "There is strong evidence that the treatment group scores are higher than the control group scores, with a large practical effect."
 
@@ -163,28 +163,34 @@ StickForStats scales from a single researcher to an entire institution.
 
 ## Core Statistical Engine
 
-The statistical engine is the foundation of StickForStats, validated against SciPy and G*Power with up to 50-decimal-place precision.
+The statistical engine is compared with SciPy and statsmodels for the calculations named under "Validation" below.
 
 ### Guardian System -- Automatic Assumption Validation
 
-The Guardian system intercepts every statistical test and validates assumptions before execution. No user action required.
+Guardian checks the assumptions of a test before the test is run, for the 18 procedures of its registry, on the routes that ask it, and reports what it found with the result; an analysis outside the registry is said to be not assessed.
 
 ```
 User Request --> Guardian Interception --> Assumption Validation --> Analysis --> Combined Response
 ```
 
-**8 Validators:**
+<!-- The table of the checks begins. It is written by paper/replication/methods_of_the_checks_from_the_registry.py from the registry of procedures and from the answers of the router, and a test compares the two: change the registry, not the table. -->
+**The 12 kinds of check**, each with the way it is made and with its method under the name that a report gives it:
 
-| Validator | Statistical Test | Threshold |
-|-----------|-----------------|-----------|
-| Normality | Shapiro-Wilk / Anderson-Darling | p < 0.05 |
-| Variance Homogeneity | Levene's Test | p < 0.05 |
-| Independence | Autocorrelation | \|r\| > 0.3 |
-| Outliers | IQR + Z-score | Combined detection |
-| Sample Size | Rule-based minimums | Per-test thresholds |
-| Modality | Kernel density estimation | Bimodal detection |
-| Linearity | R-squared comparison + Runs test | Delta R-squared > 0.05 |
-| Homoscedasticity | Breusch-Pagan | p < 0.05 |
+| Kind of check | How it is made | Method |
+|---|---|---|
+| Independent units or rows | Read from what the request declares, and not computed from the values | Unit of analysis (declared design); Matching (declared design) |
+| The type of the outcome | Read from what the request declares, and not computed from the values | Outcome type (declared) |
+| Normality | Computed from the values | Shapiro-Wilk up to 5,000 values and Anderson-Darling above |
+| Equal variances | Computed from the values | Brown-Forsythe (median-centred Levene) |
+| Outliers | Computed from the values | Largest studentized residual (Grubbs' test) |
+| The smallest attainable exact p-value | From the sizes of the samples or from the table itself, and by no test on the values | Smallest attainable exact p-value |
+| Similar shapes of the groups | Computed from the values | Kolmogorov-Smirnov (median-centred) |
+| Linearity | Computed from the values | F test of a squared term |
+| Expected counts | From the sizes of the samples or from the table itself, and by no test on the values | Cochran's expected-frequency rule |
+| A table of two rows and two columns | From the sizes of the samples or from the table itself, and by no test on the values | Table shape |
+| Constant variance of the residuals | Computed from the values | Breusch-Pagan Test |
+| Serial independence of the residuals | Computed from the values | Lag-1 Autocorrelation (Pearson); made only when the rows are declared to be in the order of time or of a sequence |
+<!-- The table of the checks ends. -->
 
 **Confidence Score** -- Guardian calculates a composite confidence score (0--1) based on violation severity:
 
@@ -218,22 +224,22 @@ Formula: `confidence = max(0, 1 - sum(weights) / (max_penalty * 1.2))` where wei
 | **Missing Data** | Pattern detection, Little's MCAR test, Multiple imputation, KNN imputation, EM algorithm, Method comparison |
 | **Descriptive** | Central tendency, Dispersion, Distribution shape, Percentiles |
 
-### Statistical Quality Score (SQS)
+### Reporting checklist score (rule-based)
 
-Automated scoring of statistical reporting quality (0--100) across 45 rules in 6 categories:
+The score counts points for what 45 rules in 6 categories find in the words of the text; it is not a measure of the quality of the statistics. It runs from 0 to 100.
 
-| Category | What It Evaluates |
-|----------|------------------|
-| Test Selection | Appropriate test for the data and question |
-| Assumption Reporting | Documentation of assumption checks |
-| Effect Size Reporting | Presence and interpretation of effect sizes |
-| Confidence Intervals | Reporting of uncertainty estimates |
-| Multiple Comparisons | Application of corrections when needed |
-| Reproducibility | Sufficient detail for replication |
+| Category | Points | Rules | What its rules look for in the text |
+|----------|--------|-------|-------------------------------------|
+| Effect Sizes | 20 | 11 | Reporting of standardized and unstandardized effect sizes with confidence intervals |
+| Assumption Transparency | 15 | 8 | Documentation of statistical assumption testing and handling |
+| Sample and Power | 15 | 6 | Sample size reporting, power analysis, and attrition documentation |
+| Statistical Precision | 15 | 8 | Exact p-values, degrees of freedom, and test statistics |
+| Reproducibility Indicators | 20 | 7 | Data and code availability, software versions, pre-registration |
+| Guideline Compliance | 15 | 5 | Adherence to APA, JARS-Quant, CONSORT, and other reporting guidelines |
 
 ### High-Precision Computing
 
-Optional 50-decimal-place precision using mpmath for all core statistical calculations. Critical for validation studies and meta-analyses where floating-point accumulation matters.
+An optional high-precision mode computes with 50 decimal digits (mpmath).
 
 ---
 
@@ -241,7 +247,7 @@ Optional 50-decimal-place precision using mpmath for all core statistical calcul
 
 ### Prerequisites
 
-- Python 3.10+
+- Python 3.11
 - Node.js 18+
 - PostgreSQL (production) or SQLite (development)
 
@@ -262,7 +268,7 @@ python manage.py runserver 0.0.0.0:8000
 ### Frontend
 
 ```bash
-cd frontend
+cd ../frontend
 npm install
 npm start
 ```
@@ -309,7 +315,7 @@ for the paper's analyses read the same variable.
 | **Mixed Models** | 5 | ICC, LMM fitting, random effects, model comparison, diagnostics |
 | **Meta-Analysis** | 6 | Fixed/random effects, effect size conversion, SE calculation, publication bias, sensitivity, subgroup |
 | **AI Advisor** | 11 | Chat, status, conversation history, quick recommend, interpret, methods section, assumption guidance, NLP parsing, analysis plan, APA report |
-| **SQS** | 7 | File analysis, text analysis, rules, fields, categories, quick check, health |
+| **Reporting checklist** | 7 | File analysis, text analysis, rules, fields, categories, quick check, health |
 | **Autonomous** | 5 | Smart profile, query, cascade execution, result translation, next step |
 | **Manuscript** | 8 | Analyze, parse, claim extraction, consistency check, submission report, journal submit, batch submit, batch status |
 | **Journal Analytics** | 4 | Overview, issues, trends, comparison |
@@ -346,11 +352,11 @@ stickforstats/
 │   │   ├── sso_views.py           # SSO / OIDC authentication
 │   │   └── ...                    # 20+ view modules
 │   ├── core/
-│   │   ├── guardian/              # Guardian assumption validation (8 validators)
+│   │   ├── guardian/              # Guardian: the registry of procedures, the router, the checks
 │   │   ├── services/              # SmartProfiler, CascadeEngine, Translator
 │   │   ├── manuscript/            # Manuscript parsing and claim extraction
-│   │   ├── sqs_rules.py           # 45 SQS rules across 6 categories
-│   │   ├── sqs_scoring.py         # SQS scoring engine
+│   │   ├── sqs_rules.py           # 45 rules of the reporting checklist
+│   │   ├── sqs_scoring.py         # The reporting checklist score
 │   │   ├── high_precision_calculator.py  # 50-decimal mpmath
 │   │   ├── meta_analysis.py       # Meta-analysis engine
 │   │   ├── tasks.py               # 13 Celery async tasks
@@ -423,7 +429,7 @@ print(analysis.plain_language_summary)
 # Manuscript validation
 report = client.manuscript.analyze(file_path="manuscript.pdf", discipline="psychology")
 print(f"Consistency issues: {len(report.inconsistencies)}")
-print(f"SQS score: {report.sqs_score}/100")
+print(f"Reporting checklist score (rule-based): {report.sqs_score}/100")
 ```
 
 ### R SDK
@@ -457,7 +463,7 @@ StickForStats includes documentation and controls for regulated environments:
 | [SOC 2 Type II Controls](compliance/SOC2_Type_II_Controls.md) | Security, availability, processing integrity, confidentiality, privacy |
 | [FDA 21 CFR Part 11](compliance/FDA_21_CFR_Part_11.md) | Electronic records and signatures for clinical research |
 | [GDPR Data Processing Agreement](compliance/DATA_PROCESSING_AGREEMENT.md) | EU data protection compliance |
-| [Security Controls Matrix](compliance/SECURITY_CONTROLS_MATRIX.md) | Comprehensive security control mapping |
+| [Security Controls Matrix](compliance/SECURITY_CONTROLS_MATRIX.md) | Security control mapping |
 
 GDPR is also implemented at the API level with 4 dedicated endpoints for consent management, data export (DSAR), right to erasure, and privacy information disclosure.
 
@@ -484,17 +490,45 @@ Language is auto-detected from browser settings and can be changed at runtime. A
 
 ## Validation
 
-StickForStats calculations are validated against reference implementations:
+Numerical agreement with SciPy and statsmodels is measured by `paper/replication/reference_agreement.py`, which prints the validation table of the article: every row names its test, its reference and the measured agreement.
 
-| Test | Reference | Agreement |
-|------|-----------|-----------|
-| T-test | SciPy | Exact (16 digits) |
-| ANOVA | SciPy | Exact (14 digits) |
-| Correlation | SciPy | Exact (16 digits) |
-| Meta-analysis | Manual calculation | Exact (10 digits) |
-| Power analysis | G*Power 3.1 | Within 1% |
+The statistics of the case studies are recomputed by the scripts in `paper/replication/`.
 
-40+ case study statistics independently verified against SciPy. Reproducibility scripts and data are available in `paper/replication/`.
+---
+
+## What the application imports, and what the replication scripts download
+
+The application imports files that a user brings. No page and no route of it downloads a dataset: a public dataset is
+downloaded by the user, or by a script of the replication package, and is then a file like any other. (The code of the
+manuscript checker holds three modules that can fetch from public archives, `backend/core/manuscript/data_fetcher.py`,
+`geo_metadata.py` and `pmc_fetcher.py`; they were written for its evaluation, and no route calls them.)
+
+**Files that the application imports**
+
+| What | Forms | Limit | Where |
+|---|---|---|---|
+| A table of data for an analysis | Delimited text (`.csv`, `.tsv`, `.tab`, `.txt`), Excel (`.xls`, `.xlsx`), JSON (`.json`), SPSS (`.sav`), SAS (`.sas7bdat`), Stata (`.dta`) | 100 MB | `POST /api/v1/data/universal-import/`; several analysis pages instead read a CSV file in the browser and send its values with the request |
+| A manuscript for the manuscript checker | PDF (`.pdf`), Word (`.docx`), LaTeX (`.tex`, `.latex`), plain text (`.txt`), JATS XML (`.xml`, `.nxml`) | 25 MB | The manuscript checker and its routes under `/api/v1/manuscript/` and `/api/v1/verify/` |
+| RNA-seq counts for a count model | A count table (commas or tabs; plain or gzipped) and a sample sheet (commas or tabs) | 50 MB for the two together, and for the count table unpacked | The genomics page and `POST /api/v1/genomics/count-models/`; a table of more than 100,000 genes or 200 samples is checked and not run on the site |
+
+The limits are settings of the server (`MAX_FILE_UPLOAD_MB`, `COUNT_MODEL_UPLOAD_MB`, `COUNT_MODEL_GENES_AT_MOST`,
+`COUNT_MODEL_SAMPLES_AT_MOST`); the 100 MB of the data import is fixed in `backend/api/v1/data_import_views.py`. A proxy in
+front of the server has to allow a request of the same size.
+
+**Datasets that the replication scripts download themselves**
+
+The scripts under `paper/replication/` read their data from the repository where it is there, and download it where it is not:
+
+| Script | Dataset | From | Kept in the repository |
+|---|---|---|---|
+| `case_study_4_genomics.py` | The table of raw counts of GEO accession GSE271517 | The supplementary files of the accession at NCBI GEO | Yes: `case_study_4/data/GSE271517_Sample_Counts.csv.gz`, as it was downloaded, with its MD5 in the script. The sample sheet with the patient of every sample was assembled from the sample records of the accession and is `case_study_4/data/GSE271517_sample_assignment.csv` |
+| `validate_wine_quality_REAL.py`, `verify_case_studies_FINAL.py` | The red and the white table of the UCI Wine Quality data | The UCI Machine Learning Repository | Yes: `data/winequality-red.csv`, `data/winequality-white.csv` |
+
+Two scripts of the evaluation of the manuscript checker, `verification/oa_pilot.py` and `verification/pilot_data_availability.py`,
+ask the services of NCBI for open-access articles. The other data of the replication package come with the repository and are
+downloaded by no script: the scores of Case Study 1 (`data/crispr_topsis_scores.json`), the sixteen trials of the magnesium
+meta-analysis (`data/iv_magnesium_meta_analysis.csv`), and the datasets `mtcars`, `ToothGrowth` and `PlantGrowth`, which are part
+of R.
 
 ---
 
@@ -502,7 +536,10 @@ StickForStats calculations are validated against reference implementations:
 
 - [API Documentation](docs/API_DOCUMENTATION.md) -- endpoint reference and usage examples
 - [Deployment Guide](docs/DEPLOYMENT_GUIDE.md) -- production deployment instructions
-- [Features Documentation](docs/FEATURES_DOCUMENTATION.md) -- comprehensive feature reference
+- [Features Documentation](docs/FEATURES_DOCUMENTATION.md) -- feature reference
+- [What the application imports](docs/WHAT_THE_APPLICATION_IMPORTS.md) -- the files that are imported, with their forms and limits, and the datasets that the replication scripts download
+- [Preparing data for the Verifier](docs/VERIFIER_GUIDE.md) -- a guide for researchers: how to prepare a table, how a reported result is matched to its columns, which designs can be computed again, and worked examples
+- [A worked genomics example](docs/WORKED_EXAMPLE_RNA_SEQ.md) -- one RNA-seq study from its accession to the exported script
 - [Contributing Guidelines](CONTRIBUTING.md) -- how to contribute
 - Interactive API docs at `/api/v1/schema/swagger/` (Swagger UI)
 - Interactive API docs at `/api/v1/schema/redoc/` (ReDoc)

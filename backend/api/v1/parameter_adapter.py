@@ -8,7 +8,13 @@ Maintains backward compatibility while standardizing internally
 from typing import Dict, Any
 import logging
 
+from core.guardian.guardian_core import GuardianInputError
+
 logger = logging.getLogger(__name__)
+
+#: What Guardian's check answers a level that is no number between 0 and 1 with. The adapter refuses a
+#: level that is no number at all in the same sentence (see `_normalize_significance_level`).
+NOT_A_LEVEL = "alpha must be a number strictly between 0 and 1"
 
 
 class UniversalParameterAdapter:
@@ -129,8 +135,8 @@ class UniversalParameterAdapter:
     # i.e. the adapter CORRUPTED a perfectly valid incoming value. Two views
     # (wilcoxon, sign) hand-patched it back and worked; mann-whitney and jonckheere
     # never got the patch and returned HTTP 500 on every request that supplied
-    # `alternative` -- including the Mann-Whitney the Guardian itself recommends when it
-    # blocks an independent t-test. Do not reintroduce the underscore spelling.
+    # `alternative` -- including the Mann-Whitney test that Guardian names beside a t-test
+    # of two groups. Do not reintroduce the underscore spelling.
     ALTERNATIVE_MAPPINGS = {
         "two_sided": "two-sided",
         "two.sided": "two-sided",
@@ -340,7 +346,14 @@ class UniversalParameterAdapter:
     def _normalize_significance_level(self, params: Dict[str, Any]) -> Dict[str, Any]:
         """Convert between alpha and confidence_level"""
         if "alpha" in params and "confidence_level" not in params:
-            alpha = float(params.get("alpha", 0.05))
+            try:
+                alpha = float(params.get("alpha", 0.05))
+            except (TypeError, ValueError, OverflowError):
+                # No number that a level can be: a null, a word, a list, a whole number of 400 digits.
+                # The adapter runs before a route puts its request to Guardian, and an error of float()
+                # here ended the request of such a route with status 500, where Guardian's check answers
+                # 400. So it is refused here as the check refuses it, in the same sentence.
+                raise GuardianInputError(NOT_A_LEVEL)
             params["confidence_level"] = str((1 - alpha) * 100)
         elif "confidence_level" in params:
             # Ensure it's a string

@@ -18,6 +18,9 @@ import { Link as RouterLink } from 'react-router-dom';
 import { FactCheck as FactCheckIcon } from '@mui/icons-material';
 import BundleVerifier from '../components/manuscript/BundleVerifier';
 
+// The guide for researchers: how to prepare a table, the rules of the match, the designs, and what the page cannot do.
+export const THE_GUIDE = 'https://github.com/visvikbharti/stickforstats_new/blob/main/docs/VERIFIER_GUIDE.md';
+
 function ManuscriptVerifierPage() {
   const theme = useTheme();
 
@@ -41,6 +44,13 @@ function ManuscriptVerifierPage() {
             Use Manuscript Review
           </Link>{' '}
           for an internal-consistency check that works on any paper.
+        </Typography>
+        <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }} data-testid="the-guide-to-the-verifier">
+          How to prepare a table, how a result is matched to its columns, and which designs can be computed again:{' '}
+          <Link href={THE_GUIDE} target="_blank" rel="noopener noreferrer">
+            the guide for researchers
+          </Link>
+          . A match cannot be corrected on this page.
         </Typography>
       </Box>
 

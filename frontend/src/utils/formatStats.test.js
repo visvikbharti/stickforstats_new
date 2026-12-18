@@ -3,7 +3,7 @@
  *
  * Guards the crash class where a numeric formatter (.toFixed/.toExponential) was
  * called on a backend-nullable value -> "Cannot read properties of null" ->
- * white-screen. The Genomics differential-expression page hit this on
+ * white-screen. The genomics page of that time, which ran a test for every gene, hit this on
  * adjusted_p_value (null for failed-test / zero-variance genes).
  */
 

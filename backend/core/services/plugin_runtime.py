@@ -204,7 +204,7 @@ class PluginRuntime:
         rules = entry_point.get("rules", [])
         text = data.get("text", "")
 
-        ctx.log(f"Running {len(rules)} custom SQS rules")
+        ctx.log(f"Running {len(rules)} custom checklist rules")
 
         results = []
         for rule in rules:

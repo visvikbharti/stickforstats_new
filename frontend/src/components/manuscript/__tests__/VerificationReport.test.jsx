@@ -24,7 +24,9 @@ import VerificationReport, {
   formatP,
   formatStat,
   isConflictClaim,
+  howTheTestWasTold,
 } from '../VerificationReport';
+import captured from './fixtures/tTestClaims.json';
 import { getTheme } from '../../../theme';
 
 const wrap = (ui) => render(<ThemeProvider theme={getTheme('light')}>{ui}</ThemeProvider>);
@@ -271,6 +273,96 @@ describe('VerificationReport rendering', () => {
     });
     wrap(<VerificationReport report={report} />);
     expect(screen.getByTestId('verification-summary')).toHaveTextContent('N/A'); // coverage null
-    expect(screen.getByText(/No verifiable statistical claims were extracted/i)).toBeInTheDocument();
+    expect(screen.getByText(/No statistical claim was found in the text/)).toBeInTheDocument();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// A t statistic whose sentence does not say which t-test it is. The claims rendered here are the
+// server's own (fixtures/tTestClaims.json, captured from the manuscript check).
+
+describe('which t-test a t statistic was recomputed as', () => {
+  const claimOf = (name, id) => ({ ...captured.claims[name].claim, claim_id: id });
+  const show = (name, id) => {
+    wrap(<VerificationReport report={makeReport({ claims: [claimOf(name, id)] })} />);
+    return screen.getByTestId(`claim-row-${id}`);
+  };
+
+  it('the captured claims are of the seven kinds', () => {
+    const kind = (name) => {
+      const { claim } = captured.claims[name];
+      return [claim.verdict, claim.recomputed.test, claim.recomputed.determined_by, claim.data_available];
+    };
+    expect(kind('named_by_words')).toEqual(['VERIFIED', 'welch_t', 'words', true]);
+    expect(kind('named_by_reproduction')).toEqual(['VERIFIED', 'welch_t', 'reproduction', true]);
+    expect(kind('two_reproduce')).toEqual(['VERIFIED', null, 'not determined', true]);
+    expect(kind('none_reproduces')).toEqual(['DISCREPANT', null, 'not determined', true]);
+    expect(kind('no_test_allowed')).toEqual(['INSUFFICIENT_DATA', null, 'not determined', true]);
+    expect(kind('no_table')).toEqual(['INSUFFICIENT_DATA', null, 'not determined', false]);
+    expect(kind('no_table_named_by_words')).toEqual(['INSUFFICIENT_DATA', 'welch_t', 'words', false]);
+  });
+
+  it('a claim without a table names no test that its sentence does not name, and gets no line', () => {
+    const row = show('no_table', 'C107');
+    expect(row).not.toHaveTextContent('re-ran:');
+    expect(row).not.toHaveTextContent('independent_t');
+    expect(screen.queryByTestId('how-the-test-was-told-C107')).toBeNull();
+    expect(howTheTestWasTold(claimOf('no_table', 'C107'))).toBeNull();
+    // the same claim with a table that fits no t-test does get the line
+    expect(howTheTestWasTold({ ...claimOf('no_table', 'C107'), data_available: true })).toBe('which t-test: not determined');
+  });
+
+  it('a claim without a table whose sentence names the test gets no line either', () => {
+    show('no_table_named_by_words', 'C108');
+    expect(screen.queryByTestId('how-the-test-was-told-C108')).toBeNull();
+  });
+
+  it('a test that the words name is shown as before, with no sentence on how it was told', () => {
+    const row = show('named_by_words', 'C101');
+    expect(row).toHaveTextContent('re-ran: welch_t');
+    expect(screen.queryByTestId('how-the-test-was-told-C101')).toBeNull();
+    expect(howTheTestWasTold(claimOf('named_by_words', 'C101'))).toBeNull();
+  });
+
+  it('a test that was told by the numbers is shown with the sentence that says so', () => {
+    const row = show('named_by_reproduction', 'C102');
+    expect(row).toHaveTextContent('re-ran: welch_t');
+    const told = screen.getByTestId('how-the-test-was-told-C102');
+    expect(told).toHaveTextContent(captured.claims.named_by_reproduction.claim.notes[0]);
+    expect(told).toHaveTextContent(/^the sentence does not say which t-test; the printed degrees of freedom \(16\) allow/);
+  });
+
+  it('a test that is not determined is named as no test, and the page says why', () => {
+    const row = show('two_reproduce', 'C103');
+    expect(row).not.toHaveTextContent('re-ran:');
+    const told = screen.getByTestId('how-the-test-was-told-C103');
+    expect(told).toHaveTextContent(captured.claims.two_reproduce.claim.notes[0]);
+    expect(told).toHaveTextContent(/^the test is not determined: .*both reproduce the statistic; no verdict on assumptions is given$/);
+  });
+
+  it('none that reproduces it: not determined, with the sentence', () => {
+    show('none_reproduces', 'C104');
+    expect(screen.getByTestId('how-the-test-was-told-C104')).toHaveTextContent(
+      /^the test is not determined: .*which does not reproduce the statistic; no verdict on assumptions is given$/
+    );
+  });
+
+  it('degrees of freedom that fit no t-test: not determined, and the reason of the answer', () => {
+    const row = show('no_test_allowed', 'C105');
+    expect(screen.getByTestId('how-the-test-was-told-C105')).toHaveTextContent('which t-test: not determined');
+    expect(row).toHaveTextContent(captured.claims.no_test_allowed.claim.test_failure_reason);
+    expect(captured.claims.no_test_allowed.claim.test_failure_reason).toMatch(
+      /^the printed degrees of freedom \(33\) fit no t-test on the linked data/
+    );
+  });
+
+  it('a claim that is no t statistic, and an answer of an older shape, get no such sentence', () => {
+    expect(howTheTestWasTold(makeClaim())).toBeNull();
+    expect(
+      howTheTestWasTold({ recomputed: { test: 'pearson', determined_by: null }, notes: ['the test is not determined: x'] })
+    ).toBeNull();
+    expect(howTheTestWasTold(null)).toBeNull();
+    show('named_by_words', 'C106');
+    expect(screen.queryByText(/which t-test: not determined/)).toBeNull();
   });
 });

@@ -311,41 +311,58 @@ def assess_balance(
                 t_mean = np.mean(t_vals)
                 c_mean = np.mean(c_vals)
 
-            # Pooled standard deviation
-            pooled_std = np.sqrt((np.var(t_vals, ddof=1) + np.var(c_vals, ddof=1)) / 2)
+            # Pooled standard deviation. It needs two values in each group; the variance of one
+            # value is not a number.
+            enough = len(t_vals) >= 2 and len(c_vals) >= 2
+            pooled_std = float(np.sqrt((np.var(t_vals, ddof=1) + np.var(c_vals, ddof=1)) / 2)) if enough else float("nan")
 
-            if pooled_std > 0:
-                smd = (t_mean - c_mean) / pooled_std
+            if np.isfinite(pooled_std) and pooled_std > 0:
+                smd = float((t_mean - c_mean) / pooled_std)
+                balance[cov] = {
+                    "treated_mean": float(t_mean),
+                    "control_mean": float(c_mean),
+                    "standardized_mean_diff": smd,
+                    "abs_smd": abs(smd),
+                    "balanced": bool(abs(smd) < 0.1),
+                }
             else:
-                smd = 0 if t_mean == c_mean else np.inf
-
-            balance[cov] = {
-                "treated_mean": float(t_mean),
-                "control_mean": float(c_mean),
-                "standardized_mean_diff": float(smd),
-                "abs_smd": float(abs(smd)),
-                "balanced": abs(smd) < 0.1,
-            }
+                # Without a pooled standard deviation there is no standardized difference. It was
+                # reported as infinite when the two means differed, which a JSON response cannot
+                # hold, and as 0 ("balanced") when they did not.
+                balance[cov] = {
+                    "treated_mean": float(t_mean),
+                    "control_mean": float(c_mean),
+                    "standardized_mean_diff": None,
+                    "abs_smd": None,
+                    "balanced": None,
+                    "not_evaluated": (
+                        "not evaluated: the standardized difference needs two or more values of the covariate in "
+                        f"each group and some variation within them (treated: {len(t_vals)} values, "
+                        f"control: {len(c_vals)} values)"
+                    ),
+                }
 
         except Exception as e:
             balance[cov] = {"error": str(e)}
 
-    # Summary statistics
-    smds = [
-        abs(v.get("standardized_mean_diff", 0))
-        for v in balance.values()
-        if isinstance(v, dict) and "standardized_mean_diff" in v
-    ]
+    # Summary statistics. A covariate whose difference could not be computed is neither balanced
+    # nor imbalanced, and is listed as such.
+    evaluated = {
+        cov: abs(v["standardized_mean_diff"])
+        for cov, v in balance.items()
+        if isinstance(v, dict) and v.get("standardized_mean_diff") is not None
+    }
+    not_evaluated = [cov for cov, v in balance.items() if isinstance(v, dict) and cov not in evaluated]
 
     balance["_summary"] = {
         "n_covariates": len(covariates),
-        "n_balanced": sum(1 for s in smds if s < 0.1),
-        "n_imbalanced": sum(1 for s in smds if s >= 0.1),
-        "max_smd": float(max(smds)) if smds else None,
-        "mean_smd": float(np.mean(smds)) if smds else None,
-        "imbalanced_covariates": [
-            cov for cov, v in balance.items() if isinstance(v, dict) and v.get("abs_smd", 0) >= 0.1
-        ],
+        "n_balanced": sum(1 for s in evaluated.values() if s < 0.1),
+        "n_imbalanced": sum(1 for s in evaluated.values() if s >= 0.1),
+        "max_smd": float(max(evaluated.values())) if evaluated else None,
+        "mean_smd": float(np.mean(list(evaluated.values()))) if evaluated else None,
+        "imbalanced_covariates": [cov for cov, s in evaluated.items() if s >= 0.1],
+        "n_not_evaluated": len(not_evaluated),
+        "not_evaluated_covariates": not_evaluated,
     }
 
     return balance
@@ -425,7 +442,22 @@ def estimate_effect_matched(
     from scipy import stats as sp_stats
 
     z_crit = sp_stats.norm.ppf(1 - (1 - confidence_level) / 2)
-    t_stat = effect / se if se > 0 else np.inf
+    if not (np.isfinite(effect) and np.isfinite(se) and se > 0):
+        # A standard error of zero (every difference the same) or one that does not exist (one
+        # pair, one unit in a group) gives no test. It was reported as t = infinity with p = 0.
+        return {
+            "effect": float(effect) if np.isfinite(effect) else None,
+            "se": float(se) if np.isfinite(se) else None,
+            "t_statistic": None,
+            "p_value": None,
+            "ci_lower": None,
+            "ci_upper": None,
+            "n_treated": len(treated),
+            "n_control": len(control),
+            "method": method,
+            "not_evaluated": "not evaluated: the standard error of the effect is zero or could not be computed",
+        }
+    t_stat = effect / se
     p_value = 2 * (1 - sp_stats.t.cdf(abs(t_stat), df=len(treated) + len(control) - 2))
 
     return {
@@ -438,6 +470,7 @@ def estimate_effect_matched(
         "n_treated": len(treated),
         "n_control": len(control),
         "method": method,
+        "not_evaluated": None,
     }
 
 

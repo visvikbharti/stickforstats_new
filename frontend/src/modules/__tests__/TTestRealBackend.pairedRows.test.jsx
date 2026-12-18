@@ -9,6 +9,7 @@
 import React from 'react';
 import '@testing-library/jest-dom';
 import { render, screen, fireEvent, within, act } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import TTestRealBackend from '../TTestRealBackend';
 
 // No assertion of this file races a clock. The request is answered by a promise that is already
@@ -35,8 +36,8 @@ jest.mock('../../services/HighPrecisionStatisticalService', () => ({
     }
   },
 }));
-jest.mock('../../components/Guardian', () => ({ GuardianReportDisplay: () => null, GuardianBadge: () => null }));
-jest.mock('../../hooks/useGuardianReport', () => () => ({ hasGuardianContext: false }));
+// Guardian's panel asks the server by itself; it is not under test here.
+jest.mock('../../components/Guardian/GuardiansAnswer', () => () => null);
 // The page frame needs the app's dark-mode context; it is not under test.
 jest.mock('../../components/common/ProfessionalContainer', () => ({ children }) => <div>{children}</div>);
 
@@ -57,7 +58,7 @@ const type = (label, text) => fireEvent.change(screen.getByLabelText(label), { t
 const calculate = () => fireEvent.click(screen.getByRole('button', { name: /Calculate \(Real Backend\)/ }));
 
 test('a paired test sends the complete rows and says how many it left out', async () => {
-  render(<TTestRealBackend />);
+  render(<MemoryRouter><TTestRealBackend /></MemoryRouter>);
   choose('Paired');
   type('Sample 1 (comma-separated)', SAMPLE_1);
   type('Sample 2 (comma-separated)', SAMPLE_2);
@@ -73,7 +74,7 @@ test('a paired test sends the complete rows and says how many it left out', asyn
 });
 
 test('complete samples are sent as they are, with no such sentence', async () => {
-  render(<TTestRealBackend />);
+  render(<MemoryRouter><TTestRealBackend /></MemoryRouter>);
   choose('Paired');
   type('Sample 1 (comma-separated)', '1, 2, 3, 4');
   type('Sample 2 (comma-separated)', '2, 2.5, 3.9, 4.1');
@@ -86,7 +87,7 @@ test('complete samples are sent as they are, with no such sentence', async () =>
 });
 
 test('fewer than two complete pairs: no request, and the page says why', async () => {
-  render(<TTestRealBackend />);
+  render(<MemoryRouter><TTestRealBackend /></MemoryRouter>);
   choose('Paired');
   type('Sample 1 (comma-separated)', '1, , 3');
   type('Sample 2 (comma-separated)', ' , 5, 6');
@@ -99,7 +100,7 @@ test('fewer than two complete pairs: no request, and the page says why', async (
 });
 
 test('two independent samples are read each by itself, as before', async () => {
-  render(<TTestRealBackend />);
+  render(<MemoryRouter><TTestRealBackend /></MemoryRouter>);
   type('Sample 1 (comma-separated)', SAMPLE_1);
   type('Sample 2 (comma-separated)', SAMPLE_2);
   calculate();
