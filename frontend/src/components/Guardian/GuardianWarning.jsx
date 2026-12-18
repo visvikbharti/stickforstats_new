@@ -27,7 +27,7 @@ import guardianService from '../../services/GuardianService';
 import TransformationWizard from './TransformationWizard';
 import TheStatementsOfTheUser from './TheStatementsOfTheUser';
 import { asksFor } from './declaration';
-import { doesNotRun, notAssessed, testAssessed, testReplaced, testsNamed } from './theAnswer';
+import { CHOOSING_AFTER_THE_CHECK, doesNotRun, notAssessed, testAssessed, testReplaced, testsNamed } from './theAnswer';
 import { WHERE_A_TEST_RUNS } from './whereATestRuns';
 import { formatPClause, formatPValue } from '../../utils/formatStats';
 
@@ -477,6 +477,12 @@ const GuardianWarning = ({
                   )}
                 </Box>
               ))}
+              {/* Beside a reported finding, and not after a stop: what choosing one of these tests now means */}
+              {!doesNotRun(guardianReport) && (
+                <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 1, mb: 0 }} data-testid="choosing-after-the-check">
+                  {CHOOSING_AFTER_THE_CHECK}
+                </Typography>
+              )}
             </Paper>
           )}
 

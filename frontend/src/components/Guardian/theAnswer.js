@@ -25,6 +25,15 @@ export const testsNamed = (report) => (report?.alternative_tests || []).map((tes
   because: (report.recommendations || []).find((named) => named.test === test)?.because || null,
 }));
 
+/**
+ * What stands under the tests that an answer names beside a reported finding. (After a stop the answer names the test
+ * that fits the design, and the sentence does not stand there: that test is no choice made from a check of the data.)
+ */
+export const CHOOSING_AFTER_THE_CHECK =
+  'A test that is named here does not make the assumption in question. It is not chosen for you. Choosing a test ' +
+  'after its assumption check was seen can change its error rate: where you can, decide the test before you look at ' +
+  'the data.';
+
 /** The assumptions that apply to the test and were not assessed, each with the sentence of the answer. */
 export const notAssessed = (report) => report?.not_evaluable || [];
 
