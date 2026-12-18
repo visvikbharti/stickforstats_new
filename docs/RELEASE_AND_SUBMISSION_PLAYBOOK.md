@@ -29,7 +29,7 @@ Legend: 🧑 = you (portal/creds needed) · 🤖 = I can do it in-repo when you 
 
 SSH in and run the update flow (full detail: `docs/DEPLOYMENT_RUNBOOK.md` §Update). Short version:
 ```bash
-ssh root@91.98.93.98
+ssh root@<server-address>
 cd /path/to/stickforstats            # dir with docker-compose.yml + .env  (find it: docker compose ls)
 docker compose exec postgres-backup /backup.sh          # 1. backup
 SHA=79800c4562194a770b7b1bf6a04ef2a87fd05c9b             # or use :latest

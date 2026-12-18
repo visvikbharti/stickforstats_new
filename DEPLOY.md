@@ -27,8 +27,10 @@ Never hand-roll the deploy, and never `git pull` on the host (see `docs/DEPLOYME
 
 The password file has three accounts: `beta`, `bmc-reviewer` and `vishal`, the login shared with collaborators. Delete `vishal` before anything else, before pushing too. The open site doesn't need it, and rollback B below brings the gate back with this same file, so any account still in it would work again. Collaborators who used it lose access until the deploy opens the site.
 
+`<server-address>` stands for the address of the server. It is not written in this repository.
+
 ```bash
-ssh root@91.98.93.98
+ssh root@<server-address>
 cd /opt/stickforstats_new
 cut -d: -f1 nginx/ssl/.htpasswd                        # beta, bmc-reviewer, vishal
 htpasswd -D nginx/ssl/.htpasswd vishal                 # Deleting password for user vishal
@@ -76,7 +78,7 @@ The push to `main` starts CI: lint, tests and host-secrets, then **Docker Build*
 Work inside `tmux` (or `screen`). A dropped SSH connection then cannot kill the deploy halfway: the script ignores hangups and its revert ignores Ctrl-C, but you also want to see the end of it.
 
 ```bash
-ssh root@91.98.93.98
+ssh root@<server-address>
 tmux new -s release        # reattach after a disconnect with: tmux attach -t release
 cd /opt/stickforstats_new
 SHA=<the merge commit from step 1>

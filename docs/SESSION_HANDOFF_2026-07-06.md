@@ -66,7 +66,7 @@ is committed + pushed). **CI: green.** Working tree clean except the pre-existin
 ## Pending — human actions, in dependency order (the DOI gates the paper chain)
 
 - [ ] **Phase 0 — Redeploy the live site** (independent, anytime). Commands: playbook §Phase 0 / memory.
-      SSH `root@91.98.93.98`; pull `:79800c4` images → `docker compose up -d --no-build` → `restart nginx`.
+      SSH `root@<server-address>`; pull `:79800c4` images → `docker compose up -d --no-build` → `restart nginx`.
 - [ ] **Phase 1 — Mint the Zenodo DOI** ← **DO THIS FIRST of the paper chain.** Enable the Zenodo–GitHub webhook,
       then cut a **fresh v1.1.0 release** (a v1.0.0 release already exists from April and Zenodo won't
       retro-archive it): `gh release create v1.1.0 --title "StickForStats v1.1.0" --notes-file docs/RELEASE_NOTES_v1.1.0.md --target main`.

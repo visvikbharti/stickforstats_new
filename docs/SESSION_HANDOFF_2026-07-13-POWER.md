@@ -127,7 +127,7 @@ to `hubTestService` instead.
 
 25 commits ship over live `7a8dced`. Everything is staged on the VPS and the deploy is one command:
 
-    ssh -i ~/.ssh/id_ed25519 root@91.98.93.98
+    ssh -i ~/.ssh/id_ed25519 root@<server-address>
     cd /opt/stickforstats_new && docker compose up -d --no-build && docker compose restart nginx
 
 **The compose project lives at `/opt/stickforstats_new`, NOT `/opt/stickforstats`.**
