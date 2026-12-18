@@ -50,6 +50,7 @@ const GuardianWarning = lazy(() => import('../components/Guardian/GuardianWarnin
 // Statistical Practice Audit Dashboard
 const AuditDashboard = lazy(() => import('../components/AuditDashboard'));
 const StatisticsPage = lazy(() => import('../pages/StatisticsPage'));
+const AdvancedTestsPage = lazy(() => import('../pages/statistics/AdvancedTestsPage'));
 const SQCAnalysisPage = lazy(() => import('../pages/SQCAnalysisPage'));
 const DOEAnalysisPage = lazy(() => import('../pages/DOEAnalysisPage'));
 const PCAAnalysisPage = lazy(() => import('../pages/PCAAnalysisPage'));
@@ -227,6 +228,10 @@ const ROUTE_CONFIG = [
   { path: '/register', component: RegisterPage, loadingMessage: 'Loading registration...', skeleton: 'form' },
   // /debug-login is now an alias for /login (see top of file)
   { path: '/debug-login', component: DebugLoginPage, loadingMessage: 'Loading login...' },
+
+  // The page of the advanced tests computes tests and asks for no account. Its entry ranks above '/statistics/*',
+  // whose other pages are sample views and stay behind the guard of that entry.
+  { path: '/statistics/advanced-tests', component: AdvancedTestsPage, loadingMessage: 'Loading Advanced Tests...', skeleton: 'analysis' },
 
   // Protected module routes
   { path: '/statistics/*', component: StatisticsPage, loadingMessage: 'Loading Statistics Module...', protected: true, skeleton: 'analysis' },

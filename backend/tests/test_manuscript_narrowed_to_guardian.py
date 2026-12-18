@@ -283,7 +283,15 @@ class TheSiteAndTheFilesAround(Narrowed):
 
     def test_the_site_needs_no_account_and_the_ci_has_no_gate_of_a_closed_test(self):
         self.assertIn("- **Project home page:** https://github.com/visvikbharti/stickforstats_new (hosted instance: https://stickforstats.com, open to "
-                      "every visitor: it needs no account and no password)", self.manuscript)
+                      "every visitor without a password; in version 1.3.0 no page that computes an analysis asks for an account)", self.manuscript)
+        self.assertNotIn("it needs no account and no password", self.manuscript)
+        # the page of the advanced tests, which computes tests, has an entry of its own without a guard; the entries that
+        # ask for an account are held as a list by a test of the client
+        routes = (ROOT / "frontend" / "src" / "routes" / "routeConfig.js").read_text(encoding="utf-8")
+        own = re.search(r"(?m)^  \{ path: '/statistics/advanced-tests', [^\n]*\},$", routes).group(0)
+        self.assertNotIn("protected", own)
+        self.assertEqual(len(re.findall(r"(?m)^  \{ path: '[^']+',[^\n]* protected: true[,\s]", routes)), 11)
+        self.assertTrue((ROOT / "frontend" / "src" / "routes" / "__tests__" / "theGuardedRoutes.test.jsx").is_file())
         self.assertNotIn("closed-beta", self.manuscript)
         said = re.findall(r"The CI pipeline has (\w+) jobs \(([^)]*)\)", self.manuscript)
         self.assertEqual(said, [("eleven", "a check that no secret of the host is tracked, three lint, three test, an end-to-end suite, a build of "

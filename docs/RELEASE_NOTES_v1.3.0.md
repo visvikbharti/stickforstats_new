@@ -1262,3 +1262,30 @@ answers the name "not assessed by Guardian", whatever the request holds, and the
 (`POST /api/v1/autonomous/cascade/`) refuses it with status 400, as it refuses every test it
 cannot run; version 1.2.0 answered that request with status 200 and no result. `chi_square` is
 the test of independence, as before. This changes nothing in the route that computes the test.
+
+## Two fields for the Python client of PyPI, and the Python client of this repository
+
+Version 0.4.0 of the Python client, the one on PyPI, reads `passed` and `confidence` from what an
+answer holds under `guardian` or `guardian_report`. No version of the server sent them, so that
+client showed a passed check and a confidence of 1.0 whatever Guardian had found. The answers hold
+both now, beside their own fields:
+
+- `passed` is `true` only where the requested test runs, every one of its assumptions was assessed
+  and none was violated. It is `false` in every other case, and in the statement for an analysis
+  that Guardian does not assess, which had four fields and has five.
+- `confidence` is `confidence_score` where the answer has a score, and is left out where it has
+  none: that client takes a number there and refuses the whole answer for a null. It then shows
+  its own 1.0, beside `passed` = `false`. The score is read from `confidence_score`.
+
+`status`, `assumptions_satisfied` and `confidence_score` are unchanged and remain the fields to
+read. The Python client of this repository (`sdk/python`) is version 1.3.0 and reads them alone;
+nine of its calls that a server of version 1.3.0 refused send what the routes read, and its call
+of a question in plain English has left it, because the route reads none. It is not on PyPI.
+
+## The page of the advanced tests asks for no account
+
+`/statistics/advanced-tests` computes its tests in the browser and asks Guardian's check and the
+power routes, which are open to every caller. It stood behind the login of the pages under
+`/statistics`, which are sample views. It has an entry of its own in the client's route table now
+and opens without an account. A test of the client holds the eleven entries that still ask for
+one: saved work, administration, and sample views that compute nothing.
