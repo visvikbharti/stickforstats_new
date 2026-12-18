@@ -538,6 +538,7 @@ of R.
 - [Deployment Guide](docs/DEPLOYMENT_GUIDE.md) -- production deployment instructions
 - [Features Documentation](docs/FEATURES_DOCUMENTATION.md) -- feature reference
 - [What the application imports](docs/WHAT_THE_APPLICATION_IMPORTS.md) -- the files that are imported, with their forms and limits, and the datasets that the replication scripts download
+- [Preparing data for the Verifier](docs/VERIFIER_GUIDE.md) -- a guide for researchers: how to prepare a table, how a reported result is matched to its columns, which designs can be computed again, and worked examples
 - [A worked genomics example](docs/WORKED_EXAMPLE_RNA_SEQ.md) -- one RNA-seq study from its accession to the exported script
 - [Contributing Guidelines](CONTRIBUTING.md) -- how to contribute
 - Interactive API docs at `/api/v1/schema/swagger/` (Swagger UI)

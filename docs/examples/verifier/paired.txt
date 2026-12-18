@@ -1,0 +1,1 @@
+A paired t-test showed that the score changed with time, t(11) = 3.18, p = 0.009.
