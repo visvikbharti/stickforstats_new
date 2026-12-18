@@ -188,7 +188,8 @@ class TheRulesOfTheMatchTest(SimpleTestCase):
         self.assertEqual((linked.status, linked.data_spec.variable_names), ("linked", ["Reaction_Time", "age"]))
         # a short name is found inside a longer word
         inside = link_claim_to_table(Claim("r_value", "r = 0.9"), table, context_text="Reaction time rose with the percentage, r = 0.9.")
-        self.assertEqual((inside.status, inside.data_spec.variable_names), ("linked", ["Reaction_Time", "age"]))
+        self.assertEqual(inside.status, "linked")
+        self.assertEqual(inside.data_spec.variable_names, ["Reaction_Time", "age"])
         # and a name that the sentence does not hold is not found
         self.assertEqual(link_claim_to_table(Claim("r_value", "r = 0.9"), table, context_text="The two measures rose together, r = 0.9.").status,
                          "ambiguous")
@@ -213,8 +214,14 @@ class TheRulesOfTheMatchTest(SimpleTestCase):
         for levels, status in ((3, "linked"), (12, "linked"), (13, "ambiguous"), (2, "ambiguous")):
             table = pd.DataFrame({"value": values, "dose": [f"d{i % levels}" for i in range(26)]})
             self.assertEqual(link_claim_to_table(claim, table, context_text="The value differed with dose, F(2, 9) = 3.0.").status, status, levels)
+        # a column of numbers with three different values is no column of groups: the sentence names the values alone, so that
+        # the column of the groups is the only thing left to find
         numbers = pd.DataFrame({"value": values, "dose": [float(i % 3) for i in range(26)]})
-        self.assertEqual(link_claim_to_table(claim, numbers, context_text="The value differed with dose, F(2, 9) = 3.0.").status, "ambiguous")
+        self.assertEqual(link_claim_to_table(claim, numbers, context_text="The value differed between the groups, F(2, 9) = 3.0.").status,
+                         "ambiguous")
+        words = pd.DataFrame({"value": values, "dose": [f"d{i % 3}" for i in range(26)]})
+        self.assertEqual(link_claim_to_table(claim, words, context_text="The value differed between the groups, F(2, 9) = 3.0.").status,
+                         "linked")
 
     def test_the_pairs_are_the_rows_in_their_order_and_need_as_many_rows_under_both_entries(self):
         claim = Claim("t_statistic", "t(3) = 2.0", test_name="paired t-test")
