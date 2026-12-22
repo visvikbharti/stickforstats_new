@@ -11,6 +11,7 @@ import hashlib
 import importlib.util
 import json
 import math
+import platform
 import re
 import statistics
 import subprocess
@@ -22,6 +23,11 @@ from django.test import SimpleTestCase
 from rest_framework.test import APITestCase
 
 ROOT = Path(__file__).resolve().parents[2]
+# Table 3 gives the distances that its script measures on macOS on an arm64 processor (NumPy and SciPy with Accelerate). On another
+# processor the reference libraries return other last bits (seen on GitHub's Linux runner on 22 Dec 2026), so the cells are held
+# exactly on the processor of the table, and to the bound that the text gives elsewhere.
+ON_THE_PROCESSOR_OF_THE_TABLE = (platform.system(), platform.machine()) == ("Darwin", "arm64")
+DIGITS_ON_ANOTHER_PROCESSOR = 13.0
 REPLICATION = ROOT / "paper" / "replication"
 MANUSCRIPT = re.sub(r"<!--.*?-->", "", (ROOT / "paper" / "bmc_bioinformatics" / "manuscript.md").read_text(encoding="utf-8"), flags=re.S)
 
@@ -57,13 +63,25 @@ class TableThreeTest(SimpleTestCase):
             cell = self.rows[name]
             given = re.match(r"(\d+) ULP \(([\d.]+) significant digits\)", cell)
             with self.subTest(row=name):
-                if given:
+                if not ON_THE_PROCESSOR_OF_THE_TABLE and not cell.startswith("difference exactly zero"):
+                    # the reference libraries return other last bits there; the text says so, and gives this bound
+                    if digits is not None and distance:
+                        self.assertGreaterEqual(digits, DIGITS_ON_ANOTHER_PROCESSOR, cell)
+                elif given:
                     self.assertEqual((int(given.group(1)), given.group(2)), (distance, f"{digits:.1f}"), cell)
                 elif cell.startswith("0 ULP: identical to the last bit") or cell.startswith("difference exactly zero"):
                     self.assertEqual(distance, 0, cell)
                 else:
                     self.assertTrue(cell.startswith("exact by construction"), cell)        # delegated to the reference library
                     self.assertIn("delegated", block_of(self.printed, name).lower())
+
+    def test_the_text_says_that_the_distances_are_of_one_processor(self):
+        self.assertIn("The distances are those measured on macOS on an arm64 processor, where NumPy and SciPy compute with Apple's Accelerate library. "
+                      "On another processor the reference libraries return values that differ in their last bits, and a distance of this table then "
+                      "differs by a few units: on the Linux runner of the continuous integration three rows did, and every row agreed to "
+                      f"{DIGITS_ON_ANOTHER_PROCESSOR:g} significant digits or more.", MANUSCRIPT)
+        measured = [digits for _distance, digits in self.measured().values() if digits is not None]
+        self.assertGreaterEqual(min(measured), DIGITS_ON_ANOTHER_PROCESSOR)                 # on this processor too, whichever it is
 
     def test_the_text_says_how_the_script_asks_the_application(self):
         script = (REPLICATION / "reference_agreement.py").read_text(encoding="utf-8")
