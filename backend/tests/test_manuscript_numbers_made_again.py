@@ -361,3 +361,27 @@ class TheLastNumbersWithAFileTest(SimpleTestCase):
         sys.path.insert(0, str(ROOT / "backend"))
         from core.guardian.guardian_core import SimilarShapesValidator
         self.assertIn(f"the check says so in that case only when a group falls below n = {SimilarShapesValidator.MIN_N_FOR_SHAPE}.", MANUSCRIPT)
+
+    def test_the_r_squared_values_and_the_seeds_of_the_evaluation_are_those_of_its_script(self):
+        import numpy as np
+        spec = importlib.util.spec_from_file_location("guardian_validator_evidence", REPLICATION / "guardian_validator_evidence.py")
+        script = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = script
+        spec.loader.exec_module(script)
+
+        def fits(seed):
+            payload, _, _ = script.scenario_linearity(seed)
+            x, y = np.asarray(payload["x"]), np.asarray(payload["y"])
+            return script._ols_r2(np.column_stack([x]), y), script._ols_r2(np.column_stack([x, x ** 2]), y)
+        line, curve = fits(script.SEED)
+        self.assertIn(f"R-squared rises from {line:.4f} for the straight line to {curve:.4f} with the squared term", MANUSCRIPT)
+        seeds = script.SEED_SWEEP
+        self.assertEqual(len(seeds), 10)
+        self.assertIn(f"over the ten consecutive seeds {seeds[0]}-{seeds[-1]}", MANUSCRIPT)
+        gains = [curve - line for line, curve in map(fits, seeds)]
+        self.assertIn(f"improvement of R-squared {min(gains):.3f}-{max(gains):.3f})", MANUSCRIPT)
+
+    def test_the_size_above_which_anderson_darling_is_taken_is_the_routers(self):
+        sys.path.insert(0, str(ROOT / "backend"))
+        from core.guardian import router
+        self.assertIn(f"above n = {router.SHAPIRO_WILK_LARGEST_N} the Anderson-Darling branch is taken.", MANUSCRIPT)
