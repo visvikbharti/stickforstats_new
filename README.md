@@ -248,8 +248,11 @@ An optional high-precision mode computes with 50 decimal digits (mpmath).
 ### Prerequisites
 
 - Python 3.11
-- Node.js 18+
-- PostgreSQL (production) or SQLite (development)
+- Node.js 22 with npm (the version on which the tests of the client run)
+- no database server: without `DATABASE_URL` the server keeps its data in a SQLite file, `backend/db.sqlite3`
+
+The two ways below start the server and the web client without Guardian's count models for RNA-seq
+counts, which need R: the Docker trial below says what the genomics page then does.
 
 ### Backend
 
@@ -261,19 +264,28 @@ python -m venv venv
 source venv/bin/activate  # On Windows: venv\Scripts\activate
 
 pip install -r requirements.txt
+export DJANGO_DEBUG=True  # On Windows: set DJANGO_DEBUG=True
 python manage.py migrate
 python manage.py runserver 0.0.0.0:8000
 ```
 
 ### Frontend
 
+In a second terminal, from the folder `stickforstats_new/backend`:
+
 ```bash
 cd ../frontend
-npm install
+npm ci
 npm start
 ```
 
-The application will be available at `http://localhost:3000`.
+The application is then at `http://localhost:3000`, and it sends its requests to the server at port
+8000 of the same machine. No account is needed for an analysis.
+
+`requirements.txt` is a lock: it names every package in one version, with the hashes of its files.
+`DJANGO_DEBUG=True` is for a trial on one machine: without it the server refuses to start until a
+signing key is set (`DJANGO_SECRET_KEY`), as a site needs it. `python manage.py migrate` initialises
+the database. No other variable is needed.
 
 ### Docker: a trial on one machine
 
