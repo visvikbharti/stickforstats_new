@@ -59,12 +59,3 @@ class TheFriedmanPageKeepsAValueOfZeroTest(TestCase):
         self.assertIn("the page sent seven rows and the answer was the test of the seven, p = 0.00091; it sends eight, and the answer is "
                       "the test of the eight, p = 0.00034.", notes)
 
-    def test_the_section_of_the_release_notes(self):
-        notes = NOTES.read_text(encoding="utf-8")
-        self.assertEqual(notes.count("\n## The Friedman test of the non-parametric page keeps a subject who has a value of 0\n"), 1)
-        section = one_line(notes.split("\n## The Friedman test of the non-parametric page keeps a subject who has a value of 0\n")[1].split("\n## ")[0])
-        for sentence in ("On `/modules/nonparametric-real` the Friedman test builds one row for each subject",
-                         "A value of 0 is a value now, and its subject is sent with the others.",
-                         "A result changes where the data hold a 0.",
-                         "No subject is left out any more: conditions with different numbers of values are refused"):
-            self.assertIn(sentence, section)

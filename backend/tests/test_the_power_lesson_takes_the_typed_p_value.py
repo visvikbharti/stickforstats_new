@@ -57,12 +57,3 @@ class TheLessonTakesTheTypedPValueTest(SimpleTestCase):
         for text in ("41.7%", "73.1%", "50.0%", "5.0%"):
             self.assertIn(f"expect(power()).toBe('{text}');", test)
 
-    def test_the_section_of_the_release_notes(self):
-        notes = NOTES.read_text(encoding="utf-8")
-        self.assertEqual(notes.count(TITLE), 1)
-        section = one_line(notes.split(TITLE)[1].split("\n## ")[0])
-        for sentence in ("A typed 0, and an empty field, became 0.08; a 2 became 0.999 and a -1 became 0.001.",
-                         "41.7% for a typed 0.",
-                         "The field holds what was typed now. A p-value is a number above 0 and at most 1.",
-                         'For anything else the lesson shows no power, and says under the field: "A p-value is above 0 and at most 1."'):
-            self.assertIn(sentence, section)

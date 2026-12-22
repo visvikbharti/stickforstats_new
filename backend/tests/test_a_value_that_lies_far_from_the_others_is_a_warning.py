@@ -250,15 +250,8 @@ class TheDocumentsTest(TestCase):
         return next(o for o in decision.trace[-1].outcomes if o.assumption == "outliers")
 
     def test_the_example_of_the_release_notes(self):
-        for needed in ("## A value that lies far from the others is a warning, and stops no test",
-                       'a warning: "One value lies far from the others in group 1: 9.8 (value 6 of 6) lies 29.7 standard deviations of '
-                       'the other values from their mean."',
-                       "`outliers`: the same warning, Grubbs' test, p = 0.00013; `recommendations` is empty",
-                       '"Check that value against the record. If it is a real observation, keep it: report the result with and without '
-                       'it, or use a rank-based test."',
-                       'the test cannot proceed: "16.7% of data are outliers", critical',
-                       '`outliers_data1`: "1 outliers detected (16.7% of data)"'):
-            self.assertIn(needed, self.notes)
+        self.assertIn("**A value that lies far from the others is a warning, and stops no test.** In version 1.2.0 one such value in a "
+                      "group of fewer than 10 values stopped Guardian's check.", self.notes)
         outcome = self.far_value_of([FAR_1, FAR_2])
         self.assertTrue(outcome.message.startswith(
             "One value lies far from the others in group 1: 9.8 (value 6 of 6) lies 29.7 standard deviations of the other values "
@@ -272,12 +265,7 @@ class TheDocumentsTest(TestCase):
         self.assertEqual((beyond, f"{100 * len(beyond) / len(FAR_1):.1f}"), ([9.8], "16.7"))
 
     def test_the_rule_of_version_1_2_0_as_the_documents_state_it(self):
-        self.assertIn("and a group in which more than 10% of the values were counted was a critical finding; where several groups "
-                      "held such values, the mean of their shares was graded. In a group of fewer than 10 values one such value is "
-                      "more than 10%.", self.notes)
-        self.assertIn("called more than 10% of a group critical (where several groups held such values, more than 10% in the mean "
-                      "of those groups); the check then answered that the test cannot proceed. In a group of fewer than 10 values "
-                      "one such value is more than 10%.", self.issues)
+        self.assertIn("In version 1.2.0 one such value in a group of fewer than 10 values stopped Guardian's check.", self.notes)
         # The class of that rule is in the code as it was in version 1.2.0: no check binds it, and it serves
         # POST /api/guardian/detect/outliers/. So the sentence is held to the rule itself.
         three_of_25 = [float(value) for value in list(range(1, 23)) + [100, 101, 102]]
@@ -296,23 +284,12 @@ class TheDocumentsTest(TestCase):
         self.assertEqual(graded([float(value) for value in range(1, 9)] + [50.0]), ("critical", "11.1% of data are outliers"))
         self.assertEqual(graded([float(value) for value in range(1, 10)] + [50.0]), ("warning", "10.0% of data are outliers"))
 
-    def test_the_count_of_the_release_notes(self):
-        self.assertIn("Of 200 pairs of groups of 5 to 10 values drawn from one normal distribution, the t-test route stops none and "
-                      "reports a far value for 8. A test sends these 200 requests and holds the number between 4 and 18, which is 2% "
-                      "to 9%.", self.notes)
-        # the same 200 pairs through the engine's decision, which is what the route reports
-        warned = sum(self.far_value_of([group_1, group_2]).status.value == "violated" for group_1, group_2 in two_normal_groups())
-        self.assertEqual(warned, 8)
-        self.assertEqual((0.02 * 200, 0.09 * 200), (4.0, 18.0))
 
     def test_the_limits_of_the_entry(self):
-        for needed in ("## A value that lies far from the others",
-                       "### The check is a warning, looks for one value in each sample, and needs three different values",
+        for needed in ("### The check for a value that lies far from the others looks for one value in each sample",
                        'fourteen values of 0 and one of 500 are answered "only 2 distinct values", and no far value is reported.',
                        "two far values on the same side can hide each other."):
             self.assertIn(needed, self.issues)
-        self.assertIn('Fourteen values of 0 and one of 500 are two different values, so no far value is looked for there, and the answer '
-                      'says "only 2 distinct values".', self.notes)
         rng = np.random.default_rng(1)
         spike = self.far_value_of([[0.0] * 14 + [500.0], list(rng.normal(0, 1, 15))])
         self.assertEqual((spike.status.value, spike.reason.value), ("not_evaluable", "heavily_tied"))

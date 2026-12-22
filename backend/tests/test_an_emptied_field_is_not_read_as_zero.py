@@ -76,18 +76,3 @@ class AnEmptiedFieldIsNotReadAsZeroTest(SimpleTestCase):
                 found.add(str(path.relative_to(SOURCES)))
         self.assertEqual(sorted(found), STILL_THERE)
 
-    def test_the_section_of_the_release_notes(self):
-        notes = NOTES.read_text(encoding="utf-8")
-        self.assertEqual(notes.count(TITLE), 1)
-        section = one_line(notes.split(TITLE)[1].split("\n## ")[0])
-        for sentence in (
-            "An emptied field put the test against a null value of 0.",
-            'An emptied field was corrected as a p-value of 0: its row read "< 2.2e-16" and "Yes" under every method.',
-            'the step called it "small", and asked the server for a power curve and a sample size for an effect of 0.',
-            'which printed "Infinity M" for a dissociation constant and "0.00 nM" for an inhibition constant.',
-            "Each of these fields holds what was typed now. A field that holds no number gives no number:",
-            '("A p-value is above 0 and at most 1.")',
-            "the lessons print a dash.",
-            "The table of the Multiple Testing tab shows the tests that were corrected.",
-        ):
-            self.assertIn(sentence, section)

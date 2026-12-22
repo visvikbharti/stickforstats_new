@@ -61,13 +61,6 @@ class TheHubReadsAZeroAsAValueTest(TestCase):
         self.assertIn("      if (isEmptyCell(r[col])) return;\n      const name = groupName(r[col]);", function)
         self.assertIn("          if (isEmptyCell(value)) {\n            newRow[newColName] = '';", function)
         self.assertIn("        if (!isEmptyCell(value)) {\n          newRow[col] = distinct[col].indexOf(groupName(value));", function)
-        section = one_line(NOTES.read_text(encoding="utf-8").split(TITLE)[1].split("\n## ")[0])
-        for sentence in ("One-hot encoding made no column for a category coded 0, so its rows had 0 in every new column, as the rows with an "
-                         "empty cell had; label encoding left it as 0, which is the code of the first category.",
-                         "Every distinct value gets a column or a code of its own now, 0 included.",
-                         "A row with an empty cell has no value in the new columns of one-hot encoding, and keeps its empty cell under label "
-                         "encoding."):
-            self.assertIn(sentence, section)
 
     def test_the_two_charts_show_the_rows_with_an_empty_cell_as_a_class_that_says_so(self):
         reader = (HUB / "utils" / "groupCells.js").read_text(encoding="utf-8")
@@ -77,9 +70,6 @@ class TheHubReadsAZeroAsAValueTest(TestCase):
             source = (HUB / "visualizations" / chart).read_text(encoding="utf-8")
             self.assertEqual(source.count("      const category = classOfCell(row[categoryColumn]);\n"), 1, chart)
             self.assertIsNone(NAMED_BY_TRUTH.search(source), chart)
-        section = one_line(NOTES.read_text(encoding="utf-8").split(TITLE)[1].split("\n## ")[0])
-        self.assertIn('The category is the class "0" now. A chart describes the file and tests nothing, so it still shows the rows with an '
-                      'empty cell: as a class of their own, with the label "(empty cell)".', section)
 
     def test_no_module_of_the_hub_names_a_cell_by_truth(self):
         found = []
@@ -116,17 +106,3 @@ class TheHubReadsAZeroAsAValueTest(TestCase):
         self.assertEqual((f"{before:.2f}", f"{now:.7f}"), ("0.81", "0.0000044"))
         self.assertIn("among the first six, p = 0.81; it is computed on the two groups, p = 0.0000044.", notes)
 
-    def test_the_section_of_the_release_notes(self):
-        notes = NOTES.read_text(encoding="utf-8")
-        self.assertEqual(notes.count(TITLE), 1)
-        section = one_line(notes.split(TITLE)[1].split("\n## ")[0])
-        for sentence in (
-            'A group, a factor level or a category that a file coded as 0 was shown as "Unknown" or "Missing".',
-            'A group coded 0 is the group "0" now.',
-            "A row whose cell in the group, factor or category column is empty takes no part in that analysis: no group is made for it, "
-            "and it joins no other.",
-            '"3 of 15 rows take no part in this analysis: their cell in the column "dose" is empty."',
-            "They are computed on the groups of the file now.",
-            "A row whose measurement is not a number was left out without a word before, and still is.",
-        ):
-            self.assertIn(sentence, section)

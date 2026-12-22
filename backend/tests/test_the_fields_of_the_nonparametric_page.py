@@ -79,27 +79,3 @@ class TheFieldsHoldTheirTextTest(SimpleTestCase):
                     found.append(f"{path.relative_to(ROOT)}:{number}")
         self.assertEqual(found, [])
 
-
-class TheSectionOfTheReleaseNotesTest(SimpleTestCase):
-    def test_the_section(self):
-        notes = NOTES.read_text(encoding="utf-8")
-        self.assertEqual(notes.count(TITLE), 1)
-        section = one_line(notes.split(TITLE)[1].split("\n## ")[0])
-        for sentence in (
-            "So the key Enter did nothing, and a second line could not be typed; the keys 1 . 5 left 15, and the keys - 2 left 2.",
-            "But a blank line or a word in a pasted column was dropped, and the values after it moved up one line:",
-            "A line `1,5` was read as 1, and a line `12abc` as 12.",
-            'A field holds the text as it was entered now, and the text is read when "Perform Test" is pressed.',
-            "Nothing else is read as a number: not `1,5`, `1 000`, `1_000`, `12abc`, `0x10`, `NaN` or `Infinity`, and not a minus sign "
-            "that is not the hyphen of the keyboard.",
-            "A line that is no number, and an empty line before the last value, stop the request.",
-            "They need the same number of values in every field; otherwise the request stops, and the page gives the count of each field.",
-            "A missing value cannot be entered on this page, and the page says so near the fields.",
-            "The page computed a result from such fields; it refuses them now.",
-        ):
-            self.assertIn(sentence, section)
-
-    def test_the_section_on_the_friedman_test_points_to_it(self):
-        notes = one_line(NOTES.read_text(encoding="utf-8"))
-        self.assertIn("No subject is left out any more: conditions with different numbers of values are refused, as the next section says.", notes)
-        self.assertNotIn("is still left out, and the page does not say so", notes)

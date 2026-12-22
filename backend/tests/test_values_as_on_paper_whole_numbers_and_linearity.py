@@ -165,12 +165,7 @@ class TheThreeRoutesRankAsTheEngineTest(Posts, TestCase):
         before, in_tenths = stats.kruskal(*COMPUTED), stats.kruskal(*TENTHS)
         self.assertEqual((f"{before.statistic:.2f}", f"{before.pvalue:.3f}", f"{in_tenths.statistic:.3f}", f"{in_tenths.pvalue:.3f}"),
                          ("0.18", "0.914", "0.245", "0.885"))
-        self.assertIn("got H = 0.18 (p = 0.914) from its Kruskal-Wallis route and from its engine, and H = 0.245 (p = 0.885) when the "
-                      "same values were sent in tenths.", self.entry)
-        self.assertIn("Now the routes and the engine answer H = 0.245 (p = 0.885) and U = 10.5 (p = 0.746, exact, given the ties) for "
-                      "the values as computed and in tenths.", self.entry)
-        self.assertIn("| H = 0.18, p = 0.914; the same values in tenths H = 0.245, p = 0.885 | H = 0.245, p = 0.885 in both units |",
-                      self.notes)
+        self.assertIn("got H = 0.18 (p = 0.914) from the Kruskal-Wallis test and get H = 0.245 (p = 0.885).", self.notes)
         for groups in (COMPUTED, TENTHS):
             result = self.engine(dict(zip("abc", groups)), "kruskal_wallis", declared_independent=True)
             self.assertEqual((f"{result['statistic']:.3f}", f"{result['p_value']:.3f}"), ("0.245", "0.885"))
@@ -195,10 +190,7 @@ class TheThreeRoutesRankAsTheEngineTest(Posts, TestCase):
         before, in_tenths = stats.mannwhitneyu(COMPUTED[0], COMPUTED[1]), stats.mannwhitneyu(TENTHS[0], TENTHS[1])
         self.assertEqual((float(before.statistic), f"{before.pvalue:.3f}", float(in_tenths.statistic), f"{in_tenths.pvalue:.3f}"),
                          (11.0, "0.841", 10.5, "0.753"))
-        self.assertIn("Its Mann-Whitney route answered U = 11 with p = 0.841 for the first two of them, and U = 10.5 with p = 0.753 in "
-                      "tenths.", self.entry)
-        self.assertIn('| U = 11, p = 0.841; in tenths U = 10.5, p = 0.753 | U = 10.5, p = 0.746, "exact, given the ties", in both units |',
-                      self.notes)
+        self.assertIn("The first two of them got U = 11 (p = 0.841) from the Mann-Whitney route and get U = 10.5 (p = 0.746).", self.notes)
 
 
 @override_settings(**SETTINGS)
@@ -364,10 +356,7 @@ class TheReleaseNotesTest(TestCase):
         self.notes = " ".join((ROOT / "docs/RELEASE_NOTES_v1.3.0.md").read_text(encoding="utf-8").split())
 
     def test_values_that_are_equal_up_to_rounding(self):
-        for needed in ("## A rank test reads a value as it is written with 12 significant digits",
-                       "A value is ranked as it is written with 12 significant digits.",
-                       "Two values that are written alike with 12 significant digits are one rank."):
-            self.assertIn(needed, self.notes)
+        self.assertIn("A rank test reads a value as it is written with 12 significant digits.", self.notes)
         self.assertNotIn("A value is one rank with another when it lies within one part in 10^12 of it.", self.notes)
         self.assertEqual(router.RELATIVE_TOLERANCE, 1e-12)
         values = lambda *column: len(set(router.as_ranked(list(column))[0].tolist()))                    # noqa: E731
@@ -377,15 +366,3 @@ class TheReleaseNotesTest(TestCase):
         # never coarser than whole numbers: two times in whole milliseconds are two values
         self.assertEqual(values(1733312345678.0, 1733312345679.0), 2)
 
-    def test_the_whole_numbers_and_the_two_refusals_for_pandas(self):
-        for needed in ('400: "' + WHOLE_NUMBERS + '"', '"' + CATEGORIES + '"', '"' + ROW_LABELS + '"',
-                       "One such number alone is rounded like every other number, and is read.",
-                       "there two such numbers are still read as one value."):
-            self.assertIn(needed, self.notes)
-
-    def test_linearity(self):
-        for needed in ("## Linearity is tested with an F test", "The check is an F test of the squared term now.",
-                       "A finding is a warning, and critical below a tenth of the level."):
-            self.assertIn(needed, self.notes)
-        self.assertEqual(router.DEFAULT_POLICY.normality_critical_divisor, 10)
-        self.assertEqual(router.LINEARITY_CHECK, "F test of a squared term")

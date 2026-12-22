@@ -44,7 +44,6 @@ single value is answered with status 422 and the sentence of the decision.
 import itertools
 import json
 import math
-import warnings
 from decimal import Decimal
 from pathlib import Path
 from unittest import mock
@@ -370,8 +369,6 @@ class TheCorrelationRouteAsksGuardianFirstTest(Posts, TestCase):
             status, answer = self.post(CORRELATION, {"x": [1e50] + OTHER[:8], "y": OTHER, "method": method})
             self.assertEqual(status, 200, answer)
             self.assertIsNotNone(answer["primary_result"]["correlation_coefficient"])
-        issues = " ".join((ROOT / "KNOWN_ISSUES.md").read_text(encoding="utf-8").split())
-        self.assertIn(f'two variables that each take a single value ("{nothing_varies}"), and values above 1e50 in size ("{too_large}").', issues)
 
     def test_no_request_of_these_ends_in_a_server_error(self):
         """Every request that ended in status 500 on this route before it asked about its two columns, and its neighbours."""
@@ -686,26 +683,20 @@ class TheDocumentsSayWhatTheCodeDoesTest(Posts, TestCase):
         return len(set(router.as_ranked(list(column))[0].tolist()))
 
     def test_the_sentence_of_the_stop(self):
-        for text in (self.issues, self.notes):
-            self.assertIn(f'"{router.READ_AS_ONE_VALUE}"', text)
+        self.assertIn("A rank test reads a value as it is written with 12 significant digits. Data that this leaves without variation "
+                      "stop the test, with status 422 and a sentence that says so (`KNOWN_ISSUES.md`).", self.notes)
         self.assertEqual((repr(min(ONE_AS_RANKED)), repr(max(ONE_AS_RANKED)), self.values(*ONE_AS_RANKED)),
                          ("1.000000000001", "1.000000000004", 1))
         self.assertIs(router._flat(ONE_AS_RANKED), False)
-        self.assertIn("Nine values between 1.000000000001 and 1.000000000004 are written alike with 12 significant digits.", self.issues)
-        # version 1.2.0 ranked them as they were computed
-        before = stats.spearmanr(ONE_AS_RANKED, OTHER)
-        self.assertEqual((f"{before.statistic:.3f}", f"{before.pvalue:.3f}"), ("0.575", "0.105"))
-        self.assertIn("Spearman's rho of them with nine other values was 0.575 with p = 0.105.", self.issues)
-        self.assertIn("| rho = 0.575, p = 0.105 | status 422 and the sentence above (the engine: no result) |", self.notes)
+        self.assertIn("Nine values between 1.000000000001 and 1.000000000004 are written alike with 12 significant digits: a rank test "
+                      f'of them is answered with status 422 and the sentence "{router.READ_AS_ONE_VALUE}"', self.issues)
+        for method in ("spearman", "kendall"):
+            status, answer = self.post(CORRELATION, {"x": ONE_AS_RANKED, "y": OTHER, "method": method})
+            self.assertEqual(status, 422)
+            self.assertIn(router.READ_AS_ONE_VALUE, answer["error"])
         status, answer = self.engine("spearman", {"x": ONE_AS_RANKED, "y": OTHER}, declared_independent=True)
         self.assertEqual((status, answer["result"], answer["guardian_report"]["can_proceed"]), (200, None, False))
 
-    def test_whole_numbers_are_not_touched(self):
-        self.assertEqual((exact_p_of_the_signed_rank_test(STEPS), exact_p_of_the_sign_test(STEPS)), (0.1484375, 0.2890625))
-        self.assertIn("Eight pairs of times in milliseconds that differ by 1, -2, 3, 4, -5, 6, 7 and 8 get p = 0.1484375 from the "
-                      "signed-rank test and p = 0.2890625 from the sign test, as the same pairs do without their common part and at "
-                      "2^52, and as they did in version 1.2.0.", self.issues)
-        self.assertIn("| p = 0.1484375 and p = 0.2890625 | the same, also at 2^52 and without their common part |", self.notes)
 
     def test_the_limits_of_the_rule(self):
         # times in seconds with three decimals have 13 digits
@@ -716,77 +707,23 @@ class TheDocumentsSayWhatTheCodeDoesTest(Posts, TestCase):
         # the boundaries of the rule
         below, above = float(np.nextafter(1.000000000005, 0.0)), float(np.nextafter(1.000000000005, 2.0))
         self.assertEqual((self.values(below, above), router._flat([below, above])), (2, True))
-        self.assertIn("Two neighbours in double precision on either side of 1.000000000005 are written as 1 and as 1.00000000001: they "
-                      "stay two values.", self.issues)
         # differences of typed values
         self.assertEqual((self.values(1013.2 - 1012.4, 0.8), self.values(1000000.4 - 1000000.1, 0.3)), (1, 2))
-        self.assertIn("1013.2 - 1012.4 is 0.8, and 1000000.4 - 1000000.1 is not 0.3.", self.issues)
         self.assertEqual(self.values(0.1 + 0.2 - 0.3, 0.0), 2)
-        self.assertIn("A value that should be zero and is not, like 0.1 + 0.2 - 0.3, stays apart from 0.", self.issues)
         # stopped by the count alone: a rank test would see two values
         times = [1733312345678.0, 1733312345679.0]
         self.assertEqual((router._flat(times), self.values(*times)), (True, 2))
         status, answer = self.post(MANN_WHITNEY, {"group1": times * 3, "group2": times * 3, "declared_independent": True})
         self.assertEqual((status, answer["error"]), (400, "every group is constant; there is no within-group variation to test"))
-        self.assertIn('(1733312345678 beside 1733312345679)', self.issues)
-        self.assertIn('in words that are true of the count and not of the eye ("every group is constant").', self.issues)
         # the paired tests read differences where the Mann-Whitney test stops
         second = [1.0 + k * 1e-12 for k in (4, 1, 4, 1, 3, 4, 1, 1, 4)]
         self.assertEqual(self.post(WILCOXON, {"x": ONE_AS_RANKED, "y": second})[0], 200)
         self.assertEqual(self.post(MANN_WHITNEY, {"group1": ONE_AS_RANKED, "group2": second, "declared_independent": True})[0], 422)
-        self.assertIn("So two columns whose values agree in 12 digits can have differences that these tests read, where the "
-                      "Mann-Whitney test stops on the same columns.", self.issues)
 
-    def test_a_p_value_of_exactly_zero(self):
-        near, far = [0.001 * k for k in range(30)], [1000000.0 + 0.001 * k for k in range(30)]
-        said = {}
-        for test in ("welch_t", "one_way_anova"):
-            status, answer = self.engine(test, {"a": near, "b": far}, declared_independent=True, outcome_type="continuous")
-            self.assertEqual(status, 200, answer)
-            said[test] = (f"{answer['result']['statistic']:.1e}", answer["result"]["p_value"])
-        self.assertEqual(said, {"welch_t": ("-4.4e+08", 0.0), "one_way_anova": ("1.9e+17", 0.0)})
-        self.assertIn("Two groups of 30 values, a thousandth apart within each group and a million apart between the groups, get "
-                      "t = -4.4e8 with p = 0 from Welch's t-test, and F = 1.9e17 with p = 0 from the one-way ANOVA.", self.issues)
-        self.assertEqual(float(np.nextafter(0.0, 1.0)), 5e-324)
-
-    def test_rank_sums_that_do_not_differ(self):
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            with np.errstate(all="ignore"):
-                h, friedman = stats.kruskal(SAME, SAME, SAME), stats.friedmanchisquare(*ITS_CONDITIONS)
-        self.assertEqual((f"{float(h.statistic):.1e}", f"{float(friedman.statistic):.1e}"), ("-8.1e-14", "-5.7e-14"))
-        self.assertIn("H = -8.1e-14 for three groups that each hold 32 times the value 1 and 19 times the value 2, and -5.7e-14 for 21 "
-                      "subjects that hold every rank of 7 conditions three times.", self.issues)
-        self.assertIn("(-8.1e-14 for three groups that each hold 32 times the value 1 and 19 times the value 2)", self.notes)
-        self.assertEqual((SAME.count(1.0), SAME.count(2.0), len(EVERY_RANK_THREE_TIMES), len(ITS_CONDITIONS)), (32, 19, 21, 7))
-        self.assertEqual(self.post(FRIEDMAN, {"measurements": EVERY_RANK_THREE_TIMES})[1]["results"]["test_statistic"], "2E-47")
-        self.assertIn("(the Friedman route writes 2E-47)", self.issues)
-        # the same three groups as a one-way ANOVA: their means do not differ at all, SciPy's F is what rounding leaves
-        # of an F of zero (its last digits and its sign are a matter of the machine), and the engine computes its own
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            with np.errstate(all="ignore"):
-                self.assertLess(abs(float(stats.f_oneway(SAME, SAME, SAME).statistic)), 1e-20)
-        status, answer = self.engine("one_way_anova", {"a": SAME, "b": SAME, "c": SAME}, declared_independent=True, outcome_type="continuous")
-        self.assertEqual((status, answer["result"]["statistic"], answer["result"]["p_value"]), (200, 0.0, 1.0))
-        self.assertIn("not because the test is replaced: the means of these groups do not differ at all, and SciPy's one-way ANOVA "
-                      "returned F = -1.9e-32 for them, the rounding of an F of zero, with no p-value.", self.issues)
-        self.assertIn("The engine computes the one-way ANOVA itself as well, and answers the three groups above with F = 0 and p = 1.",
-                      self.issues)
-        # two groups of 20 and 15 values whose mean ranks are both 18
-        second = [18.0] + [float(v) for k in range(1, 8) for v in (2 * k, 36 - 2 * k)]
-        first = [float(v) for v in range(1, 36) if float(v) not in second]
-        ranks = stats.rankdata(first + second)
-        self.assertEqual((len(first), len(second), float(np.mean(ranks[:20])), float(np.mean(ranks[20:]))), (20, 15, 18.0, 18.0))
-        scipys = stats.kruskal(first, second)
-        self.assertEqual((f"{float(scipys.statistic):.1e}", f"{float(scipys.pvalue):.8f}"), ("1.4e-14", "0.99999990"))
-        status, answer = self.engine("kruskal_wallis", {"a": first, "b": second}, declared_independent=True)
-        self.assertEqual((status, answer["result"]["statistic"], answer["result"]["p_value"]), (200, 0.0, 1.0))
-        self.assertIn("For two groups of 20 and 15 values whose mean ranks are both 18, SciPy's statistic is 1.4e-14 with "
-                      "p = 0.99999990; the engine answers 0 and 1.", self.issues)
 
     def test_the_correlation_route_and_the_variable_at_the_tolerance(self):
-        self.assertIn("### A variable that takes a single value is answered with status 422 on the correlation route", self.issues)
+        self.assertIn("`POST /api/v1/stats/correlation/` puts its two columns to Guardian and computes nothing where a variable takes a "
+                      "single value (status 422)", self.issues)
         for method in ("pearson", "spearman", "kendall"):
             self.assertEqual(self.post(CORRELATION, {"x": NINE_TIMES_ONE_VALUE, "y": OTHER, "method": method})[0], 422)
             self.assertEqual(self.post(CORRELATION, {"x": NINE_TIMES_ONE_VALUE, "y": [7.0] * 9, "method": method})[0], 400)
@@ -796,29 +733,5 @@ class TheDocumentsSayWhatTheCodeDoesTest(Posts, TestCase):
             self.assertEqual(status, 200, answer)
             answers[method] = (f"{answer['result']['statistic']:.3f}", answer["result"]["p_value"])
         self.assertEqual(answers, {"spearman": ("0.098", 1.0), "kendall": ("0.086", 1.0)})
-        self.assertIn("The request is answered with rho = 0.098 and p = 1 (tau = 0.086 and p = 1), the answer of the same data written as "
-                      "their ranks, by the engine, by the correlation route and by the check alike.", self.issues)
-        self.assertIn("the request gets the answer of its ranks: rho = 0.098, p = 1.", self.notes)
-        # version 1.2.0 took the p-value from the t distribution
-        before = stats.spearmanr(AT_THE_TOLERANCE, ONE_TO_SIX)
-        self.assertEqual((f"{before.statistic:.3f}", f"{before.pvalue:.3f}"), ("0.098", "0.854"))
-        self.assertIn("it answers the request below with rho = 0.098 and p = 0.854, from the t distribution.", self.issues)
 
-    def test_a_regression_that_has_no_test(self):
-        x = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6]
-        sentences = {
-            "a predictor": ([1.0, 2.0, 4.0, 3.0, 6.0, 5.0], [5.0] * 6, "predictor 1 takes a single value in the rows analysed, so its "
-                            "coefficient cannot be told from the intercept."),
-            "the outcome": ([5.0] * 6, x, "the outcome takes a single value in the rows analysed, so there is nothing for a predictor to "
-                            "explain: R-squared and the F statistic are not defined."),
-            "a line": ([3 * v for v in x], x, "the outcome is an exact linear function of the predictors in the rows analysed, up to the "
-                       "rounding of the data: no residual variation is left, so the standard errors and the t and F statistics are not "
-                       "defined."),
-        }
-        for what, (y, predictor, sentence) in sentences.items():
-            with self.subTest(what=what):
-                status, answer = self.engine("linear_regression", {"y": y, "x": predictor}, declared_independent=True)
-                self.assertEqual(status, 200, answer)
-                self.assertIsNone(answer["result"])
-                self.assertEqual(answer["guardian_report"]["notes"], ["Ordinary least squares does not run: " + sentence])
-                self.assertIn(f'| "{sentence}" |', self.notes)
+

@@ -3,7 +3,8 @@
 Until v1.3.0 the lint configuration switched the check for undefined names off for four files, which
 held thirteen of them. One sat on a route that a request reaches: the regression route answered 500
 whenever plots were asked for, because the class it called was never written. The others sat in code
-that no request reaches (see KNOWN_ISSUES.md for the six view sets of the quality-control API).
+that no request reaches (see "What left" in docs/RELEASE_NOTES_v1.3.0.md for the six view sets of the
+quality-control API).
 
 The lint job (flake8, which runs pyflakes) reports an undefined name in any file. This module pins
 what makes that true: the configuration switches the check off nowhere. It also sends the request

@@ -92,16 +92,13 @@ class TheQuestionRouteTest(TestCase):
         from django.conf import settings
 
         text = (Path(settings.BASE_DIR).parent / "docs" / "RELEASE_NOTES_v1.3.0.md").read_text(encoding="utf-8")
-        start = text.index("## The question route reads no question, and answers 501")
+        start = text.index("\n## What left\n")
         flat = " ".join(text[start:text.index("\n## ", start + 1)].split())
-        self.assertIn("every request is answered with status 501 and one sentence", flat)
-        self.assertIn(f'"{GONE}"', flat)
-        self.assertIn("the first of the `suggestions` of that route", flat)
-        self.assertIn("The sentence is gone from the rules that wrote the suggestions.", flat)
+        self.assertIn("`POST /api/v1/autonomous/query/` reads no question: every request is answered with status 501 and one sentence",
+                      flat)
         suggested = SuggestionsEngine().get_suggestions({"test_type": "welch_t", "p_value": 0.4}, max_suggestions=50)
         after_no_difference = [s["text"] for s in suggested]
         for kept in ("Consider equivalence testing (TOST) to test for practical equivalence",
                      "Check if a Bayesian analysis provides evidence for the null hypothesis"):
-            self.assertIn(f'"{kept}"', flat)
             self.assertIn(kept, after_no_difference)
         self.assertNotIn(GONE, after_no_difference)

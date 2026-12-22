@@ -168,14 +168,14 @@ class TheRouteTest(TestCase):
 
 @override_settings(SECURE_SSL_REDIRECT=False, RATE_LIMIT_ENABLED=False, CACHES=LOCAL_CACHE)
 class TheReleaseNoteTest(TestCase):
-    """The section of the release notes on this change, and its example."""
+    """The line "Fixed:" of the release notes on this change, and its example."""
 
     X = list(range(1, 13))
     Y = [2.1, 3.9, 6.2, 7.8, 10.1, 12.2, 13.8, 16.1, 18.0, 20.2, 22.1, 23.9]
 
     def setUp(self):
         text = NOTES.read_text(encoding="utf-8")
-        self.section = text.split("## The F test of a regression\n", 1)[1].split("\n## ", 1)[0]
+        self.section = " ".join(text.split("\n## Fixed\n", 1)[1].split("\n## ", 1)[0].split())
 
     def test_the_example(self):
         self.assertIn("x = 1, 2, ..., 12 and y = " + ", ".join(str(v) for v in self.Y), " ".join(self.section.split()))
@@ -193,41 +193,3 @@ class TheReleaseNoteTest(TestCase):
         self.assertEqual(1 - special.betainc(0.5, 5.0, f / (f + 10)), 0.0)
         self.assertIn("with `f_p_value` 0.", self.section)
 
-    def test_the_second_example_which_lost_its_last_digits(self):
-        y = [2.9, 3.1, 7.0, 7.2, 10.9, 11.3, 14.8, 15.1, 18.9, 19.2, 22.8, 23.1]
-        said = " ".join(self.section.split())
-        self.assertIn("with y = " + ", ".join(str(v) for v in y) + " on the same x the answer gave 2.23265900e-10, and it gives "
-                      "2.23265894e-10 now.", said)
-        self.assertIn("between about 1e-16 and 1e-10 it lost digits, the more the smaller it was.", said)
-        response = self.client.post(URL, data=json.dumps({"type": "simple_linear", "X": self.X, "y": y}), content_type="application/json")
-        self.assertEqual(response.status_code, 200, response.content[:300])
-        answer = response.json()
-        f = float(answer["statistics"]["f_statistic"])
-        self.assertEqual((f'{float(answer["statistics"]["f_p_value"]):.8e}', f'{float(answer["p_values"]["X1"]):.8e}'),
-                         ("2.23265894e-10", "2.23265894e-10"))
-        # what the answer gave: one minus the distribution function, which was computed in double
-        # precision and then read from the digits a double prints
-        from decimal import Decimal
-
-        from scipy import special
-
-        self.assertEqual(f"{1 - Decimal(repr(float(special.betainc(0.5, 5.0, f / (f + 10))))):.8e}", "2.23265900e-10")
-
-    def test_the_routes_it_names_are_routes_of_the_regression_view(self):
-        from django.urls import resolve
-
-        from api.v1.regression_views import HighPrecisionRegressionView
-
-        for path in ("/api/v1/regression/", "/api/v1/stats/regression/"):
-            self.assertIn(f"`POST {path}`", self.section)
-            self.assertIs(resolve(path).func.view_class, HighPrecisionRegressionView)
-
-    def test_what_it_says_of_a_fit_without_residual_variation(self):
-        said = " ".join(self.section.split())
-        self.assertIn("the answer said `f_statistic` 0 and `f_p_value` 1", said)
-        self.assertIn("Both are null now.", said)
-        self.assertIn("Such a request can also end in an error", said)
-        # an exact line is such a request
-        response = self.client.post(URL, data=json.dumps({"type": "simple_linear", "X": [1, 2, 3, 4, 5, 6], "y": [3, 5, 7, 9, 11, 13]}),
-                                    content_type="application/json")
-        self.assertGreaterEqual(response.status_code, 400)

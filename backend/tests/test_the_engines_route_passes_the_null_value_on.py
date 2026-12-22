@@ -212,14 +212,13 @@ class TheTwoDocumentsTest(TestCase):
 
     def test_the_example_of_the_release_notes(self):
         text = (self.docs / "RELEASE_NOTES_v1.3.0.md").read_text(encoding="utf-8")
-        start = text.index("## The engine's route tests one column against the value the request names")
+        start = text.index("\n## Fixed\n")
         flat = " ".join(text[start:text.index("\n## ", start + 1)].split())
         result = self.post({"test": "one_sample_t", "data": [COLUMN], "mu0": 5})
         against_zero = stats.ttest_1samp(COLUMN, 0.0)
-        self.assertIn("Example: the ten values 5.1, 4.8, 6.0, 5.5, 4.9, 5.7, 6.2, 5.0, 5.3, 5.6 with `\"test\": \"one_sample_t\"` and "
-                      f"`\"mu0\": 5`. The code of version 1.2.0 returns t = {against_zero.statistic:.2f}, which is the test against 0. Version "
-                      f"1.3.0 returns t = {result['result']['statistic']:.3f}, p = {result['result']['p_value']:.4f} and "
-                      f"`\"null_value\": {result['null_value']}`.", flat)
-        self.assertIn(f'answered 400, "{NOT_A_NUMBER}"', flat)
+        self.assertIn("The ten values 5.1, 4.8, 6.0, 5.5, 4.9, 5.7, 6.2, 5.0, 5.3, 5.6 with `\"test\": \"one_sample_t\"` and `\"mu0\": 5` got "
+                      f"t = {against_zero.statistic:.2f}; they get t = {result['result']['statistic']:.3f}, "
+                      f"p = {result['result']['p_value']:.4f}, and `null_value` says what was tested against.", flat)
+        self.assertEqual(result["null_value"], 5.0)
         self.assertEqual(f"{against_zero.statistic:.2f}", "36.21")
 

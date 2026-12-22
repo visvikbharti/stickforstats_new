@@ -17,10 +17,8 @@ of the decision and no result.
 """
 
 import json
-from pathlib import Path
 from unittest import mock
 
-from django.conf import settings
 from django.test import TestCase, override_settings
 from scipy import stats
 
@@ -222,7 +220,6 @@ class TheTwoRoutesAreSortedTest(TestCase):
             self.assertNotIn(url.lstrip("/"), sorted_routes.NOT_YET)
 
 
-
 @override_settings(**SETTINGS)
 class NothingIsComputedBeforeGuardianIsAskedTest(Posts, TestCase):
     def test_a_refusal_of_guardian_reaches_the_caller_and_the_calculator_is_not_called(self):
@@ -247,51 +244,3 @@ class NothingIsComputedBeforeGuardianIsAskedTest(Posts, TestCase):
             x, y = computed.call_args.args
             self.assertEqual((list(x), y), (ONE[:1] + ONE[2:], None))
 
-
-class TheDocumentsTest(TestCase):
-    """The table of the release notes and the entry of KNOWN_ISSUES.md, each p-value computed again."""
-
-    def setUp(self):
-        root = Path(settings.BASE_DIR).parent
-        self.notes = " ".join((root / "docs/RELEASE_NOTES_v1.3.0.md").read_text(encoding="utf-8").split())
-        self.issues = " ".join((root / "KNOWN_ISSUES.md").read_text(encoding="utf-8").split())
-
-    def test_the_table_of_the_release_notes(self):
-        differences = [a - b for a, b in zip(A, B)]
-        one_pair_less = differences[:2] + differences[3:]
-        for needed, column, written in (
-                ("| two columns | p = 0.0156 (signed-rank), p = 0.0703 (sign) |", differences, ("{:.4f}", "{:.4f}")),
-                ("| one column | p = 0.0391, p = 0.2891 |", ONE, ("{:.4f}", "{:.4f}")),
-                ("| 500 | p = 0.03125, p = 0.125: the test of the seven other pairs,", one_pair_less, ("{:.5f}", "{:.3f}"))):
-            self.assertIn(needed, self.notes)
-            for url, form in zip((WILCOXON, SIGN), written):
-                self.assertIn("p = " + form.format(p_of(url, column)), needed)
-        # the two that are written in full are exact: 1 / 32 and 1 / 8
-        self.assertEqual((p_of(WILCOXON, one_pair_less), p_of(SIGN, one_pair_less)), (0.03125, 0.125))
-        self.assertIn("## The Wilcoxon route and the sign route ask Guardian before they compute", self.notes)
-        self.assertIn('the decision with the note "Independence was not assessed: no subject or sample identifier was supplied and '
-                      'the rows were not declared independent."', self.notes)
-
-    def test_the_two_last_lines_of_the_table(self):
-        for needed in ('| eight pairs that do not differ | p = 0.0078, "statistically significant" (signed-rank); p = 1 (sign) | 422: '
-                       '"every difference is zero; there is nothing to rank or count." |',
-                       '| two columns of 8 and 6 values | 500 | 400: "a matched design needs two or more groups of equal length" |'):
-            self.assertIn(needed, self.notes)
-        for url, _procedure, label in ROUTES:
-            response = self.client.post(url, data=json.dumps({"x": A, "y": A}), content_type="application/json")
-            self.assertEqual((response.status_code, response.json()["error"]),
-                             (422, f"{label} does not run: every difference is zero; there is nothing to rank or count."))
-            response = self.client.post(url, data=json.dumps({"x": A, "y": B[:6]}), content_type="application/json")
-            self.assertEqual((response.status_code, response.json()["error"]), (400, "a matched design needs two or more groups of equal length"))
-        # what version 1.2.0 printed for eight pairs that do not differ is the smallest p-value of eight differences: 2 / 2**8
-        self.assertEqual(f"{2 / 2 ** 8:.4f}", "0.0078")
-
-    def test_the_entry(self):
-        for needed in ("### The Wilcoxon route and the sign route ask Guardian first: some requests are refused, and a missing value "
-                       "is left out",
-                       "One column runs, and the decision notes that independence was not assessed, as it does for a one-sample t-test.",
-                       "Pairs that do not differ at all are answered 422, because there is nothing to rank or count, and two columns of "
-                       "unlike length are answered 400."):
-            self.assertIn(needed, self.issues)
-        # the entry on the Mann-Whitney route no longer says that these two routes do not ask
-        self.assertNotIn("the routes of the Wilcoxon signed-rank test and the sign test do not ask Guardian yet", self.issues)

@@ -523,9 +523,9 @@ Guardian's own tests are counted here as the manuscript counts them. A test file
 | `backend/core/tests/test_guardian_math_fixes.py` | 12 |
 | `backend/tests/test_a_declaration_is_true_or_false.py` | 19 |
 | `backend/tests/test_a_page_asks_guardian_about_the_test_it_computes.py` | 6 |
-| `backend/tests/test_a_rank_test_counts_its_values_as_it_ranks_them.py` | 48 |
+| `backend/tests/test_a_rank_test_counts_its_values_as_it_ranks_them.py` | 44 |
 | `backend/tests/test_a_request_is_read_by_the_gate.py` | 16 |
-| `backend/tests/test_a_value_that_lies_far_from_the_others_is_a_warning.py` | 17 |
+| `backend/tests/test_a_value_that_lies_far_from_the_others_is_a_warning.py` | 16 |
 | `backend/tests/test_additional_file_1_severity_and_score.py` | 7 |
 | `backend/tests/test_advice_in_words_holds_no_result.py` | 8 |
 | `backend/tests/test_anderson_darling_in_one_place.py` | 22 |
@@ -557,7 +557,7 @@ Guardian's own tests are counted here as the manuscript counts them. A test file
 | `backend/tests/test_guardian_units_tables_and_results.py` | 31 |
 | `backend/tests/test_guardian_validators.py` | 51 |
 | `backend/tests/test_guardian_verdict_names_the_stop.py` | 5 |
-| `backend/tests/test_known_issues_file.py` | 98 |
+| `backend/tests/test_known_issues_file.py` | 56 |
 | `backend/tests/test_manuscript_case_study_2.py` | 22 |
 | `backend/tests/test_manuscript_counts_of_checks.py` | 7 |
 | `backend/tests/test_manuscript_guardians_design_check.py` | 12 |
@@ -575,7 +575,7 @@ Guardian's own tests are counted here as the manuscript counts them. A test file
 | `backend/tests/test_one_table_one_p_value_and_exact_rank_correlations.py` | 17 |
 | `backend/tests/test_p_values_full_precision.py` | 8 |
 | `backend/tests/test_rank_tests_in_one_place.py` | 25 |
-| `backend/tests/test_release_notes_v130.py` | 55 |
+| `backend/tests/test_release_notes_v130.py` | 43 |
 | `backend/tests/test_rows_removed_together.py` | 39 |
 | `backend/tests/test_shapiro_wilk_in_one_place.py` | 11 |
 | `backend/tests/test_the_anova_route_computes_welchs_anova_by_default.py` | 22 |
@@ -592,12 +592,12 @@ Guardian's own tests are counted here as the manuscript counts them. A test file
 | `backend/tests/test_the_readme_names_the_checks_of_the_registry.py` | 10 |
 | `backend/tests/test_the_shapes_of_two_case_studies.py` | 13 |
 | `backend/tests/test_the_t_test_route_computes_welchs_test_by_default.py` | 14 |
-| `backend/tests/test_the_wilcoxon_and_the_sign_route_ask_guardian_first.py` | 19 |
+| `backend/tests/test_the_wilcoxon_and_the_sign_route_ask_guardian_first.py` | 16 |
 | `backend/tests/test_undefined_is_not_zero.py` | 18 |
-| `backend/tests/test_values_as_on_paper_whole_numbers_and_linearity.py` | 26 |
+| `backend/tests/test_values_as_on_paper_whole_numbers_and_linearity.py` | 24 |
 | `backend/tests/test_welch_t_test.py` | 11 |
 | `backend/tests/test_welchs_tests_are_offered_first.py` | 5 |
-| **All 78 files** | **1,595** |
+| **All 78 files** | **1,531** |
 <!-- Section S1.4 ends. -->
 
 ---
