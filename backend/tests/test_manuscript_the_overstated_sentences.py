@@ -61,7 +61,7 @@ WENT = {
         "interpretation of the test without blocking it.",
     "normality and variance validators recommend exactly these rank tests": None,
     "critical for validation studies and extreme-value computations": "An optional high-precision mode computes with 50 decimal digits (mpmath 1.4.1 [32]).",
-    "computed by the real backend at 50-decimal precision": "A two-sample t-test on strongly right-skewed data. Before reporting results,",
+    "computed by the real backend at 50-decimal precision": "A two-sample t-test on two strongly right-skewed samples of 14 values each.",
     "were cross-validated against": None,                      # the comparison of the meta-analysis left with the narrowing of the article
     "all AI-suggested code was reviewed by the authors": None,
     "every statistical value was independently recomputed and checked against SciPy and R": None,
@@ -394,8 +394,9 @@ class TheWordsThatWent(Texts):
         marks = re.findall(MARK, self.raw, flags=re.S)
         with_it = [mark for mark in marks if "D8)" in mark]
         # 17 marks on 15 December; five of them left with their sentences on 17 December, and one sentence was marked that day;
-        # two more left on 18 December, with the Background's first paragraph and with the paragraph on the tests
-        self.assertEqual(len(with_it), 10)
+        # two more left on 18 December, with the Background's first paragraph and with the paragraph on the tests;
+        # one more left on 22 December, when the caption of Fig. 2 was written again from the new picture
+        self.assertEqual(len(with_it), 9)
         self.assertEqual(len([mark for mark in re.findall(MARK, self.raw_supplement, flags=re.S) if "D8)" in mark]), 1)
         self.assertEqual(sorted({day for mark in with_it for day in re.findall(r"1[57] Dec 2026", mark)}), ["15 Dec 2026", "17 Dec 2026"])
         self.assertEqual(len([mark for mark in with_it if "17 Dec 2026, D8" in mark]), 1)
