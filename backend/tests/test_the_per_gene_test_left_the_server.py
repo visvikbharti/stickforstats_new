@@ -143,8 +143,8 @@ class TheFourScriptsOfVersion120(SimpleTestCase):
         self.assertTrue(lines[1].startswith(f"They are in the archive of version 1.2.0: git tag `{TAG}`, DOI {DOI}."), lines[1])
         self.assertIn("(`case_study_4/outputs/D_guardian_vs_naive.csv`), unchanged.", lines[1])
         # the tag and the DOI are those that the repository gives for version 1.2.0
-        citation = (ROOT / "CITATION.cff").read_text(encoding="utf-8")
-        self.assertIn(f'value: {DOI}\n    description: "Archived snapshot of v1.2.0 (this release)"', citation)
+        release = (ROOT / "scripts" / "enter_the_release.py").read_text(encoding="utf-8")
+        self.assertIn(f'"{DOI}": "1.2.0"', release)                       # the script of the release keeps it as the DOI of that version
         manuscript = (ROOT / "paper" / "bmc_bioinformatics" / "manuscript.md").read_text(encoding="utf-8")
         self.assertIn(f"git tag `{TAG}`, version DOI {DOI}", manuscript)
         # the README of the study says the same of the script that made the calls
