@@ -76,7 +76,7 @@ class TheVersionIsOneTest(TestCase):
         self.assertTrue(notes.is_file())
         self.assertIn(VERSION, notes.read_text(encoding="utf-8").split("\n")[0])
         manuscript = re.sub(r"<!--.*?-->", "", (PAPER / "manuscript.md").read_text(encoding="utf-8"), flags=re.S)
-        self.assertEqual(len(re.findall(rf"This article describes version {re.escape(VERSION)}[,;]", manuscript)), 2)
+        self.assertEqual(len(re.findall(rf"This article describes version {re.escape(VERSION)}[,; ]", manuscript)), 2)    # before a release and after
         self.assertIn(f"(\x60sdk/python\x60, version {VERSION})", manuscript)
         # no file of the release says that it is another version of the software
         for path in ("README.md", "CITATION.cff", ".zenodo.json"):

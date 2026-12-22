@@ -36,7 +36,7 @@ version that holds the route of the count models, which is later than the commit
 from the registry of that later version by `paper/replication/s1_1_from_the_registry.py`, and not by the script named above.
 
 <!-- DRAFT, to be read by V.B. (18 Dec 2026): the paragraph that follows is new. It says which parts are of version 1.3.0 and which numbers are still those of version 1.2.0. -->
-Three more parts are of that later version (1.3.0), and not of the commit named above: part S1.1.4 is written from the lists of a test of the backend by `paper/replication/routes_that_ask_guardian.py`; the examples of parts S1.2.2 to S1.2.4 were run against a local server of version 1.3.0; and section S1.4 is written by `paper/replication/guardian_tests_counted.py`. The numbers of sections S1.3 and S1.5 are those of version 1.2.0: they are made again with the release of version 1.3.0, and until then they say what version 1.2.0 answered and how long it took.
+Three more parts are of that later version (1.3.0), and not of the commit named above: part S1.1.4 is written from the lists of a test of the backend by `paper/replication/routes_that_ask_guardian.py`; the examples of parts S1.2.2 to S1.2.4 were run against a local server of version 1.3.0; and section S1.4 is written by `paper/replication/guardian_tests_counted.py`. The numbers of sections S1.3 and S1.5 are those of version 1.2.0: they are made again with the release of version 1.3.0, and until then they say what version 1.2.0 answered and how long it took. The git tag and the version DOI of version 1.3.0 are entered here when it is released.
 
 One editorial substitution is made for readability and is flagged here so the transcripts can
 be taken literally otherwise: the S1.2 examples were captured against a local
