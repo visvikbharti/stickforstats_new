@@ -60,7 +60,7 @@ WENT = {
         "A finding of the check of similar shapes never stops a rank test: it is reported with the result (Table 2), so it informs the "
         "interpretation of the test without blocking it.",
     "normality and variance validators recommend exactly these rank tests": None,
-    "critical for validation studies and extreme-value computations": "An optional high-precision mode computes with 50 decimal digits (mpmath 1.4.1 [24]).",
+    "critical for validation studies and extreme-value computations": "An optional high-precision mode computes with 50 decimal digits (mpmath 1.4.1 [32]).",
     "computed by the real backend at 50-decimal precision": "A two-sample t-test on strongly right-skewed data. Before reporting results,",
     "were cross-validated against": None,                      # the comparison of the meta-analysis left with the narrowing of the article
     "all AI-suggested code was reviewed by the authors": None,
@@ -236,7 +236,7 @@ class TheListOfTheChecks(Texts):
     def test_normality_is_named_by_the_shapiro_wilk_test_up_to_its_largest_n_and_by_another_statistic_above(self):
         largest, above = self.script.above_the_shapiro_wilk_test()
         self.assertEqual((largest, above), (router.SHAPIRO_WILK_LARGEST_N, "Anderson-Darling"))
-        self.assertIn(f"**Normality.** Computed from the values: Shapiro-Wilk [14] up to {largest:,} values and Anderson-Darling [15] above.", self.rendered)
+        self.assertIn(f"**Normality.** Computed from the values: Shapiro-Wilk [22] up to {largest:,} values and Anderson-Darling [23] above.", self.rendered)
         rng = np.random.default_rng(3)
         for values, name in ((largest, "Shapiro-Wilk"), (largest + 1, "Anderson-Darling")):
             decision = router.route("welch_t", router.make_context([rng.normal(0, 1, values), rng.normal(0, 1, values)],
@@ -254,8 +254,8 @@ class TheListOfTheChecks(Texts):
             for number, author in zip(numbers, authors[method]):
                 self.assertTrue(numbered[number].startswith(author), (method, number))
             self.assertIn(f"{method} {cited}", self.rendered)
-        self.assertIn("it is not the Durbin-Watson statistic [18]", self.rendered)
-        self.assertTrue(numbered["18"].startswith("Durbin"))
+        self.assertIn("it is not the Durbin-Watson statistic [28]", self.rendered)
+        self.assertTrue(numbered["28"].startswith("Durbin"))
 
     def test_the_lag_1_check_is_made_only_for_rows_declared_to_be_in_sequence(self):
         self.assertEqual(list(self.script.ONLY_WHEN), ["serial_independence"])

@@ -802,7 +802,7 @@ of the four analyses, so the numbers of step 6 below are those of the first run.
 | Results | The state of the job, the genes called, the table of genes, the diagnostics, the versions | The genomics page, from the address of the job |
 | Export | The script, the sample sheet as the script reads it, the results and the versions as files | The genomics page; the sheet is made by the server (`backend/core/services/genomics/count_models.py`), and the script then runs outside the application |
 
-Chen et al. 2024 is reference 28 of the main text.
+Chen et al. 2024 is reference 43 of the main text.
 
 ---
 

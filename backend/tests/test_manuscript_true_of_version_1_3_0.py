@@ -279,23 +279,24 @@ class WhatAReadingOfTheWholeTextFoundTest(Texts):
         self.assertIn("General statistical software mostly leaves such checks to the analyst", abstract)
         self.assertNotIn("Additional file", abstract)
         self.assertLessEqual(len(re.sub(r"\*\*", "", abstract.split("\n", 1)[1]).split()), 350)
-        background = self.paragraph("In R, SciPy, JASP and jamovi, the four programs that the Discussion compares")
+        background = self.paragraph("In R, SciPy and jamovi, the three programs that the Discussion compares")
         self.assertIn("(*Comparison with alternative approaches*), the check of an assumption is a step of its own, which the analyst asks "
                       "for; the result of the test is given whether or not that step was taken.", background)
         self.assertNotIn("In general statistical software", self.body)
-        # the four programs are those of the comparison, each named there with its reference
+        # the three programs are those of the comparison, each named there with its reference; JASP, which was not run, is named nowhere
         comparison = self.body[self.body.index("### Comparison with alternative approaches\n"):self.body.index("### Limitations\n")]
-        for program in ("R [29]", "SciPy [22]", "JASP [30]", "jamovi [31]"):
+        for program in ("R [44]", "SciPy [30]", "the R package jmv [45]"):
             self.assertIn(program, comparison)
+        self.assertNotIn("JASP", self.body)
 
     def test_the_observation_of_analysts_at_work_is_not_counted_among_the_surveys_of_reporting(self):
         self.assertIn("Observing 30 psychology doctoral students as they analysed prepared datasets, Hoekstra et al. found that normality was "
-                      "correctly checked in 12% of analyses and homogeneity of variance in 23% [7]", self.flat)
-        self.assertIn("The surveys cited above show how seldom the step is reported [5, 6, 8], and the observation of analysts at work shows "
-                      "how seldom it is taken [7].", self.flat)
-        self.assertIn("where surveys find that such checks are seldom reported [5, 6, 8] and an observation of analysts at work that they "
-                      "are seldom made [7].", self.flat)
-        self.assertNotIn("[5, 6, 7, 8]", self.body)
+                      "correctly checked in 12% of analyses and homogeneity of variance in 23% [6]", self.flat)
+        self.assertIn("The surveys cited above show how seldom the step is reported [4, 5, 7], and the observation of analysts at work shows "
+                      "how seldom it is taken [6].", self.flat)
+        self.assertIn("where surveys find that such checks are seldom reported [4, 5, 7] and an observation of analysts at work that they "
+                      "are seldom made [6].", self.flat)
+        self.assertNotIn("[4, 5, 6, 7]", self.body)
 
     def test_the_paragraph_on_the_test_family_of_the_older_version_left(self):
         for gone in ("One further property of the registry", "design-aware at call time", "the variance-homogeneity requirement is dropped"):
@@ -462,9 +463,24 @@ class TheOtherSoftwareTest(Texts):
 
     def test_every_statement_about_another_program_names_what_it_rests_on(self):
         paragraph = self.paragraph("R [")
-        self.assertIn("in the versions that we looked at on 4 August 2026 (0.98.1 and 2.7.30)", paragraph)
-        self.assertRegex(self.references, r"JASP Team\. JASP \(Version 0\.98\.1\)\. 2026\..*accessed 4 August 2026")
-        self.assertRegex(self.references, r"The jamovi project\. jamovi \(Version 2\.7\.30\)\. 2026\..*accessed 4 August 2026")
+        # nothing is said of a program that was neither run nor read: no day on which a version was "looked at"
+        self.assertNotIn("looked at", paragraph)
+        self.assertNotIn("JASP", self.body + self.references)
+        # jamovi stands by a run of the R package that holds its analyses, and the sentence says what the run printed
+        printed = (REPLICATION / "other_software" / "what_they_printed.txt").read_text(encoding="utf-8")
+        run = printed[printed.index("jmv_t_test_default.R"):]
+        r_version = re.search(r"R version ([\d.]+)", run).group(1)
+        jmv_version = re.search(r"(?m)^jmv ([\d.]+);", run).group(1)
+        self.assertIn(f"its t-test for independent samples (jmv {jmv_version} under R {r_version}), called with two samples and nothing else, "
+                      "answers Student's t-test, and its checks of normality and of equal variances are arguments that are off unless they "
+                      "are asked for.", paragraph)
+        self.assertRegex(run, r"len\s+Student's t\s+1\.915268\s+58\.00000\s+0\.0603934")
+        self.assertNotIn("Welch's t", run.split("the defaults of the arguments")[0])
+        self.assertIn("students = TRUE; welchs = FALSE; mann = FALSE; norm = FALSE; eqv = FALSE; qq = FALSE;", run)
+        self.assertIn("assum$norm (visible: FALSE", run)
+        self.assertIn("assum$eqv (visible: FALSE", run)
+        self.assertRegex(self.references, rf"(?m)^\d+\. Selker R, Love J, Dropmann D\. jmv: The 'jamovi' Analyses\. R package version {re.escape(jmv_version)}\. ")
+        self.assertTrue((REPLICATION / "other_software" / "jmv_t_test_default.R").is_file())
         self.assertIn("a request can switch off the checks of the distribution (`check_assumptions`), and not those of the design", paragraph)
         self.assertNotIn("unless it is switched off", self.body)
 
@@ -472,7 +488,7 @@ class TheOtherSoftwareTest(Texts):
 class TheReferencesTest(Texts):
     def test_the_list_is_numbered_without_a_gap_and_every_reference_is_cited(self):
         numbers = [int(n) for n in re.findall(r"(?m)^(\d+)\. ", self.references)]
-        self.assertEqual(numbers, list(range(1, 47)))
+        self.assertEqual(numbers, list(range(1, 46)))
         cited = {int(n) for group in re.findall(r"\[(\d+(?:\s*,\s*\d+)*)\]", self.body) for n in re.split(r"\s*,\s*", group)}
         self.assertEqual(cited, set(numbers))
 

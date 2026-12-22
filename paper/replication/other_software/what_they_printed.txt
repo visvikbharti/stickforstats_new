@@ -1,4 +1,4 @@
-# What two scripts of this folder printed, for the paragraph "Comparison with alternative approaches" of the manuscript.
+# What the scripts of this folder printed, for the paragraph "Comparison with alternative approaches" of the manuscript.
 #
 # 1. t_test_default.R, run with Rscript on 18 December 2026:
 
@@ -54,3 +54,25 @@ chi2_contingency(table):                   statistic = 7.919191919; p = 0.004891
 chi2_contingency(table, correction=False): statistic = 9.090909091; p = 0.00256883
 the default of the argument: correction = True
 StickForStats, POST /api/v1/categorical/chi-square/independence/ with the table and nothing else: method = "Pearson's chi-square, no continuity correction"; statistic = 9.090909091; p = 0.00256883
+
+# 6. jmv_t_test_default.R, run with Rscript on 22 December 2026, with jmv in a library of its own (installed that day
+#    from CRAN; no part of the lock of the article), for the paragraph "Comparison with alternative approaches":
+
+R version 4.4.1 (2024-06-14) 
+jmv 2.7.7; jmvcore 2.7.7
+
+jmv::ttestIS(formula = len ~ supp, data = ToothGrowth)
+
+ INDEPENDENT SAMPLES T-TEST
+
+ Independent Samples T-Test                                   
+ ──────────────────────────────────────────────────────────── 
+                         Statistic    df          p           
+ ──────────────────────────────────────────────────────────── 
+   len    Student's t     1.915268    58.00000    0.0603934   
+ ──────────────────────────────────────────────────────────── 
+   Note. Hₐ μ <sub>OJ</sub> ≠ μ <sub>VC</sub>
+
+the defaults of the arguments: students = TRUE; welchs = FALSE; mann = FALSE; norm = FALSE; eqv = FALSE; qq = FALSE; 
+the tables of the answer that hold rows: ttest (visible: TRUE, rows: 1); assum$norm (visible: FALSE, rows: 1); assum$eqv (visible: FALSE, rows: 1); 
+the tests of the first table that hold a value: stat[stud] = 1.91527; stat[welc] = no such column; stat[mann] = no such column;

@@ -185,7 +185,7 @@ class TheManuscript(SimpleTestCase):
 
     def test_the_sentence_of_case_study_2_gives_the_versions_of_the_run_of_the_article(self):
         text = MANUSCRIPT.read_text(encoding="utf-8")
-        said = re.findall(r"by the script that the service writes for the request, with R ([\d.]+), edgeR ([\d.]+) \[40, 45\], DESeq2 ([\d.]+) \[41\] "
-                          r"and limma ([\d.]+) \[42, 43, 46\]\.", text)
+        said = re.findall(r"by the script that the service writes for the request, with R ([\d.]+), edgeR ([\d.]+) \[33, 34\], DESeq2 ([\d.]+) \[35\] "
+                          r"and limma ([\d.]+) \[37, 38, 39\]\.", text)
         self.assertEqual(len(said), 1)
         self.assertEqual(dict(zip(("R", "edgeR", "DESeq2", "limma"), said[0])), pinned())

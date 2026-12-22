@@ -28,5 +28,13 @@ and what they printed (`what_they_printed.txt`).
       Rscript paper/replication/other_software/chi_square_of_a_2_by_2_table.R
       .venv-django/bin/python paper/replication/other_software/chi_square_of_a_2_by_2_table.py
 
+- `jmv_t_test_default.R`: what the t-test for independent samples of the R package jmv, which holds the
+  analyses of jamovi, answers for the data of part S1.2.3 of Additional file 1 when nothing else is set: the
+  test, and whether a check of normality or of equal variances is made. jmv is installed into a library of its
+  own and is no part of the lock of the article.
+
+      Rscript -e 'install.packages("jmv", lib = "/tmp/jmv_library")'
+      R_LIBS_USER=/tmp/jmv_library Rscript paper/replication/other_software/jmv_t_test_default.R
+
 The counts of the second script are drawn with a fixed seed. The messages are those of the versions
 that the output names.

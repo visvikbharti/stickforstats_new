@@ -89,7 +89,7 @@ def render(summary=None):
     summary = the_summary() if summary is None else summary
     percent = f"{100 * summary['alpha']:g}%"
     caption = (f"**Table {NUMBER}. Case Study 2: how far the four analyses agree, pair by pair.** For each pair of the four analyses of metastasis "
-               f"against primary tumour (GSE271517 [28]), over the genes kept in both: Spearman's rho of the log2 fold changes, the genes that each "
+               f"against primary tumour (GSE271517 [43]), over the genes kept in both: Spearman's rho of the log2 fold changes, the genes that each "
                f"analysis calls at a false discovery rate of {percent}, the genes that both call, and how many of these change in the same direction "
                f"in both. {the_four(summary)} The last column is the number of genes that both analyses would call if their two lists were "
                "unrelated: the genes called by the first, multiplied by the genes called by the second, and divided by the genes kept in both. "

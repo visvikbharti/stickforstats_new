@@ -120,8 +120,8 @@ class ThePassage(unittest.TestCase):
 
     def test_the_versions(self):
         versions = dict(line.split()[:2] for line in D["versions"][2:])
-        self.assertIn(f"with R {D['versions'][1].split()[2]}, edgeR {versions['edgeR']} [40, 45], DESeq2 {versions['DESeq2']} [41] and limma "
-                      f"{versions['limma']} [42, 43, 46].", self.passage)
+        self.assertIn(f"with R {D['versions'][1].split()[2]}, edgeR {versions['edgeR']} [33, 34], DESeq2 {versions['DESeq2']} [35] and limma "
+                      f"{versions['limma']} [37, 38, 39].", self.passage)
         for row in (A, B, C):
             self.assertEqual(row["versions"][1:4], D["versions"][1:4])
 
@@ -237,7 +237,7 @@ class ThePassage(unittest.TestCase):
         self.assertEqual([whole(number) for number in impact], [CHOSEN["calls"], CHOSEN["B"]["keep_their_call"], B["samples"], CHOSEN["A"]["keep_their_call"],
                                                                 A["samples"]])
         self.assertEqual((B["design"], A["design"]), ("random_block", "paired"))
-        row = self.numbers(r"\| Synovial sarcoma RNA-seq \[28\] \| Repeated units: " + N + r" samples of " + N + r" patients, " + N + r" of them with both tissues \|", self.text)
+        row = self.numbers(r"\| Synovial sarcoma RNA-seq \[43\] \| Repeated units: " + N + r" samples of " + N + r" patients, " + N + r" of them with both tissues \|", self.text)
         self.assertEqual([whole(number) for number in row], [SUMMARY["data"]["samples"], SUMMARY["data"]["patients"], SUMMARY["data"]["patients_with_both_tissues"]])
         limitation = self.numbers(r"GSE271517 comprises " + N + r" tumour samples from " + N + r" patients, " + N + r" of whom gave both tissues", self.text)
         self.assertEqual([whole(number) for number in limitation], [SUMMARY["data"]["samples"], SUMMARY["data"]["patients"], SUMMARY["data"]["patients_with_both_tissues"]])
@@ -254,15 +254,17 @@ class ThePassage(unittest.TestCase):
         self.assertNotIn("Fig. 6", self.text)
         self.assertEqual(sorted(path.name for path in (PAPER / "figures").iterdir() if "fig6" in path.name), [])
         body = self.text[:self.text.index("## References")]
-        for number, begins in ((40, "Robinson MD, McCarthy DJ, Smyth GK. edgeR:"), (41, "Love MI, Huber W, Anders S. Moderated estimation"),
-                               (42, "Law CW, Chen Y, Shi W, Smyth GK. voom:"), (43, "Smyth GK, Michaud J, Scott HS. Use of within-array replicate spots"),
+        for number, begins in ((33, "Robinson MD, McCarthy DJ, Smyth GK. edgeR:"), (35, "Love MI, Huber W, Anders S. Moderated estimation"),
+                               (37, "Law CW, Chen Y, Shi W, Smyth GK. voom:"), (39, "Smyth GK, Michaud J, Scott HS. Use of within-array replicate spots"),
                                # three more since the text says what each engine fits: the quasi-likelihood method, edgeR 4, and limma
-                               (44, "Lund SP, Nettleton D, McCarthy DJ, Smyth GK."), (45, "Chen Y, Chen L, Lun ATL, Baldoni PL, Smyth GK. edgeR v4:"),
-                               (46, "Ritchie ME, Phipson B, Wu D, Hu Y, Law CW, Shi W, Smyth GK. limma powers")):
+                               (36, "Lund SP, Nettleton D, McCarthy DJ, Smyth GK."), (34, "Chen Y, Chen L, Lun ATL, Baldoni PL, Smyth GK. edgeR v4:"),
+                               (38, "Ritchie ME, Phipson B, Wu D, Hu Y, Law CW, Shi W, Smyth GK. limma powers")):
             self.assertEqual(len(re.findall(rf"(?m)^{number}\. {re.escape(begins)}", self.text)), 1, number)
             self.assertRegex(body, rf"\[(?:[0-9]+, ?)*{number}(?:, ?[0-9]+)*\]")
-        self.assertEqual(re.findall(r"(?m)^([0-9]+)\. ", self.text[self.text.index("## References"):])[-7:],
-                         ["40", "41", "42", "43", "44", "45", "46"])
+        # the seven stand together in the list, in the order in which the paragraph on the count models first cites them
+        listed = re.findall(r"(?m)^([0-9]+)\. ([A-Z][a-z]+)", self.text[self.text.index("## References"):])
+        self.assertEqual([name for number, name in listed if 33 <= int(number) <= 39],
+                         ["Robinson", "Chen", "Love", "Lund", "Law", "Ritchie", "Smyth"])
 
 
 class TheTableOfTheSixPairs(unittest.TestCase):

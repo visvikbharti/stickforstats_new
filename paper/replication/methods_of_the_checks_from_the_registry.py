@@ -63,16 +63,16 @@ HOW = {
 }
 # The reference that the manuscript cites beside a method, by the name that an answer gives the method.
 CITED = {
-    "Shapiro-Wilk": "[14]",
-    "Anderson-Darling": "[15]",
-    "Brown-Forsythe (median-centred Levene)": "[16, 17]",
-    "Largest studentized residual (Grubbs' test)": "[19]",
-    "Breusch-Pagan Test": "[20]",
+    "Shapiro-Wilk": "[22]",
+    "Anderson-Darling": "[23]",
+    "Brown-Forsythe (median-centred Levene)": "[24, 25]",
+    "Largest studentized residual (Grubbs' test)": "[26]",
+    "Breusch-Pagan Test": "[27]",
 }
 # A check that is not made for every request: the clause that says when it is.
 ONLY_WHEN = {
     "serial_independence": ("made only when the rows are declared to be in the order of time or of a sequence; it is not the "
-                            "Durbin-Watson statistic [18]"),
+                            "Durbin-Watson statistic [28]"),
 }
 SEED = 20261215
 

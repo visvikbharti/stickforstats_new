@@ -83,7 +83,7 @@ class TheManuscriptOnTheGenomicsPage(SimpleTestCase):
                      "The module generates volcano plot data"):
             self.assertNotIn(gone, self.text)
         self.assertIn("**Count models for RNA-seq counts.** For a table of raw counts the genomics service fits a model with one of three engines. "
-                      "edgeR [40, 45] and DESeq2 [41] fit negative binomial generalized linear models,", self.text)
+                      "edgeR [33, 34] and DESeq2 [35] fit negative binomial generalized linear models,", self.text)
 
     def test_the_discussion_names_the_genomics_page_as_it_is(self):
         paragraph = self.the_paragraph("The platform is particularly relevant to computational biology for two reasons.")
@@ -109,7 +109,7 @@ class TheManuscriptOnTheGenomicsPage(SimpleTestCase):
         figures = sorted(path.name for path in (ROOT / "paper" / "bmc_bioinformatics" / "figures").iterdir())
         self.assertEqual([name for name in figures if "fig7" in name or "calibration" in name], [])
         # the sentence of the Background that quoted a number of the benchmark ends at its reference
-        self.assertIn("particularly when it coincides with unequal group sizes [4]. ", self.text)
+        self.assertIn("particularly when it coincides with unequal group sizes [3]. ", self.text)
         self.assertNotIn("55-versus-36", self.text)
         # the limitations and the conclusions end without it
         limitations = self.the_paragraph("We acknowledge several limitations.")

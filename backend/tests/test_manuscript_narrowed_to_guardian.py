@@ -152,7 +152,7 @@ class TheNumbersInOrder(Narrowed):
     def test_the_references_are_numbered_in_order_and_each_is_cited(self):
         numbers = [int(n) for n in re.findall(r"(?m)^(\d+)\. ", self.references)]
         self.assertEqual(numbers, list(range(1, len(numbers) + 1)))
-        self.assertEqual(len(numbers), 46)
+        self.assertEqual(len(numbers), 45)
         cited = cited_in(self.main)
         self.assertEqual(sorted(set(numbers) - cited), [])                        # none stands without a sentence that cites it
         self.assertEqual(sorted(cited - set(numbers)), [])                        # and no sentence cites a reference that is not there
@@ -162,8 +162,8 @@ class TheNumbersInOrder(Narrowed):
                      # five more lost their last citation when the Background was written again
                      "DerSimonian R", "Baker M", "Open Science Collaboration", "Ioannidis JPA", "Nickerson RS"):
             self.assertFalse(any(text.startswith(gone) for text in entry.values()), gone)
-        for number, begins in ((3, "Zimmerman DW"), (20, "Breusch TS"), (26, "Cortez P"), (28, "Chen Y"), (32, "Delacre M"), (40, "Robinson MD"),
-                               (43, "Smyth GK"), (44, "Lund SP"), (45, "Chen Y, Chen L"), (46, "Ritchie ME")):
+        for number, begins in ((2, "Zimmerman DW"), (27, "Breusch TS"), (41, "Cortez P"), (43, "Chen Y, Su Y"), (14, "Delacre M"), (33, "Robinson MD"),
+                               (39, "Smyth GK"), (36, "Lund SP"), (34, "Chen Y, Chen L"), (38, "Ritchie ME")):
             self.assertTrue(entry[str(number)].startswith(begins), (number, entry[str(number)][:40]))
 
     def test_the_list_of_abbreviations_holds_those_that_the_text_uses_and_no_other(self):
