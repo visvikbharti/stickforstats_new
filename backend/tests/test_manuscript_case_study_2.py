@@ -367,8 +367,10 @@ class TheWordsOfTheRevision(unittest.TestCase):
         self.assertTrue(passage[first - len("The per-gene analysis of "):].startswith(
             "The per-gene analysis of version 1.2.0 of the platform (archived, DOI 10.5281/zenodo.21797621) compared the 55 primary tumours"))
         self.assertEqual(passage.count("10.5281/zenodo.21797621"), 1)
-        citation = (ROOT / "CITATION.cff").read_text(encoding="utf-8")
-        self.assertIn('value: 10.5281/zenodo.21797621\n    description: "Archived snapshot of v1.2.0 (this release)"', citation)
+        # the DOI of that version is the one that the script of the release knows as the DOI of version 1.2.0 (CITATION.cff names the
+        # version of the code alone)
+        release = (ROOT / "scripts" / "enter_the_release.py").read_text(encoding="utf-8")
+        self.assertIn('"10.5281/zenodo.21797621": "1.2.0"', release)
         abstract = text[text.index("## Abstract"):text.index("## Keywords")]
         self.assertIn("the per-gene analysis of version 1.2.0 called", abstract)
 

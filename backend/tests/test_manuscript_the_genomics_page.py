@@ -123,5 +123,7 @@ class TheManuscriptOnTheGenomicsPage(SimpleTestCase):
                       "every gene called 1,006. Both lists are those of that version; they are kept with the replication package, and the script "
                       "that made them is in the archive of that version.", self.text)
         self.assertIn("The per-gene analysis of version 1.2.0 of the platform (archived, DOI 10.5281/zenodo.21797621) compared", self.text)
-        citation = (ROOT / "CITATION.cff").read_text(encoding="utf-8")
-        self.assertIn('value: 10.5281/zenodo.21797621\n    description: "Archived snapshot of v1.2.0 (this release)"', citation)
+        # the DOI of that version is the one that the script of the release knows as the DOI of version 1.2.0 (CITATION.cff names the
+        # version of the code alone)
+        release = (ROOT / "scripts" / "enter_the_release.py").read_text(encoding="utf-8")
+        self.assertIn('"10.5281/zenodo.21797621": "1.2.0"', release)
