@@ -25,6 +25,7 @@ ORCID: Vishal Bharti 0009-0003-1431-4457; Debojyoti Chakraborty 0000-0003-1460-7
 ## Keywords
 
 <!-- DRAFT, to be read by V.B. (17 Dec 2026): the keywords, for the narrowed article. -->Statistical assumptions; Assumption checking; Unit of analysis; Paired design; RNA-seq; Differential expression; Count models; Open-source software
+
 ---
 
 ## Background
