@@ -2,7 +2,7 @@
 
 This example takes one public RNA-seq study from its accession to the exported script of its analysis. It is the study of
 Case Study 2 of the article. Every step is carried out by `paper/replication/case_study_4/worked_example.py`, and the output shown
-is what that script printed on 18 December 2026 against the Docker Compose stack of this repository on one machine, whose
+is what that script printed on 22 December 2026 against the Docker Compose stack of this repository on one machine, whose
 backend image holds R and the packages of the article. The script was run from a container of the same image
 (`python worked_example.py http://backend:8000`), so that the exported script of step 6 was run by the same R.
 
@@ -81,16 +81,7 @@ The script gives the results of the job for every gene.
 results.csv is the stored file of this analysis, byte for byte (count_models/A_edger_paired/results.csv.gz).
 ```
 
-The output above is that of a site with the image of the article (R 4.4.1, edgeR 4.4.0, limma 3.62.0): 28,136 genes kept and 107 called, the numbers of analysis A of the run of the article, and the results of the exported script are the stored file of that run, byte for byte. The first output of this example, of 15 December 2026, was made on a site with the packages of the first run of the four analyses (R 4.4.1, edgeR 4.2.2, limma 3.60.6). It is kept here beside the new one, in the lines in which the two differ:
-
-```
-{'genes_read': 63677, 'genes_kept': 28141, 'genes_with_a_p_value': 28141, 'genes_without_a_p_value': 0, 'genes_called': 111}
-R version 4.4.1 (2024-06-14); edgeR 4.2.2; limma 3.60.6
-Rscript --vanilla count_model_analysis.R: 28141 genes in results.csv
-results.csv is the stored file of this analysis, byte for byte (count_models_first_run/A_edger_paired/results.csv.gz).
-```
-
-The two runs are set side by side in Additional file 1, under the heading "The first run and the run of the article".
+The output above is that of a run of 22 December 2026 through the composed stack of version 1.3.0, whose worker holds R 4.4.1 with edgeR 4.4.0 and limma 3.62.0 in the builds of the lock file: 28,136 genes kept and 107 called, the numbers of analysis A of the run of the article, and the results of the exported script are the stored file of that analysis, byte for byte. What the first run of the four analyses gave is in Table S1, under the heading "The first run and the run of the article".
 
 **What runs where.** Guardian's design check, with its five checks, and the choice of the design run in the request, on the
 server. The model runs as a job of a worker with R, on a server that runs count models; the files and the results of a job are
@@ -100,9 +91,8 @@ genomics page of the web interface sends the same form to the same route and ask
 
 ### The same example through the genomics page
 
-The same study was taken through the genomics page of the web interface (`/genomics-analysis`) on 15 December 2026, in a
-browser, against a local server of this version that runs count models. That server had the packages of the first run
-of the four analyses, so the numbers of step 6 below are those of the first run. Each step is given with what the page showed.
+The same study was taken through the genomics page of the web interface (`/genomics-analysis`) on 22 December 2026, in a
+browser without an account, against the composed stack of version 1.3.0, whose worker runs the count models. Each step is given with what the page showed.
 
 1. **The two files.** "Choose the count table": `GSE271517_Sample_Counts.csv.gz`, gzipped as it was downloaded. "Choose the
    sample sheet": `GSE271517_sample_assignment.csv`. The page reads the sheet and says: "Sample sheet:
@@ -125,8 +115,8 @@ of the four analyses, so the numbers of step 6 below are those of the first run.
    all five checks passed ("The design can be estimated: 11 coefficients for 35 samples."), the design ("paired, fitted by
    edger_ql, on 35 samples of 10 subjects"), and the state of the job until it reads "The job is done." with "The files and
    the results of a job are removed 24 hours after it ends."
-6. **The results.** "111 genes called at a false discovery rate of 0.05, of 28141 genes kept (63677 read; 0 without a
-   p-value)." A table of the genes, "The 200 genes with the smallest adjusted p-values, of 28141; the file holds them all.",
+6. **The results.** "107 genes called at a false discovery rate of 0.05, of 28136 genes kept (63677 read; 0 without a
+   p-value)." A table of the genes, "The 200 genes with the smallest adjusted p-values, of 28136; the file holds them all.",
    the diagnostics, and the versions, which begin with R version 4.4.1.
 7. **The export.** Under the job, two buttons: "Download the script (count_model_analysis.R)" and "Download the sample sheet
    (samples.csv)". The script is the one of step 6 of the example above, and the sample sheet is its `samples.csv`: the 35

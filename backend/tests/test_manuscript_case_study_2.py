@@ -408,34 +408,31 @@ class TheWorkedExample(SimpleTestCase):
         for step in ("**1. The accession.**", "**2. The sample sheet, with the patient, and the upload.**", "**3. Without the patients.**",
                      "**4. Guardian's design check.**", "**5. The analysis.**", "**6. The export.**", "**What runs where.**"):
             self.assertEqual(body.count(step), 1, step)
-        # the output that it shows holds the numbers of analysis A of the run of the article, and under it those of the first run
-        for run in (A, A_FIRST):
+        # the output that it shows holds the numbers of analysis A of the run of the article; the lines of the first run left the
+        # section on 22 Dec 2026, and Table S1 says what the first run gave
+        for run, times in ((A, 1), (A_FIRST, 0)):
             self.assertEqual(body.count(f"{{'genes_read': {run['genes_read']}, 'genes_kept': {run['genes_kept']}, 'genes_with_a_p_value': "
                                         f"{run['genes_with_a_p_value']}, 'genes_without_a_p_value': {run['genes_without_a_p_value']}, 'genes_called': "
-                                        f"{run['genes_called']}}}"), 1)
-        self.assertLess(body.index(f"'genes_kept': {A['genes_kept']},"), body.index(f"'genes_kept': {A_FIRST['genes_kept']},"))
+                                        f"{run['genes_called']}}}"), times)
+        self.assertIn("What the first run of the four analyses gave is in Table S1", body)
         self.assertIn(f"status 202; the engine edger_ql, the design paired, {A['samples']} samples of {A['patients']} patients\n"
                       "the request has become a job. The files and the results of a job are removed 24 hours after it ends.\n"
                       "the address of the job: status 200; done\n", body)
         self.assertIn(f"{A['genes_kept']} genes in results.csv\nThe script gives the results of the job for every gene.", body)
-        # the output is that of a site with the image of the article; the first output, made with the packages of the first run, is
-        # kept under it, and one sentence says which is which
+        # the output is that of a run through the composed stack, whose worker holds the packages of the article; the lines of the
+        # first output left the section, and one sentence points to the table that says what the first run gave
         first, article = (dict(line.split()[:2] for line in run["versions"][2:]) for run in (A_FIRST, A))
         r = A["versions"][1].split()[2]
         self.assertIn(f"R version {r} (2024-06-14); edgeR {article['edgeR']}; limma {article['limma']}\n```", body)
-        self.assertIn(f"\nThe output above is that of a site with the image of the article (R {r}, edgeR {article['edgeR']}, limma "
-                      f"{article['limma']}): {A['genes_kept']:,} genes kept and {A['genes_called']:,} called, the numbers of analysis A of the run of "
-                      "the article, and the results of the exported script are the stored file of that run, byte for byte. The first output of "
-                      "this example, of 15 December 2026, was made on a site with the packages of the first run of the four analyses (R "
-                      f"{A_FIRST['versions'][1].split()[2]}, edgeR {first['edgeR']}, limma {first['limma']}). It is kept here beside the new one, "
-                      "in the lines in which the two differ:\n", body)
-        self.assertIn(f"R version {A_FIRST['versions'][1].split()[2]} (2024-06-14); edgeR {first['edgeR']}; limma {first['limma']}\n"
-                      f"Rscript --vanilla count_model_analysis.R: {A_FIRST['genes_kept']} genes in results.csv\n"
-                      "results.csv is the stored file of this analysis, byte for byte (count_models_first_run/A_edger_paired/results.csv.gz).\n```",
-                      body)
-        self.assertIn("The two runs are set side by side in Additional file 1, under the heading \"The first run and the run of the article\".\n",
-                      body)
-        self.assertIn("is what that script printed on 18 December 2026 against the Docker Compose stack of this repository on one machine", body)
+        self.assertIn(f"\nThe output above is that of a run of 22 December 2026 through the composed stack of version 1.3.0, whose worker holds R {r} "
+                      f"with edgeR {article['edgeR']} and limma {article['limma']} in the builds of the lock file: {A['genes_kept']:,} genes kept and "
+                      f"{A['genes_called']:,} called, the numbers of analysis A of the run of the article, and the results of the exported script are "
+                      "the stored file of that analysis, byte for byte. What the first run of the four analyses gave is in Table S1, under the "
+                      "heading \"The first run and the run of the article\".\n", body)
+        for gone in (f"edgeR {first['edgeR']}; limma {first['limma']}", "count_models_first_run/A_edger_paired/results.csv.gz", "of 15 December 2026",
+                     f"{A_FIRST['genes_kept']} genes in results.csv"):
+            self.assertNotIn(gone, body, gone)
+        self.assertIn("is what that script printed on 22 December 2026 against the Docker Compose stack of this repository on one machine", body)
         self.assertNotEqual((A_FIRST["genes_kept"], A_FIRST["genes_called"]), (A["genes_kept"], A["genes_called"]))
         # the note under the plan stands before the run: what was expected, and that a difference is reported and not repaired
         plan = (STUDY / "ANALYSIS_PLAN_2026-12-14.md").read_text(encoding="utf-8")
@@ -500,10 +497,10 @@ class TheWorkedExample(SimpleTestCase):
                          f"The design can be estimated: {A['patients'] + 1} coefficients for {A['samples']} samples.",
                          f"({B['samples']} samples of {B['patients']} subjects)", f"({A['samples']} samples of {A['patients']} subjects)",
                          f"on {A['samples']} samples of {A['patients']} subjects",
-                         # what the page showed, on a site with the packages of the first run
-                         f"{A_FIRST['genes_called']} genes called at a false discovery rate of 0.05, of {A_FIRST['genes_kept']} genes kept "
-                         f"({A_FIRST['genes_read']} read; {A_FIRST['genes_without_a_p_value']} without a p-value).",
-                         f"The 200 genes with the smallest adjusted p-values, of {A_FIRST['genes_kept']}; the file holds them all.",
+                         # what the page showed on 22 Dec 2026, against a stack whose worker holds the packages of the article
+                         f"{A['genes_called']} genes called at a false discovery rate of 0.05, of {A['genes_kept']} genes kept "
+                         f"({A['genes_read']} read; {A['genes_without_a_p_value']} without a p-value).",
+                         f"The 200 genes with the smallest adjusted p-values, of {A['genes_kept']}; the file holds them all.",
                          f"{data['samples']} samples, columns gsm, sample_title, patient_id, fusion_gene, histology, tumor_type, metastasis, overall_survival."):
             self.assertIn(sentence, flat, sentence)
         self.assertIn("The files and the results of a job are removed 24 hours after it ends.", flat)
@@ -536,9 +533,9 @@ class TheWorkedExample(SimpleTestCase):
             f"The subject of every sample is given: {data['patients']} subjects for {data['samples']} samples.",
             f"The design can be estimated: {A['patients'] + 1} coefficients for {A['samples']} samples.",
             f"paired, fitted by edger_ql, on {A['samples']} samples of {A['patients']} subjects",
-            f"{A_FIRST['genes_called']} genes called at a false discovery rate of 0.05, of {A_FIRST['genes_kept']} genes kept ({A_FIRST['genes_read']} read; "
-            f"{A_FIRST['genes_without_a_p_value']} without a p-value).",
-            f"The 200 genes with the smallest adjusted p-values, of {A_FIRST['genes_kept']}; the file holds them all.",
+            f"{A['genes_called']} genes called at a false discovery rate of 0.05, of {A['genes_kept']} genes kept ({A['genes_read']} read; "
+            f"{A['genes_without_a_p_value']} without a p-value).",
+            f"The 200 genes with the smallest adjusted p-values, of {A['genes_kept']}; the file holds them all.",
             f"Sample sheet: GSE271517_sample_assignment.csv, {data['samples']} samples, columns gsm, sample_title, patient_id, fusion_gene, histology, "
             "tumor_type, metastasis, overall_survival."]).split(" | ")
         self.assertEqual(sorted(set(quoted)), sorted(checked))
@@ -606,12 +603,12 @@ class TheWorkedExample(SimpleTestCase):
             # genes of the exported script, and the stored file): the document has them for the run of the article and, kept under
             # that, for the first run.
             differ = ("{'genes_read'", "R version ", "Rscript --vanilla count_model_analysis.R:", "results.csv is the stored file")
-            place = 0
+            place, of_this_run = 0, []
             for line in said.splitlines():
                 if not line.startswith("   "):
                     continue
                 if line[3:].startswith(differ):
-                    self.assertIn(line[3:] + "\n", document, line)
+                    of_this_run.append(line[3:] + "\n" in document)
                 else:
                     self.assertIn(line[3:] + "\n", document[place:], line)
                     place = document.index(line[3:] + "\n", place)
@@ -620,6 +617,10 @@ class TheWorkedExample(SimpleTestCase):
             here = example.the_stored_run_with([line for line in said.splitlines() if line.startswith("   R version ")][0].strip().split("; "))
             self.assertIsNotNone(here)
             run = A_FIRST if here.parent.parent.name == "count_models_first_run" else A
+            # the document shows the four lines for the run of the article alone: they stand there when this machine's R is that
+            # of the article, and not when it is that of the first run
+            self.assertEqual(len(of_this_run), 4)
+            self.assertEqual(set(of_this_run), {run is A})
             self.assertIn(f"'genes_kept': {run['genes_kept']}", said)
             self.assertIn(f"'genes_called': {run['genes_called']}", said)
             self.assertIn("   The script gives the results of the job for every gene.\n"
