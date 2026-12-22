@@ -116,3 +116,25 @@ The output that section S1.7 showed until now was made with the packages of the 
 is kept beside the new one, and named as that.
 
 This note was committed before the stack was started and before the example was run.
+
+## A note added before the four analyses were run once more in the image of the release candidate (22 December 2026, 22:02 IST)
+
+The four analyses of this plan are run once more, each once, in the image of the release candidate
+of version 1.3.0, whose R and whose three packages are the builds of `environment.linux-64.lock`.
+Nothing else changes: the same samples, the same designs, the same filter and the same false
+discovery rate.
+
+The run is made to be compared with the stored results of the run of the article
+(`outputs/count_models/`), and for nothing else. The numbers of the article stay those of the stored
+run, whatever this run gives.
+
+What is expected is that every result of this run equals its stored file byte for byte. If one
+differs, no number of the article is changed: the difference is reported.
+
+The worked example of Additional file 1 is then run once through the composed stack of the release
+candidate, by its script, and once through the genomics page in a browser, so that both show the
+numbers of analysis A of the run of the article (28,136 genes kept, 107 called).
+
+This note was committed before the image was started and before any analysis was run in it. If the
+image that is used is not built from the archive of the candidate itself, a dated line under this
+note says which image it is, before any analysis is run.
