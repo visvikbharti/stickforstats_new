@@ -158,3 +158,40 @@ class TheStepThatAddsCountModelsTest(SimpleTestCase):
         self.assertIn("docker compose -f docker-compose.local.yml -f docker-compose.local.count-models.yml up --build", readme)
         self.assertIn("It adds a fifth container, a worker that runs the jobs in R; the image of the server holds R and the three packages "
                       "already.", readme)
+
+
+class TheLocalStartIsAJobOfTheCITest(SimpleTestCase):
+    """The start of the README runs on every pull request, with one computed test, so that the text cannot go stale unseen."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))
+        cls.job = cls.workflow["jobs"]["local-start"]
+
+    def test_the_job_runs_the_command_of_the_readme(self):
+        commands = [step.get("run", "") for step in self.job["steps"]]
+        readme = " ".join((ROOT / "README.md").read_text(encoding="utf-8").split())
+        self.assertIn("docker compose -f docker-compose.local.yml up --build", readme)
+        self.assertTrue(commands[1].startswith("docker compose -f docker-compose.local.yml up --build "), commands[1])
+        self.assertIn("--wait", commands[1])                                  # it waits for the health checks of the four containers
+        self.assertNotIn("env", self.job)                                     # and is given no variable
+        self.assertEqual([step for step in self.job["steps"] if "env" in step], [])
+
+    def test_it_computes_a_test_through_the_client_and_asks_for_the_checks_beside_it(self):
+        check = next(step["run"] for step in self.job["steps"] if "stats/ttest" in step.get("run", ""))
+        self.assertIn("http://localhost:3000/api/v1/stats/ttest/", check)      # through the web server of the client's container
+        self.assertIn('assert answer["test_name"] == "Welch\'s t-test"', check)
+        self.assertIn('assert answer["assumptions"]', check)
+        self.assertTrue(resolve("/api/v1/stats/ttest/"))
+        self.assertTrue(resolve("/api/v1/health/"))
+
+    def test_the_route_answers_what_the_job_asks_for(self):
+        import json as _json
+
+        body = {"test_type": "two_sample", "data1": [4.1, 3.9, 4.4, 4.0, 4.3, 3.8, 4.2, 4.1], "data2": [5.2, 7.9, 3.1, 9.4, 2.2, 6.7, 8.8, 4.9]}
+        answer = self.client.post("/api/v1/stats/ttest/", data=_json.dumps(body), content_type="application/json", secure=True)
+        self.assertEqual(answer.status_code, 200)
+        answer = answer.json()
+        self.assertEqual((answer["test_name"], answer["procedure"]), ("Welch's t-test", "welch_t"))
+        self.assertTrue(answer["assumptions"])

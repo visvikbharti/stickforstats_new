@@ -295,12 +295,16 @@ class TheSiteAndTheFilesAround(Narrowed):
         self.assertTrue((ROOT / "frontend" / "src" / "routes" / "__tests__" / "theGuardedRoutes.test.jsx").is_file())
         self.assertNotIn("closed-beta", self.manuscript)
         said = re.findall(r"The CI pipeline has (\w+) jobs \(([^)]*)\)", self.manuscript)
-        self.assertEqual(said, [("eleven", "a check that no secret of the host is tracked, three lint, three test, an end-to-end suite, a build of "
-                                           "the Docker images, their push to the registry, and a last job that stands for a deploy to a staging "
-                                           "site and so far only prints the names of the images")])
+        self.assertEqual(said, [("twelve", "a check that no secret of the host is tracked, three lint, three test, an end-to-end suite, the start "
+                                           "that the README gives for a trial on one machine with one computed test, a build of the Docker "
+                                           "images, their push to the registry, and a last job that stands for a deploy to a staging site and so "
+                                           "far only prints the names of the images")])
         self.assertNotIn("a staging deploy)", self.manuscript)
         jobs = yaml.safe_load((ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))["jobs"]
-        self.assertEqual(len(jobs), 11)
+        self.assertEqual(len(jobs), 12)
+        self.assertEqual(sorted(name for name in jobs if "lint" in name or name.endswith("-test")),
+                         ["backend-lint", "backend-test", "frontend-lint", "frontend-test", "sdk-lint", "sdk-test"])
+        self.assertIn("local-start", jobs)
         # the last job deploys nothing: its one step prints three lines, two of them the names of the images
         last = jobs["staging-deploy"]
         self.assertEqual(list(jobs)[-1], "staging-deploy")
