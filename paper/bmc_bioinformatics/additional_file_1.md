@@ -1,4 +1,4 @@
-# Additional file 1 — Supplementary Information
+# Additional file 1: Supplementary Information
 
 **StickForStats Guardian: assumption checks before a statistical test and a design check before an RNA-seq count model**
 
@@ -404,10 +404,10 @@ provenance is R itself, not a hand-typed copy) and passed to the real
 
 No `observation_order` was declared for any of the three (all three are cross-sectional),
 so in every case the independence validator records `not_applicable` and refers the
-assumption to study design rather than returning a lag-1 verdict — the behaviour described
+assumption to study design rather than returning a lag-1 verdict, the behaviour described
 in the Implementation section.
 
-### S1.3.1 `mtcars` — regression, `mpg ~ wt`
+### S1.3.1 `mtcars`: regression, `mpg ~ wt`
 
 *n* = 32. `wt`: mean 3.217250, SD 0.978457. `mpg`: mean 20.090625, SD 6.026948.
 Reference fit (SciPy `linregress`): slope −5.3444715727, intercept 37.2851261673,
@@ -417,8 +417,8 @@ Reference fit (SciPy `linregress`): slope −5.3444715727, intercept 37.28512616
 
 | Assumption | Result | Test performed | Statistic | *p* |
 |---|---|---|---|---|
-| `normality` | pass | Shapiro–Wilk | — | 0.12288135948636324 (max over the two arrays) |
-| `independence` | not applicable | referred to study design | — | — |
+| `normality` | pass | Shapiro–Wilk | - | 0.12288135948636324 (max over the two arrays) |
+| `independence` | not applicable | referred to study design | - | - |
 | `homoscedasticity` | pass | Breusch–Pagan | 0.0404383955 | 0.8406258536969797 |
 | `linearity` | **violation (warning)** | Linearity check (residual analysis) | *R*² improvement 0.0662285644801448 | 0.048077016283035394 (Wald–Wolfowitz runs test) |
 
@@ -428,10 +428,10 @@ Reference fit (SciPy `linregress`): slope −5.3444715727, intercept 37.28512616
   (*p* = 0.0481 < α), which raises a `critical` linearity violation, and the contextual
   severity adjuster then downgraded it to `warning` because *p* > 0.01. Independently, the
   *R*² improvement of 0.066 sits in the validator's own 0.05–0.10 `warning` band. The
-  substantive reading is that `mpg ~ wt` is mildly curved — which is a known feature of
-  this dataset — and Guardian surfaces it rather than letting the linear fit pass silently.
+  substantive reading is that `mpg ~ wt` is mildly curved (which is a known feature of
+  this dataset), and Guardian surfaces it rather than letting the linear fit pass silently.
 
-### S1.3.2 `ToothGrowth` — two-sample *t*-test, `len ~ supp`
+### S1.3.2 `ToothGrowth`: two-sample *t*-test, `len ~ supp`
 
 OJ: *n* = 30, mean 20.663333, SD 6.605561. VC: *n* = 30, mean 16.963333, SD 8.266029.
 Reference test (SciPy `ttest_ind`): *t* = 1.9152682687, *p* = 0.0603933712.
@@ -441,9 +441,9 @@ Reference test (SciPy `ttest_ind`): *t* = 1.9152682687, *p* = 0.0603933712.
 | Assumption | Result | Test performed | Statistic | *p* |
 |---|---|---|---|---|
 | `normality` | **violation (minor)** | Shapiro–Wilk | *W* = 0.9178433795430943 | 0.023587729215913122 |
-| `variance_homogeneity` | pass | Levene's test (median-centred) | — | 0.2751764616144067 |
-| `independence` | not applicable | referred to study design | — | — |
-| `outliers` | pass | IQR + *z*-score | — | — |
+| `variance_homogeneity` | pass | Levene's test (median-centred) | - | 0.2751764616144067 |
+| `independence` | not applicable | referred to study design | - | - |
+| `outliers` | pass | IQR + *z*-score | - | - |
 
 * `confidence_score` = **0.722**, `can_proceed` = **True**,
   `alternative_tests` = `['mann_whitney', 'permutation_test', 'bootstrap']`.
@@ -456,10 +456,10 @@ Reference test (SciPy `ttest_ind`): *t* = 1.9152682687, *p* = 0.0603933712.
   R `car::leveneTest(center = median)` gives *F*(1, 58) = 1.2136, *p* = 0.2752.
 * The same request submitted over the REST API through the published SDK
   (`autonomous/cascade/`, S1.2) returns the identical verdict: confidence 0.722,
-  `can_proceed` True, one `minor` normality violation, `n_cascades` = 0 — i.e. the HTTP
+  `can_proceed` True, one `minor` normality violation, `n_cascades` = 0, i.e. the HTTP
   path and the direct call agree.
 
-### S1.3.3 `PlantGrowth` — one-way ANOVA, `weight ~ group`
+### S1.3.3 `PlantGrowth`: one-way ANOVA, `weight ~ group`
 
 ctrl: *n* = 10, mean 5.032000, SD 0.583091. trt1: *n* = 10, mean 4.661000, SD 0.793676.
 trt2: *n* = 10, mean 5.526000, SD 0.442573.
@@ -471,14 +471,14 @@ Reference test (SciPy `f_oneway`): *F* = 4.8460878624, *p* = 0.0159099583.
 |---|---|---|---|
 | `normality` | pass | Shapiro–Wilk | 0.7474734451902609 (max over the three groups) |
 | `variance_homogeneity` | pass | Levene's test (median-centred) | 0.34122662412547355 |
-| `independence` | not applicable | referred to study design | — |
-| `outliers` | **violation (critical)** | Outlier detection (IQR + *z*-score) | — |
+| `independence` | not applicable | referred to study design | - |
+| `outliers` | **violation (critical)** | Outlier detection (IQR + *z*-score) | - |
 
 * `confidence_score` = **0.167**, `can_proceed` = **False**, `alternative_tests` = `[]`.
 * Violation message, verbatim: `20.0% of data are outliers`.
 * Reproducing the detector's arithmetic independently: only the `trt1` group has fenced
-  values — 5.87 and 6.03 lie above its upper Tukey fence of 5.8637 (*Q*1 = 4.2075,
-  *Q*3 = 4.8700) — giving 2/10 = 20.0% for that group and 0% for `ctrl` and `trt2`. The
+  values: 5.87 and 6.03 lie above its upper Tukey fence of 5.8637 (*Q*1 = 4.2075,
+  *Q*3 = 4.8700), giving 2/10 = 20.0% for that group and 0% for `ctrl` and `trt2`. The
   reported figure is the mean percentage **across the groups that contain at least one
   outlier**, so 20.0% here describes one group, not the dataset: 2 of 30 observations,
   6.67%, are fenced. Because the reported percentage exceeds the detector's 10% `critical`
@@ -488,7 +488,7 @@ Reference test (SciPy `f_oneway`): *F* = 4.8460878624, *p* = 0.0159099583.
   request is blocked without an alternative being offered. Guardian's normality- and
   variance-driven ANOVA routes (Kruskal–Wallis, Welch's ANOVA) do not cover the
   outlier-driven case. Cross-checks of the two passing validators against R:
-  Shapiro *p* = 0.7475 (ctrl), 0.4519 (trt1), 0.5643 (trt2) — the reported value is the
+  Shapiro *p* = 0.7475 (ctrl), 0.4519 (trt1), 0.5643 (trt2): the reported value is the
   maximum, 0.7475; `car::leveneTest(center = median)` gives *F*(2, 27) = 1.1192, *p* = 0.3412.
 
 ### S1.3.4 Summary
@@ -505,7 +505,7 @@ blocking only the one with a critical violation.
 > **Note on `paper/replication/additional_real_data_analysis.py`.** That script, which the
 > manuscript previously cited for this section, does **not** call `GuardianCore`: it
 > re-implements a few checks with bare SciPy on hand-typed copies of the three datasets, and
-> it prints a summary asserting "all assumptions PASS" for all three — which, as the real
+> it prints a summary asserting "all assumptions PASS" for all three, which, as the real
 > Guardian output above shows, is not what Guardian returns. All numbers in S1.3 come from
 > `paper/replication/additional_file_1_evidence.py`, which calls the real validator.
 
@@ -616,30 +616,30 @@ a cache hit. Across the run below, cache hits were **0 of 1700 measured requests
 
 | Endpoint | Condition | n | median (ms) | p95 | p99 | paired Δ vs standard (ms) | 95% CI |
 |---|---|---|---|---|---|---|---|
-| t-test (independent) | standard | 100 | 25.442 | 27.173 | 30.78 | — | — |
+| t-test (independent) | standard | 100 | 25.442 | 27.173 | 30.78 | - | - |
 | t-test (independent) | guardian | 100 | 27.243 | 29.306 | 30.713 | 1.75 | [1.588, 1.944] |
 | t-test (independent) | validate | 100 | 133.46 | 138.966 | 151.892 | 108.015 | [107.522, 108.258] |
 | t-test (independent) | both | 100 | 135.1 | 144.451 | 166.686 | 109.552 | [108.668, 109.99] |
-| ANOVA (one-way) | standard | 100 | 23.128 | 26.275 | 28.651 | — | — |
+| ANOVA (one-way) | standard | 100 | 23.128 | 26.275 | 28.651 | - | - |
 | ANOVA (one-way) | guardian | 100 | 25.494 | 28.019 | 30.433 | 2.407 | [2.219, 2.567] |
 | ANOVA (one-way) | validate | 100 | 23.059 | 26.231 | 31.134 | -0.044 | [-0.276, 0.116] |
 | ANOVA (one-way) | both | 100 | 25.498 | 28.133 | 29.993 | 2.361 | [2.242, 2.56] |
-| Pearson correlation | standard | 100 | 2.169 | 2.659 | 2.806 | — | — |
+| Pearson correlation | standard | 100 | 2.169 | 2.659 | 2.806 | - | - |
 | Pearson correlation | guardian | 100 | 3.157 | 3.637 | 3.804 | 0.973 | [0.941, 1.034] |
 | Pearson correlation | validate | 100 | 2.178 | 2.651 | 2.789 | 0.005 | [-0.042, 0.047] |
 | Pearson correlation | both | 100 | 3.14 | 3.466 | 3.589 | 0.98 | [0.931, 1.007] |
-| Multiple linear regression | standard | 100 | 120.479 | 131.945 | 140.974 | — | — |
+| Multiple linear regression | standard | 100 | 120.479 | 131.945 | 140.974 | - | - |
 | Multiple linear regression | guardian | 100 | 119.949 | 130.601 | 136.485 | 0.205 | [-0.681, 0.623] |
 | Multiple linear regression | validate | 100 | 119.941 | 128.989 | 141.24 | -0.176 | [-0.778, 0.697] |
 | Multiple linear regression | both | 100 | 119.49 | 128.922 | 142.422 | -0.535 | [-1.285, -0.123] |
-| Guardian pre-flight (/api/guardian/check/) | preflight | 100 | 356.235 | 457.378 | 479.387 | — | — |
+| Guardian pre-flight (/api/guardian/check/) | preflight | 100 | 356.235 | 457.378 | 479.387 | - | - |
 
 Read the paired deltas, not the absolute medians: absolute latency on a single-process
 development server drifts by roughly 10% between runs and with position in the run, whereas the
 condition contrasts are measured on identical data within the same iteration.
 
 Three things this table says that the previous claim did not. The **in-endpoint assumption
-check is cheap** — 1.0 to 2.4 ms. The **standalone Guardian pre-flight call is not**: a median
+check is cheap**: 1.0 to 2.4 ms. The **standalone Guardian pre-flight call is not**: a median
 of about 356 ms, which a user clicking through the interface will feel, and which is the
 clearest performance target the platform currently has. And the **cross-language result
 validation is the dominant cost when requested** (+108 ms on the t-test) because it shells out
@@ -802,7 +802,7 @@ of the four analyses, so the numbers of step 6 below are those of the first run.
 | Results | The state of the job, the genes called, the table of genes, the diagnostics, the versions | The genomics page, from the address of the job |
 | Export | The script, the sample sheet as the script reads it, the results and the versions as files | The genomics page; the sheet is made by the server (`backend/core/services/genomics/count_models.py`), and the script then runs outside the application |
 
-Chen et al. 2024 is reference 43 of the main text.
+Chen et al. 2024 is reference 42 of the main text.
 
 ---
 

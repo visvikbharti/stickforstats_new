@@ -89,8 +89,8 @@ class TheMainText(unittest.TestCase):
         self.assertIn("**Table 6. Summary of the findings of the two case studies.**", self.text)
         table = self.text[self.text.index("**Table 6. Summary of the findings of the two case studies.**"):]
         rows = [line for line in table.split("\n\n")[1].splitlines() if line.startswith("|")]
-        self.assertEqual([row.split("|")[1].strip() for row in rows], ["Dataset", "---", "CRISPR strategies", "Synovial sarcoma RNA-seq [43]"])
-        self.assertTrue(rows[3].startswith("| Synovial sarcoma RNA-seq [43] | Repeated units: 91 samples of 55 patients, 10 of them with both tissues |"), rows[3])
+        self.assertEqual([row.split("|")[1].strip() for row in rows], ["Dataset", "---", "CRISPR strategies", "Synovial sarcoma RNA-seq [42]"])
+        self.assertTrue(rows[3].startswith("| Synovial sarcoma RNA-seq [42] | Repeated units: 91 samples of 55 patients, 10 of them with both tissues |"), rows[3])
 
     def test_fig_5_is_case_study_1_alone(self):
         captions = re.findall(r"!\[\*\*Fig\. 3\. (.*?)\]\((figures/[^)]*)\)", self.text)
@@ -146,7 +146,7 @@ class AdditionalFile1(unittest.TestCase):
         main = read("manuscript.md")
         references = main[main.index("## References"):]
         number = re.search(r"(?m)^([0-9]+)\. Chen Y, Su Y, ", references).group(1)
-        self.assertEqual(number, "43")
+        self.assertEqual(number, "42")
         self.assertIn(f"Chen et al. 2024 is reference {number} of the main text.", self.read)
 
     def test_it_cites_by_author_and_year_and_the_references_of_the_studies_that_left_are_gone(self):

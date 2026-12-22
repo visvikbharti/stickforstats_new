@@ -285,7 +285,7 @@ class WhatAReadingOfTheWholeTextFoundTest(Texts):
         self.assertNotIn("In general statistical software", self.body)
         # the three programs are those of the comparison, each named there with its reference; JASP, which was not run, is named nowhere
         comparison = self.body[self.body.index("### Comparison with alternative approaches\n"):self.body.index("### Limitations\n")]
-        for program in ("R [44]", "SciPy [30]", "the R package jmv [45]"):
+        for program in ("R [43]", "SciPy [30]", "the R package jmv [44]"):
             self.assertIn(program, comparison)
         self.assertNotIn("JASP", self.body)
 
@@ -338,7 +338,7 @@ class WhatAReadingOfTheWholeTextFoundTest(Texts):
         self.assertIn("driven by its superior safety profile (safety = 1.0, no DSBs). The conclusion of the first analysis stands", text)
         for gone in ("p53", "TP53-mutant", "iPSC safety concerns"):
             self.assertNotIn(gone, text)
-        interests = [line for line in self.text.splitlines() if line.startswith("The authors are the developers of CRISPRArchitect")]
+        interests = [line for line in self.text.splitlines() if line.startswith("V.B. and D.C. are the developers of CRISPRArchitect, the genome-editing")]
         self.assertEqual(len(interests), 1)
         self.assertTrue(interests[0].rstrip().endswith("as a check of its design. The authors declare no other competing interests."), interests[0][-160:])
         self.assertNotIn("patent", text)
@@ -488,7 +488,7 @@ class TheOtherSoftwareTest(Texts):
 class TheReferencesTest(Texts):
     def test_the_list_is_numbered_without_a_gap_and_every_reference_is_cited(self):
         numbers = [int(n) for n in re.findall(r"(?m)^(\d+)\. ", self.references)]
-        self.assertEqual(numbers, list(range(1, 46)))
+        self.assertEqual(numbers, list(range(1, 45)))
         cited = {int(n) for group in re.findall(r"\[(\d+(?:\s*,\s*\d+)*)\]", self.body) for n in re.split(r"\s*,\s*", group)}
         self.assertEqual(cited, set(numbers))
 
@@ -534,7 +534,7 @@ class TheRuleOnTheChoiceOfATestTest(Texts):
 
     def test_the_principle_names_no_recommendation(self):
         principles = self.paragraph("Guardian is designed around four principles")
-        self.assertIn("(3) *Naming without choosing*---an answer names another test in two cases and runs it in neither: after a stop, the "
+        self.assertIn("(3) *Naming without choosing*: an answer names another test in two cases and runs it in neither: after a stop, the "
                       "test that fits the design; beside a finding that is reported, the test that does not make the assumption in question",
                       principles)
         self.assertNotIn("recommendation", principles)
@@ -543,7 +543,7 @@ class TheRuleOnTheChoiceOfATestTest(Texts):
 
 class WhatTheArticleShowsTest(Texts):
     def test_the_limitations_say_what_guardian_does_not_do(self):
-        limits = self.paragraph("We acknowledge several limitations.")
+        limits = self.body[self.body.index("### Limitations\n"):self.body.index("## Conclusions\n")]             # a paragraph for each limit
         for said in ("*The unit of analysis is declared, not tested:* Guardian does not test from the values whether observations are "
                      "independent.", "*Routes that do not ask Guardian:*", "*The named test:*", "*The count model itself:*",
                      "*What the article does not show:* we have not studied whether Guardian changes what analysts do, or how often an "

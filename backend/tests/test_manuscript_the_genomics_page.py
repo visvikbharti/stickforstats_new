@@ -112,7 +112,7 @@ class TheManuscriptOnTheGenomicsPage(SimpleTestCase):
         self.assertIn("particularly when it coincides with unequal group sizes [3]. ", self.text)
         self.assertNotIn("55-versus-36", self.text)
         # the limitations and the conclusions end without it
-        limitations = self.the_paragraph("We acknowledge several limitations.")
+        limitations = self.text[self.text.index("### Limitations\n"):self.text.index("## Conclusions\n")]      # a paragraph for each limit
         self.assertTrue(limitations.rstrip().endswith("or how often an analysis that it lets pass is right."))
         self.assertNotIn("calibration gap", limitations)                   # a sentence that pointed to the limitation which left
         conclusions = self.the_paragraph("Guardian checks the assumptions of a requested test before the test is run")

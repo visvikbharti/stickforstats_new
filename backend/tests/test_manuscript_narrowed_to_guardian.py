@@ -122,7 +122,7 @@ class TheOtherPartsOfThePlatform(Narrowed):
         for gone in ("One further case study is given here in full", "Supplementary Case Study 1", "holds one supplementary case study"):
             self.assertNotIn(gone, self.supplement, gone)
         # the description of the file at the end of the manuscript follows
-        description = self.the_paragraph("**Additional file 1")
+        description = self.the_paragraph("- **File name:** Additional file 1")   # the four fields that the journal asks for
         for says in ("(S1.2) Programmatic access: usage examples of the Python client of the repository (`sdk/python`, version 1.3.0);",
                      "(S1.6) A worked genomics example: the RNA-seq study of Case Study 2 from its GEO accession",
                      "with the table of the two runs of the four analyses of Case Study 2 (Table S1)."):
@@ -152,7 +152,7 @@ class TheNumbersInOrder(Narrowed):
     def test_the_references_are_numbered_in_order_and_each_is_cited(self):
         numbers = [int(n) for n in re.findall(r"(?m)^(\d+)\. ", self.references)]
         self.assertEqual(numbers, list(range(1, len(numbers) + 1)))
-        self.assertEqual(len(numbers), 45)
+        self.assertEqual(len(numbers), 44)
         cited = cited_in(self.main)
         self.assertEqual(sorted(set(numbers) - cited), [])                        # none stands without a sentence that cites it
         self.assertEqual(sorted(cited - set(numbers)), [])                        # and no sentence cites a reference that is not there
@@ -162,7 +162,7 @@ class TheNumbersInOrder(Narrowed):
                      # five more lost their last citation when the Background was written again
                      "DerSimonian R", "Baker M", "Open Science Collaboration", "Ioannidis JPA", "Nickerson RS"):
             self.assertFalse(any(text.startswith(gone) for text in entry.values()), gone)
-        for number, begins in ((2, "Zimmerman DW"), (27, "Breusch TS"), (41, "Cortez P"), (43, "Chen Y, Su Y"), (14, "Delacre M"), (33, "Robinson MD"),
+        for number, begins in ((2, "Zimmerman DW"), (27, "Breusch TS"), (41, "Cortez P"), (42, "Chen Y, Su Y"), (14, "Delacre M"), (33, "Robinson MD"),
                                (39, "Smyth GK"), (36, "Lund SP"), (34, "Chen Y, Chen L"), (38, "Ritchie ME")):
             self.assertTrue(entry[str(number)].startswith(begins), (number, entry[str(number)][:40]))
 
@@ -174,8 +174,9 @@ class TheNumbersInOrder(Narrowed):
             return re.search(rf"(?<![A-Za-z0-9-]){re.escape(short)}s?(?![A-Za-z0-9])", text) is not None
 
         names = [item.split(":")[0].strip() for item in listed.rstrip(".").split(";")]
-        self.assertEqual(names, ["ABE", "ANOVA", "CI", "CONSORT", "DSB", "GEO", "GLM", "HDR", "iPSC", "JARS-Quant", "PE", "RNA-seq", "SD", "TOPSIS",
-                                 "cssDNA", "ssODN"])
+        # written by paper/bmc_bioinformatics/list_the_abbreviations.py from the text (tests.test_manuscript_the_form_of_the_journal)
+        self.assertEqual(names, ["ABE", "AI", "ANOVA", "API", "BE", "CI", "CONSORT", "CRISPR", "cssDNA", "DOI", "DSB", "FPKM", "GEO", "GLM", "HDR",
+                                 "iPSC", "JARS-Quant", "NCBI", "OLS", "OSF", "PE", "REST", "RNA-seq", "SD", "ssODN", "TOPSIS", "TPM", "UCI", "ULP"])
         for short in names:
             self.assertTrue(used(short), short)
         # those that the list of the submitted version held beside them left with the last sentence that used them

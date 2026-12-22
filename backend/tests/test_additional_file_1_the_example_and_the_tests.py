@@ -347,7 +347,7 @@ class TheCallsOfTheClientTest(SimpleTestCase):
     def test_the_main_text_speaks_of_the_client_of_the_repository_and_says_what_the_published_one_does(self):
         text = re.sub(r"<!--.*?-->", "", MANUSCRIPT.read_text(encoding="utf-8"), flags=re.S)
         self.assertIn("A Python client is in the repository (`sdk/python`, version 1.3.0); it connects to a StickForStats "
-                      "backend---a local Docker deployment or a hosted instance---through its REST API, and it goes to PyPI when version "
+                      "backend (a local Docker deployment or a hosted instance) through its REST API, and it goes to PyPI when version "
                       "1.3.0 is released (Additional file 1, part S1.2). The client that is on PyPI until then, version 0.4.0 (`pip install "
                       "stickforstats`), was written for version 1.2.0 of the server: against a server of version 1.3.0 eight of the "
                       "thirteen calls that were tried are refused, and its typed summary of Guardian's answer shows a check as passed only "

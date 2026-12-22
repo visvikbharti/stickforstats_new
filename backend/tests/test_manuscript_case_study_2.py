@@ -186,9 +186,9 @@ class ThePassage(unittest.TestCase):
         fourth = self.numbers(r"Analysis A uses " + N + r" of the " + N + r" samples and analysis B all " + N + r", so that A calls fewer genes, and keeps fewer "
                               r"of the calls of version 1\.2\.0, comes from the smaller sample as well as from the design\.", limitations)
         self.assertEqual([whole(number) for number in fourth], [A["samples"], SUMMARY["data"]["samples"], B["samples"]])
-        found = self.numbers(r"Four further limits are those of the RNA-seq study of Case Study 2 itself\. On the same samples and the same design the two engines call "
-                             r"different numbers of genes, " + N + r" and " + N + r", and we do not say which is right\. One patient gives " + N + r" of the "
-                             + N + r" samples of the paired analyses, and the samples of one patient and tissue are treated as replicates of each other\. "
+        found = self.numbers(r"Four further limits are those of the RNA-seq study of Case Study 2 itself\.\s+On the same samples and the same design the two engines call "
+                             r"different numbers of genes, " + N + r" and " + N + r", and we do not say which is right\.\s+One patient gives " + N + r" of the "
+                             + N + r" samples of the paired analyses, and the samples of one patient and tissue are treated as replicates of each other\.\s+"
                              r"Analysis C compares other patients, the " + N + r" who gave a primary tumour only with the " + N + r" who gave a metastasis "
                              r"only, so its fold changes do not show what the pairing changes\.", limitations)
         self.assertEqual([whole(number) for number in found], [
@@ -237,7 +237,7 @@ class ThePassage(unittest.TestCase):
         self.assertEqual([whole(number) for number in impact], [CHOSEN["calls"], CHOSEN["B"]["keep_their_call"], B["samples"], CHOSEN["A"]["keep_their_call"],
                                                                 A["samples"]])
         self.assertEqual((B["design"], A["design"]), ("random_block", "paired"))
-        row = self.numbers(r"\| Synovial sarcoma RNA-seq \[43\] \| Repeated units: " + N + r" samples of " + N + r" patients, " + N + r" of them with both tissues \|", self.text)
+        row = self.numbers(r"\| Synovial sarcoma RNA-seq \[42\] \| Repeated units: " + N + r" samples of " + N + r" patients, " + N + r" of them with both tissues \|", self.text)
         self.assertEqual([whole(number) for number in row], [SUMMARY["data"]["samples"], SUMMARY["data"]["patients"], SUMMARY["data"]["patients_with_both_tissues"]])
         limitation = self.numbers(r"GSE271517 comprises " + N + r" tumour samples from " + N + r" patients, " + N + r" of whom gave both tissues", self.text)
         self.assertEqual([whole(number) for number in limitation], [SUMMARY["data"]["samples"], SUMMARY["data"]["patients"], SUMMARY["data"]["patients_with_both_tissues"]])
@@ -381,9 +381,9 @@ class TheWordsOfTheRevision(unittest.TestCase):
         with_the_design = [paragraph for paragraph in text.split("\n\n") if paragraph.startswith("**Analysis with the design.**")]
         self.assertEqual(len(with_the_design), 1)
         self.assertEqual(dash.findall(with_the_design[0]), [])
-        described = [line for line in text.splitlines() if line.startswith("**Additional file 1")]
+        described = [line for line in text.splitlines() if line.startswith("- **Description of data:**")]
         self.assertEqual(len(described), 1)
-        self.assertEqual(dash.findall(described[0].split("(PDF).**")[1]), [])
+        self.assertEqual(dash.findall(described[0]), [])
         self.assertEqual(len(re.findall(r"\(S1\.[1-7]\) [^:;]+: ", described[0])), 6)
         supplement = MARK.sub("", self.supplement)
         rules = supplement[supplement.index("### S1.1.2 "):supplement.index("## S1.2 Programmatic access")]
