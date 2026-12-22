@@ -333,3 +333,31 @@ class TheSparseTableOfPartS122Test(APITestCase):
         additional = " ".join((ROOT / "paper" / "bmc_bioinformatics" / "additional_file_1.md").read_text(encoding="utf-8").split())
         self.assertIn("Fisher's exact test for a table of two rows and two columns whose expected counts are too small, and there "
                       f"\x60n_cascades\x60 is {answer['n_cascades']} and \x60rerouted\x60 is \x60{answer['guardian_report']['rerouted']}\x60.", additional)
+
+
+class TheLastNumbersWithAFileTest(SimpleTestCase):
+    """Three more places that the sweep of 22 Dec 2026 found without a test, each with the file that makes it."""
+
+    def test_the_curved_scenario_of_the_evaluation_is_that_of_its_script(self):
+        spec = importlib.util.spec_from_file_location("guardian_validator_evidence", REPLICATION / "guardian_validator_evidence.py")
+        script = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = script
+        spec.loader.exec_module(script)
+        self.assertIn(f"a purely quadratic relationship (y = x^2^ + Normal(0, {script.QUAD_NOISE_SD:g}), x = linspace(-{script.QUAD_X_HALFRANGE:g}, "
+                      f"{script.QUAD_X_HALFRANGE:g}, {script.N_PER_GROUP}))", MANUSCRIPT)
+
+    def test_the_digits_that_table_3_names_are_those_that_the_modules_set(self):
+        core = ROOT / "backend" / "core"
+        decimal = {re.search(r"(?m)^getcontext\(\)\.prec = (\d+)", (core / f"{name}.py").read_text(encoding="utf-8")).group(1)
+                   for name in ("high_precision_calculator", "hp_anova_comprehensive", "hp_correlation_comprehensive")}
+        mpmath = re.search(r"(?m)^mp\.mp\.dps = (\d+)", (core / "hp_regression_comprehensive.py").read_text(encoding="utf-8")).group(1)
+        self.assertEqual(len(decimal), 1)
+        table = MANUSCRIPT[MANUSCRIPT.index("**Table 3."):MANUSCRIPT.index("### Case Study 1")]
+        self.assertEqual(len(re.findall(rf"\b{decimal.pop()}-digit Decimal\b", table)), 5)
+        self.assertEqual(len(re.findall(rf"\b{mpmath}-digit mpmath\b", table)), 1)
+        self.assertEqual(len(re.findall(r"\d+-digit", table)), 6)
+
+    def test_the_size_below_which_the_shape_check_speaks_is_the_validators(self):
+        sys.path.insert(0, str(ROOT / "backend"))
+        from core.guardian.guardian_core import SimilarShapesValidator
+        self.assertIn(f"the check says so in that case only when a group falls below n = {SimilarShapesValidator.MIN_N_FOR_SHAPE}.", MANUSCRIPT)
