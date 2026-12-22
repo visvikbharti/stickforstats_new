@@ -138,3 +138,11 @@ numbers of analysis A of the run of the article (28,136 genes kept, 107 called).
 This note was committed before the image was started and before any analysis was run in it. If the
 image that is used is not built from the archive of the candidate itself, a dated line under this
 note says which image it is, before any analysis is run.
+
+A line added on 22 December 2026, 22:49 IST, before any analysis was run: the image of the candidate
+could not be built from its archive today, because Docker on this machine did not reach the
+registry for the base images. The run uses the image that was built on 18 December 2026 from the
+same Dockerfile and the same two lock files (`backend/Dockerfile`, `backend/requirements.txt`,
+`environment.linux-64.lock`; none of the three has changed since), which therefore holds the same R
+and the same builds of the three packages. The scripts that are run are those of the archive of the
+candidate, in a copy of it, so that the stored results are not touched.
