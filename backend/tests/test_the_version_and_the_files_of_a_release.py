@@ -65,6 +65,16 @@ class TheVersionIsOneTest(TestCase):
         # the Python client reads its version from the metadata of its package, which pyproject.toml gives
         self.assertIn("pyproject.toml", read("sdk/python/src/stickforstats/_version.py"))
 
+    def test_the_image_of_the_client_is_built_with_it(self):
+        # the version that the client shows is given to its build; where none is given, the fallback is the version too
+        places = {".github/workflows/ci.yml": r"REACT_APP_VERSION=(\S+)", "docker-compose.yml": r"REACT_APP_VERSION: \$\{VERSION:-([^}]+)\}",
+                  "docker-compose.local.yml": r'REACT_APP_VERSION: "([^"]+)"', "frontend/docker-entrypoint.sh": r"\$\{REACT_APP_VERSION:-([^}]+)\}",
+                  "frontend/webpack.production.config.js": r"process\.env\.REACT_APP_VERSION \|\| '([^']+)'"}
+        for path, pattern in places.items():
+            found = re.findall(pattern, read(path))
+            self.assertTrue(found, path)
+            self.assertEqual(set(found), {VERSION}, path)
+
     def test_the_two_files_of_the_archive_carry_it(self):
         self.assertEqual(str(yaml.safe_load(read("CITATION.cff"))["version"]), VERSION)
         self.assertEqual(json.loads(read(".zenodo.json"))["version"], VERSION)
