@@ -139,7 +139,7 @@ class AdditionalFile1(unittest.TestCase):
 
     def test_the_provenance_speaks_of_the_worked_example_alone(self):
         flat = " ".join(self.read.split())
-        self.assertIn("Section S1.6 is the output of `paper/replication/case_study_4/worked_example.py` against a local server", flat)
+        self.assertIn("S1.6 is the output of `paper/replication/case_study_4/worked_example.py` against a local server", flat)
         self.assertNotIn("holds one supplementary case study", flat)
 
     def test_it_names_the_reference_of_the_rna_seq_study_by_its_number_in_the_main_text(self):

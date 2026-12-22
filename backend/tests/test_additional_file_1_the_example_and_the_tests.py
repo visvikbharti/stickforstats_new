@@ -156,9 +156,9 @@ class TheDescriptionInTheMainTextTest(SimpleTestCase):
 
     def test_the_provenance_says_which_parts_are_of_which_version(self):
         text = " ".join(re.sub(r"<!--.*?-->", "", ADDITIONAL_FILE_1.read_text(encoding="utf-8"), flags=re.S).split())
-        self.assertIn("the examples of parts S1.2.2 to S1.2.4 were run against a local server of version 1.3.0; and section S1.4 is written "
-                      "by `paper/replication/guardian_tests_counted.py`.", text)
-        self.assertIn("The numbers of sections S1.3 and S1.5 are those of version 1.2.0", text)
+        self.assertIn("they were run against a local server of version 1.3.0", text)
+        self.assertIn("S1.4 is written by `paper/replication/guardian_tests_counted.py`, which counts the test functions in the files of the backend.", text)
+        self.assertNotIn("are those of version 1.2.0", text)
         self.assertNotIn("Sections S1.1, S1.3 and S1.4 are regenerated in full by", text)
 
 
