@@ -47,8 +47,8 @@ def once(text, pattern, replacement, what):
     return new
 
 
-def patched(docx):
-    """Line numbers, double spacing, the number of the page at the foot, and change tracking switched on."""
+def patched(docx, track_changes=True):
+    """Line numbers, double spacing, the number of the page at the foot, and (for a copy that is read) change tracking switched on."""
     folder = Path(tempfile.mkdtemp())
     with zipfile.ZipFile(docx) as archive:
         names = archive.namelist()
@@ -78,9 +78,10 @@ def patched(docx):
     else:
         text = once(text, r"<w:pPrDefault\s*/>", f"<w:pPrDefault><w:pPr>{spacing}</w:pPr></w:pPrDefault>", "the spacing")
     styles.write_text(text, encoding="utf-8")
-    settings = folder / "word" / "settings.xml"
-    settings.write_text(once(settings.read_text(encoding="utf-8"), r"(<w:settings\b[^>]*>)", r"\1<w:trackRevisions/>", "the settings"),
-                        encoding="utf-8")
+    if track_changes:
+        settings = folder / "word" / "settings.xml"
+        settings.write_text(once(settings.read_text(encoding="utf-8"), r"(<w:settings\b[^>]*>)", r"\1<w:trackRevisions/>", "the settings"),
+                            encoding="utf-8")
     with zipfile.ZipFile(docx, "w", zipfile.ZIP_DEFLATED) as archive:
         for name in names + ["word/footer1.xml"]:
             archive.write(folder / name, name)

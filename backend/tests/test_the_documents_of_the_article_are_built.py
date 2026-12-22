@@ -141,3 +141,81 @@ class TheReadingOfTrackedChangesTest(unittest.TestCase):
         self.assertIn('taken out "A sentence that goes."', said)
         self.assertIn("(a new paragraph)", said)
         self.assertIn("[V. B. 2026-12-23] Is this the right year?", said)
+
+
+OLD = """# An old title
+
+## Background
+
+A statistical test rests on assumptions, and they are seldom checked.
+
+## A section that goes
+
+Its first paragraph.
+
+Its second paragraph.
+
+Its third paragraph, with <!-- a note --> a note.
+
+## Results
+
+| a | b |
+|---|---|
+| 1 | 2 |
+
+This paragraph goes without a trace.
+
+The last paragraph stays as it is.
+"""
+NEW = """# A new title
+
+## Background
+
+A statistical test rests on assumptions, and published analyses seldom say whether they were checked [1].
+
+A paragraph that is new, with **bold** words.
+
+## Results
+
+| a | b |
+|---|---|
+| 1 | 3 |
+
+The last paragraph stays as it is.
+"""
+
+
+class TheMarkedCopyTest(unittest.TestCase):
+    def setUp(self):
+        self.script = script("build_the_marked_copy")
+        self.text, self.counted = self.script.marked(OLD, NEW)
+
+    def test_a_changed_paragraph_is_shown_word_by_word(self):
+        self.assertIn("A statistical test rests on assumptions, and [published analyses seldom say whether]{.underline} they "
+                      "~~are seldom checked.~~ [were checked \\[1\\].]{.underline}", self.text)
+        self.assertEqual(self.counted["changed"], 1)
+
+    def test_what_is_new_is_underlined_and_what_stays_is_plain(self):
+        self.assertIn("[A paragraph that is new, with bold words.]{.underline}", self.text)
+        self.assertIn("\n\nThe last paragraph stays as it is.\n", self.text)
+        self.assertIn("## Background\n", self.text)
+        self.assertIn("# [A new title]{.underline}", self.text)
+        self.assertIn("# ~~An old title~~", self.text)
+
+    def test_one_removed_paragraph_is_struck_and_a_removed_section_is_told_in_a_line(self):
+        self.assertIn("~~This paragraph goes without a trace.~~", self.text)
+        self.assertIn('~~\\[Removed from the submitted text: 4 blocks, 17 words, under the headings "A section that goes".\\]~~', self.text)
+        self.assertNotIn("Its second paragraph", self.text)
+        self.assertNotIn("a note", self.text)                                   # a comment of the source is no part of either text
+        self.assertEqual((self.counted["removed, shown"], self.counted["removed, told in a line"]), (3, 4))   # a title, a table, a paragraph
+
+    def test_a_changed_table_is_shown_as_it_stands_under_a_line_that_says_so(self):
+        self.assertIn("[\\[The table that follows is new or was changed; it is shown as it now stands.\\]]{.underline}\n\n| a | b |\n|---|---|\n| 1 | 3 |", self.text)
+        self.assertNotIn("| 1 | 2 |", self.text)
+        self.assertIn("~~\\[Removed from the submitted text: a table, which began: \\| a \\| b \\|\\]~~", self.text)
+
+    def test_the_two_texts_alike_give_no_mark(self):
+        text, counted = self.script.marked(NEW, NEW)
+        self.assertNotIn("~~", text)
+        self.assertNotIn("{.underline}", text)
+        self.assertEqual((counted["changed"], counted["new"], counted["words taken out"], counted["words put in"]), (0, 0, 0, 0))
