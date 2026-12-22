@@ -174,3 +174,57 @@ class SectionsS13AndS15AreWhatTheirScriptsWriteTest(SimpleTestCase):
             self.assertIn(script, provenance)
             self.assertTrue((REPLICATION / script).is_file(), script)
         self.assertIn("The git tag and the version DOI of version 1.3.0 are entered here when it is released.", provenance)   # scripts/enter_the_release.py replaces it
+
+
+class TheCaptionOfFig2SaysWhatThePictureShowsTest(SimpleTestCase):
+    """e2e/capture_guardian.js stores the text of the page beside the picture. The caption is held to that text."""
+
+    FIGURES = ROOT / "paper" / "bmc_bioinformatics" / "figures"
+
+    def setUp(self):
+        self.page = (self.FIGURES / "Fig2_what_the_page_says.txt").read_text(encoding="utf-8")
+        self.caption = re.search(r"!\[\*\*Fig\. 2\. (.*?)\]\(figures/Fig2\.png\)", MANUSCRIPT, re.S).group(1)
+
+    def test_every_number_of_the_caption_is_on_the_page(self):
+        numbers = re.findall(r"(?<![\w.])\d+\.\d+(?:e-\d+)?", self.caption.replace("version 1.3.0", ""))
+        self.assertEqual(numbers, ["0.5862", "3.06e-5", "0.7907", "0.7259"])
+        for number in numbers:
+            self.assertIn(number, self.page)
+        self.assertIn("Normality rejected in group 1 (W = 0.5862, p = 3.06e-5); smallest n = 14.", self.page)
+        self.assertIn("Brown-Forsythe (median-centred Levene): p = 0.7907.", self.page)
+        self.assertEqual(self.page[self.page.index("P-Value\n") + 8:].split("\n")[0], "0.7259")
+        self.assertIn("samples of 14 values each", self.caption)
+
+    def test_what_the_caption_says_of_the_panel_is_what_the_panel_says(self):
+        for said, on_the_page in (("Its status reads \"caveats\"", "Guardian Statistical Protection System\ncaveats\n"),
+                                  ("the test assessed is Welch's t-test", "Test assessed: Welch's t-test"),
+                                  ("it runs, with a critical finding on normality that is to be read with the result",
+                                   "The test runs. A critical finding was reported for: normality. Read it with the result."),
+                                  ("the independence of the rows and the type of the outcome", "Not assessed: independence."),
+                                  ("the type of the outcome", "Not assessed: outcome type."),
+                                  ("a box for each that the user ticks", "Every row is another subject\nThe outcome is a continuous measurement"),
+                                  ("it is not an assumption of Welch's test", "For information: variance homogeneity. Not an assumption of Welch's test."),
+                                  ("no confidence score, because not every assumption of the test was assessed",
+                                   "Confidence Score: none. A score is given only when every assumption of the test was assessed."),
+                                  ("It names the Mann-Whitney U test", "Guardian names another test. None of them runs by itself:\nMann-Whitney U test."),
+                                  ("no test is chosen for the user", "It is not chosen for you."),
+                                  ("the result of Welch's t-test", "Test: Welch's t-test")):
+            self.assertIn(said, self.caption)
+            self.assertIn(on_the_page, self.page)
+
+    def test_the_picture_is_the_one_of_the_script_and_of_version_1_3_0(self):
+        self.assertIn("Captured from the release candidate of version 1.3.0 by \x60e2e/capture_guardian.js\x60.", self.caption)
+        script = (ROOT / "e2e" / "capture_guardian.js").read_text(encoding="utf-8")
+        self.assertIn("OUT + '/Fig2.png'", script)
+        self.assertIn("OUT + '/Fig2_what_the_page_says.txt'", script)
+        # the two samples that the script types are those of the page's result: 14 values each
+        for sample in re.findall(r"const s[12] = '([^']+)';", script):
+            self.assertEqual(len(sample.split(",")), 14)
+        self.assertEqual((self.FIGURES / "Fig2.png").read_bytes()[:8], b"\x89PNG\r\n\x1a\n")
+
+    def test_every_figure_of_the_article_is_a_file_that_carries_its_number(self):
+        figures = re.findall(r"!\[\*\*Fig\. (\d+)\. .*?\]\((figures/[^)]+)\)", MANUSCRIPT, re.S)
+        self.assertEqual(figures, [("1", "figures/Fig1.png"), ("2", "figures/Fig2.png"), ("3", "figures/Fig3.png")])
+        for name in ("Fig1.png", "Fig1.pdf", "Fig2.png", "Fig3.png", "Fig3.pdf"):
+            self.assertTrue((self.FIGURES / name).is_file(), name)
+            self.assertLess((self.FIGURES / name).stat().st_size, 10 * 1024 * 1024)          # the journal's limit for one figure file

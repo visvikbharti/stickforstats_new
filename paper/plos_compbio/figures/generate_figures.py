@@ -38,7 +38,9 @@ DATA = os.path.join(BASE, '..', '..', '..', 'examples', 'biological_datasets')
 # ═══════════════════════════════════════════════════════════════════
 # The two plots of the case studies, each an image of its own. They are
 # written into the figure folder of the BMC Bioinformatics manuscript:
-#   fig5_case_study_1          Fig. 5 of the main text
+#   fig5_case_study_1          Fig. 3 of the main text, written as Fig3.png and Fig3.pdf
+#                              (fig2_guardian_flowchart, further down, writes Fig. 1 as Fig1.png and
+#                              Fig1.pdf: each file of a figure of the article carries its number)
 #   figS1_iv_magnesium_forest  the plot of Supplementary Case Study 2, in
 #                              Additional file 1
 # Until December 2026 they were the two panels of one figure, and each
@@ -83,9 +85,9 @@ def fig5_case_study_1(folder=None):
         ax.spines[side].set_visible(False)
     plt.tight_layout()
     folder = folder or BMC_FIGURES
-    plt.savefig(os.path.join(folder, 'fig5_case_study_1.png'))
-    plt.savefig(os.path.join(folder, 'fig5_case_study_1.pdf'))
-    print(f"Saved fig5_case_study_1.png/pdf: {len(by_variant)} variants, each under {len(MODALITIES)} modalities")
+    plt.savefig(os.path.join(folder, 'Fig3.png'))
+    plt.savefig(os.path.join(folder, 'Fig3.pdf'))
+    print(f"Saved Fig3.png/pdf: {len(by_variant)} variants, each under {len(MODALITIES)} modalities")
     plt.close()
     return by_variant
 
@@ -304,10 +306,10 @@ def fig2_guardian_flowchart(folder=None):
     arrow(6.7, 5.2, 4.8, 4.15)
 
     folder = folder or BMC_FIGURES
-    plt.savefig(os.path.join(folder, 'fig2_guardian_flowchart.png'))
-    plt.savefig(os.path.join(folder, 'fig2_guardian_flowchart.pdf'))
+    plt.savefig(os.path.join(folder, 'Fig1.png'))
+    plt.savefig(os.path.join(folder, 'Fig1.pdf'))
     texts = [text.get_text() for text in ax.texts]
-    print("Saved fig2_guardian_flowchart.png/pdf")
+    print("Saved Fig1.png/pdf")
     plt.close()
     return {'boxes': dict(FIG2), 'texts': texts}
 

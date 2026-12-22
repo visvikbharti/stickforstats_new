@@ -1,0 +1,87 @@
+Beta — results may change; please verify before relying on them in published work.
+Report an issue ↗
+·
+Privacy & data
+Skip to main content
+StickForStats
+Home
+Analysis
+Advanced Methods
+Tools
+Platform
+More
+Learn
+Login
+0
+T-Test Analysis
+50-decimal precision
+Using actual backend calculations, NOT simulations
+Test Type
+Two Sample (Independent)
+​
+Sample 1 (comma-separated)
+Sample 1 (comma-separated)
+Sample 2 (comma-separated)
+Sample 2 (comma-separated)
+Calculate (Real Backend)
+Load Example
+Clear
+Guardian Statistical Protection System
+caveats
+Test assessed: Welch's t-test
+The test runs. A critical finding was reported for: normality. Read it with the result.
+Assessed: normality, outliers.
+Not assessed: independence. Independence was not assessed: no subject or sample identifier was supplied and the rows were not declared independent.
+Not assessed: outcome type. The outcome type was not declared; it is treated as continuous. All values are non-negative whole numbers; if they are counts, declare it.
+Guardian cannot see this in the values. Tick only what is true of these data.
+Every row is another subject
+The outcome is a continuous measurement
+For information: variance homogeneity. Not an assumption of Welch's test. Brown-Forsythe (median-centred Levene): p = 0.7907.
+Confidence Score: none. A score is given only when every assumption of the test was assessed.
+Visual Evidence
+Export PDF
+Export JSON
+Guardian names another test. None of them runs by itself:
+Mann-Whitney U test. Normality rejected in group 1 (W = 0.5862, p = 3.06e-5); smallest n = 14.
+A test that is named here does not make the assumption in question. It is not chosen for you. Choosing a test after its assumption check was seen can change its error rate: where you can, decide the test before you look at the data.
+Results (50 Decimal Precision)
+Test: Welch's t-test
+T-Statistic
+-0.35447616466845522926377366502642025424232803562239
+50 decimal places
+P-Value
+0.7259
+Not Significant
+Mean Difference
+-3.785714285714285714285714285714285714285714285714
+Degrees of Freedom
+25.38
+Confidence Interval (95%)
+[-25.764243928256301312631020572525111816638359136502, 18.192815356827729884059592001096540388066930565074]
+Effect Size (Cohen's d)
+-0.13397939677324475
+✅ This calculation used the REAL backend API with 50 decimal precision. No Math.random() or simulations were used.
+StickForStats
+Statistical Analysis Made Simple
+Statistical Analysis Made Simple. Empowering scientists and researchers with advanced statistical tools and insights.
+Tools
+Statistical Tools
+Confidence Intervals
+PCA Analysis
+Design of Experiments
+Resources
+Documentation
+Source Code
+Report Issues
+Contributing
+Legal
+Open Source (MIT)
+Terms of Service
+Privacy Policy
+Project Status
+Version 1.0
+Open Source
+© 2026 StickForStats. Open Source Project.
+MIT License
+View on GitHub
+v1.0

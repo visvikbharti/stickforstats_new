@@ -99,7 +99,7 @@ class TheMainText(unittest.TestCase):
         self.assertTrue(caption.startswith("Case Study 1: every variant under all four editing modalities.** TOPSIS composite scores of 10 "
                                            "pathogenic variants"), caption[:120])
         self.assertIn("Each line joins the four scores of one variant.", caption)
-        self.assertEqual(file, "figures/fig5_case_study_1.png")
+        self.assertEqual(file, "figures/Fig3.png")
         for gone in ("(A)", "(B)", "forest plot", "magnesium", "Egger", "Kruskal-Wallis", "Normality"):
             self.assertNotIn(gone, caption)
         self.assertTrue((PAPER / file).is_file())
@@ -181,7 +181,7 @@ class TheTwoPlots(unittest.TestCase):
             scores = json.load(handle)
         with tempfile.TemporaryDirectory() as folder:
             drawn = script.fig5_case_study_1(folder)
-            self.assertEqual(sorted(path.name for path in Path(folder).iterdir()), ["fig5_case_study_1.pdf", "fig5_case_study_1.png"])
+            self.assertEqual(sorted(path.name for path in Path(folder).iterdir()), ["Fig3.pdf", "Fig3.png"])
         self.assertEqual(len(drawn), 10)
         self.assertEqual(script.MODALITIES, ["ABE", "PE", "HDR_SSODN", "HDR_CSSDNA"])
         for variant, line in drawn.items():

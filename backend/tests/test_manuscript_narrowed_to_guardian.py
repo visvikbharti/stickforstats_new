@@ -136,9 +136,9 @@ class TheNumbersInOrder(Narrowed):
     def test_the_figures_and_the_tables_are_numbered_in_order_and_every_pointer_has_its_object(self):
         figures = re.findall(r"!\[\*\*Fig\. (\d+)\. [^\]]*\]\((figures/[^)]+)\)", self.raw)
         self.assertEqual([number for number, _file in figures], ["1", "2", "3"])
-        # the files keep the names that they had; the numbers are those of the article
-        self.assertEqual([file for _number, file in figures], ["figures/fig2_guardian_flowchart.png", "figures/fig3_guardian_report.png",
-                                                               "figures/fig5_case_study_1.png"])
+        # every file carries the number of its figure
+        self.assertEqual([file for _number, file in figures], ["figures/Fig1.png", "figures/Fig2.png",
+                                                               "figures/Fig3.png"])
         for _number, file in figures:
             self.assertTrue((PAPER / file).is_file(), file)
         tables = re.findall(r"(?m)^\*\*Table (\d+)\. ", self.manuscript)

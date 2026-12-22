@@ -150,7 +150,7 @@ class TheCaptionOfFig2(unittest.TestCase):
         self.assertIn("The one computation that takes the place of a requested one is the exact test for a sparse 2 x 2 table (Table 2).", caption)
         for gone in ("re-routing", "nonparametric alternative", "confidence score", "critical", "validators"):
             self.assertNotIn(gone, caption)
-        self.assertEqual(file, "figures/fig2_guardian_flowchart.png")
+        self.assertEqual(file, "figures/Fig1.png")
         self.assertTrue((PAPER / file).is_file())
         # the one substitution of the caption is the one of the registry
         rerouted = [(spec.label, procedures.REGISTRY[a.alternative].label) for spec in procedures.REGISTRY.values() for a in spec.assumptions
@@ -176,7 +176,7 @@ class Fig2IsDrawnFromTheRegistry(unittest.TestCase):
     def test_it_holds_its_seven_boxes_and_no_list_of_the_kinds_of_check(self):
         with tempfile.TemporaryDirectory() as folder:
             drawn = self.figures.fig2_guardian_flowchart(folder)
-            self.assertEqual(sorted(path.name for path in Path(folder).iterdir()), ["fig2_guardian_flowchart.pdf", "fig2_guardian_flowchart.png"])
+            self.assertEqual(sorted(path.name for path in Path(folder).iterdir()), ["Fig1.pdf", "Fig1.png"])
         # every text of the figure: the seven boxes and the two words at the arrows of the question
         written = [text for text in drawn["texts"] if text]
         self.assertEqual(written, list(self.figures.FIG2.values()) + ["No", "Yes"])
@@ -192,10 +192,10 @@ class Fig2IsDrawnFromTheRegistry(unittest.TestCase):
         self.assertIn(f"{len(kinds)} kinds of assumption check for the {len(procedures.REGISTRY)} procedures (Table 1)", caption)
         self.assertIn("The one computation that takes the place of a requested one is the exact test for a sparse 2 x 2 table (Table 2).", caption)
         # the files of the manuscript are those that the script draws today: the stored picture has the size of a new one
-        stored = (PAPER / "figures" / "fig2_guardian_flowchart.png").read_bytes()
+        stored = (PAPER / "figures" / "Fig1.png").read_bytes()
         with tempfile.TemporaryDirectory() as folder:
             self.figures.fig2_guardian_flowchart(folder)
-            again = (Path(folder) / "fig2_guardian_flowchart.png").read_bytes()
+            again = (Path(folder) / "Fig1.png").read_bytes()
         self.assertEqual(stored[16:24], again[16:24])                 # the width and the height of the picture, in pixels
 
     def test_it_ends_in_a_stop_or_in_the_test_with_its_findings_and_recommends_nothing(self):
