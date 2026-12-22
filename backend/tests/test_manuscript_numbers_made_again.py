@@ -9,12 +9,17 @@ Sections S1.3 and S1.5 of Additional file 1 are held to the scripts that write t
 import csv
 import hashlib
 import importlib.util
+import json
+import math
 import re
+import statistics
 import subprocess
 import sys
 from pathlib import Path
 
+from django.core.cache import cache
 from django.test import SimpleTestCase
+from rest_framework.test import APITestCase
 
 ROOT = Path(__file__).resolve().parents[2]
 REPLICATION = ROOT / "paper" / "replication"
@@ -228,3 +233,103 @@ class TheCaptionOfFig2SaysWhatThePictureShowsTest(SimpleTestCase):
         for name in ("Fig1.png", "Fig1.pdf", "Fig2.png", "Fig3.png", "Fig3.pdf"):
             self.assertTrue((self.FIGURES / name).is_file(), name)
             self.assertLess((self.FIGURES / name).stat().st_size, 10 * 1024 * 1024)          # the journal's limit for one figure file
+
+
+class NumbersThatHaveAFileAndHadNoTestTest(SimpleTestCase):
+    """On 22 Dec 2026 every numeral of the two texts was changed in turn and the tests of the article were run. These had a file
+    that makes them and no test that held them."""
+
+    def test_table_4_is_the_scores_of_the_study(self):
+        with open(REPLICATION / "data" / "crispr_topsis_scores.json", encoding="utf-8") as handle:
+            scores = json.load(handle)
+        table = MANUSCRIPT[MANUSCRIPT.index("**Table 4. TOPSIS composite scores by editing modality"):MANUSCRIPT.index("**The design.**")]
+        for label, modality in (("ABE (base editing)", "ABE"), ("PE (prime editing)", "PE"), ("HDR (ssODN)", "HDR_SSODN"), ("HDR (cssDNA)", "HDR_CSSDNA")):
+            values = [row["topsis_score"] for row in scores if row["modality"] == modality]
+            self.assertIn(f"| {label} | {len(values)} | {statistics.mean(values):.3f} | {statistics.stdev(values):.3f} | {min(values):.3f} | {max(values):.3f} |",
+                          table)
+        variants = len({row["variant_id"] for row in scores})
+        self.assertEqual((len(scores), variants), (40, 10))
+        self.assertIn(f"the {len(scores)} scored strategies analysed here are in \x60paper/replication/data/crispr_topsis_scores.json\x60", MANUSCRIPT)
+        self.assertIn(f"across {variants} pathogenic variants", MANUSCRIPT)
+        self.assertIn(f"The {len(scores)} scores are not {len(scores)} independent observations. Each of the {variants} variants was scored", MANUSCRIPT)
+        self.assertIn(f"scores of {variants} variants under four modalities were first analysed as {len(scores)} independent values", MANUSCRIPT)
+
+    def test_the_limits_of_the_exact_rank_tests_are_those_of_the_code(self):
+        sys.path.insert(0, str(ROOT / "backend"))
+        from core.guardian import router
+        self.assertIn(f"The signed-rank test reports an exact p-value for up to {router.SIGNED_RANK_EXACT_UP_TO} non-zero differences, and the Mann-Whitney "
+                      f"test when both groups have at most {router.MANN_WHITNEY_EXACT_BOTH_UP_TO} values, or the smaller at most "
+                      f"{router.MANN_WHITNEY_EXACT_SMALLER_UP_TO} and the larger at most {router.MANN_WHITNEY_EXACT_LARGER_UP_TO:,}.", MANUSCRIPT)
+        self.assertIn("ranks each value as it is written with 12 significant digits", MANUSCRIPT)
+        self.assertIn("a value is ranked as it is written with 12 significant digits", (ROOT / "backend" / "core" / "guardian" / "router.py").read_text(encoding="utf-8"))
+        self.assertEqual(router._as_written(0.1 + 0.2), router._as_written(0.3))                      # what 12 digits do: equal on paper, tied
+        self.assertNotEqual(router._as_written(1.00000000001), router._as_written(1.00000000002))     # the eleventh decimal of a value near one is read
+
+    def test_the_versions_of_the_stack_are_those_of_the_files_that_install_it(self):
+        dockerfile = (ROOT / "backend" / "Dockerfile").read_text(encoding="utf-8")
+        python = set(re.findall(r"^FROM python:(\d+\.\d+)", dockerfile, re.M))
+        self.assertEqual(python, {"3.11"})
+        django = re.search(r"(?m)^django==(\d+\.\d+)\.\d+ ", (ROOT / "backend" / "requirements.txt").read_text(encoding="utf-8")).group(1)
+        local = (ROOT / "docker-compose.local.yml").read_text(encoding="utf-8")
+        site = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
+        postgres = set(re.findall(r"image: postgres:(\d+)", local + site))
+        redis = set(re.findall(r"image: redis:(\d+)", local + site))
+        self.assertEqual((len(postgres), len(redis)), (1, 1))
+        (python,), (postgres,), (redis,) = python, postgres, redis
+        self.assertRegex(MANUSCRIPT, rf"The backend is implemented in Python {re.escape(python)} with Django {re.escape(django)}\.\d+ and Django REST Framework")
+        self.assertIn(f"deployed via Docker Compose with PostgreSQL {postgres} for relational storage", MANUSCRIPT)
+        self.assertIn(f"with Redis {redis} for long-running", MANUSCRIPT)
+        self.assertIn(f"Python {python}, Django {django}, PostgreSQL {postgres}, Redis {redis}; the Python libraries in the versions of the lock file", MANUSCRIPT)
+        self.assertIn(f"the backend requires Python {python}, Django {django}, PostgreSQL {postgres} and Redis {redis}, with the Python libraries", MANUSCRIPT)
+
+    def test_the_ceiling_of_a_double_and_the_requests_of_the_benchmark(self):
+        self.assertIn(f"IEEE-754 binary64, which carries at most {53 * math.log10(2):.2f} significant decimal digits", MANUSCRIPT)
+        with open(REPLICATION / "benchmark_results.csv", newline="", encoding="utf-8") as handle:
+            iterations = {row["iterations"] for row in csv.DictReader(handle)}
+        self.assertEqual(len(iterations), 1)
+        self.assertIn(f"({iterations.pop()} requests per condition, the conditions interleaved on identical data;", MANUSCRIPT)
+
+    def test_the_parameters_of_the_evaluation_are_those_of_its_script(self):
+        spec = importlib.util.spec_from_file_location("guardian_validator_evidence", REPLICATION / "guardian_validator_evidence.py")
+        script = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = script
+        spec.loader.exec_module(script)
+        self.assertIn(f"states its seed ({script.SEED}), sample sizes and library versions", MANUSCRIPT)
+        self.assertIn(f"At n = {script.N_PER_GROUP} per group with seed {script.SEED}: an Exponential(scale = {script.EXP_SCALE:g}) sample", MANUSCRIPT)
+        self.assertIn(f"two normal groups built with a {script.SD_B ** 2 / script.SD_A ** 2:.0f}:1 population variance ratio "
+                      f"(SD {script.SD_A:g} vs SD {script.SD_B:g}", MANUSCRIPT)
+
+    def test_the_samples_and_the_patients_of_case_study_2_are_those_of_the_sample_sheet(self):
+        with open(REPLICATION / "case_study_4" / "data" / "GSE271517_sample_assignment.csv", newline="", encoding="utf-8") as handle:
+            sheet = list(csv.DictReader(handle))
+        primary = sum(row["tumor_type"] == "Primary_tumor" for row in sheet)
+        metastases = sum(row["tumor_type"] == "Metastasis" for row in sheet)
+        patients = len({row["patient_id"] for row in sheet})
+        self.assertEqual(primary + metastases, len(sheet))
+        self.assertIn(f"compared the {primary} primary tumours with the {metastases} metastases one gene at a time", MANUSCRIPT)
+        self.assertIn(f"No check of the counts would have shown that the {len(sheet)} samples come from {patients} patients", MANUSCRIPT)
+
+    def test_the_seeds_that_the_provenance_names_are_those_of_the_example_and_of_the_benchmark(self):
+        additional = re.sub(r"<!--.*?-->", "", (ROOT / "paper" / "bmc_bioinformatics" / "additional_file_1.md").read_text(encoding="utf-8"), flags=re.S)
+        provenance = " ".join(additional[additional.index("## Provenance and reproducibility"):additional.index("## S1.1 ")].split())
+        example = additional[additional.index("### S1.2.2 "):additional.index("### S1.2.3 ")]
+        seed = re.search(r"(?m)^SEED = (\d+)$", example).group(1)
+        self.assertIn(f"example that draws random numbers states its seed, {seed}.", provenance)
+        with open(REPLICATION / "benchmark_results.csv", newline="", encoding="utf-8") as handle:
+            seeds = {row["seed"] for row in csv.DictReader(handle)}
+        self.assertEqual(len(seeds), 1)
+        self.assertIn(f"its data are drawn with the seed {seeds.pop()}.", provenance)
+
+
+class TheSparseTableOfPartS122Test(APITestCase):
+    """Part S1.2.2 says what the route answers for the one case in which another computation takes the place of the requested test."""
+
+    def test_the_route_answers_what_the_part_says(self):
+        cache.clear()
+        response = self.client.post("/api/v1/autonomous/cascade/", {"data": {"table": [[3, 1], [1, 4]]}, "test": "chi_square", "alpha": 0.05}, format="json")
+        self.assertEqual(response.status_code, 200, response.content[:300])
+        answer = response.json()
+        self.assertEqual(answer["final_test"], "fisher_exact")
+        additional = " ".join((ROOT / "paper" / "bmc_bioinformatics" / "additional_file_1.md").read_text(encoding="utf-8").split())
+        self.assertIn("Fisher's exact test for a table of two rows and two columns whose expected counts are too small, and there "
+                      f"\x60n_cascades\x60 is {answer['n_cascades']} and \x60rerouted\x60 is \x60{answer['guardian_report']['rerouted']}\x60.", additional)
