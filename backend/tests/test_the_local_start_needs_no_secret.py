@@ -111,3 +111,50 @@ class TheLocalStartTest(SimpleTestCase):
         self.assertIn("It needs no file of settings and holds no secret", readme)
         self.assertIn("`docker-compose.yml` is the file of a site. It refuses to start until six variables are set", readme)
         self.assertNotIn("docker-compose up --build", readme)
+
+
+class TheStepThatAddsCountModelsTest(SimpleTestCase):
+    """docker-compose.local.count-models.yml, given beside the local file, adds the worker that runs count models in R."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.text = (ROOT / "docker-compose.local.count-models.yml").read_text(encoding="utf-8")
+        cls.more = yaml.safe_load(cls.text)["services"]
+        cls.local = yaml.safe_load(LOCAL.read_text(encoding="utf-8"))["services"]
+        cls.site = yaml.safe_load(SITE.read_text(encoding="utf-8"))["services"]
+
+    def test_it_reads_no_variable_and_adds_one_container(self):
+        self.assertEqual(re.findall(r"\$\{", self.text), [])
+        self.assertEqual(sorted(self.more), ["backend", "celery-count-models"])
+        self.assertEqual(sorted(set(self.more) - set(self.local)), ["celery-count-models"])
+        named = [name for service in self.more.values() for name in settings_of(service)]
+        self.assertEqual([name for name in named if re.search("SECRET|PASSWORD|TOKEN|KEY", name)], [])       # no setting is a secret
+
+    def test_the_server_hands_a_job_to_the_worker_and_both_share_the_folder_of_the_jobs(self):
+        server, worker = settings_of(self.more["backend"]), settings_of(self.more["celery-count-models"])
+        for service in (server, worker):
+            self.assertEqual((service["COUNT_MODELS_RUN_HERE"], service["CELERY_TASK_ALWAYS_EAGER"]), ("true", "False"))
+            self.assertEqual((service["CELERY_BROKER_URL"], service["CELERY_RESULT_BACKEND"]), ("redis://redis:6379/1", "redis://redis:6379/2"))
+        jobs = "local-count-model-jobs:/app/count_model_jobs"
+        self.assertEqual((self.more["backend"]["volumes"], self.more["celery-count-models"]["volumes"]), ([jobs], [jobs]))
+        # the worker reaches the database and Redis of the local file, with its word, and is built from the server's image
+        local = settings_of(self.local["backend"])
+        self.assertEqual((worker["DATABASE_URL"], worker["REDIS_URL"]), (local["DATABASE_URL"], local["REDIS_URL"]))
+        self.assertEqual(self.more["celery-count-models"]["build"], self.local["backend"]["build"])
+        self.assertEqual(self.more["celery-count-models"]["platform"], self.local["backend"]["platform"])
+        self.assertEqual(worker["DJANGO_DEBUG"], "True")
+
+    def test_the_worker_is_the_worker_of_a_site(self):
+        site, more = self.site["celery-count-models"], self.more["celery-count-models"]
+        self.assertEqual(more["command"], site["command"].replace("${LOG_LEVEL:-INFO}", "INFO"))
+        self.assertIn("-Q count_models", more["command"])
+        self.assertIn("--concurrency=1", more["command"])
+        self.assertEqual(more["mem_limit"], site["mem_limit"])
+        self.assertEqual(more["healthcheck"]["test"], site["healthcheck"]["test"])
+
+    def test_the_readme_gives_the_step(self):
+        readme = " ".join((ROOT / "README.md").read_text(encoding="utf-8").split())
+        self.assertIn("docker compose -f docker-compose.local.yml -f docker-compose.local.count-models.yml up --build", readme)
+        self.assertIn("It adds a fifth container, a worker that runs the jobs in R; the image of the server holds R and the three packages "
+                      "already.", readme)

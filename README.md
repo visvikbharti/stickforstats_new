@@ -304,6 +304,17 @@ offers the script, and says that the analysis was not run here.
 
 `docker compose -f docker-compose.local.yml down -v` stops the containers and removes the database.
 
+**Count models, one step more.** To have the genomics page run its count models (edgeR, DESeq2,
+limma-voom), start the trial with a second file beside the first:
+
+```bash
+docker compose -f docker-compose.local.yml -f docker-compose.local.count-models.yml up --build
+```
+
+It adds a fifth container, a worker that runs the jobs in R; the image of the server holds R and the
+three packages already. The worker runs one job at a time. Stop it with the same two `-f` options
+and `down -v`.
+
 ### Docker: a site
 
 `docker-compose.yml` is the file of a site. It refuses to start until six variables are set

@@ -75,6 +75,14 @@ class TheVersionIsOneTest(TestCase):
             self.assertTrue(found, path)
             self.assertEqual(set(found), {VERSION}, path)
 
+    def test_the_tag_of_the_images_of_a_site_is_a_place_and_no_version(self):
+        # docker-compose.yml names its two images with the tag 1.0.0 where no other is given, and scripts/deploy.sh puts the images
+        # of the commit that it deploys under that tag and takes them back from it: the tag is where a release is put, whatever
+        # its version
+        compose, deploy = read("docker-compose.yml"), read("scripts/deploy.sh")
+        self.assertEqual(set(re.findall(r"image: stickforstats/(?:backend|frontend):\$\{VERSION:-([^}]+)\}", compose)), {"1.0.0"})
+        self.assertIn('run docker tag "$REGISTRY/$img:$SHA" "stickforstats/$img:1.0.0"', deploy)
+
     def test_the_two_files_of_the_archive_carry_it(self):
         self.assertEqual(str(yaml.safe_load(read("CITATION.cff"))["version"]), VERSION)
         self.assertEqual(json.loads(read(".zenodo.json"))["version"], VERSION)
