@@ -444,6 +444,7 @@ We thank CSIR-Institute of Genomics and Integrative Biology for infrastructure a
 43. R Core Team. R: A Language and Environment for Statistical Computing. Version 4.4.1. Vienna, Austria: R Foundation for Statistical Computing; 2024. https://www.R-project.org/
 <!-- DRAFT, to be read by V.B. (22 Dec 2026): the next reference names the R package jmv in the version that was run, in the words of the package's own citation, beside the program. It read "The jamovi project. jamovi (Version 2.7.30). 2026. https://www.jamovi.org/ (accessed 4 August 2026)". -->
 44. Selker R, Love J, Dropmann D. jmv: The 'jamovi' Analyses. R package version 2.7.7. 2025. https://CRAN.R-project.org/package=jmv. The analyses of the program jamovi (The jamovi project, https://www.jamovi.org/).
+
 ## Additional files
 
 - **File name:** Additional file 1

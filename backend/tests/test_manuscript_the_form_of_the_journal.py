@@ -147,3 +147,17 @@ class TheWordsOfTheAuthorsTest(Form):
         for name, text in (("manuscript.md", self.text), ("additional_file_1.md", self.additional)):
             prose = re.sub(r"(?m)^\|[-:| ]+\|?$|^---+$", "", text)                              # the rules of tables and of the page
             self.assertEqual([prose[max(0, m.start() - 30):m.end() + 30] for m in dash.finditer(prose)], [], name)
+
+    def test_every_heading_has_an_empty_line_before_it(self):
+        # without one, the heading is read as the end of the paragraph or of the list item above it, and the built document
+        # prints "## Additional files" at the end of the last reference (found on 23 Dec 2026 in the built manuscript)
+        for name in ("manuscript.md", "additional_file_1.md"):
+            raw = (PAPER / name).read_text(encoding="utf-8")
+            lines = COMMENT.sub(lambda mark: re.sub(r"[^\n]", " ", mark.group(0)), raw).split("\n")
+            in_code, joined = False, []
+            for number, line in enumerate(lines):
+                if line.startswith("```"):
+                    in_code = not in_code
+                if not in_code and re.match(r"#{1,6} ", line) and number and lines[number - 1].strip():
+                    joined.append((name, number + 1, line))
+            self.assertEqual(joined, [])
