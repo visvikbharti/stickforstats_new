@@ -577,7 +577,7 @@ If you use StickForStats in your research, please cite:
   author = {Bharti, Vishal and Chakraborty, Debojyoti},
   year   = {2026},
   url    = {https://github.com/visvikbharti/stickforstats_new},
-  note   = {Software, version 1.0.0; manuscripts under preparation for JOSS and PLOS Computational Biology}
+  note   = {Software, version 1.3.0}
 }
 ```
 

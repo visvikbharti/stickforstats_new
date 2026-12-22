@@ -5,6 +5,7 @@ Version 1 API implementing high-precision calculations
 """
 
 from rest_framework.views import APIView
+from stickforstats.version import VERSION as SOFTWARE_VERSION
 from rest_framework.response import Response
 from rest_framework import status
 from rest_framework.permissions import AllowAny
@@ -1114,7 +1115,7 @@ def health_check(request):
         "status": "healthy",
         "api": "operational",
         "database": "unknown",
-        "version": "1.0.0",
+        "version": SOFTWARE_VERSION,
         "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
     }
 

@@ -20,11 +20,12 @@ from django.core.exceptions import ValidationError
 from django.utils import timezone
 
 from core.crypto import canonical, receipt_signing
+from stickforstats.version import VERSION as SOFTWARE_VERSION
 from core.models import ReproducibilityReceipt
 
 logger = logging.getLogger(__name__)
 
-PLATFORM_VERSION = getattr(settings, "PLATFORM_VERSION", "1.0.0")
+PLATFORM_VERSION = getattr(settings, "PLATFORM_VERSION", SOFTWARE_VERSION)
 RECEIPT_GENERATOR_VERSION = "1.0.0"
 
 

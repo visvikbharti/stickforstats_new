@@ -1,4 +1,6 @@
-# StickForStats API v2.0 Documentation
+# StickForStats API Documentation
+
+**Version of the software**: 1.3.0. Where a heading below says "v2.0", it names the second generation of the API and no release of the software.
 
 > Developer reference for the StickForStats High-Precision Statistical Analysis API.
 > 195 endpoints across 14 categories. All computations use 50-digit precision via mpmath.

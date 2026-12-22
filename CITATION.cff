@@ -3,42 +3,38 @@ message: "If you use this software, please cite it as below."
 type: software
 title: "StickForStats"
 abstract: >-
-  A statistical analysis platform with automatic assumption validation
-  via the Guardian system, autonomous test selection, manuscript
-  statistical review, and multi-tenant collaboration. Designed for
-  researchers who need rigorous, reproducible statistical analyses
-  without deep statistical expertise.
+  An open-source statistical analysis platform. Its Guardian system
+  checks the assumptions of a statistical test before the test is run,
+  for the procedures of its registry, on the routes that ask it, and
+  reports what it found with the result; an analysis outside the
+  registry is said to be not assessed. A check of normality or of equal
+  variances is shown beside the result and does not choose the test.
+  For count models of RNA-seq counts, Guardian's design check lets no
+  model be fitted until the unit of analysis is declared.
 authors:
   - family-names: Bharti
     given-names: Vishal
     orcid: "https://orcid.org/0009-0003-1431-4457"
-    affiliation: "CSIR-Institute of Genomics and Integrative Biology, New Delhi, India"
+    affiliation: "CSIR-Institute of Genomics and Integrative Biology, New Delhi 110025, India"
   - family-names: Chakraborty
     given-names: Debojyoti
     orcid: "https://orcid.org/0000-0003-1460-7594"
-    affiliation: "CSIR-Institute of Genomics and Integrative Biology, New Delhi, India; Academy of Scientific and Innovative Research (AcSIR), Ghaziabad, India"
-version: 1.2.0
-date-released: "2026-08-05"
+    affiliation: "CSIR-Institute of Genomics and Integrative Biology, New Delhi 110025, India; Academy of Scientific and Innovative Research (AcSIR), Ghaziabad 201002, India"
+version: 1.3.0
+# The day of the release (date-released) and the version DOI that Zenodo gives the archive of this version are entered
+# when the version is released, by scripts/enter_the_release.py. Until then neither is written here: the day and the
+# DOI of version 1.2.0 would be false of this version.
 # Concept DOI: always resolves to the latest archived version. Stable across releases.
 doi: 10.5281/zenodo.21258381
-# Version DOI for v1.2.0, minted by Zenodo when it archived this tag on 2026-08-04.
-# It was deliberately absent until then rather than guessed at: the v1.1.0 DOI
-# (10.5281/zenodo.21258382) had been sitting here and would have been a false
-# identifier for this release.
-identifiers:
-  - type: doi
-    value: 10.5281/zenodo.21797621
-    description: "Archived snapshot of v1.2.0 (this release)"
 license: MIT
 repository-code: "https://github.com/visvikbharti/stickforstats_new"
 url: "https://github.com/visvikbharti/stickforstats_new"
 keywords:
-  - statistics
-  - assumption-validation
-  - reproducibility
-  - guardian-system
-  - meta-analysis
-  - power-analysis
-  - manuscript-review
-  - statistical-quality
-  - open-science
+  - statistical-assumptions
+  - assumption-checking
+  - unit-of-analysis
+  - paired-design
+  - rna-seq
+  - differential-expression
+  - count-models
+  - open-source-software

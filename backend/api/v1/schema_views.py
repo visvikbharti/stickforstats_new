@@ -20,6 +20,7 @@ Mount these in ``urls.py`` like::
 from django.utils.decorators import method_decorator
 from django.views.decorators.cache import cache_page
 from rest_framework.views import APIView
+from stickforstats.version import VERSION as SOFTWARE_VERSION
 from rest_framework.response import Response
 from rest_framework.permissions import AllowAny
 from django.http import HttpResponse
@@ -2040,7 +2041,7 @@ def build_openapi_spec() -> dict:
         "openapi": "3.0.3",
         "info": {
             "title": "StickForStats API",
-            "version": "2.0.0",
+            "version": SOFTWARE_VERSION,
             "description": (
                 "High-precision statistical analysis REST API with Guardian "
                 "assumption protection.  All numeric results are computed to "

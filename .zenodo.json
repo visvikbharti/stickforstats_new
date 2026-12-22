@@ -1,33 +1,31 @@
 {
-  "title": "StickForStats: A Statistical Analysis Platform with Automatic Assumption Validation",
+  "title": "StickForStats: a statistical analysis platform that checks the assumptions of a test before it runs",
   "upload_type": "software",
   "access_right": "open",
   "license": "MIT",
-  "description": "<p>StickForStats is an open-source, web-based statistical analysis platform that makes statistical-assumption validation a default precondition for every analysis. Its core is the <strong>Guardian</strong> system, a middleware pipeline of nine validators (normality, variance homogeneity, independence, outliers, sample size, modality, linearity, homoscedasticity, shape similarity) that checks assumptions before a test runs and, on critical violations, reroutes to an appropriate nonparametric alternative with a documented decision trail.</p><p>The platform pairs this validation layer with an autonomous test-selection engine, a manuscript statistical-consistency checker (statcheck-style), and reproducible case studies spanning genomics (RNA-seq differential expression), CRISPR strategy comparison, ordinal correlation, and clinical meta-analysis. A controlled calibration benchmark characterizes when the assumption-driven cascade improves Type I / false-discovery control.</p><p>Backend: Python 3.11 + Django REST Framework, SciPy/NumPy/statsmodels, optional 50-decimal precision via mpmath. Frontend: React. Deployable via Docker Compose. A Python client SDK and CLI are available on PyPI (<code>pip install stickforstats</code>). All analyses in the accompanying manuscript are reproducible from <code>paper/replication/</code>. MIT-licensed. Source: https://github.com/visvikbharti/stickforstats_new</p>",
+  "version": "1.3.0",
+  "description": "<p>StickForStats is an open-source statistical analysis platform. Its Guardian system checks the assumptions of a statistical test before the test is run, for the procedures of its registry, on the routes that ask it, and reports what it found with the result; an analysis outside the registry is said to be not assessed. A check of normality or of equal variances is shown beside the result and does not choose the test.</p><p>For count models of RNA-seq counts (edgeR, DESeq2, limma-voom), Guardian's design check lets no model be fitted until the unit of analysis is declared.</p><p>Guardian does not verify an analysis: what it could not check it reports as not assessed. What is known not to work is listed in KNOWN_ISSUES.md, and what changed since version 1.2.0 in docs/RELEASE_NOTES_v1.3.0.md.</p>",
   "creators": [
     {
       "name": "Bharti, Vishal",
-      "affiliation": "CSIR-Institute of Genomics and Integrative Biology, New Delhi, India",
+      "affiliation": "CSIR-Institute of Genomics and Integrative Biology, New Delhi 110025, India",
       "orcid": "0009-0003-1431-4457"
     },
     {
       "name": "Chakraborty, Debojyoti",
-      "affiliation": "CSIR-Institute of Genomics and Integrative Biology, New Delhi, India; Academy of Scientific and Innovative Research (AcSIR), Ghaziabad, India",
+      "affiliation": "CSIR-Institute of Genomics and Integrative Biology, New Delhi 110025, India; Academy of Scientific and Innovative Research (AcSIR), Ghaziabad 201002, India",
       "orcid": "0000-0003-1460-7594"
     }
   ],
   "keywords": [
-    "statistics",
-    "assumption validation",
-    "reproducibility",
-    "Guardian system",
-    "differential expression",
+    "statistical assumptions",
+    "assumption checking",
+    "unit of analysis",
+    "paired design",
     "RNA-seq",
-    "meta-analysis",
-    "power analysis",
-    "manuscript verification",
-    "computational biology",
-    "open science"
+    "differential expression",
+    "count models",
+    "open-source software"
   ],
   "related_identifiers": [
     {
@@ -44,5 +42,5 @@
     }
   ],
   "language": "eng",
-  "notes": "Companion software to the StickForStats manuscript (Bharti & Chakraborty, CSIR-IGIB). All datasets analysed are public and previously published (NCBI GEO GSE271517; UCI Wine Quality; Fisher's Iris; metafor::dat.egger2001; PubMed Central open-access subset). Reproduction scripts are under paper/replication/."
+  "notes": "Software of the manuscript \"StickForStats Guardian: assumption checks before a statistical test and a design check before an RNA-seq count model\" (Bharti and Chakraborty, CSIR-IGIB). The datasets that the manuscript analyses are public (NCBI GEO GSE271517; UCI Wine Quality; Fisher's Iris), but for the 40 scores of its first case study: they are the output of a tool that is not published, and they are in the repository (paper/replication/data/crispr_topsis_scores.json). The scripts that recompute the numbers of the manuscript are under paper/replication/."
 }
