@@ -529,7 +529,7 @@ Guardian's own tests are counted here as the manuscript counts them. A test file
 | `backend/tests/test_manuscript_counts_of_checks.py` | 7 |
 | `backend/tests/test_manuscript_guardians_design_check.py` | 12 |
 | `backend/tests/test_manuscript_narrowed_to_guardian.py` | 18 |
-| `backend/tests/test_manuscript_numbers_made_again.py` | 27 |
+| `backend/tests/test_manuscript_numbers_made_again.py` | 28 |
 | `backend/tests/test_manuscript_table_1_and_fig_2.py` | 11 |
 | `backend/tests/test_manuscript_table_2.py` | 8 |
 | `backend/tests/test_manuscript_the_genomics_page.py` | 4 |
@@ -565,7 +565,7 @@ Guardian's own tests are counted here as the manuscript counts them. A test file
 | `backend/tests/test_values_as_on_paper_whole_numbers_and_linearity.py` | 24 |
 | `backend/tests/test_welch_t_test.py` | 11 |
 | `backend/tests/test_welchs_tests_are_offered_first.py` | 5 |
-| **All 79 files** | **1,558** |
+| **All 79 files** | **1,559** |
 <!-- Section S1.4 ends. -->
 
 ---
