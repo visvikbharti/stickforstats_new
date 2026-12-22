@@ -192,7 +192,7 @@ class TheCodeNamesTheModeInOnePlace(SimpleTestCase):
         text = (BACKEND.parent / "paper" / "bmc_bioinformatics" / "manuscript.md").read_text(encoding="utf-8")
         text = re.sub(r"<!--.*?-->", "", text, flags=re.S)
         self.assertNotRegex(text, r"Expert Mode|Protected Mode|override")
-        self.assertIn("and (4) *One behaviour*---no finding about the distribution of the values stops a test or puts another in its "
+        self.assertIn("and (4) *One behaviour*: no finding about the distribution of the values stops a test or puts another in its "
                       "place: it is reported beside the result, for every user alike.", text)
 
     def test_no_sentence_of_the_server_says_that_a_finding_stops_a_test(self):
