@@ -749,6 +749,47 @@ def run_similar_shapes_calibration(n: int = 1_000_000) -> None:
             print(f"    {k:>9} {size:>6} {hits / trials * 100:>8.1f}%")
 
 
+SMALL_SAMPLE_REPLICATES = 1000
+
+
+def similar_shapes_in_small_samples(replicates: int = SMALL_SAMPLE_REPLICATES) -> dict:
+    """How often the check of similar shapes flags a pair of groups, in per cent of the replicates.
+
+    Three kinds of pair, each drawn anew for every replicate from a seed of its own:
+    identical      two normal groups of the same distribution (what is flagged here is a false alarm);
+    lognormal      two lognormal groups whose spread on the log scale differs threefold (SD 0.5 and 1.5);
+    exponential    a normal group and an exponential group with the same median.
+    The key is (kind, size of the first group, size of the second).
+    """
+    validator = SimilarShapesValidator()
+    pairs = {
+        "identical": lambda r, a, b: [r.normal(0, 1, a), r.normal(0, 1, b)],
+        "lognormal": lambda r, a, b: [r.lognormal(0, 0.5, a), r.lognormal(0, 1.5, b)],
+        "exponential": lambda r, a, b: [r.normal(0, 1, a), r.exponential(1, b) - np.log(2)],
+    }
+    sizes = {"identical": [(50, 50), (150, 150)], "lognormal": [(12, 24), (40, 40)], "exponential": [(30, 30), (120, 120), (300, 300)]}
+    rates = {}
+    for kind, draw in pairs.items():
+        for a, b in sizes[kind]:
+            hits = 0
+            for s in range(replicates):
+                r = np.random.default_rng([SEED, len(kind), a, b, s])
+                if validator.validate(draw(r, a, b), 0.05)["violated"]:
+                    hits += 1
+            rates[(kind, a, b)] = 100.0 * hits / replicates
+    return rates
+
+
+def run_similar_shapes_in_small_samples() -> None:
+    banner("PART 7 - THE CHECK OF SIMILAR SHAPES IN SMALL SAMPLES")
+    print(f"Per cent of {SMALL_SAMPLE_REPLICATES:,} replicates in which the check flags the pair (alpha 0.05).\n")
+    said = {"identical": "two normal groups of one distribution (a false alarm)",
+            "lognormal": "two lognormal groups, SD of the logs 0.5 and 1.5",
+            "exponential": "a normal and an exponential group with the same median"}
+    for (kind, a, b), rate in similar_shapes_in_small_samples().items():
+        print(f"    {rate:5.1f}%   n = {a} and {b}: {said[kind]}")
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     fail_on_refutation = "--no-fail" not in argv
@@ -761,6 +802,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     run_degenerate_value_probe()
     all_hold = run_verdicts(edge_results)
     run_similar_shapes_calibration()
+    run_similar_shapes_in_small_samples()
 
     banner("DONE")
     print("Every number printed above came from this run. Re-running with the")
