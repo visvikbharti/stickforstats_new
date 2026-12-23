@@ -8,16 +8,15 @@ from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework import status
 from rest_framework.permissions import AllowAny
-import numpy as np
 import logging
 
-from core.assumption_checker import AssumptionChecker
-from core.guardian.guardian_core import GuardianInputError
+from core.guardian.guardian_core import GuardianCore, GuardianInputError
 
 from .guardian_first import ask as ask_guardian
 from .guardian_first import stopped as stopped_by_guardian
 from .serializers import CorrelationRequestSerializer
 from .parameter_adapter import parameter_adapter
+from .views import FAR_VALUE_ASSUMPTIONS, NORMALITY_ASSUMPTIONS, _json_safe, a_check_as_the_engine_reports_it, the_decision_of_the_engine
 
 logger = logging.getLogger(__name__)
 
@@ -45,7 +44,14 @@ def what_guardian_says_of_the_two_columns(method, x, y):
     procedure = PROCEDURE_OF_A_METHOD.get(method)
     if procedure is None:
         return None
+    # The engine's decision says whether the test runs. Guardian's report, which also draws the
+    # diagnostic pictures of the data, is made only for a request that is stopped: the answer to it
+    # carries the report. (Until 23 Dec 2026 the report was made for every request and thrown away
+    # when the test ran: three pictures, and most of the time of an answer.)
     try:
+        decision, _context, _note = GuardianCore().decide([list(x), list(y)], procedure, 0.05)
+        if decision.can_proceed is True:
+            return None
         asked = ask_guardian(procedure, [list(x), list(y)], {})
     except GuardianInputError as refusal:
         return {"error": str(refusal), "error_type": "GuardianInputError"}, status.HTTP_400_BAD_REQUEST
@@ -99,7 +105,6 @@ class HighPrecisionCorrelationView(APIView):
 
             # Initialize services
             correlation = HighPrecisionCorrelation(precision=50)
-            assumption_checker = AssumptionChecker()
 
             # Extract data
             x = validated_data["x"]
@@ -165,16 +170,26 @@ class HighPrecisionCorrelationView(APIView):
             # Generate interpretation
             response_data["interpretation"] = result.interpretation
 
-            # Check assumptions
+            # The checks of the registry for the method that was computed, as the engine's decision
+            # reports them: for Pearson's correlation the normality of the two variables, the
+            # linearity of their relation and a value that lies far from the others; for the two
+            # rank correlations a monotonic relation, for which Guardian has no diagnostic. (Until
+            # v1.3.0 this route ran Shapiro-Wilk on each variable for every method and called a
+            # value an outlier beyond 1.5 interquartile ranges, under "x_normality",
+            # "y_normality", "x_outliers" and "y_outliers": a rule of its own.)
             if options.get("check_assumptions", True):
                 logger.info("Checking correlation assumptions")
-                assumptions = {
-                    "x_normality": assumption_checker.check_normality(np.array(x)).to_dict(),
-                    "y_normality": assumption_checker.check_normality(np.array(y)).to_dict(),
-                    "x_outliers": assumption_checker.check_outliers(np.array(x)).to_dict(),
-                    "y_outliers": assumption_checker.check_outliers(np.array(y)).to_dict(),
-                }
-                response_data["assumptions"] = assumptions
+                procedure = PROCEDURE_OF_A_METHOD.get(method)
+                assumptions = {}
+                if procedure is not None:
+                    columns = [list(x), list(y)]
+                    decided = the_decision_of_the_engine(procedure, columns, 0.05)
+                    for name, names in (("normality", NORMALITY_ASSUMPTIONS), ("linearity", ("linearity",)),
+                                        ("outliers", FAR_VALUE_ASSUMPTIONS), ("monotonic_relationship", ("monotonic_relationship",))):
+                        reported = a_check_as_the_engine_reports_it(procedure, columns, 0.05, names, decision=decided)
+                        if reported is not None:
+                            assumptions[name] = reported
+                response_data["assumptions"] = _json_safe(assumptions)
 
             # Log successful calculation
             logger.info(f"Successfully calculated {method} correlation")

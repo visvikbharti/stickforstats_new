@@ -594,7 +594,7 @@ export function getCategoryIcon(category) {
 /**
  * Calculate overall quality score
  * @param {Array} issues - Detected issues
- * @returns {Object} - Quality score and grade
+ * @returns {Object} - The score and the colour in which it is drawn
  */
 export function calculateQualityScore(issues) {
   // Point deductions by severity
@@ -614,29 +614,24 @@ export function calculateQualityScore(issues) {
   // Ensure score is between 0 and 100
   score = Math.max(0, Math.min(100, score));
 
-  // Calculate grade
-  let grade, gradeColor;
+  // The colour in which the score is drawn. No letter is given to a manuscript: the score counts
+  // deductions for what the rules found in the text, and is no measure of the quality of the statistics.
+  let scoreColor;
   if (score >= 90) {
-    grade = 'A';
-    gradeColor = '#4caf50';
+    scoreColor = '#4caf50';
   } else if (score >= 80) {
-    grade = 'B';
-    gradeColor = '#8bc34a';
+    scoreColor = '#8bc34a';
   } else if (score >= 70) {
-    grade = 'C';
-    gradeColor = '#ffc107';
+    scoreColor = '#ffc107';
   } else if (score >= 60) {
-    grade = 'D';
-    gradeColor = '#ff9800';
+    scoreColor = '#ff9800';
   } else {
-    grade = 'F';
-    gradeColor = '#f44336';
+    scoreColor = '#f44336';
   }
 
   return {
     score: Math.round(score),
-    grade,
-    gradeColor,
+    scoreColor,
     totalIssues: issues.length,
     criticalCount: issues.filter(i => i.severity === SEVERITY.CRITICAL).length,
     highCount: issues.filter(i => i.severity === SEVERITY.HIGH).length,

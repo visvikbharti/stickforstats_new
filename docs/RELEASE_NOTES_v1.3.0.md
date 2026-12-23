@@ -145,6 +145,8 @@ decimals, as in "t(41.32) = 2.10".
   `correction` true and `use_continuity` false on the two rank-test routes; the post-hoc tests
   `dunnett`, `sidak`, `holm` and `lsd`; an `anova_type` that the route does not know; and the field
   `data` on the Friedman route.
+- **Two computations in the browser.** The page `/statistics/advanced-tests` asks the server for the Mann-Whitney test, and the
+  hub's tab "Repeated Measures ANOVA" points to `/modules/anova`; each computed a result of its own before.
 - **Fields of a repeated-measures ANOVA.** Gone from the answer: `sphericity`, `recommended_p_value`
   and `recommended_p_basis`. The key `partial_eta_squared` held the generalized eta-squared, and is
   called `generalized_eta_squared` now.
@@ -216,6 +218,44 @@ quality control and stored interval results; a two-way design and a MANOVA on
 `POST /api/guardian/check/` answers the name of such an analysis with the statement and nothing
 else.
 
+### The two tools for manuscripts
+
+The Analyzer gives no grade and no assessment of a manuscript. Four things change in what it answers:
+
+- `sqs_grade` and `overall_assessment` hold `null`. They held a letter from A to F and one of "pass",
+  "minor_issues", "major_issues" and "critical". The fields stay, in `POST /api/v1/manuscript/analyze/`,
+  in the report of a stored submission, in the two batch routes and in the body of the webhook; so does
+  `grade` in the answer of the reporting checklist. In the signed body of a receipt `sqs_grade` is an
+  empty text.
+- `consistency_rate` is `null` where no claim was computed again. It was 0, and the page printed 0%.
+- The title of a finding on a category of the reporting checklist gives its points, for example
+  "Guideline Compliance: 3 of 15 points (20%)". It read "Poor Guideline Compliance score (20%)".
+- A file in a form that is not taken is answered with the seven forms that are: `.pdf`, `.tex`,
+  `.latex`, `.docx`, `.txt`, `.xml` and `.nxml`, up to 25 MB.
+
+### The checks of the assumptions in the answer of four routes
+
+Under `check_assumptions` the routes of the t-test, of the one-way ANOVA and of the correlation, and the route of the
+regression at every request, report the checks of Guardian's registry for the test that runs, as its engine decides them: each
+with `status`, `is_met`, `severity`, `test_name`, `test_statistic`, `p_value` and `message`. They stop no test.
+
+- t-test: `assumptions.normality` (of the differences for a paired request) replaces `normality_data1` and `normality_data2`;
+  `sample_size` is gone. One-way ANOVA: `assumptions.normality` replaces `normality_group_1` and the following.
+- Correlation: `normality`, `linearity` and `outliers` for Pearson's, `monotonic_relationship` (not evaluated) for the rank
+  correlations; `x_normality`, `y_normality`, `x_outliers` and `y_outliers` (a rule of 1.5 interquartile ranges) are gone.
+- Regression by least squares: `assumptions` is new, and `assumptions_met` holds `independence`, `linearity`,
+  `homoscedasticity`, `residual_normality` and `serial_independence`, each true, false or null. It held `"linearity": true` for
+  every request, which nothing computed, and graded the others by rules of the route; those quantities stay under `diagnostics`.
+- The correlation route answers faster: it made Guardian's report with its pictures at every request and used only its stop.
+
+### Texts of answers that were written again
+
+No key, no route and no stored value has another name; these texts say what the software does and no more: the descriptions
+in the schema of the API (they no longer name a precision or a language model as a property of every answer); the methods paragraph and the README
+of a reproducibility bundle, which named "StickForStats v1.5.0" and name the version that runs; the details of a bundle's check
+("hash matches", "reproduces", "Checked k of n"); the plan of the question path, which names Grubbs' test for outliers; the
+caption of a LaTeX table; the label "Name a Test That Fits" of one action; the head "Outcomes of the claims" of the client's table.
+
 ### The Python client
 
 Version 0.4.0 of the Python client, the one on PyPI, reads `passed` and `confidence` from what an
@@ -225,4 +265,5 @@ both now: `passed` is `true` only where the requested test runs, every one of it
 assessed and none was violated; `confidence` is `confidence_score` where the answer has a score.
 `status`, `assumptions_satisfied` and `confidence_score` remain the fields to read. The Python
 client of this repository (`sdk/python`) is version 1.3.0 and reads them alone; its call of a
-question in plain English has left it. It is not on PyPI.
+question in plain English has left it. It goes to PyPI after the release of version 1.3.0; until it
+is there, it is installed from a copy of the repository.

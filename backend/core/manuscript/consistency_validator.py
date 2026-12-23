@@ -68,7 +68,7 @@ class ValidationSummary:
     gross_errors: int
     could_not_check: int
     results: List[ConsistencyResult]
-    overall_consistency_rate: float  # 0-1
+    overall_consistency_rate: Optional[float]  # from 0 to 1; None where no claim was computed again
     severity_counts: Dict[str, int]
     warnings: List[str] = field(default_factory=list)
 
@@ -201,7 +201,8 @@ class ConsistencyValidator:
             if r.severity in severity_counts:
                 severity_counts[r.severity] += 1
 
-        consistency_rate = consistent / checked if checked > 0 else 0.0
+        # Where nothing was computed again there is no rate: 0 of 0 was reported as a rate of 0%.
+        consistency_rate = consistent / checked if checked > 0 else None
 
         return ValidationSummary(
             total_checked=total,

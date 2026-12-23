@@ -136,6 +136,16 @@ class TwoColumnsTest(Posts, TestCase):
             answer = self.stopped(url, {"x": A, "y": A})
             self.assertEqual(answer["error"], f"{label} does not run: every difference is zero; there is nothing to rank or count.")
 
+    def test_the_p_values_of_the_eight_pairs_of_the_one_column_and_of_seven_pairs(self):
+        differences = [a - b for a, b in zip(A, B)]
+        one_pair_less = differences[:2] + differences[3:]
+        for column, written, expected in ((differences, ("{:.4f}", "{:.4f}"), ("0.0156", "0.0703")),
+                                          (ONE, ("{:.4f}", "{:.4f}"), ("0.0391", "0.2891")),
+                                          (one_pair_less, ("{:.5f}", "{:.3f}"), ("0.03125", "0.125"))):
+            self.assertEqual(tuple(form.format(p_of(url, column)) for url, form in zip((WILCOXON, SIGN), written)), expected)
+        # the two of the seven pairs are exact: 1 / 32 and 1 / 8
+        self.assertEqual((p_of(WILCOXON, one_pair_less), p_of(SIGN, one_pair_less)), (0.03125, 0.125))
+
 
 @override_settings(**SETTINGS)
 class OneColumnTest(Posts, TestCase):

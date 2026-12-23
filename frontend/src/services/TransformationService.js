@@ -235,7 +235,7 @@ class TransformationService {
       'sqrt': 'Best for count data or moderate right skewness. Stabilizes variance in Poisson-distributed data.',
       'boxcox': 'Optimal general-purpose transformation. Automatically finds best parameter (λ) for normality.',
       'inverse': 'Best for left-skewed data. Useful for time-to-event and hazard rate data.',
-      'rank': 'Best for severe non-normality or outliers. Guarantees normality by mapping to standard normal quantiles.'
+      'rank': 'Best for severe non-normality or outliers. Maps the ranks to standard normal quantiles.'
     };
     return descriptions[transformationType] || 'Data transformation to improve normality.';
   }

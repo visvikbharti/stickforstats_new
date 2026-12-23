@@ -362,7 +362,7 @@ const References = () => {
                   <ListItem>
                     <ListItemText 
                       primary="Casella, G., & Berger, R. L. (2002). Statistical Inference (2nd ed.). Duxbury."
-                      secondary="Comprehensive coverage of statistical inference with rigorous mathematical treatment."
+                      secondary="Comprehensive coverage of statistical inference with a mathematical treatment."
                     />
                   </ListItem>
                   <ListItem>

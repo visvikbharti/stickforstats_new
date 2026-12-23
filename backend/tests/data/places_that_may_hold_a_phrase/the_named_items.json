@@ -1,0 +1,230 @@
+[
+ {
+  "file": "backend/core/guardian/*.py",
+  "kind": "1",
+  "words": "rerout",
+  "reason": "The registry's name of the action, and the field of an answer, for the one computation that takes the place of a requested one: the exact test for a sparse 2 x 2 table, which the article describes."
+ },
+ {
+  "file": "frontend/src/components/Guardian/theAnswer.js",
+  "kind": "1",
+  "words": "report\\?\\.rerouted",
+  "reason": "The page reads the field of the answer that says whether the exact test ran for a chi-square request on a sparse table."
+ },
+ {
+  "file": "backend/core/guardian/*.py",
+  "kind": "2",
+  "words": "not verified",
+  "reason": "The sentence says that something was not verified: a declaration that was taken as given, or assumptions that could not be assessed."
+ },
+ {
+  "file": "backend/core/guardian/guardian_core.py",
+  "kind": "7",
+  "words": "Outlier Detection \\(IQR \\+ Z-score\\)",
+  "reason": "The name of the method that the route POST /api/guardian/detect/outliers/ computes for one column and reports; it is a route of its own and no check of the registry."
+ },
+ {
+  "file": "backend/core/guardian/guardian_core.py",
+  "kind": "7",
+  "words": "Runs test may fail",
+  "reason": "A message of a validator of version 1.2.0 that no procedure of the registry and no route calls any more."
+ },
+ {
+  "file": "backend/core/guardian/router.py",
+  "kind": "8",
+  "words": "^verdict$",
+  "reason": "The key of a step of the decision trace in the answer of the router (selected or stopped); it is no verdict on a manuscript."
+ },
+ {
+  "file": "backend/core/manuscript/advanced_validators.py",
+  "kind": "2",
+  "words": "tested\\|checked\\|assessed\\|verified\\|examined",
+  "reason": "A pattern that reads the words of a manuscript, to find whether its authors report a check of normality."
+ },
+ {
+  "file": "backend/core/manuscript/discipline_profiles.py",
+  "kind": "8",
+  "words": "grade(\\\\s\\+| )level",
+  "reason": "The school grade of the participants of a study, which a reporting standard for education research asks the authors to report."
+ },
+ {
+  "file": "backend/core/manuscript/discipline_profiles.py",
+  "kind": "2",
+  "words": "Registered Reports provide the strongest guarantee|Pre-registration of hypotheses",
+  "reason": "A sentence about registered reports as a practice of journals, in the description of a rule; it says nothing of the software."
+ },
+ {
+  "file": "backend/core/manuscript/manuscript_guardian.py",
+  "kind": "8",
+  "words": "^overall_assessment$",
+  "reason": "The name of a field of the Analyzer's answer, which stays and holds null since version 1.3.0."
+ },
+ {
+  "file": "backend/api/v1/manuscript_views.py",
+  "kind": "8",
+  "words": "^overall_assessment$",
+  "reason": "The name of a field of the Analyzer's answer, which stays and holds null since version 1.3.0."
+ },
+ {
+  "file": "backend/core/services/webhook_service.py",
+  "kind": "8",
+  "words": "^overall_assessment$",
+  "reason": "The name of a field of the webhook's body, which stays and holds null since version 1.3.0."
+ },
+ {
+  "file": "backend/core/sqs_scoring.py",
+  "kind": "8",
+  "words": "^grade$",
+  "reason": "The name of a field of the answer of the reporting checklist, which stays and holds null since version 1.3.0."
+ },
+ {
+  "file": "backend/core/manuscript/manuscript_guardian.py",
+  "kind": "8",
+  "words": "The findings are no verdict on the manuscript",
+  "reason": "The sentence with which the written report of the Analyzer says that it gives no verdict."
+ },
+ {
+  "file": "backend/core/manuscript/reanalysis_engine.py",
+  "kind": "8",
+  "words": "no verdict on assumptions is given",
+  "reason": "The sentence says that no verdict is given where the test of a claim is not determined."
+ },
+ {
+  "file": "backend/core/manuscript/verdicts.py",
+  "kind": "2",
+  "words": "^VERIFIED$",
+  "reason": "The code of the API for a claim whose reported statistic was reproduced; the code stays, and the pages print its name, Statistic reproduced."
+ },
+ {
+  "file": "backend/core/manuscript/verdicts.py",
+  "kind": "8",
+  "words": "^verdict(_name)?$",
+  "reason": "The names of two fields of a claim's result in the answer of the Verifier; the result is of one claim's statistic and no verdict on a manuscript."
+ },
+ {
+  "file": "backend/core/manuscript/verify_pipeline.py",
+  "kind": "8",
+  "words": "^verdict_distribution$",
+  "reason": "The name of a field of the Verifier's answer: the number of claims by their result."
+ },
+ {
+  "file": "backend/core/models.py",
+  "kind": "8",
+  "words": "Claim Verdict Record|^verdict$|Major Issues",
+  "reason": "Names and labels of the database model (a claim's result; the choices of a column that holds nothing since version 1.3.0); a change needs a migration, and no page prints them."
+ },
+ {
+  "file": "backend/core/models.py",
+  "kind": "2",
+  "words": "VERIFIED|^[Vv]alidated$",
+  "reason": "Codes that are stored in the database: the result of a claim, and a state of an audit record; a change needs a migration, and no page prints them as a claim."
+ },
+ {
+  "file": "backend/core/services/receipt_bundle.py",
+  "kind": "2",
+  "words": "VERIFIED",
+  "reason": "What the offline verifier of a receipt prints when the signature and the hash of the receipt were checked by computation."
+ },
+ {
+  "file": "backend/core/services/receipt_service.py",
+  "kind": "8",
+  "words": "^verdict$",
+  "reason": "The key of the signed body of a receipt (schema sfs-receipt/1.0) that holds the counts of the findings; receipts issued before must still verify, so the key stays."
+ },
+ {
+  "file": "frontend/src/pages/ReceiptVerifyPage.jsx",
+  "kind": "8",
+  "words": "result\\.verdict",
+  "reason": "The page reads the key of the signed body of a receipt that holds the counts of the findings; the page calls them what the checks found."
+ },
+ {
+  "file": "frontend/src/pages/ReceiptVerifyPage.jsx",
+  "kind": "2",
+  "words": "'Verified' : 'Not verified'",
+  "reason": "The signature and the hash of a receipt were verified by computation, or were not; the word is of the receipt and not of a manuscript."
+ },
+ {
+  "file": "frontend/src/components/manuscript/ManuscriptAnalyzer.jsx",
+  "kind": "8",
+  "words": "no verdict on the manuscript",
+  "reason": "The card says that the findings are no verdict on the manuscript."
+ },
+ {
+  "file": "frontend/src/components/manuscript/ReviewerReport.jsx",
+  "kind": "8",
+  "words": "They are no verdict on the manuscript",
+  "reason": "The report says that the findings are no verdict on the manuscript."
+ },
+ {
+  "file": "frontend/src/components/manuscript/VerificationReport.jsx",
+  "kind": "2",
+  "words": "VERIFIED",
+  "reason": "The code of the API for a claim whose reported statistic was reproduced; the page prints its name, Statistic reproduced."
+ },
+ {
+  "file": "frontend/src/components/manuscript/VerificationReport.jsx",
+  "kind": "8",
+  "words": "VERDICT_|verdictMeta|verdictColorValue|VerdictDistribution|verdict_distribution|verdictFilter|VerdictFilter|claim\\.verdict|c\\.verdict|verdict-|data-verdict|\\(verdict\\)|verdict \\|\\|",
+  "reason": "Names in the code for the result of one claim, after the field of the Verifier's answer; the page prints the word result."
+ },
+ {
+  "file": "frontend/src/components/paper-parser/PaperParserHub.jsx",
+  "kind": "2",
+  "words": "Results should be verified manually",
+  "reason": "The page tells its user to check by hand what its pattern matching found."
+ },
+ {
+  "file": "frontend/src/components/paper-parser/SQSScoreDisplay.jsx",
+  "kind": "8",
+  "words": "'poor': theme",
+  "reason": "The colour of a bar for the status that the answer gives a category of the checklist; the word is not printed."
+ },
+ {
+  "file": "frontend/src/components/paper-parser/utils/errorRules.js",
+  "kind": "2",
+  "words": "False Discovery",
+  "reason": "The name of the false discovery rate of Benjamini and Hochberg: in a pattern that reads a manuscript, and in a reference."
+ },
+ {
+  "file": "frontend/src/pages/GenomicsAnalysisPage.jsx",
+  "kind": "2",
+  "words": "[Ff]alse discovery rate",
+  "reason": "The statistical term for the level at which genes are called by a count model, which the user sets."
+ },
+ {
+  "file": "README.md",
+  "kind": "1",
+  "words": "g\\[\"rerouted\"\\]",
+  "reason": "The example of the Python client prints the field of the answer that says whether the exact test ran in place of a chi-square test."
+ },
+ {
+  "file": "KNOWN_ISSUES.md",
+  "kind": "2",
+  "words": "the claim is VERIFIED or DISCREPANT",
+  "reason": "The entry names two codes of the Verifier's answer for one claim, as the answer writes them."
+ },
+ {
+  "file": "KNOWN_ISSUES.md",
+  "kind": "8",
+  "words": "no Guardian score, badge or verdict applies",
+  "reason": "The entry says that no verdict of Guardian applies to an analysis that Guardian does not assess."
+ },
+ {
+  "file": "docs/RELEASE_NOTES_v1.3.0.md",
+  "kind": "2",
+  "words": "called DISCREPANT; the verdict is VERIFIED",
+  "reason": "A line Fixed quotes the two codes of the Verifier's answer for one claim, before and after the repair."
+ },
+ {
+  "file": "docs/RELEASE_NOTES_v1.3.0.md",
+  "kind": "8",
+  "words": "called DISCREPANT; the verdict is VERIFIED|gives no grade and no assessment|`overall_assessment` hold `null`|`grade` in the answer of the reporting checklist",
+  "reason": "The release notes say what was and what is: the fields of the Analyzer's answer that hold null now, and the code of one claim's result in a line Fixed."
+ },
+ {
+  "file": "README.md",
+  "kind": "3",
+  "words": "arithmetic of 50 digits at every request",
+  "reason": "The one sentence that says what the code computes in decimal arithmetic, in the words of the article, and that it is no option."
+ }
+]

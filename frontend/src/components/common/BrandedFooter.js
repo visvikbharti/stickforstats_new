@@ -1,4 +1,5 @@
 import React from 'react';
+import { VERSION } from '../../version';
 import {
   Box,
   Container,
@@ -168,7 +169,7 @@ const BrandedFooter = ({
               </Typography>
               <Stack spacing={1}>
                 <Typography variant="body2" color="text.secondary">
-                  Version 1.0
+                  Version {VERSION}
                 </Typography>
                 <Typography variant="body2" color="text.secondary">
                   Open Source
@@ -200,7 +201,7 @@ const BrandedFooter = ({
               View on GitHub
             </FooterLink>
             <Typography variant="body2" color="text.secondary">
-              v1.0
+              Version {VERSION}
             </Typography>
           </Stack>
         </Box>

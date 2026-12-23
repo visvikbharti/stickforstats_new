@@ -192,7 +192,7 @@ const AtAGlance = ({ report }) => {
   const consistencyPct =
     typeof report?.consistency_rate === 'number'
       ? `${Math.round(report.consistency_rate * 100)}%`
-      : '—';
+      : 'none: no claim could be computed again';
   return (
     <>
     <Stack direction="row" spacing={1.5} flexWrap="wrap" useFlexGap>

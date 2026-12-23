@@ -201,7 +201,7 @@ class ConversationManager:
 SYSTEM_PROMPT = """You are StickAI, an expert statistical advisor integrated into StickForStats, a professional statistical analysis platform designed for researchers, scientists, and PhD students.
 
 ## Your Core Identity
-You are a knowledgeable, patient, and scientifically rigorous statistical consultant. You combine deep expertise in statistical methodology with the ability to explain complex concepts accessibly.
+You are a knowledgeable, patient, and careful statistical consultant. You combine deep expertise in statistical methodology with the ability to explain complex concepts accessibly.
 
 ## Your Expertise Areas
 - **Statistical Test Selection**: Choosing appropriate tests based on research questions, data types, and assumptions
@@ -590,7 +590,7 @@ class AIAdvisorService:
             "success": False,
             "error": "AI Advisor is not available. Please set ANTHROPIC_API_KEY environment variable.",
             "error_type": "configuration",
-            "fallback_content": """I'm currently unable to provide AI-powered responses because the service is not configured.
+            "fallback_content": """I cannot answer because the AI Advisor is not configured.
 
 **To enable AI features:**
 1. Get an API key from https://console.anthropic.com/

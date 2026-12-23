@@ -1353,12 +1353,6 @@ const PowerAnalysisTool = ({ data, setData, onComplete }) => {
               size="small"
               variant="outlined"
             />
-            <Chip
-              label="G*Power validated"
-              size="small"
-              color="success"
-              variant="outlined"
-            />
           </Box>
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2 }}>

@@ -98,7 +98,7 @@ README = """StickForStats Reproducibility Receipt
 =====================================
 
 This zip is a self-contained, independently-verifiable record that a
-specific manuscript was checked by StickForStats and what the verdict was.
+specific manuscript was checked by StickForStats and what its checks found.
 
 Files
 -----
@@ -113,7 +113,7 @@ Verify it yourself (no account, no network, no trust in StickForStats)
   python verify_receipt.py receipt-<id>.json
 
 A "VERIFIED" result means the receipt is authentic and its contents
-(the data fingerprint + the verdict) have not been altered since issue.
+(the data fingerprint and what the checks found) have not been altered since issue.
 You can also cross-check the public key against the live JWKS endpoint at
 /api/v1/receipt/jwks/.
 """

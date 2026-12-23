@@ -114,16 +114,16 @@ test("Welch's t-test shows the demo file's numbers, Treatment minus Control", as
   runOnDemoFile("Welch's t-test");
 
   expect(await screen.findByText("Welch's t-test Results")).toBeInTheDocument();
-  expect(rowCells('Treatment')).toEqual(['Treatment', '10', '91.6300', '17.0081']);
-  expect(rowCells('Control')).toEqual(['Control', '40', '98.9725', '5.9235']);
+  expect(rowCells('Treatment')).toEqual(['Treatment', '10', '91.63', '17.0081']);
+  expect(rowCells('Control')).toEqual(['Control', '40', '98.9725', '5.92353']);
   expect(rowCells('Mean Difference (Treatment − Control)')[1]).toBe('-7.3425');
-  expect(rowCells('95% CI of the Difference')[1]).toBe('[-19.585, 4.900]');
-  expect(rowCells('Standard Error')[1]).toBe('5.4594');
-  expect(rowCells('t-statistic')[1]).toBe('-1.3449');
+  expect(rowCells('95% CI of the Difference')[1]).toBe('[-19.5845, 4.89951]');
+  expect(rowCells('Standard Error')[1]).toBe('5.45937');
+  expect(rowCells('t-statistic')[1]).toBe('-1.34493');
   expect(rowCells('Degrees of Freedom (Welch–Satterthwaite)')[1]).toBe('9.5521');
   expect(rowCells('p-value')[1]).toBe('0.2097');
-  expect(rowCells("Cohen's d*")[1]).toBe('-0.577');
-  expect(screen.getByText("Welch's t-test: t(9.55) = -1.34, p = 0.2097")).toBeInTheDocument();
+  expect(rowCells("Cohen's d*")[1]).toBe('-0.576558');
+  expect(screen.getByText("Welch's t-test: t(9.55) = -1.34493, p = 0.2097")).toBeInTheDocument();
 
   // The page asked for Welch's, with the groups in the order the independent test uses.
   const welchRequest = ttestBodies.find((b) => b.equal_variance === false);

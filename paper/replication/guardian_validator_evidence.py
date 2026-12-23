@@ -22,9 +22,12 @@ This script replaces the prose with an executable source. It
   3. quantifies seed sensitivity by repeating each scenario over 10
      consecutive seeds and printing the min/median/max of the statistic, so a
      reader can see how much of the reported digit is signal,
-  4. exercises the five edge cases the manuscript claims Guardian handles
-     (empty array, single observation, zero variance, n = 1e6, magnitude
-     1e308) and reports pass/fail with wall-clock timings.
+  4. puts six inputs at the edge to Guardian (empty array, single
+     observation, zero variance, n = 1e6, finite magnitudes up to 1e308,
+     infinite values), prints what it answers with wall-clock timings, and
+     holds each sentence of the article on these inputs to the run (Part 5):
+     five are refused with the reason, and n = 1e6 per group is answered
+     within 5 seconds.
 
 The script prints its seed, its library versions and every number it claims.
 It makes no assertions about values it did not compute.
@@ -444,7 +447,7 @@ def run_seed_sweep() -> None:
 
 
 # =============================================================================
-# Part 4 -- the five edge cases the manuscript claims Guardian handles
+# Part 4 -- six inputs at the edge, and what Guardian answers to each
 # =============================================================================
 _OVERFLOW_TOKENS = ("overflow", "invalid value", "divide by zero")
 
@@ -500,7 +503,7 @@ def _edge_case(name: str, payload, test_type: str = "t_test") -> Dict:
 
 
 def run_edge_cases() -> None:
-    banner("PART 4 - EDGE CASES CLAIMED IN THE MANUSCRIPT")
+    banner("PART 4 - SIX INPUTS AT THE EDGE")
     rng = np.random.default_rng(SEED)
     results = []
 
@@ -534,12 +537,21 @@ def run_edge_cases() -> None:
         {"group1": big1, "group2": big2},
     ))
 
-    # 5. extreme magnitudes near the float64 ceiling
+    # 5. extreme magnitudes near the float64 ceiling: finite values, whose sums of squares overflow
+    #    (until 23 Dec 2026 two of the ten values were written 2e308 / 3, which is infinite before any
+    #    arithmetic; the finite input and the input with infinite values are two inputs now)
     extreme = np.array([1e308, -1e308, 5e307, -5e307, 1e307,
-                        -1e307, 2e308 / 3, -2e308 / 3, 0.0, 1e306])
+                        -1e307, 6e307, -6e307, 0.0, 1e306])
     results.append(_edge_case(
-        "extreme values (magnitudes up to 1e308, n = 10 per group)",
+        "extreme values (finite, magnitudes up to 1e308, n = 10 per group)",
         {"group1": extreme.tolist(), "group2": (extreme / 2).tolist()},
+    ))
+
+    # 6. infinite values
+    with_infinite = [1.0, 2.0, 3.0, float("inf"), 5.0, 6.0, -float("inf"), 8.0, 9.0, 10.0]
+    results.append(_edge_case(
+        "infinite values (two of n = 10 in one group)",
+        {"group1": with_infinite, "group2": [2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0]},
     ))
 
     banner("PART 4 SUMMARY")
@@ -563,9 +575,9 @@ def run_edge_cases() -> None:
           f"max={max(times):.3f}  (claim in manuscript: < 5 s)")
 
     n_ok = sum(1 for r in results if r["status"] == "HANDLED")
-    print(f"\n{n_ok}/{len(results)} edge cases completed without raising.")
-    print("Any 'RAISED ...' row above CONTRADICTS the manuscript's claim of")
-    print("correct handling for that case and must be reflected in the text.")
+    print(f"\n{n_ok}/{len(results)} of these inputs were answered with a report; the others were refused.")
+    print("A row 'RAISED GuardianInputError' is a refusal with its reason, which is what the")
+    print("article says of that input; Part 5 holds each of its sentences to this run.")
     return results
 
 
@@ -584,12 +596,12 @@ def run_degenerate_value_probe() -> None:
     """
     banner("PART 4b - WHAT GUARDIAN RECORDS FOR THE DEGENERATE INPUTS")
     extreme = np.array([1e308, -1e308, 5e307, -5e307, 1e307,
-                        -1e307, 2e308 / 3, -2e308 / 3, 0.0, 1e306])
+                        -1e307, 6e307, -6e307, 0.0, 1e306])
     cases = [
         ("single observation (n = 1)", {"group1": [1.0], "group2": [2.0]}),
         (f"zero variance (all 5.0, n = {N_PER_GROUP})",
          {"group1": [5.0] * N_PER_GROUP, "group2": [5.0] * N_PER_GROUP}),
-        ("extreme magnitudes (up to 1e308)",
+        ("extreme magnitudes (finite, up to 1e308)",
          {"group1": extreme.tolist(), "group2": (extreme / 2).tolist()}),
     ]
     for name, payload in cases:
@@ -623,18 +635,34 @@ def run_degenerate_value_probe() -> None:
                   f"{e.test_performed:<34} {e.result:<16} p={e.p_value!r}")
         print(f"  confidence_score = {report.confidence_score}   "
               f"can_proceed = {report.can_proceed}")
-    print("\nRead this together with Part 4: 'did not raise' is what was")
-    print("verified; a NaN statistic recorded as a passed assumption is not a")
-    print("correct answer and must not be described as one.")
+    print("\nRead this together with Part 4: the statistics of SciPy printed above are not")
+    print("numbers for these inputs, and Guardian refuses the input and records nothing for it.")
 
 
 # =============================================================================
-# Part 5 -- verdict on each manuscript claim, with a non-zero exit on refutation
+# Part 5 -- each sentence of the article on these inputs, held to this run
 # =============================================================================
-# Each entry: (claim as the manuscript states it, predicate over the Part 4
-# results). The predicate returns (holds: bool, observed: str).
+# The article of version 1.3.0 says that inputs which cannot be assessed are
+# refused with the reason, and no report is made: an empty group or a group of
+# one value, groups that are all constant, finite values whose magnitude
+# overflows double-precision arithmetic, and infinite values; it quotes the
+# reason of each, and gives the time for n = 1e6 per group.
+# (The submitted version claimed "correct handling" of the same inputs; under
+# version 1.2.0 a p-value that was not a number was recorded as an assumption
+# satisfied, which Part 4b shows. This part held those claims and now holds
+# the sentences that replaced them.)
+REFUSED_WITH = (
+    ("empty arrays", "an empty group is refused", "at least 2 are required"),
+    ("single observation", "a group of one value is refused", "at least 2 are required"),
+    ("identical values", "groups that are all constant are refused", "there is no within-group variation to test"),
+    ("extreme values", "finite values whose magnitude overflows are refused",
+     "the values are too large or too small in magnitude for double-precision arithmetic; express them in another unit"),
+    ("infinite values", "infinite values are refused", "infinite values in the data; no assumption can be assessed"),
+)
+
+
 def run_verdicts(edge_results: List[Dict]) -> bool:
-    banner("PART 5 - VERDICT ON EACH EDGE-CASE CLAIM IN THE MANUSCRIPT")
+    banner("PART 5 - EACH SENTENCE OF THE ARTICLE ON THESE INPUTS, HELD TO THIS RUN")
     by_name = {r["name"]: r for r in edge_results}
 
     def _get(prefix: str) -> Dict:
@@ -644,58 +672,36 @@ def run_verdicts(edge_results: List[Dict]) -> bool:
         raise KeyError(prefix)
 
     checks = []
-
-    r = _get("empty arrays")
-    checks.append((
-        "correct handling of empty arrays",
-        r["status"] == "HANDLED",
-        f"{r['status']} -- {r['detail']}",
-    ))
-
-    r = _get("single observation")
-    checks.append((
-        "correct handling of single observations",
-        r["status"] == "HANDLED",
-        f"{r['status']} (does not raise; see Part 4b for what it records)",
-    ))
-
-    r = _get("identical values")
-    checks.append((
-        "correct handling of identical values (zero variance)",
-        r["status"] == "HANDLED",
-        f"{r['status']} (does not raise; see Part 4b for what it records)",
-    ))
+    for prefix, sentence, reason in REFUSED_WITH:
+        r = _get(prefix)
+        checks.append((
+            f'{sentence}, with "{reason}"',
+            r["status"] == "RAISED GuardianInputError" and reason in r["detail"] and len(r["overflow_warnings"]) == 0,
+            f"{r['status']} -- {r['detail'].split('  [')[0]}",
+        ))
 
     r = _get("very large dataset (n = 1e6 per group")
     checks.append((
-        "very large datasets (n = 1e6) complete within 5 seconds",
+        "n = 1e6 per group is answered within 5 seconds",
         r["status"] == "HANDLED" and r["seconds"] < 5.0,
-        f"{r['status']} in {r['seconds']:.2f} s (threshold 5 s)",
+        f"{r['status']} in {r['seconds']:.2f} s (bound 5 s)",
     ))
 
-    r = _get("extreme values")
-    checks.append((
-        "extreme values (1e308), no overflow errors",
-        r["status"] == "HANDLED" and len(r["overflow_warnings"]) == 0,
-        f"{r['status']} but {len(r['overflow_warnings'])} overflow/invalid-value "
-        f"RuntimeWarnings were emitted",
-    ))
-
-    hdr = f"{'claim':<56}{'verdict':<12}observed"
-    print(hdr)
-    print("-" * 100)
+    width = max(len(sentence) for sentence, _, _ in checks) + 2
+    print(f"{'sentence':<{width}}{'verdict':<12}observed")
+    print("-" * (width + 60))
     all_hold = True
-    for claim, holds, observed in checks:
+    for sentence, holds, observed in checks:
         verdict = "HOLDS" if holds else "REFUTED"
         all_hold = all_hold and holds
-        print(f"{claim:<56}{verdict:<12}{observed}")
+        print(f"{sentence:<{width}}{verdict:<12}{observed}")
 
     print()
     if all_hold:
-        print("All edge-case claims as written are supported by this run.")
+        print("Every sentence of the article on these inputs holds in this run.")
     else:
-        print("At least one edge-case claim as written is REFUTED by this run.")
-        print("The manuscript sentence must be narrowed to what actually holds.")
+        print("At least one sentence of the article on these inputs is REFUTED by this run.")
+        print("The sentence must follow what the run shows.")
     return all_hold
 
 
@@ -831,7 +837,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     print("Every number printed above came from this run. Re-running with the")
     print("same seed and library versions reproduces the same digits.")
     if not all_hold and fail_on_refutation:
-        print("\nExiting 1 because a manuscript claim was refuted "
+        print("\nExiting 1 because a sentence of the article was refuted "
               "(pass --no-fail to suppress).")
         return 1
     return 0

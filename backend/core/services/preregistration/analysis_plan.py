@@ -366,7 +366,7 @@ def create_standard_analysis_steps(hypothesis_count: int = 1) -> List[AnalysisSt
             description="Assess robustness of findings to analytical choices.",
             category=AnalysisCategory.SENSITIVITY,
             priority=AnalysisPriority.CONFIRMATORY,
-            rationale="Ensures findings are not artifacts of specific analytical decisions.",
+            rationale="Shows whether the findings depend on specific analytical decisions.",
             order=step_id,
         )
     )

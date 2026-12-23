@@ -6,8 +6,8 @@ Five curated datasets for demonstrating StickForStats' Guardian system on biolog
 
 | # | Dataset | Source | Size | Key Statistical Tests | Guardian Demo |
 |---|---------|--------|------|----------------------|---------------|
-| 1 | **CRISPR Editing Strategies** | CRISPRArchitect v3 scorer | 10 variants × 4 strategies | ANOVA → Kruskal-Wallis | Normality violation, small samples |
-| 2 | **Clinical Trial Survival** | Simulated (realistic parameters) | 200 patients, 2 arms | Kaplan-Meier, Cox PH, log-rank | Independence, sample size adequacy |
+| 1 | **CRISPR Editing Strategies** | CRISPRArchitect v3 scorer | 10 variants × 4 strategies | One-way ANOVA, Friedman test | Repeated units: every variant under every modality |
+| 2 | **Clinical Trial Survival** | Simulated (realistic parameters) | 200 patients, 2 arms | Kaplan-Meier, Cox PH, log-rank | Independence |
 | 3 | **Gene Expression** | Simulated (15 true DEGs) | 100 genes × 20 samples | Per-gene t-test, BH-FDR | Normality per gene, multiple testing |
 | 4 | **Epidemiological Case-Control** | Simulated (OR~2.5) | 500 subjects | Logistic regression, chi-square | Multicollinearity, outliers |
 | 5 | **Dose-Response** | Simulated (4PL model) | 6 doses × 4 replicates | Nonlinear regression, EC50 | Homoscedasticity, linearity |

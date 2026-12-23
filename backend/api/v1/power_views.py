@@ -1133,7 +1133,7 @@ def power_analysis_info(request):
     Get information about available power analysis methods.
     """
     info = {
-        "description": "High-precision power analysis with 50 decimal places",
+        "description": "Power analysis for t-tests, ANOVA, correlation and chi-square tests",
         "precision": "50 decimal places",
         "available_tests": [
             {

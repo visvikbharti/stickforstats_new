@@ -62,6 +62,6 @@ test('no unexplained coverage figure is claimed for Guardian', () => {
   const text = pageText();
   expect(text).not.toMatch(/77\.3/);
   expect(text).toContain(
-    "Guardian Protection System: Checks a test's assumptions against your data and warns you when one is violated"
+    'Guardian: Checks the assumptions of the requested test and reports each finding with its severity'
   );
 });

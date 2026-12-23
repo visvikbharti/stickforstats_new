@@ -73,7 +73,7 @@ test('one p-value is shown as the p-value: the corrected one, with how it was co
   await showResult();
   const row = screen.getByTestId('rm-p-value');
   expect(within(row).getByText('p')).toBeInTheDocument();
-  expect(row).toHaveTextContent('Greenhouse-Geisser corrected (ε = 0.502; df 1.00, 7.02)');
+  expect(row).toHaveTextContent('Greenhouse-Geisser corrected (ε = 0.501507; df 1.00, 7.02)');
   expect(row).toHaveTextContent('0.1002');
   expect(row).not.toHaveTextContent('0.0555');
 });
@@ -87,7 +87,7 @@ test('the uncorrected p-value is shown for the record, and named as such', async
 
 test('the effect size is named as what it is', async () => {
   await showResult();
-  expect(screen.getByTestId('rm-effect-size')).toHaveTextContent('Generalized η²0.145');
+  expect(screen.getByTestId('rm-effect-size')).toHaveTextContent('Generalized η²0.144896');
   expect(screen.queryByText('Partial η²')).not.toBeInTheDocument();
 });
 

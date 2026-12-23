@@ -757,9 +757,8 @@ const Lesson02_VariablesControlCharts = ({ onComplete }) => {
                   )}
 
                   <Alert severity="success" sx={{ mt: 2 }}>
-                    <strong>Real Backend Analysis:</strong> These results come from the Django backend
-                    using SciPy/NumPy for calculations and matplotlib for visualization. This demonstrates
-                    full-stack integration with professional statistical computing libraries!
+                    <strong>Backend analysis:</strong> These results come from the Django backend,
+                    which uses SciPy/NumPy for calculations and matplotlib for visualization.
                   </Alert>
                 </Box>
               )}

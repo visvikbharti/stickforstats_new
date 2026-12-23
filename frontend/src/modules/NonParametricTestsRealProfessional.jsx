@@ -11,7 +11,7 @@
  * - Glass morphism effects on cards
  * - Smooth animations
  * - Beautiful gradients
- * - 50-decimal precision backend
+ * - The server computes the tests; the page shows numbers with six significant digits
  */
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
@@ -52,7 +52,6 @@ import {
   Calculate as CalculateIcon,
   CloudUpload as CloudUploadIcon,
   Refresh as RefreshIcon,
-  CheckCircle as CheckCircleIcon,
   Timeline as TimelineIcon,
   DataUsage as DataUsageIcon,
   BarChart as BarChartIcon,
@@ -68,7 +67,7 @@ import { NonParametricTestsService } from '../services/NonParametricTestsService
 // Import real datasets
 import { REAL_EXAMPLE_DATASETS } from '../data/RealExampleDatasets';
 
-import { isSignificant, formatPValue } from '../utils/formatStats';
+import { isSignificant, formatPValue, formatSixSignificant } from '../utils/formatStats';
 import { NEAR_THE_FIELDS, SAME_SUBJECT, readFields, textOfColumn } from './nonParametricFields';
 
 const NonParametricTestsRealProfessional = () => {
@@ -82,7 +81,6 @@ const NonParametricTestsRealProfessional = () => {
   const [results, setResults] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
-  const [backendPrecision, setBackendPrecision] = useState(50);
   const [activeTab, setActiveTab] = useState(0);
   const [selectedDataset, setSelectedDataset] = useState('');
   const [animationKey, setAnimationKey] = useState(0);
@@ -304,9 +302,6 @@ const NonParametricTestsRealProfessional = () => {
       response.testName = testConfigs[selectedTest].name;
       response.testType = selectedTest;
 
-      if (response.precision) {
-        setBackendPrecision(response.precision);
-      }
 
       setResults(response);
       setAnalysed(fields.map((field, i) => ({ name: field.label, values: columns[i] })));
@@ -342,34 +337,12 @@ const NonParametricTestsRealProfessional = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingAutoRun, dataGroups, pairedData, selectedTest]);
 
-  // Format number with precision
-  const formatNumber = (value, precision = 6) => {
+  // A number as the page shows it: six significant digits. A text that is no number is shown as it is.
+  const formatNumber = (value) => {
     if (value === null || value === undefined) return 'N/A';
-
-    // Resolve to a plain JS number when possible (handles numbers, numeric
-    // strings, and Decimal.js-like objects that expose toString()).
-    let num;
-    if (typeof value === 'number') {
-      num = value;
-    } else if (typeof value === 'string') {
-      num = parseFloat(value);
-      if (isNaN(num)) return value;
-    } else if (value && typeof value.toString === 'function') {
-      num = Number(value.toString());
-      if (isNaN(num)) {
-        return typeof value.toFixed === 'function' ? value.toFixed(precision) : String(value);
-      }
-    } else {
-      return String(value);
-    }
-
-    // Scientific notation only for very small NON-ZERO magnitudes, so negative
-    // effect sizes (e.g. -0.3) stay decimals and tiny numeric post-hoc p-values
-    // (e.g. 3e-7) don't collapse to "0.0000".
-    if (num !== 0 && Math.abs(num) < 0.0001) {
-      return num.toExponential(precision);
-    }
-    return num.toFixed(precision);
+    const text = typeof value === 'number' || typeof value === 'string' ? value : String(value);
+    if (typeof text === 'string' && (text.trim() === '' || Number.isNaN(Number(text)))) return String(value);
+    return formatSixSignificant(text);
   };
 
   // ---- Descriptive statistics (computed locally from the input data) ----
@@ -599,14 +572,6 @@ const NonParametricTestsRealProfessional = () => {
               <Typography variant="h6">
                 Test Results: {results.testName}
               </Typography>
-              <Chip
-                label={`${backendPrecision}-decimal precision`}
-                color="success"
-                icon={<CheckCircleIcon />}
-                sx={{
-                  fontWeight: 600,
-                }}
-              />
             </Box>
 
             <Tabs value={activeTab} onChange={(e, v) => setActiveTab(v)} sx={{ mb: 2 }}>
@@ -661,40 +626,6 @@ const NonParametricTestsRealProfessional = () => {
                     </Paper>
                   </Zoom>
                 </Grid>
-
-                {/* High Precision Display */}
-                <Grid item xs={12}>
-                  <Grow in timeout={1000}>
-                    <Paper sx={{ p: 2 }}>
-                      <Typography variant="subtitle2" gutterBottom>
-                        High Precision Values ({backendPrecision}-decimal backend)
-                      </Typography>
-                      {[
-                        { label: 'Test statistic', value: results.test_statistic },
-                        { label: 'p-value', value: results.p_value },
-                        { label: 'Effect size', value: results.effect_size },
-                      ]
-                        .filter((row) => row.value !== undefined && row.value !== null)
-                        .map((row) => (
-                          <Box key={row.label} sx={{ mb: 1 }}>
-                            <Typography variant="caption" color="text.secondary">
-                              {row.label}
-                            </Typography>
-                            <Typography sx={{
-                              fontFamily: 'monospace',
-                              fontSize: '0.8rem',
-                              backgroundColor: 'action.hover',
-                              p: 1,
-                              borderRadius: 1,
-                              wordBreak: 'break-all',
-                            }}>
-                              {String(row.value)}
-                            </Typography>
-                          </Box>
-                        ))}
-                    </Paper>
-                  </Grow>
-                </Grid>
               </Grid>
             )}
 
@@ -707,7 +638,7 @@ const NonParametricTestsRealProfessional = () => {
                     {results.effect_size !== undefined && results.effect_size !== null ? (
                       <>
                         <Typography variant="h3" sx={{ color: 'primary.main', fontWeight: 700 }}>
-                          {formatNumber(results.effect_size, 4)}
+                          {formatNumber(results.effect_size)}
                         </Typography>
                         <Typography variant="body2" color="text.secondary" gutterBottom>
                           {effectSizeInfo(selectedTest).name}
@@ -720,15 +651,6 @@ const NonParametricTestsRealProfessional = () => {
                             sx={{ mt: 1, textTransform: 'capitalize' }}
                           />
                         )}
-                        <Typography variant="caption" display="block" color="text.secondary" sx={{ mt: 2 }}>
-                          Full precision:
-                        </Typography>
-                        <Typography sx={{
-                          fontFamily: 'monospace', fontSize: '0.78rem',
-                          backgroundColor: 'action.hover', p: 1, borderRadius: 1, wordBreak: 'break-all'
-                        }}>
-                          {String(results.effect_size)}
-                        </Typography>
                       </>
                     ) : (
                       <Alert severity="info">No effect size was returned for this test.</Alert>
@@ -768,10 +690,10 @@ const NonParametricTestsRealProfessional = () => {
                               <TableRow key={k}>
                                 <TableCell sx={{ textTransform: 'capitalize' }}>{k.replace(/_/g, ' ')}</TableCell>
                                 {results.mean_ranks && (
-                                  <TableCell align="right">{formatNumber(results.mean_ranks[k], 2)}</TableCell>
+                                  <TableCell align="right">{formatNumber(results.mean_ranks[k])}</TableCell>
                                 )}
                                 {results.sum_ranks && (
-                                  <TableCell align="right">{formatNumber(results.sum_ranks[k], 2)}</TableCell>
+                                  <TableCell align="right">{formatNumber(results.sum_ranks[k])}</TableCell>
                                 )}
                               </TableRow>
                             ))}
@@ -826,8 +748,8 @@ const NonParametricTestsRealProfessional = () => {
                           {postHoc.comparisons.map((c) => (
                             <TableRow key={c.label}>
                               <TableCell sx={{ textTransform: 'capitalize' }}>{c.label}</TableCell>
-                              <TableCell align="right">{formatNumber(c.mean_rank_diff, 2)}</TableCell>
-                              <TableCell align="right">{formatNumber(c.z_statistic, 3)}</TableCell>
+                              <TableCell align="right">{formatNumber(c.mean_rank_diff)}</TableCell>
+                              <TableCell align="right">{formatNumber(c.z_statistic)}</TableCell>
                               <TableCell align="right">{formatPValue(c.p_value)}</TableCell>
                               <TableCell align="right">{formatPValue(c.adjusted_p_value)}</TableCell>
                               <TableCell align="center">
@@ -878,14 +800,14 @@ const NonParametricTestsRealProfessional = () => {
                             {d ? (
                               <>
                                 <TableCell align="right">{d.n}</TableCell>
-                                <TableCell align="right">{formatNumber(d.mean, 3)}</TableCell>
-                                <TableCell align="right">{formatNumber(d.median, 3)}</TableCell>
-                                <TableCell align="right">{formatNumber(d.sd, 3)}</TableCell>
-                                <TableCell align="right">{formatNumber(d.min, 3)}</TableCell>
-                                <TableCell align="right">{formatNumber(d.q1, 3)}</TableCell>
-                                <TableCell align="right">{formatNumber(d.q3, 3)}</TableCell>
-                                <TableCell align="right">{formatNumber(d.max, 3)}</TableCell>
-                                <TableCell align="right">{formatNumber(d.iqr, 3)}</TableCell>
+                                <TableCell align="right">{formatNumber(d.mean)}</TableCell>
+                                <TableCell align="right">{formatNumber(d.median)}</TableCell>
+                                <TableCell align="right">{formatNumber(d.sd)}</TableCell>
+                                <TableCell align="right">{formatNumber(d.min)}</TableCell>
+                                <TableCell align="right">{formatNumber(d.q1)}</TableCell>
+                                <TableCell align="right">{formatNumber(d.q3)}</TableCell>
+                                <TableCell align="right">{formatNumber(d.max)}</TableCell>
+                                <TableCell align="right">{formatNumber(d.iqr)}</TableCell>
                               </>
                             ) : (
                               <TableCell colSpan={9} align="center">No numeric data</TableCell>
@@ -918,20 +840,13 @@ const NonParametricTestsRealProfessional = () => {
         }}>
           <AssessmentIcon sx={{ mr: 2, fontSize: 40 }} />
           Non-Parametric Tests
-          <Chip
-            label="Professional UI"
-            color="secondary"
-            size="small"
-            sx={{ ml: 2 }}
-          />
         </Typography>
       }
       gradient="primary"
       enableGlassMorphism={true}
     >
       <Typography variant="body1" color="text.secondary" paragraph align="center">
-        Distribution-free statistical tests powered by high-precision backend calculations.
-        All calculations performed with 50-decimal precision using real datasets.
+        Rank tests and the sign test. The server computes them on the data you enter.
       </Typography>
 
       {error && (

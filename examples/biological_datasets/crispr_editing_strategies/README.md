@@ -53,12 +53,10 @@ Each row carries the TOPSIS composite plus six dimension scores. See `generate_d
 
 ## Suggested Analyses with StickForStats
 
-1. **One-way ANOVA / Kruskal-Wallis** on `topsis_score` grouped by `modality`. Guardian will check normality and variance homogeneity. Empirically the HDR groups are non-normal, so Guardian cascades ANOVA → Kruskal-Wallis.
+1. **One-way ANOVA** on `topsis_score` grouped by `modality`. Every variant is scored under every modality, so the scores are repeated measures of the variants. With the variant given as the unit, Guardian stops a test for independent groups and names repeated-measures ANOVA and the Friedman test; it runs neither.
 2. **Post-hoc**: Dunn's test with Benjamini-Hochberg correction for pairwise modality comparisons.
 3. **Effect size**: Eta-squared H for the Kruskal-Wallis (the sample is small, so use the unbiased form).
 4. **Per-modality normality** (Shapiro-Wilk on each modality's `topsis_score`) -- useful for understanding which modality drives the violation.
-
-These four analyses reproduce Case Study 1 in the StickForStats PLOS Comp Bio manuscript (`paper/plos_compbio/manuscript.md`).
 
 ## Citation
 

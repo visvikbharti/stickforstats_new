@@ -81,14 +81,14 @@ const PrivacyPolicyPage = () => (
           <strong>Manuscript checks, kept until deleted.</strong> Manuscript review, the data
           verifier and reproducibility receipts keep a record of each check: the title and author
           names read from the manuscript; the file&rsquo;s name, type, size and word count; a
-          SHA-256 fingerprint of the file; the scores and verdicts; the statistical statements
+          SHA-256 fingerprint of the file; the scores and outcomes; the statistical statements
           found in the text, where each appears and the references cited with it, with their
           recomputed values; and, for data files, their names and numbers of rows and columns.
           We do not keep the manuscript file or the values in your data files. These records do
           not store your IP address (a receipt is linked to your account only if you were signed
           in), although our server logs record the IP address and time of each upload, and
           nothing deletes them automatically yet. Anyone who has a receipt&rsquo;s ID can look
-          up that receipt&rsquo;s title, verdict, issue date and the file&rsquo;s SHA-256
+          up that receipt&rsquo;s title, outcome, issue date and the file&rsquo;s SHA-256
           fingerprint.
         </Item>
         <Item>

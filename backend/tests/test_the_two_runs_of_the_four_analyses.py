@@ -178,7 +178,7 @@ class TheTableOfTheTwoRuns(unittest.TestCase):
                              [str(one["genes_kept"]), str(two["genes_kept"]), str(one["genes_called"]), str(two["genes_called"])])
             expected = [str(run[letter]["keep_their_call"]) if letter in run else "" for run in old]
             self.assertEqual([cell.replace(",", "").strip() for cell in (row[5:] + ["", ""])[:2]], expected, letter)
-        self.assertIn(f"Of the {old[0]['calls']:,} calls of version 1.2.0, keep their call: first run", self.rendered)
+        self.assertIn(f"Of the {old[0]['calls']} calls of version 1.2.0, keep their call: first run", self.rendered)
         self.assertEqual(old[0]["calls"], old[1]["calls"])
 
     def test_the_caption_names_the_versions_of_both_runs_and_says_when_the_second_was_decided(self):

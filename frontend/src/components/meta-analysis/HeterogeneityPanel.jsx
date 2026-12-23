@@ -39,14 +39,14 @@ const isSignificant = (p) => Number.isFinite(p) && p < 0.05;
  * a server that could not compute the test sends null, and null is not "no difference".
  */
 export const betweenGroupsSummary = (subgroupAnalysis) => {
-  const verdict = subgroupAnalysis ? subgroupAnalysis.significant_difference : undefined;
-  const evaluated = verdict === true || verdict === false;
+  const differs = subgroupAnalysis ? subgroupAnalysis.significant_difference : undefined;
+  const evaluated = differs === true || differs === false;
   const dropped = Array.isArray(subgroupAnalysis?.dropped_subgroups) ? subgroupAnalysis.dropped_subgroups : [];
   if (!evaluated) {
     const reason = subgroupAnalysis?.not_evaluated || 'not evaluated';
     return { evaluated, dropped, label: 'Not evaluated', reason: reason.charAt(0).toUpperCase() + reason.slice(1) };
   }
-  return { evaluated, dropped, label: verdict ? 'Subgroups differ significantly' : 'No significant difference', reason: null };
+  return { evaluated, dropped, label: differs ? 'Subgroups differ significantly' : 'No significant difference', reason: null };
 };
 
 const HeterogeneityPanel = ({ heterogeneity, subgroupAnalysis }) => {

@@ -30,7 +30,7 @@ import {
   Check as CheckIcon,
   Close as CloseIcon
 } from '@mui/icons-material';
-import { formatPValue, formatPClause } from '../../../utils/formatStats';
+import { formatPValue, formatPClause, formatSixSignificant } from '../../../utils/formatStats';
 
 const ResultDisplay = ({
   results = null,
@@ -39,7 +39,6 @@ const ResultDisplay = ({
   showEffectSize = true,
   showConfidenceIntervals = true,
   showStatistics = true,
-  precision = 4,
   exportOptions = true,
   customMetrics = []
 }) => {
@@ -59,15 +58,16 @@ const ResultDisplay = ({
     );
   }
 
-  const formatValue = (value, decimals = precision) => {
+  // What the page shows: a number with six significant digits.
+  const formatValue = (value) => {
     if (value === null || value === undefined) return 'N/A';
     if (typeof value === 'boolean') return value ? 'Yes' : 'No';
-    if (typeof value === 'number') {
-      if (Number.isInteger(value) && Math.abs(value) < 1000) return value.toString();
-      return value.toFixed(decimals);
-    }
+    if (typeof value === 'number') return formatSixSignificant(value);
     return value.toString();
   };
+
+  // What is exported: the full value.
+  const exportValue = (value) => (value === null || value === undefined ? 'N/A' : String(value));
 
   const getSignificanceLevel = (pValue) => {
     if (pValue < 0.001) return '***';
@@ -111,20 +111,20 @@ const ResultDisplay = ({
     text += '='.repeat(50) + '\n\n';
 
     if (results.test_statistic !== undefined) {
-      text += `Test Statistic: ${formatValue(results.test_statistic)}\n`;
+      text += `Test Statistic: ${exportValue(results.test_statistic)}\n`;
     }
     if (results.p_value !== undefined) {
-      text += `P-Value: ${formatPValue(results.p_value)}\n`;
+      text += `P-Value: ${exportValue(results.p_value)}\n`;
       text += `Significance: ${getSignificanceLabel(results.p_value)}\n`;
     }
     if (results.degrees_of_freedom !== undefined) {
-      text += `Degrees of Freedom: ${formatValue(results.degrees_of_freedom)}\n`;
+      text += `Degrees of Freedom: ${exportValue(results.degrees_of_freedom)}\n`;
     }
     if (results.confidence_interval) {
-      text += `95% CI: [${formatValue(results.confidence_interval[0])}, ${formatValue(results.confidence_interval[1])}]\n`;
+      text += `95% CI: [${exportValue(results.confidence_interval[0])}, ${exportValue(results.confidence_interval[1])}]\n`;
     }
     if (results.effect_size !== undefined) {
-      text += `Effect Size: ${formatValue(results.effect_size)} (${getEffectSizeInterpretation(results.effect_size)})\n`;
+      text += `Effect Size: ${exportValue(results.effect_size)} (${getEffectSizeInterpretation(results.effect_size)})\n`;
     }
 
     return text;
@@ -162,7 +162,7 @@ const ResultDisplay = ({
       if (typeof value === 'object' && value !== null) {
         rows.push([key, JSON.stringify(value)]);
       } else {
-        rows.push([key, formatValue(value)]);
+        rows.push([key, exportValue(value)]);
       }
     });
     return rows.map(row => row.join(',')).join('\n');
@@ -211,7 +211,7 @@ const ResultDisplay = ({
             </Typography>
             {results.degrees_of_freedom !== undefined && (
               <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-                df = {formatValue(results.degrees_of_freedom, 0)}
+                df = {formatValue(results.degrees_of_freedom)}
               </Typography>
             )}
           </CardContent>
@@ -270,7 +270,7 @@ const ResultDisplay = ({
                 {metric.label}
               </Typography>
               <Typography variant="h4">
-                {formatValue(metric.value, metric.precision || precision)}
+                {formatValue(metric.value)}
               </Typography>
               {metric.description && (
                 <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
@@ -303,7 +303,7 @@ const ResultDisplay = ({
                 <TableCell>{displayKey}</TableCell>
                 <TableCell align="right">
                   <Typography variant="body2" fontFamily="monospace">
-                    {formatValue(value)}
+                    {/p_?value/i.test(key) ? formatPValue(value) : formatValue(value)}
                   </Typography>
                 </TableCell>
                 <TableCell>

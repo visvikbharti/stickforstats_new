@@ -90,6 +90,52 @@ EXPECTED_TABLE6 = {
 MOD_ORDER = ["ABE", "PE", "HDR_SSODN", "HDR_CSSDNA"]
 
 
+#: The three tests of the analysis as it was first reported, by the name of the request, and the blocked test that
+#: Guardian's answer names for each once the variant is given as the unit of every score.
+STOPPED_AND_NAMED = (("anova", "Welch's ANOVA", "repeated_measures_anova"),
+                     ("one_way_anova", "One-way ANOVA", "repeated_measures_anova"),
+                     ("kruskal_wallis", "Kruskal-Wallis test", "friedman"))
+
+
+def the_request(records, variants, test_type):
+    """The request of the case study to Guardian's check route: one column for each modality, and in the field
+    unit_ids the variant of every score. No page of version 1.3.0 sends identifiers: this is a request of the API."""
+    score = {(r["variant_id"], r["modality"]): float(r["topsis_score"]) for r in records}
+    return {"data": {m: [score[(v, m)] for v in variants] for m in MOD_ORDER},
+            "test_type": test_type,
+            "unit_ids": {m: list(variants) for m in MOD_ORDER}}
+
+
+def put_to_guardian(records, variants, failures):
+    """The design given to Guardian through the API (POST /api/guardian/check/, in this script's own process through
+    Django's test client): with the variant of every score in unit_ids, the three tests are stopped and the blocked
+    test of the same kind is named."""
+    import os
+
+    sys.path.insert(0, str(HERE.parent.parent / "backend"))
+    os.environ.setdefault("DJANGO_SETTINGS_MODULE", "stickforstats.settings")
+    os.environ.setdefault("DJANGO_DEBUG", "True")
+    import django
+    django.setup()
+    from django.test import Client
+    from django.test.utils import override_settings
+
+    print()
+    print("The design given to Guardian (POST /api/guardian/check/, the variant of every score in unit_ids):")
+    with override_settings(ALLOWED_HOSTS=["*"], SECURE_SSL_REDIRECT=False):
+        client = Client()
+        for test_type, label, named in STOPPED_AND_NAMED:
+            answer = client.post("/api/guardian/check/", json.dumps(the_request(records, variants, test_type)), content_type="application/json")
+            body = answer.json()
+            names = [each["test"] for each in body.get("recommendations", [])]
+            ok = (answer.status_code == 200 and body.get("status") == "blocked" and body.get("can_proceed") is False and names == [named])
+            print(f"  [{'PASS' if ok else 'FAIL'}] {label:<20} status {body.get('status')}; the test runs: {body.get('can_proceed')}; named: {', '.join(names) or 'none'}")
+            for note in body.get("notes", [])[:1]:
+                print(f"         {note}")
+            if not ok:
+                failures.append(f"Guardian, {label} with unit_ids: status {body.get('status')}, runs {body.get('can_proceed')}, named {names}")
+
+
 def _check(label, computed, expected_key, failures):
     expected, tol = EXPECTED[expected_key]
     ok = abs(computed - expected) <= tol
@@ -223,6 +269,9 @@ def main() -> int:
         _check("  log10(p)", math.log10(float(friedman.pvalue)), "friedman_p_log10", failures)
         _check("  Kendall's W", float(friedman.statistic) / (n * (k - 1)), "kendall_W", failures)
         _check("  variants that rank the modalities in one order", float((ranks == ranks[0]).all(axis=1).sum()), "variants_in_one_order", failures)
+
+    # --- The same scores put to Guardian, with the variant of every score ------
+    put_to_guardian(records, variants, failures)
 
     # --- Verdict --------------------------------------------------------------
     print("\n" + "=" * 70)

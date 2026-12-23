@@ -188,7 +188,9 @@ class ThePassage(unittest.TestCase):
         self.assertEqual([whole(number) for number in fourth], [A["samples"], SUMMARY["data"]["samples"], B["samples"]])
         found = self.numbers(r"Four further limits are those of the RNA-seq study of Case Study 2 itself\.\s+On the same samples and the same design the two engines call "
                              r"different numbers of genes, " + N + r" and " + N + r", and we do not say which is right\.\s+One patient gives " + N + r" of the "
-                             + N + r" samples of the paired analyses, and the samples of one patient and tissue are treated as replicates of each other\.\s+"
+                             + N + r" samples of the paired analyses, and the samples of one patient and tissue are treated as replicates of each other; Guardian's "
+                             r"design check passes this design, and it does not assess whether several tumours of one patient and tissue are independent "
+                             r"given the patient\.\s+"
                              r"Analysis C compares other patients, the " + N + r" who gave a primary tumour only with the " + N + r" who gave a metastasis "
                              r"only, so its fold changes do not show what the pairing changes\.", limitations)
         self.assertEqual([whole(number) for number in found], [
@@ -331,7 +333,7 @@ class TheTableOfTheSixPairs(unittest.TestCase):
         pair, rho = BOTH["A and D"], AGREEMENT["A and D"]
         changed["genes_called_by_both_analyses_of_a_pair"]["A and D"]["called_in_both"] = pair["called_in_both"] + 1
         self.assertNotEqual(self.script.render(changed), self.rendered())
-        self.assertIn(f"| A and D | {rho['genes_kept_in_both']:,} | {rho['spearman_rho']:.3f} | {pair['called_by_the_first']} | "
+        self.assertIn(f"| A and D | {rho['genes_kept_in_both']} | {rho['spearman_rho']:.3f} | {pair['called_by_the_first']} | "
                       f"{pair['called_by_the_second']} | {pair['called_in_both'] + 1} | {pair['in_the_same_direction']} | "
                       f"{pair['expected_in_both_if_unrelated']:.1f} |", self.script.render(changed))
         self.assertNotIn(f"| {pair['called_in_both'] + 1} | {pair['in_the_same_direction']} |", self.rendered())

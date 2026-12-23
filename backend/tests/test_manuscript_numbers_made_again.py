@@ -1,7 +1,7 @@
 """Numbers of the manuscript that no test held until they were made again for the release candidate of version 1.3.0.
 
-Table 3 is held to what paper/replication/reference_agreement.py prints, row by row: the distance in units in the last place
-and the agreeing significant digits. The numbers of the limit on the check of similar shapes are held to Part 7 of
+Table 3 is held to what paper/replication/reference_agreement.py writes from the measurements of two systems: the agreement
+as a whole number of significant digits. The numbers of the limit on the check of similar shapes are held to Part 7 of
 paper/replication/guardian_validator_evidence.py, which measures them with fixed seeds. The time that Guardian takes for a
 million values is that of one machine on one day, and no test can hold it: it is held to its form and to the script's bound.
 Sections S1.3 and S1.5 of Additional file 1 are held to the scripts that write them, and its paragraph on provenance to one version.
@@ -11,7 +11,6 @@ import hashlib
 import importlib.util
 import json
 import math
-import platform
 import re
 import statistics
 import subprocess
@@ -23,65 +22,73 @@ from django.test import SimpleTestCase
 from rest_framework.test import APITestCase
 
 ROOT = Path(__file__).resolve().parents[2]
-# Table 3 gives the distances that its script measures on macOS on an arm64 processor (NumPy and SciPy with Accelerate). On another
-# processor the reference libraries return other last bits (seen on GitHub's Linux runner on 22 Dec 2026), so the cells are held
-# exactly on the processor of the table, and to the bound that the text gives elsewhere.
-ON_THE_PROCESSOR_OF_THE_TABLE = (platform.system(), platform.machine()) == ("Darwin", "arm64")
-DIGITS_ON_ANOTHER_PROCESSOR = 13.0
 REPLICATION = ROOT / "paper" / "replication"
 MANUSCRIPT = re.sub(r"<!--.*?-->", "", (ROOT / "paper" / "bmc_bioinformatics" / "manuscript.md").read_text(encoding="utf-8"), flags=re.S)
 
 
 class TableThreeTest(SimpleTestCase):
+    """Table 3 gives the agreement with the reference as a whole number of significant digits: the smaller of what
+    paper/replication/reference_agreement.py measured on two systems (reference_agreement_measured.json). It gave a
+    distance in units in the last place, which is another number on another processor: on GitHub's Linux runner three
+    rows differed from the table on 22 Dec 2026. The run of this test must measure at least what the table prints."""
+
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
         ran = subprocess.run([sys.executable, str(REPLICATION / "reference_agreement.py")], cwd=ROOT, capture_output=True, text=True)
         cls.status, cls.printed = ran.returncode, ran.stdout
         table = MANUSCRIPT[MANUSCRIPT.index("**Table 3."):MANUSCRIPT.index("### Case Study 1")]
-        cls.rows = {cells[1].strip(): cells[5].strip() for cells in (line.split("|") for line in table.splitlines() if line.startswith("| ")) if len(cells) > 5}
+        cls.table = [line for line in table.splitlines() if line.startswith("| ")]
+        cls.rows = {cells[1].strip(): cells[5].strip() for cells in (line.split("|") for line in cls.table[1:])}     # after the head
+        cls.stored = json.loads((REPLICATION / "reference_agreement_measured.json").read_text(encoding="utf-8"))
 
-    def measured(self):
-        """For every row that the script prints: the largest distance in units in the last place, and the fewest agreeing digits."""
-        found = {}
-        for block in re.split(r"\n(?=\[)", self.printed):
-            name = re.match(r"\[(.+?)\]\s+metric:", block)
-            if not name:
-                continue
-            distances = [int(n) for n in re.findall(r"float64 ULP distance\s*:\s*(\d+)", block)]
-            digits = [float(n) for n in re.findall(r"agreeing significant digits\s*:\s*([\d.]+)", block)]
-            found[name.group(1)] = (max(distances) if distances else None, min(digits) if digits else None)
-        return found
+    def measured_now(self):
+        """What this run measured for each row: the whole digits, or None where SciPy is called."""
+        block = self.printed[self.printed.index("TABLE 3 OF THE ARTICLE: whole significant digits, measured now on "):]
+        found = dict(re.findall(r"(?m)^  (.+): (\d+|the same value, by construction)$", block))
+        return {name: None if value.startswith("the same") else int(value) for name, value in found.items()}
 
     def test_the_script_measures_every_row_and_the_table_has_those_rows(self):
         self.assertEqual(self.status, 0, self.printed[-600:])
         self.assertIn("All 11 rows measured.", self.printed)
-        self.assertEqual(sorted(self.measured()), sorted(name for name in self.rows if name not in ("Test", "---")))
+        self.assertEqual(sorted(self.measured_now()), sorted(self.rows))
+        self.assertEqual(len(self.rows), 11)
 
-    def test_every_cell_of_measured_agreement_is_what_the_script_printed(self):
-        for name, (distance, digits) in self.measured().items():
-            cell = self.rows[name]
-            given = re.match(r"(\d+) ULP \(([\d.]+) significant digits\)", cell)
+    def test_the_table_is_the_one_that_the_script_writes_from_the_two_systems(self):
+        self.assertEqual(sorted(self.stored), ["Darwin arm64", "Linux x86_64"])
+        written = self.printed[self.printed.index("Table 3, the smaller of the systems of reference_agreement_measured.json (Darwin arm64, Linux x86_64):"):]
+        self.assertEqual([line for line in written.splitlines() if line.startswith("| ")][:len(self.table)], self.table)
+        self.assertEqual(self.table[0], "| Test | Metric | Reference | Computed by | Agreement (significant digits) |")
+        for name, cell in self.rows.items():
             with self.subTest(row=name):
-                if not ON_THE_PROCESSOR_OF_THE_TABLE and not cell.startswith("difference exactly zero"):
-                    # the reference libraries return other last bits there; the text says so, and gives this bound
-                    if digits is not None and distance:
-                        self.assertGreaterEqual(digits, DIGITS_ON_ANOTHER_PROCESSOR, cell)
-                elif given:
-                    self.assertEqual((int(given.group(1)), given.group(2)), (distance, f"{digits:.1f}"), cell)
-                elif cell.startswith("0 ULP: identical to the last bit") or cell.startswith("difference exactly zero"):
-                    self.assertEqual(distance, 0, cell)
+                on_each = [system[name] for system in self.stored.values()]
+                if None in on_each:
+                    self.assertEqual((on_each, cell), ([None, None], "the same value, by construction"))
                 else:
-                    self.assertTrue(cell.startswith("exact by construction"), cell)        # delegated to the reference library
-                    self.assertIn("delegated", block_of(self.printed, name).lower())
+                    self.assertEqual(cell, str(min(on_each)))
 
-    def test_the_text_says_that_the_distances_are_of_one_processor(self):
-        self.assertIn("The distances are those measured on macOS on an arm64 processor, where NumPy and SciPy compute with Apple's Accelerate library. "
-                      "On another processor the reference libraries return values that differ in their last bits, and a distance of this table then "
-                      "differs by a few units: on the Linux runner of the continuous integration three rows did, and every row agreed to "
-                      f"{DIGITS_ON_ANOTHER_PROCESSOR:g} significant digits or more.", MANUSCRIPT)
-        measured = [digits for _distance, digits in self.measured().values() if digits is not None]
-        self.assertGreaterEqual(min(measured), DIGITS_ON_ANOTHER_PROCESSOR)                 # on this processor too, whichever it is
+    def test_this_run_measures_at_least_the_digits_that_the_table_prints(self):
+        for name, digits in self.measured_now().items():
+            with self.subTest(row=name):
+                if digits is None:
+                    self.assertEqual(self.rows[name], "the same value, by construction")
+                    self.assertIn("delegated", block_of(self.printed, name).lower())
+                else:
+                    self.assertGreaterEqual(digits, int(self.rows[name]))
+                    self.assertLessEqual(digits, 15)
+
+    def test_no_distance_in_units_in_the_last_place_is_left_in_the_article(self):
+        for gone in ("ULP", "units in the last place", "unit in the last place", "identical to the last bit", "Measured agreement",
+                     "The distances are those measured on macOS"):
+            self.assertNotIn(gone, MANUSCRIPT, gone)
+
+    def test_the_note_says_what_the_number_is_and_names_the_two_systems(self):
+        self.assertIn("Agreement is the number of significant decimal digits to which the value of StickForStats and the reference value agree, as "
+                      "a whole number: the smaller of what the script measures on the two systems on which it was run, macOS on arm64 and Linux on "
+                      "x86-64 (in the Docker image of the server; the continuous integration runs the same comparison on its Linux runner and fails "
+                      "below these numbers).", MANUSCRIPT)
+        self.assertIn("which carries at most 15.95 significant decimal digits, so 15 is the most that this comparison can show", MANUSCRIPT)
+        self.assertEqual(math.floor(statistics.fmean([15.95])), 15)
 
     def test_the_text_says_how_the_script_asks_the_application(self):
         script = (REPLICATION / "reference_agreement.py").read_text(encoding="utf-8")
@@ -128,6 +135,42 @@ class TheTimeForAMillionValuesTest(SimpleTestCase):
         script = (REPLICATION / "guardian_validator_evidence.py").read_text(encoding="utf-8")
         self.assertIn("n = 1e6 timing, 3 repeats (two groups of 1e6)", script)
 
+    def test_the_script_holds_the_sentence_on_the_inputs_that_are_refused_and_no_older_claim(self):
+        # The part of the script that gives a verdict held the claims of the submitted version ("correct handling of empty arrays"),
+        # so the script ended with exit status 1 on a version that refuses those inputs. It holds what the article says now.
+        import contextlib
+        import io
+        spec = importlib.util.spec_from_file_location("guardian_validator_evidence_refusals", REPLICATION / "guardian_validator_evidence.py")
+        script = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = script
+        spec.loader.exec_module(script)
+        self.assertEqual(len(script.REFUSED_WITH), 5)
+        for _, _, reason in script.REFUSED_WITH:
+            self.assertIn(f'"{reason}"', MANUSCRIPT)
+        inputs = {"empty arrays": {"group1": [], "group2": []}, "single observation": {"group1": [1.0], "group2": [2.0]},
+                  "identical values": {"group1": [5.0] * 50, "group2": [5.0] * 50},
+                  "extreme values": {"group1": [1e308, -1e308, 5e307, 1e306], "group2": [5e307, -5e307, 1e307, 1e305]},
+                  "infinite values": {"group1": [1.0, 2.0, float("inf"), 4.0], "group2": [2.0, 3.0, 4.0, 5.5]}}
+        # the input of the script that is called finite holds no infinite value (two of its ten values were written 2e308 / 3)
+        source = (REPLICATION / "guardian_validator_evidence.py").read_text(encoding="utf-8")
+        self.assertNotIn("-2e308 / 3", source)
+        results = [{"name": "very large dataset (n = 1e6 per group, two groups)", "status": "HANDLED", "seconds": 3.7, "overflow_warnings": []}]
+        with contextlib.redirect_stdout(io.StringIO()):
+            results += [script._edge_case(name, data) for name, data in inputs.items()]
+        printed = io.StringIO()
+        with contextlib.redirect_stdout(printed):
+            self.assertTrue(script.run_verdicts(results))
+        self.assertEqual(printed.getvalue().count("HOLDS"), 6)
+        self.assertNotIn("REFUTED", printed.getvalue())
+        # an input that is answered with a report where the article says that it is refused is a refuted sentence
+        answered = [dict(result, status="HANDLED") if result["name"] == "identical values" else result for result in results]
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertFalse(script.run_verdicts(answered))
+            self.assertFalse(script.run_verdicts([dict(result, seconds=5.2) for result in results]))
+            # and so is an input that is refused with another reason than the one the article quotes
+            other = [dict(result, detail="some other reason") if result["name"] == "single observation" else result for result in results]
+            self.assertFalse(script.run_verdicts(other))
+
 
 class SectionsS13AndS15AreWhatTheirScriptsWriteTest(SimpleTestCase):
     """Section S1.3 is Guardian's answers for three files written by R; section S1.5 is the file that the benchmark stores."""
@@ -167,7 +210,7 @@ class SectionsS13AndS15AreWhatTheirScriptsWriteTest(SimpleTestCase):
         rows = list(csv.DictReader(module.RESULTS.open(newline="", encoding="utf-8")))
         self.assertEqual(len(rows), 17)
         self.assertEqual({row["cache_hits"] for row in rows}, {"0"})                       # no measured request was served from the cache
-        self.assertEqual({row["timestamp_utc"][:10] for row in rows}, {"2026-12-22"})      # one run, that of the candidate
+        self.assertEqual({row["timestamp_utc"][:10] for row in rows}, {"2026-12-23"})      # one run, made after two of its routes changed
         whole = re.sub(r"<!--.*?-->", "", self.ADDITIONAL[self.ADDITIONAL.index("## S1.5 "):self.ADDITIONAL.index("## S1.6 ")], flags=re.S)
         self.assertIn("a server of version 1.3.0", whole)
         self.assertEqual(len(re.findall(r"^\| .+ \| \d+ \| [\d.]+ \| [\d.]+ \| [\d.]+ \|", whole, re.M)), 17)
@@ -370,10 +413,23 @@ class TheLastNumbersWithAFileTest(SimpleTestCase):
                    for name in ("high_precision_calculator", "hp_anova_comprehensive", "hp_correlation_comprehensive")}
         mpmath = re.search(r"(?m)^mp\.mp\.dps = (\d+)", (core / "hp_regression_comprehensive.py").read_text(encoding="utf-8")).group(1)
         self.assertEqual(len(decimal), 1)
+        digits = decimal.pop()
+        self.assertEqual(digits, mpmath)
+        # the note under Table 3 and the sentence of "Software implementation" give that number, and say that it is no option
+        self.assertIn(f'"Own code" computes the statistic in decimal arithmetic of {digits} digits (Python\'s `decimal` module; mpmath for the '
+                      "regression), at every request and not as an option; three values are computed in double precision: the F-statistic of "
+                      "Welch's ANOVA, the degrees of freedom of Welch's t-test, and the U-statistic, which is a count.", MANUSCRIPT)
+        self.assertIn(f"compute their statistics in decimal arithmetic of {digits} digits at every request (Python's `decimal` module and mpmath "
+                      "1.4.1 [32]); it is not an option of a request, and the numbers are shown rounded on the pages.", MANUSCRIPT)
+        self.assertNotIn("An optional high-precision mode", MANUSCRIPT)
+        # the five routes construct their calculator with that precision whatever the request holds
+        views = ROOT / "backend" / "api" / "v1"
+        for view, constructed in (("views.py", "HighPrecisionCalculator(precision=50)"), ("views.py", "HighPrecisionANOVA(precision=50)"),
+                                  ("correlation_views.py", "HighPrecisionCorrelation(precision=50)"),
+                                  ("regression_views.py", "HighPrecisionRegression(precision=50)")):
+            self.assertIn(constructed, (views / view).read_text(encoding="utf-8"), constructed)
         table = MANUSCRIPT[MANUSCRIPT.index("**Table 3."):MANUSCRIPT.index("### Case Study 1")]
-        self.assertEqual(len(re.findall(rf"\b{decimal.pop()}-digit Decimal\b", table)), 5)
-        self.assertEqual(len(re.findall(rf"\b{mpmath}-digit mpmath\b", table)), 1)
-        self.assertEqual(len(re.findall(r"\d+-digit", table)), 6)
+        self.assertEqual(re.findall(r"\d+-digit", table), [])
 
     def test_the_size_below_which_the_shape_check_speaks_is_the_validators(self):
         sys.path.insert(0, str(ROOT / "backend"))

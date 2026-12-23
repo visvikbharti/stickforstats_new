@@ -62,7 +62,7 @@ import { CodeExportPanel } from '../../common';
 import { DebuggerPanel } from '../../statistical-debugger';
 import { runChiSquareIndependence, runFishersExact } from '../utils/hubTestService';
 import { groupName, leftOutSentence, rowsThatTakePart } from '../utils/groupCells';
-import { formatPValue, formatNumber, formatPClause } from '../../../utils/formatStats';
+import { formatPValue, formatSixSignificant, formatPClause } from '../../../utils/formatStats';
 
 // The chi-square upper tail used to be implemented right here, in the browser: a Lanczos
 // log-gamma plus a continued-fraction incomplete gamma, about 70 lines of it, carrying its own
@@ -667,14 +667,14 @@ const CategoricalTests = ({ data }) => {
             </Grid>
             <Grid item xs={12} sm={4}>
               <Typography variant="caption" color="text.secondary">Odds ratio</Typography>
-              <Typography variant="h6">{formatNumber(fisherResult.oddsRatio, 4)}</Typography>
+              <Typography variant="h6">{formatSixSignificant(fisherResult.oddsRatio)}</Typography>
             </Grid>
             <Grid item xs={12} sm={4}>
               <Typography variant="caption" color="text.secondary">
                 {fisherResult.oddsRatioLevel === null ? 'Interval' : `${Math.round(fisherResult.oddsRatioLevel * 100)}% interval`} of the odds ratio
               </Typography>
               <Typography variant="h6">
-                {formatNumber(fisherResult.oddsRatioLower, 4)} to {formatNumber(fisherResult.oddsRatioUpper, 4)}
+                {formatSixSignificant(fisherResult.oddsRatioLower)} to {formatSixSignificant(fisherResult.oddsRatioUpper)}
               </Typography>
             </Grid>
           </Grid>
@@ -700,7 +700,7 @@ const CategoricalTests = ({ data }) => {
               <Card>
                 <CardContent>
                   <Typography variant="caption" color="text.secondary">χ² Statistic</Typography>
-                  <Typography variant="h6">{formatNumber(chiSquareShown.chiSquare, 4)}</Typography>
+                  <Typography variant="h6">{formatSixSignificant(chiSquareShown.chiSquare)}</Typography>
                 </CardContent>
               </Card>
             </Grid>
@@ -729,7 +729,7 @@ const CategoricalTests = ({ data }) => {
               <Card>
                 <CardContent>
                   <Typography variant="caption" color="text.secondary">Cramer's V</Typography>
-                  <Typography variant="h6">{formatNumber(chiSquareShown.cramersV, 4)}</Typography>
+                  <Typography variant="h6">{formatSixSignificant(chiSquareShown.cramersV)}</Typography>
                   <Typography variant="caption" color="text.secondary">
                     {getEffectSize(chiSquareShown.cramersV)}
                   </Typography>
@@ -758,7 +758,7 @@ const CategoricalTests = ({ data }) => {
                 <TableBody>
                   <TableRow>
                     <TableCell>Chi-square (χ²)</TableCell>
-                    <TableCell align="right">{formatNumber(chiSquareShown.chiSquare, 4)}</TableCell>
+                    <TableCell align="right">{formatSixSignificant(chiSquareShown.chiSquare)}</TableCell>
                   </TableRow>
                   <TableRow>
                     <TableCell>Degrees of Freedom</TableCell>
@@ -770,7 +770,7 @@ const CategoricalTests = ({ data }) => {
                   </TableRow>
                   <TableRow>
                     <TableCell>Cramer's V (Effect Size)</TableCell>
-                    <TableCell align="right">{formatNumber(chiSquareShown.cramersV, 4)}</TableCell>
+                    <TableCell align="right">{formatSixSignificant(chiSquareShown.cramersV)}</TableCell>
                   </TableRow>
                   <TableRow>
                     <TableCell><strong>Result (α = {alpha})</strong></TableCell>
@@ -796,13 +796,13 @@ const CategoricalTests = ({ data }) => {
                   {chiSquareShown.significant ? (
                     <>
                       There is a <strong>significant association</strong> between {variable1} and {variable2}
-                      (χ² = {formatNumber(chiSquareShown.chiSquare, 2)}, df = {chiSquareShown.df}, {formatPClause(chiSquareShown.pValue)} {'<'} {alpha}).
-                      Effect size is <strong>{getEffectSize(chiSquareShown.cramersV).toLowerCase()}</strong> (V = {formatNumber(chiSquareShown.cramersV, 3)}).
+                      (χ² = {formatSixSignificant(chiSquareShown.chiSquare)}, df = {chiSquareShown.df}, {formatPClause(chiSquareShown.pValue)} {'<'} {alpha}).
+                      Effect size is <strong>{getEffectSize(chiSquareShown.cramersV).toLowerCase()}</strong> (V = {formatSixSignificant(chiSquareShown.cramersV)}).
                     </>
                   ) : (
                     <>
                       There is <strong>no significant association</strong> between {variable1} and {variable2}
-                      (χ² = {formatNumber(chiSquareShown.chiSquare, 2)}, df = {chiSquareShown.df}, {formatPClause(chiSquareShown.pValue)} {'>='} {alpha}).
+                      (χ² = {formatSixSignificant(chiSquareShown.chiSquare)}, df = {chiSquareShown.df}, {formatPClause(chiSquareShown.pValue)} {'>='} {alpha}).
                       The variables appear to be independent.
                     </>
                   )}
@@ -912,7 +912,7 @@ const CategoricalTests = ({ data }) => {
                             color: theme.palette.text.primary
                           }}
                         >
-                          {formatNumber(chiSquareShown.expected?.[row]?.[col], 2)}
+                          {formatSixSignificant(chiSquareShown.expected?.[row]?.[col])}
                         </td>
                       ))}
                     </tr>
@@ -964,7 +964,7 @@ const CategoricalTests = ({ data }) => {
                               fontWeight: isSignificant ? 'bold' : 'normal'
                             }}
                           >
-                            {residual.toFixed(2)}
+                            {formatSixSignificant(residual)}
                             {isSignificant && ' *'}
                           </td>
                         );

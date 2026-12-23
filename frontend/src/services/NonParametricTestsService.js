@@ -364,7 +364,7 @@ class NonParametricTestsService {
       const response = await api.post('/nonparametric/recommend/', requestData);
       return this.processRecommendationResponse(response.data);
     } catch (error) {
-      console.error('Error in automatic test selection:', error);
+      console.error('Error in test recommendation:', error);
       throw this.handleError(error);
     }
   }

@@ -113,6 +113,31 @@ export function formatNumber(value, precision = 4) {
 }
 
 /**
+ * The one rule of the result pages for a statistic, an estimate and the ends of an interval:
+ * six significant digits. Trailing zeros are not printed (2.5, not 2.50000), and a whole number
+ * stays whole (18). Below 1e-6 the number prints in scientific notation (1.23457e-7).
+ *
+ * Takes a number or a numeric string, such as the server's long decimal strings. The full value
+ * stays in what is exported; this is only how a page shows it. A p-value is not printed by this
+ * function: it goes through formatPValue.
+ *
+ * Returns an em dash for null / undefined / NaN, for an empty string and for a string that is
+ * not a number.
+ */
+export function formatSixSignificant(value) {
+  if (isMissing(value)) return MISSING;
+  if (typeof value === 'string') {
+    if (value.trim() === '') return MISSING;
+  } else if (typeof value !== 'number') {
+    return MISSING;
+  }
+  const number = Number(value);
+  if (Number.isNaN(number)) return MISSING;
+  if (!Number.isFinite(number)) return number > 0 ? '∞' : '-∞';
+  return String(Number(number.toPrecision(6)));
+}
+
+/**
  * Comparator that always sorts missing (null/undefined/NaN) values LAST,
  * regardless of direction, so a failed/absent statistic never masquerades as
  * the "most significant" row. `dir` is 'asc' or 'desc'.

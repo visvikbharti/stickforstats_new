@@ -25,6 +25,17 @@ from core.management.commands import write_guardian_checks as command
 LANDING = command.PATH.parent / "ProfessionalLanding.jsx"
 
 
+def the_script_of_the_table():
+    """paper/replication/methods_of_the_checks_from_the_registry.py, which writes the table of the checks."""
+    import importlib.util
+
+    path = command.PATH.parents[4] / "paper" / "replication" / "methods_of_the_checks_from_the_registry.py"
+    spec = importlib.util.spec_from_file_location("methods_of_the_checks_from_the_registry", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def tests_that_have(name):
     """Counted from the two lists the registry gives for a procedure, not as the command counts."""
     return sum(name in procedures.requirements(key) + procedures.informational(key) for key in procedures.REGISTRY)
@@ -106,19 +117,44 @@ class TheLandingPage(SimpleTestCase):
         for words in ("Sample Size Adequacy", "Minimum group size", "Modality", "kernel density"):
             self.assertNotIn(words, self.source)
 
-    def test_the_three_counts_of_the_page_are_read_from_the_file(self):
+    def test_the_counts_of_the_page_are_read_from_the_two_files(self):
         self.assertIn("import guardianChecks from './guardianChecks.json';", self.source)
-        self.assertEqual(self.source.count("{guardianChecks.checks.length}"), 3)
-        self.assertIn("{guardianChecks.checks.length} assumption checks; each test runs the ones that apply to it", self.source)
-        self.assertRegex(self.source, r'trust-number">\{guardianChecks\.checks\.length\}</span>\s*<span className="trust-label">Guardian Checks')
-        self.assertIn("<h4>{guardianChecks.checks.length} Checks</h4>", self.source)
-        self.assertIn("{guardianChecks.checks.map((check) => (", self.source)
+        self.assertIn("import checksInWords from './guardianChecksInWords.json';", self.source)
+        self.assertEqual(self.source.count("{guardianChecks.tests}"), 2)
+        self.assertEqual(self.source.count("{guardianChecks.checks.length}"), 1)
+        self.assertIn("<h2 className=\"section-title\">The {checksInWords.rows.length} kinds of check</h2>", self.source)
+        self.assertIn("{checksInWords.rows.map((row) => (", self.source)
+        # no number of procedures or of checks, and no method of a check, is typed into the page
+        self.assertEqual(re.findall(r"\b(?:12|18|21)\b", self.source), [])
+        for method in ("Shapiro", "Levene", "Breusch", "Grubbs", "Kolmogorov", "IQR", "z-score", "Runs test"):
+            self.assertNotIn(method, self.source)
 
-    def test_the_page_has_words_for_every_check_of_the_file_and_for_no_other(self):
-        block = re.search(r"const CHECKS_IN_WORDS = \{(.*?)\n\};", self.source, flags=re.DOTALL).group(1)
-        named = re.findall(r"^\s*([a-z_0-9]+): \{ words: '", block, flags=re.MULTILINE)
-        held = [check["name"] for check in json.loads(command.PATH.read_text(encoding="utf-8"))["checks"]]
-        self.assertEqual(sorted(named), sorted(held))
+    def test_the_rows_of_the_page_are_the_table_that_the_script_writes_from_the_registry(self):
+        script = the_script_of_the_table()
+        self.assertEqual(script.FOR_THE_LANDING_PAGE, command.PATH.parent / "guardianChecksInWords.json")
+        self.assertEqual(script.FOR_THE_LANDING_PAGE.read_text(encoding="utf-8"), script.for_the_landing_page(),
+                         "python paper/replication/methods_of_the_checks_from_the_registry.py --write-table")
+        rows = json.loads(script.FOR_THE_LANDING_PAGE.read_text(encoding="utf-8"))["rows"]
+        self.assertEqual([(row["check"], row["how"], row["method"]) for row in rows], [tuple(row) for row in script.rows_of_the_table()])
+        self.assertEqual(len(rows), len(json.loads(command.PATH.read_text(encoding="utf-8"))["checks"]))
+
+    def test_the_first_paragraph_of_the_page_is_the_sentence_of_the_article(self):
+        sentence = ("checks the assumptions of a test before the test is run, for the 18 procedures of its registry, on the routes that ask it, "
+                    "and reports what it found with the result; an analysis outside the registry is said to be not assessed.")
+        manuscript = (command.PATH.parents[4] / "paper" / "bmc_bioinformatics" / "manuscript.md").read_text(encoding="utf-8")
+        self.assertIn("Its Guardian system " + sentence, manuscript)
+        on_the_page = " ".join(self.source.split()).replace("{guardianChecks.tests}", "18")
+        self.assertIn("Its Guardian system " + sentence, on_the_page)
+
+    def test_the_page_says_what_guardian_does_not_do_and_shows_no_made_up_analysis(self):
+        flat = " ".join(self.source.split())
+        for said in ("It names a test that fits, and runs none in place of the requested one.",
+                     "It does not verify an analysis: what it could not check it reports as not assessed.",
+                     "The platform has other parts: teaching modules, further analysis modules, and two tools for manuscripts. Guardian does not assess them."):
+            self.assertIn(said, flat)
+        for gone in ("Publish Research with", "p = 0.048", "Correct p", "Retraction", "False discovery", "reroutes", "Alternative test suggested"):
+            self.assertNotIn(gone, self.source)
+        self.assertEqual([word for word in re.findall(r"\{ word: '([a-z]+)'", self.source)], ["clear", "caveats", "unverified", "blocked"])
 
 
 class TheDeployDocument(SimpleTestCase):
@@ -126,7 +162,7 @@ class TheDeployDocument(SimpleTestCase):
     def test_the_sentence_to_look_for_after_a_deploy_is_the_pages(self):
         text = (command.PATH.parents[4] / "DEPLOY.md").read_text(encoding="utf-8")
         held = json.loads(command.PATH.read_text(encoding="utf-8"))
-        self.assertEqual(re.findall(r'The page says "(\d+) assumption checks"', text), [str(len(held["checks"]))])
+        self.assertEqual(re.findall(r'The page says "The (\d+) kinds of check"', text), [str(len(held["checks"]))])
         self.assertNotIn("assumption validators", text)
 
 

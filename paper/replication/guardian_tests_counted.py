@@ -3,15 +3,19 @@
 Additional file 1.
 
 A test file is counted when it imports from Guardian's package (``core.guardian``): the registry of the
-procedures, the router, the scope, the design check for count models, or the check itself. A test is a function
+procedures, the router, the scope, the design check for count models, or the check itself. Such a file is counted
+apart, whole, when it reads a document whose wording it holds to the code: the article, its additional file, the
+README, the list of known issues, the release notes, the API documentation or the landing page. So there are two
+numbers: the tests of Guardian's code, and the tests that hold the wording of a document. A test is a function
 or a method whose name begins with ``test_``, counted once where it is written; the cases of a subTest are not
-counted apart. Nothing is run: the files are read. A test runner reports a larger number where a class of tests
+counted apart. Nothing is run: the files are read. Only the files of the repository are read: a virtual environment
+that a reader has made inside ``backend/`` is not walked. A test runner reports a larger number where a class of tests
 inherits the tests of another, because it runs those once more for each such class. The tests of the other parts
 of the platform, and those of the web client, are not counted.
 
-    python paper/replication/guardian_tests_counted.py            # the two numbers and the files
+    python paper/replication/guardian_tests_counted.py            # the numbers and the files
     python paper/replication/guardian_tests_counted.py --json     # the same as JSON
-    python paper/replication/guardian_tests_counted.py --write    # writes the two numbers into the manuscript's sentence,
+    python paper/replication/guardian_tests_counted.py --write    # writes the four numbers into the manuscript's sentence,
                                                                   # and section S1.4 into Additional file 1
 
 Additional file 1 holds section S1.4 between two marker lines, and a test of the backend
@@ -31,9 +35,16 @@ ADDITIONAL_FILE_1 = ROOT / "paper" / "bmc_bioinformatics" / "additional_file_1.m
 BEGINS = ("<!-- Section S1.4 begins. It is written by paper/replication/guardian_tests_counted.py from the test files of the backend, and a "
           "test compares the two: change the tests, not the section. -->")
 ENDS = "<!-- Section S1.4 ends. -->"
-# The sentence of the manuscript that gives the two numbers; a test compares it with what count() returns.
-SENTENCE = "{tests:,} test functions in {files} files, counted by `paper/replication/guardian_tests_counted.py`"
-IN_THE_MANUSCRIPT = re.compile(r"[0-9][0-9,]* test functions in [0-9]+ files, counted by `paper/replication/guardian_tests_counted\.py`")
+# The sentence of the manuscript that gives the four numbers; a test compares it with what count() returns.
+SENTENCE = ("{tests:,} test functions in {files} files that test Guardian's code, and {document_tests:,} test functions in {document_files} "
+            "files that hold the wording of a document to the code, counted by `paper/replication/guardian_tests_counted.py`")
+IN_THE_MANUSCRIPT = re.compile(r"[0-9][0-9,]* test functions in [0-9]+ files(?: that test Guardian's code, and [0-9][0-9,]* test functions in "
+                               r"[0-9]+ files that hold the wording of a document to the code)?, counted by "
+                               r"`paper/replication/guardian_tests_counted\.py`")
+#: A test file that names one of these reads a document and holds its wording to the code.
+DOCUMENTS = {"manuscript.md": "the article", "additional_file_1.md": "Additional file 1", "README.md": "the README",
+             "KNOWN_ISSUES.md": "the list of known issues", "RELEASE_NOTES": "the release notes",
+             "API_DOCUMENTATION.md": "the API documentation", "ProfessionalLanding": "the landing page"}
 
 
 def imports_guardian(tree):
@@ -51,20 +62,44 @@ def tests_of(tree):
     return sum(1 for node in ast.walk(tree) if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith("test_"))
 
 
-def count():
-    files = {}
+def test_files():
+    """The test files of the repository under backend/, and no file of a virtual environment that stands there."""
+    environments = [found.parent for found in BACKEND.rglob("pyvenv.cfg")]
     for path in sorted(BACKEND.rglob("test*.py")):
-        if "__pycache__" in path.parts:
+        if "__pycache__" in path.parts or "site-packages" in path.parts or "node_modules" in path.parts:
             continue
-        tree = ast.parse(path.read_text(encoding="utf-8"))
-        if imports_guardian(tree):
-            files[str(path.relative_to(BACKEND))] = tests_of(tree)
-    return {"files": len(files), "tests": sum(files.values()), "by_file": files}
+        if any(environment in path.parents for environment in environments):
+            continue
+        yield path
+
+
+def documents_read(source):
+    """The documents that a test file names, in words."""
+    return [words for name, words in DOCUMENTS.items() if name in source]
+
+
+def count():
+    """The test files that import Guardian's package, in two parts: those that test its code, and those that read a
+    document. The numbers of the first part are under "files", "tests" and "by_file", as they always were."""
+    code, documents, reads = {}, {}, {}
+    for path in test_files():
+        source = path.read_text(encoding="utf-8")
+        tree = ast.parse(source)
+        if not imports_guardian(tree):
+            continue
+        name = str(path.relative_to(BACKEND))
+        read = documents_read(source)
+        if read:
+            documents[name], reads[name] = tests_of(tree), read
+        else:
+            code[name] = tests_of(tree)
+    return {"files": len(code), "tests": sum(code.values()), "by_file": code,
+            "document_files": len(documents), "document_tests": sum(documents.values()), "documents_by_file": documents, "documents_read": reads}
 
 
 def sentence(counted=None):
     counted = counted or count()
-    return SENTENCE.format(tests=counted["tests"], files=counted["files"])
+    return SENTENCE.format(**{key: counted[key] for key in ("tests", "files", "document_tests", "document_files")})
 
 
 def render_s1_4(counted=None):
@@ -77,10 +112,21 @@ def render_s1_4(counted=None):
              "where it is written. Nothing is run for the count, and a test runner reports a larger number where a class of tests inherits the "
              "tests of another. The tests of the other parts of the platform and the tests of the web client are not counted here.",
              "",
-             "| Test file | Test functions |",
+             "Such a file is counted apart, whole, when it reads a document whose wording it holds to the code: the article, Additional "
+             "file 1, the README, the list of known issues, the release notes, the API documentation or the landing page. Some of the "
+             "tests of such a file test code as well; they are not counted among the tests of Guardian's code. The first table holds the "
+             f"{counted['files']} files that test Guardian's code, the second the {counted['document_files']} files that hold the wording "
+             "of a document.",
+             "",
+             "| Test file of Guardian's code | Test functions |",
              "|---|---|"]
     lines += [f"| `backend/{name}` | {tests} |" for name, tests in counted["by_file"].items()]
-    lines += [f"| **All {counted['files']} files** | **{counted['tests']:,}** |", ENDS]
+    lines += [f"| **All {counted['files']} files** | **{counted['tests']:,}** |",
+              "",
+              "| Test file that holds the wording of a document | Reads | Test functions |",
+              "|---|---|---|"]
+    lines += [f"| `backend/{name}` | {'; '.join(counted['documents_read'][name])} | {tests} |" for name, tests in counted["documents_by_file"].items()]
+    lines += [f"| **All {counted['document_files']} files** | | **{counted['document_tests']:,}** |", ENDS]
     return "\n".join(lines)
 
 
@@ -110,4 +156,7 @@ if __name__ == "__main__":
     else:
         for name, tests in counted["by_file"].items():
             print(f"{tests:5d}  {name}")
-        print(f"{counted['tests']} tests in {counted['files']} test files of the backend that import core.guardian")
+        print(f"{counted['tests']} tests in {counted['files']} test files of the backend that import core.guardian and read no document")
+        for name, tests in counted["documents_by_file"].items():
+            print(f"{tests:5d}  {name}  (reads: {'; '.join(counted['documents_read'][name])})")
+        print(f"{counted['document_tests']} tests in {counted['document_files']} test files that import core.guardian and read a document")

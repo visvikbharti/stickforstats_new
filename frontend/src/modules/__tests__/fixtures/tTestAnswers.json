@@ -65,19 +65,38 @@
         "precision_info": "numpy/scipy float64 (~15 decimals)"
       },
       "assumptions": {
-        "normality_data1": {
+        "normality": {
+          "procedure": "welch_t",
+          "assumption": "normality",
+          "reported_as": "assumption",
+          "reason": "Small-sample t distribution of the statistic.",
+          "status": "satisfied",
           "is_met": true,
-          "p_value": 0.6784372774537812,
+          "severity": null,
+          "test_name": "Shapiro-Wilk",
           "test_statistic": 0.9508392599907269,
-          "confidence": null,
-          "warning": null
-        },
-        "normality_data2": {
-          "is_met": true,
-          "p_value": 0.8923673061902999,
-          "test_statistic": 0.9701646110856058,
-          "confidence": null,
-          "warning": null
+          "p_value": 0.6784372774537812,
+          "message": null,
+          "recommendation": null,
+          "details": {
+            "per_sample": {
+              "group 1": {
+                "status": "assessed",
+                "test": "Shapiro-Wilk",
+                "p_value": 0.6784372774537812,
+                "statistic": 0.9508392599907269,
+                "n": 10
+              },
+              "group 2": {
+                "status": "assessed",
+                "test": "Shapiro-Wilk",
+                "p_value": 0.8923673061902999,
+                "statistic": 0.9701646110856058,
+                "n": 10
+              }
+            },
+            "n_min": 10
+          }
         },
         "equal_variance": {
           "procedure": "welch_t",
@@ -91,17 +110,6 @@
           "test_statistic": 0.20454545454545442,
           "p_value": 0.6564796877735852,
           "message": ""
-        },
-        "sample_size": {
-          "is_met": true,
-          "test_statistic": 10.0,
-          "confidence": 1.0,
-          "details": {
-            "sample_size": 10,
-            "minimum_required": 2,
-            "test_type": "ttest"
-          },
-          "warning": null
         },
         "outliers": {
           "procedure": "welch_t",
@@ -225,19 +233,38 @@
         "precision_info": "numpy/scipy float64 (~15 decimals)"
       },
       "assumptions": {
-        "normality_data1": {
+        "normality": {
+          "procedure": "independent_t",
+          "assumption": "normality",
+          "reported_as": "assumption",
+          "reason": "Small-sample t distribution of the statistic.",
+          "status": "satisfied",
           "is_met": true,
-          "p_value": 0.6784372774537812,
+          "severity": null,
+          "test_name": "Shapiro-Wilk",
           "test_statistic": 0.9508392599907269,
-          "confidence": null,
-          "warning": null
-        },
-        "normality_data2": {
-          "is_met": true,
-          "p_value": 0.8923673061902999,
-          "test_statistic": 0.9701646110856058,
-          "confidence": null,
-          "warning": null
+          "p_value": 0.6784372774537812,
+          "message": null,
+          "recommendation": null,
+          "details": {
+            "per_sample": {
+              "group 1": {
+                "status": "assessed",
+                "test": "Shapiro-Wilk",
+                "p_value": 0.6784372774537812,
+                "statistic": 0.9508392599907269,
+                "n": 10
+              },
+              "group 2": {
+                "status": "assessed",
+                "test": "Shapiro-Wilk",
+                "p_value": 0.8923673061902999,
+                "statistic": 0.9701646110856058,
+                "n": 10
+              }
+            },
+            "n_min": 10
+          }
         },
         "equal_variance": {
           "procedure": "independent_t",
@@ -251,17 +278,6 @@
           "test_statistic": 0.20454545454545442,
           "p_value": 0.6564796877735852,
           "message": ""
-        },
-        "sample_size": {
-          "is_met": true,
-          "test_statistic": 10.0,
-          "confidence": 1.0,
-          "details": {
-            "sample_size": 10,
-            "minimum_required": 2,
-            "test_type": "ttest"
-          },
-          "warning": null
         },
         "outliers": {
           "procedure": "independent_t",
@@ -376,19 +392,35 @@
         "precision_info": "numpy/scipy float64 (~15 decimals)"
       },
       "assumptions": {
-        "normality_data1": {
-          "is_met": false,
-          "p_value": null,
+        "normality": {
+          "procedure": "welch_t",
+          "assumption": "normality",
+          "reported_as": "assumption",
+          "reason": "Small-sample t distribution of the statistic.",
+          "status": "not_evaluated",
+          "is_met": null,
+          "severity": null,
+          "test_name": "Shapiro-Wilk",
           "test_statistic": null,
-          "confidence": 1.0,
-          "warning": "Sample size too small for normality testing"
-        },
-        "normality_data2": {
-          "is_met": true,
-          "p_value": 0.8923673061902999,
-          "test_statistic": 0.9701646110856058,
-          "confidence": null,
-          "warning": null
+          "p_value": null,
+          "message": "Normality was not assessed for group 1: n = 2 is below 3.",
+          "recommendation": null,
+          "details": {
+            "per_sample": {
+              "group 1": {
+                "status": "not_evaluable",
+                "reason": "too_few_observations"
+              },
+              "group 2": {
+                "status": "assessed",
+                "test": "Shapiro-Wilk",
+                "p_value": 0.8923673061902999,
+                "statistic": 0.9701646110856058,
+                "n": 10
+              }
+            },
+            "n_min": 2
+          }
         },
         "equal_variance": {
           "procedure": "welch_t",
@@ -402,17 +434,6 @@
           "test_statistic": null,
           "p_value": null,
           "message": "Equality of variances was not assessed: smallest group has n = 2."
-        },
-        "sample_size": {
-          "is_met": true,
-          "test_statistic": 2.0,
-          "confidence": 0.8,
-          "details": {
-            "sample_size": 2,
-            "minimum_required": 2,
-            "test_type": "ttest"
-          },
-          "warning": null
         },
         "outliers": {
           "procedure": "welch_t",
@@ -526,19 +547,38 @@
         "precision_info": "numpy/scipy float64 (~15 decimals)"
       },
       "assumptions": {
-        "normality_data1": {
+        "normality": {
+          "procedure": "welch_t",
+          "assumption": "normality",
+          "reported_as": "assumption",
+          "reason": "Small-sample t distribution of the statistic.",
+          "status": "satisfied",
           "is_met": true,
-          "p_value": 0.9988612450417996,
-          "test_statistic": 0.9923147841669613,
-          "confidence": null,
-          "warning": null
-        },
-        "normality_data2": {
-          "is_met": true,
-          "p_value": 0.8330949730955477,
+          "severity": null,
+          "test_name": "Shapiro-Wilk",
           "test_statistic": 0.9642564116249402,
-          "confidence": null,
-          "warning": null
+          "p_value": 0.8330949730955477,
+          "message": null,
+          "recommendation": null,
+          "details": {
+            "per_sample": {
+              "group 1": {
+                "status": "assessed",
+                "test": "Shapiro-Wilk",
+                "p_value": 0.9988612450417996,
+                "statistic": 0.9923147841669613,
+                "n": 10
+              },
+              "group 2": {
+                "status": "assessed",
+                "test": "Shapiro-Wilk",
+                "p_value": 0.8330949730955477,
+                "statistic": 0.9642564116249402,
+                "n": 10
+              }
+            },
+            "n_min": 10
+          }
         },
         "equal_variance": {
           "procedure": "welch_t",
@@ -552,17 +592,6 @@
           "test_statistic": 0.21254612546125395,
           "p_value": 0.6503008895772503,
           "message": ""
-        },
-        "sample_size": {
-          "is_met": true,
-          "test_statistic": 10.0,
-          "confidence": 1.0,
-          "details": {
-            "sample_size": 10,
-            "minimum_required": 2,
-            "test_type": "ttest"
-          },
-          "warning": null
         },
         "outliers": {
           "procedure": "welch_t",
@@ -681,19 +710,38 @@
         "precision_info": "numpy/scipy float64 (~15 decimals)"
       },
       "assumptions": {
-        "normality_data1": {
+        "normality": {
+          "procedure": "welch_t",
+          "assumption": "normality",
+          "reported_as": "assumption",
+          "reason": "Small-sample t distribution of the statistic.",
+          "status": "satisfied",
           "is_met": true,
-          "p_value": 0.4011896588233118,
+          "severity": null,
+          "test_name": "Shapiro-Wilk",
           "test_statistic": 0.9163807024192627,
-          "confidence": null,
-          "warning": null
-        },
-        "normality_data2": {
-          "is_met": true,
-          "p_value": 0.7800091154388866,
-          "test_statistic": 0.9568899800654277,
-          "confidence": null,
-          "warning": null
+          "p_value": 0.4011896588233118,
+          "message": null,
+          "recommendation": null,
+          "details": {
+            "per_sample": {
+              "group 1": {
+                "status": "assessed",
+                "test": "Shapiro-Wilk",
+                "p_value": 0.4011896588233118,
+                "statistic": 0.9163807024192627,
+                "n": 8
+              },
+              "group 2": {
+                "status": "assessed",
+                "test": "Shapiro-Wilk",
+                "p_value": 0.7800091154388866,
+                "statistic": 0.9568899800654277,
+                "n": 8
+              }
+            },
+            "n_min": 8
+          }
         },
         "equal_variance": {
           "procedure": "welch_t",
@@ -707,17 +755,6 @@
           "test_statistic": 7.164009986556563,
           "p_value": 0.018066439653817084,
           "message": "Variances differ (ratio 10.40, p = 0.0181)."
-        },
-        "sample_size": {
-          "is_met": true,
-          "test_statistic": 8.0,
-          "confidence": 1.0,
-          "details": {
-            "sample_size": 8,
-            "minimum_required": 2,
-            "test_type": "ttest"
-          },
-          "warning": null
         },
         "outliers": {
           "procedure": "welch_t",
@@ -837,19 +874,38 @@
         "precision_info": "numpy/scipy float64 (~15 decimals)"
       },
       "assumptions": {
-        "normality_data1": {
+        "normality": {
+          "procedure": "independent_t",
+          "assumption": "normality",
+          "reported_as": "assumption",
+          "reason": "Small-sample t distribution of the statistic.",
+          "status": "satisfied",
           "is_met": true,
-          "p_value": 0.4011896588233118,
+          "severity": null,
+          "test_name": "Shapiro-Wilk",
           "test_statistic": 0.9163807024192627,
-          "confidence": null,
-          "warning": null
-        },
-        "normality_data2": {
-          "is_met": true,
-          "p_value": 0.7800091154388866,
-          "test_statistic": 0.9568899800654277,
-          "confidence": null,
-          "warning": null
+          "p_value": 0.4011896588233118,
+          "message": null,
+          "recommendation": null,
+          "details": {
+            "per_sample": {
+              "group 1": {
+                "status": "assessed",
+                "test": "Shapiro-Wilk",
+                "p_value": 0.4011896588233118,
+                "statistic": 0.9163807024192627,
+                "n": 8
+              },
+              "group 2": {
+                "status": "assessed",
+                "test": "Shapiro-Wilk",
+                "p_value": 0.7800091154388866,
+                "statistic": 0.9568899800654277,
+                "n": 8
+              }
+            },
+            "n_min": 8
+          }
         },
         "equal_variance": {
           "procedure": "independent_t",
@@ -863,17 +919,6 @@
           "test_statistic": 7.164009986556563,
           "p_value": 0.018066439653817084,
           "message": "Variances differ (ratio 10.40, p = 0.0181)."
-        },
-        "sample_size": {
-          "is_met": true,
-          "test_statistic": 8.0,
-          "confidence": 1.0,
-          "details": {
-            "sample_size": 8,
-            "minimum_required": 2,
-            "test_type": "ttest"
-          },
-          "warning": null
         },
         "outliers": {
           "procedure": "independent_t",

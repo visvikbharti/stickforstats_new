@@ -1,15 +1,15 @@
 /**
- * ANOVA Module with REAL Backend Integration - PROFESSIONAL UI
- * =============================================================
- * Uses actual backend calculations with 50 decimal precision
- * Now with Professional UI featuring dark mode, gradients, and glass effects
+ * ANOVA Analysis
+ * ==============
+ * The page sends the groups to the server and shows the answer: a statistic and an estimate with
+ * six significant digits, a p-value as Guardian's panel prints one.
  */
 
 import React, { useState } from 'react';
 import { Typography, TextField, Button, Grid,
   Card, CardContent, Alert, CircularProgress, Box, Divider,
   Chip, Table, TableBody, TableCell, TableContainer,
-  TableHead, TableRow, IconButton, Tooltip,
+  TableHead, TableRow, IconButton,
   Fade, Zoom, Grow
 } from '@mui/material';
 import {
@@ -24,6 +24,7 @@ import GuardiansAnswer from '../components/Guardian/GuardiansAnswer';
 import TheTestDoesNotRun from '../components/Guardian/TheTestDoesNotRun';
 import { doesNotRun } from '../components/Guardian/theAnswer';
 import { RANK_TESTS_PAGE, handOverTo } from '../components/Guardian/whereATestRuns';
+import { formatPValue, formatPClause, formatSixSignificant } from '../utils/formatStats';
 
 const ANOVARealBackend = () => {
   const navigate = useNavigate();
@@ -80,7 +81,7 @@ const ANOVARealBackend = () => {
     setGroups(newGroups);
   };
 
-  // Load example data (Real medical study)
+  // Load example data
   const loadExampleData = () => {
     setGroups([
       { name: 'Control', data: '120, 125, 130, 128, 132, 127, 131' },
@@ -90,7 +91,7 @@ const ANOVARealBackend = () => {
     setAnimationKey(prev => prev + 1); // Trigger re-animation
   };
 
-  // Perform REAL ANOVA calculation
+  // Send the groups to the server and read its answer
   const performRealANOVA = async () => {
     setLoading(true);
     setError(null);
@@ -107,7 +108,7 @@ const ANOVARealBackend = () => {
       }
       setGuardianRequest({ data: groupsData, testType: 'welch_anova', alpha: 0.05, options: { design: 'between' } });
 
-      // Call REAL backend API
+      // The request to the server
       const response = await service.performANOVA({
         groups: groupsData,
         anovaType: 'one_way',
@@ -121,9 +122,6 @@ const ANOVARealBackend = () => {
       setResults(response.high_precision_result);
       setEffectSizes(response.effect_sizes);
 
-      // Log precision
-      // High precision results received
-
     } catch (err) {
       setError(err.message || 'ANOVA calculation failed');
     } finally {
@@ -136,18 +134,13 @@ const ANOVARealBackend = () => {
     groups: Object.fromEntries((guardianRequest?.data || []).map((values, i) => [`Group ${i + 1}`, values])),
   }, 'ANOVA');
 
-  // Render results with 50 decimal precision
+  // The results, rounded by the rule of the result pages
   const renderResults = () => {
     if (!results) return null;
 
-    // The backend serializes the high-precision p-value as a STRING (e.g.
-    // "0.177978515625"). Calling .toFixed() on it throws, which crashed the
-    // whole results panel for any ANOVA with p >= 0.001 -- the demo data is
-    // strongly significant so it took the "<0.001" branch and hid the bug.
+    // The server sends the p-value as a string (e.g. "0.177978515625"); formatPValue reads it.
     const pValue = Number(results.p_value);
-    const pDisplay = Number.isFinite(pValue)
-      ? (pValue < 0.001 ? '<0.001' : pValue.toFixed(6))
-      : 'N/A';
+    const pDisplay = formatPValue(results.p_value);
 
     return (
       <Zoom in timeout={600}>
@@ -155,7 +148,7 @@ const ANOVARealBackend = () => {
           <CardContent>
           <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1 }}>
             <Typography variant="h6" color="primary">
-              📊 ANOVA Results (50 Decimal Precision)
+              ANOVA Results
             </Typography>
           </Box>
           <Divider sx={{ mb: 2 }} />
@@ -176,15 +169,11 @@ const ANOVARealBackend = () => {
                 <TableRow>
                   <TableCell>Between Groups</TableCell>
                   <TableCell align="right">
-                    <Tooltip title={results.ss_between}>
-                      <span>{String(results.ss_between).substring(0, 10)}...</span>
-                    </Tooltip>
+                    {formatSixSignificant(results.ss_between)}
                   </TableCell>
                   <TableCell align="right">{results.df_between}</TableCell>
                   <TableCell align="right">
-                    <Tooltip title={results.ms_between}>
-                      <span>{String(results.ms_between).substring(0, 10)}...</span>
-                    </Tooltip>
+                    {formatSixSignificant(results.ms_between)}
                   </TableCell>
                   <TableCell align="right">
                     <Box>
@@ -193,13 +182,8 @@ const ANOVARealBackend = () => {
                         color: 'primary.main',
                         fontWeight: 700
                       }}>
-                        {String(results.f_statistic).substring(0, 15)}...
+                        {formatSixSignificant(results.f_statistic)}
                       </Typography>
-                      <Chip
-                        label={`${String(results.f_statistic).split('.')[1]?.length || 0} decimals`}
-                        size="small"
-                        color="success"
-                      />
                     </Box>
                   </TableCell>
                   <TableCell align="right">
@@ -214,15 +198,11 @@ const ANOVARealBackend = () => {
                 <TableRow>
                   <TableCell>Within Groups</TableCell>
                   <TableCell align="right">
-                    <Tooltip title={results.ss_within}>
-                      <span>{String(results.ss_within).substring(0, 10)}...</span>
-                    </Tooltip>
+                    {formatSixSignificant(results.ss_within)}
                   </TableCell>
                   <TableCell align="right">{results.df_within}</TableCell>
                   <TableCell align="right">
-                    <Tooltip title={results.ms_within}>
-                      <span>{String(results.ms_within).substring(0, 10)}...</span>
-                    </Tooltip>
+                    {formatSixSignificant(results.ms_within)}
                   </TableCell>
                   <TableCell align="right">—</TableCell>
                   <TableCell align="right">—</TableCell>
@@ -230,7 +210,7 @@ const ANOVARealBackend = () => {
                 <TableRow>
                   <TableCell><strong>Total</strong></TableCell>
                   <TableCell align="right">
-                    <strong>{String(results.ss_total).substring(0, 10)}...</strong>
+                    <strong>{formatSixSignificant(results.ss_total)}</strong>
                   </TableCell>
                   <TableCell align="right">
                     <strong>{results.df_total}</strong>
@@ -248,8 +228,8 @@ const ANOVARealBackend = () => {
             <Typography variant="body2">
               <strong>Interpretation:</strong> {
                 pValue < 0.05
-                  ? `There IS a significant difference between groups (p = ${pDisplay})`
-                  : `There is NO significant difference between groups (p = ${pDisplay})`
+                  ? `There is a significant difference between groups (${formatPClause(results.p_value)})`
+                  : `There is no significant difference between groups (${formatPClause(results.p_value)})`
               }
             </Typography>
           </Alert>
@@ -268,7 +248,7 @@ const ANOVARealBackend = () => {
         <Card sx={{ mt: 3 }}>
           <CardContent>
           <Typography variant="h6" gutterBottom color="primary">
-            📈 Effect Sizes (50 Decimal Precision)
+            Effect Sizes
           </Typography>
           <Divider sx={{ mb: 2 }} />
 
@@ -280,7 +260,7 @@ const ANOVARealBackend = () => {
                 color: 'primary.main',
                 fontWeight: 700
               }}>
-                {String(effectSizes.eta_squared).substring(0, 10)}...
+                {formatSixSignificant(effectSizes.eta_squared)}
               </Typography>
               <Chip
                 label={effectSizes.eta_squared > 0.14 ? "Large" : effectSizes.eta_squared > 0.06 ? "Medium" : "Small"}
@@ -291,19 +271,19 @@ const ANOVARealBackend = () => {
             <Grid item xs={12} md={3}>
               <Typography variant="body2" color="textSecondary">Omega-squared (ω²)</Typography>
               <Typography variant="h6" sx={{ fontFamily: 'monospace' }}>
-                {String(effectSizes.omega_squared).substring(0, 10)}...
+                {formatSixSignificant(effectSizes.omega_squared)}
               </Typography>
             </Grid>
             <Grid item xs={12} md={3}>
               <Typography variant="body2" color="textSecondary">Partial η²</Typography>
               <Typography variant="h6" sx={{ fontFamily: 'monospace' }}>
-                {String(effectSizes.partial_eta_squared || effectSizes.eta_squared).substring(0, 10)}...
+                {formatSixSignificant(effectSizes.partial_eta_squared || effectSizes.eta_squared)}
               </Typography>
             </Grid>
             <Grid item xs={12} md={3}>
               <Typography variant="body2" color="textSecondary">Cohen's f</Typography>
               <Typography variant="h6" sx={{ fontFamily: 'monospace' }}>
-                {String(effectSizes.cohen_f || 'N/A').substring(0, 10)}
+                {formatSixSignificant(effectSizes.cohen_f)}
               </Typography>
             </Grid>
           </Grid>
@@ -323,12 +303,6 @@ const ANOVARealBackend = () => {
         }}>
           <AssessmentIcon sx={{ mr: 2, fontSize: 40 }} />
           ANOVA Analysis
-          <Chip
-            label="50-decimal precision"
-            color="success"
-            size="small"
-            sx={{ ml: 2 }}
-          />
         </Typography>
       }
       gradient="secondary"
@@ -386,7 +360,7 @@ const ANOVARealBackend = () => {
             disabled={loading || groups.every(g => !g.data)}
             size="large"
           >
-            Run ANOVA (Real Backend)
+            Calculate
           </Button>
           <Button
             variant="outlined"
@@ -412,7 +386,7 @@ const ANOVARealBackend = () => {
           <Box sx={{ textAlign: 'center', mt: 3 }}>
             <CircularProgress />
             <Typography variant="body2" sx={{ mt: 2 }}>
-              Calculating with 50 decimal precision...
+              Calculating...
             </Typography>
           </Box>
         )}
@@ -442,19 +416,12 @@ const ANOVARealBackend = () => {
         {!doesNotRun(guardianReport) && renderResults()}
         {!doesNotRun(guardianReport) && renderEffectSizes()}
 
-        {/* Proof of real backend */}
-        {results && (
-          <Grow in timeout={1200}>
-            <Alert severity="success" sx={{ mt: 3 }}>
-              <Typography variant="body2">
-                ✅ This calculation used the REAL backend API with 50 decimal precision.
-                Computed by the backend. The F-statistic came back with{' '}
-                {results.f_statistic == null
-                  ? 'no value (the test is undefined on these data)'
-                  : `${String(results.f_statistic).split('.')[1]?.length || 0} decimal places`}.
-              </Typography>
-            </Alert>
-          </Grow>
+        {results && results.f_statistic == null && (
+          <Alert severity="info" sx={{ mt: 3 }}>
+            <Typography variant="body2">
+              The F-statistic has no value: the test is undefined on these data.
+            </Typography>
+          </Alert>
         )}
     </ProfessionalContainer>
   );

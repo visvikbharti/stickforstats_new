@@ -149,13 +149,13 @@ const StatisticalAnalysisHub = () => {
     {
       id: 7,
       title: 'Advanced Regression Analysis',
-      description: 'Comprehensive regression with 50-decimal precision: linear, polynomial, ridge/lasso, and robust methods',
+      description: 'Regression fits: linear, polynomial, ridge/lasso, and robust methods',
       duration: '15-25 min',
       complexity: 'Advanced',
       icon: FunctionsIcon,
       component: RegressionCalculator,
       available: true,
-      features: ['Linear Regression', 'Multiple Regression', 'Polynomial', 'Ridge/Lasso', 'Robust (Huber)', 'Robust (RANSAC)', 'Robust (Theil-Sen)', '50-decimal precision']
+      features: ['Linear Regression', 'Multiple Regression', 'Polynomial', 'Ridge/Lasso', 'Robust (Huber)', 'Robust (RANSAC)', 'Robust (Theil-Sen)']
     },
     {
       id: 8,
@@ -182,7 +182,7 @@ const StatisticalAnalysisHub = () => {
     {
       id: 10,
       title: 'Biophysics Analysis Suite',
-      description: 'Professional-grade biophysics analysis: enzyme kinetics (Michaelis-Menten), binding affinity (Kd), dose-response (IC50/EC50)',
+      description: 'Biophysics analysis: enzyme kinetics (Michaelis-Menten), binding affinity (Kd), dose-response (IC50/EC50)',
       duration: '15-30 min',
       complexity: 'Advanced',
       icon: BiotechIcon,
@@ -288,8 +288,8 @@ const StatisticalAnalysisHub = () => {
           </Box>
 
           <Typography variant="body1" paragraph sx={{ mt: 2, maxWidth: '800px' }}>
-            Welcome to the Statistical Analysis Platform! This comprehensive suite provides
-            <strong> professional-grade statistical tools</strong> for data profiling, preprocessing,
+            Welcome to the Statistical Analysis Platform! This suite provides
+            <strong> statistical tools</strong> for data profiling, preprocessing,
             visualization, hypothesis testing, and machine learning.
           </Typography>
 
@@ -312,9 +312,9 @@ const StatisticalAnalysisHub = () => {
               server  - statistical-tests/{Normality,Parametric,NonParametric,Categorical}Tests.jsx,
                         CorrelationTests.jsx in pairwise mode, the normality test in
                         visualizations/DistributionAnalysis.jsx, and every power calculation;
-              browser - advanced-stats/TwoWayANOVA.jsx and PostHocTests.jsx; MANOVA.jsx and
-                        RepeatedMeasuresANOVA.jsx (they call the server, which rejects their payload,
-                        and fall back); CorrelationTests.jsx in matrix mode; the Visualization module's
+              browser - advanced-stats/TwoWayANOVA.jsx and PostHocTests.jsx; MANOVA.jsx (it calls
+                        the server, which rejects its payload, and falls back; RepeatedMeasuresANOVA.jsx
+                        did the same and points to /modules/anova now); CorrelationTests.jsx in matrix mode; the Visualization module's
                         RelationshipAnalysis.jsx; effect sizes in EffectSizePower.jsx; machine
                         learning; biophysics.
             Guardian itself runs on the server, on every screen that calls GuardianService.
@@ -330,9 +330,9 @@ const StatisticalAnalysisHub = () => {
             biophysics fits are computed in your browser; repeated-measures and multivariate ANOVA
             first send the uploaded table to our server, which currently rejects it. The platform
             includes the{' '}
-            <strong>Guardian Statistical Protection System</strong>, which checks statistical
-            assumptions before running a test (normality, sample size, homogeneity of variance) and
-            warns you when they are violated. Guardian's checks run on our server, so a screen that
+            <strong>Guardian</strong>, which checks the assumptions of the requested test and
+            reports each finding with its severity beside the result. It names a test that fits
+            and runs none. Guardian's checks run on our server, so a screen that
             uses Guardian sends your data there even when its test is computed in your browser.
           </Typography>
 
@@ -342,7 +342,7 @@ const StatisticalAnalysisHub = () => {
             </Typography>
             <ul style={{ margin: '8px 0', paddingLeft: '20px' }}>
               <li><strong>10 Comprehensive Modules:</strong> From basic profiling to power analysis, machine learning, biophysics, and study design</li>
-              <li><strong>Guardian Protection System:</strong> Checks a test's assumptions against your data and warns you when one is violated</li>
+              <li><strong>Guardian:</strong> Checks the assumptions of the requested test and reports each finding with its severity</li>
               <li><strong>Interactive Visualizations:</strong> Real-time charts, distributions, and diagnostic plots</li>
               <li><strong>CSV Import/Export:</strong> Easy data upload and preprocessed data download</li>
             </ul>

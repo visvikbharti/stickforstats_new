@@ -6,10 +6,13 @@ the section of the release notes with the figures it states. What a display draw
 by the tests of the client that this file names; a figure that the section gives for version 1.2.0
 is computed here from what that code did.
 """
+import math
+import re
 from pathlib import Path
 
 from django.conf import settings
 from django.test import SimpleTestCase
+from scipy import stats
 
 ROOT = Path(settings.BASE_DIR).parent
 SOURCES = ROOT / "frontend" / "src"
@@ -103,3 +106,26 @@ class AValueOfZeroIsShownTest(SimpleTestCase):
         self.assertIn("export const NO_PLACE_ON_A_LOGARITHMIC_AXIS = 'A logarithmic axis has no place for a value of 0 or below: the null line "
                       "is not drawn.';", panel)
         self.assertIn("export const A_NUMBER_IS_NEEDED = 'Enter a number.';", read("common/TypedNumberField.jsx"))
+
+    def test_what_the_displays_drew_of_a_zero_before_this_change(self):
+        # the two charts: the rows of the test, and what `grp ? rows of the group : every row` drew of them
+        chart_test = read("publication-engine/charts/__tests__/aGroupCodedZero.test.jsx")
+        groups = [None if cell == "null" else int(cell) for cell in re.findall(r"\{ dose: (\w+), time: \d, response: [0-9.]+ \},", chart_test)]
+        self.assertEqual(groups, [0, 0, 0, 1, 1, None])
+        drawn = sum(sum(1 for cell in groups if cell == group) if group else len(groups) for group in dict.fromkeys(groups))
+        self.assertEqual(drawn, 14)
+        # the Wilson interval of no success in 30 trials, and the middle of it, which was drawn as the estimate
+        z = stats.norm.ppf(0.975)
+        n = 30
+        centre = (z * z / (2 * n)) / (1 + z * z / n)
+        margin = z * math.sqrt(z * z / (4 * n * n)) / (1 + z * z / n)
+        lower, upper = max(0.0, centre - margin), centre + margin
+        self.assertAlmostEqual(lower, 0.0, places=12)
+        self.assertEqual((f"{upper:.4f}", f"{(lower + upper) / 2:.2f}"), ("0.1135", "0.06"))
+        calculation = (SOURCES / "utils/statisticalCalculations.js").read_text(encoding="utf-8")
+        self.assertIn("    lower: Math.max(0, center - margin),\n    upper: Math.min(1, center + margin),", calculation)
+        # the slider of the ANOVA page that can stand at 0, and its default
+        page = (SOURCES / "modules/ANOVACompleteModule.jsx").read_text(encoding="utf-8")
+        slider = re.search(r"id: 'effectSize',\s+label: 'Effect Size \(Cohen\\'s f\)',\s+type: 'slider',\s+min: (\S+),\s+max: \S+,\s+default: (\S+),", page)
+        self.assertIsNotNone(slider)
+        self.assertEqual(slider.groups(), ("0", "0.25"))

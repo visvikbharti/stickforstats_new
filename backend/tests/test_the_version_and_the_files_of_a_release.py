@@ -69,7 +69,9 @@ class TheVersionIsOneTest(TestCase):
         # the version that the client shows is given to its build; where none is given, the fallback is the version too
         places = {".github/workflows/ci.yml": r"REACT_APP_VERSION=(\S+)", "docker-compose.yml": r"REACT_APP_VERSION: \$\{VERSION:-([^}]+)\}",
                   "docker-compose.local.yml": r'REACT_APP_VERSION: "([^"]+)"', "frontend/docker-entrypoint.sh": r"\$\{REACT_APP_VERSION:-([^}]+)\}",
-                  "frontend/webpack.production.config.js": r"process\.env\.REACT_APP_VERSION \|\| '([^']+)'"}
+                  "frontend/webpack.production.config.js": r"process\.env\.REACT_APP_VERSION \|\| '([^']+)'",
+                  # the footer of the client reads it here
+                  "frontend/src/version.js": r"process\.env\.REACT_APP_VERSION \|\| '([^']+)'"}
         for path, pattern in places.items():
             found = re.findall(pattern, read(path))
             self.assertTrue(found, path)
@@ -179,7 +181,8 @@ class TheZenodoFileTest(Authors):
 
     def test_it_says_what_the_readme_says_and_nothing_that_the_manuscript_took_back(self):
         readme = read("README.md")
-        self.assertIn("**A statistical analysis platform that checks the assumptions of a test before it runs**", readme)
+        readme = " ".join(readme.split())
+        self.assertIn("StickForStats is an open-source web platform for statistical analysis. Its Guardian system checks", readme)
         self.assertEqual(self.zenodo["title"], "StickForStats: a statistical analysis platform that checks the assumptions of a test before it runs")
         said = " ".join([self.zenodo["title"], self.zenodo["description"], self.zenodo["notes"], " ".join(self.zenodo["keywords"])]).lower()
         for words in TAKEN_BACK:

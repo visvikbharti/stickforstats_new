@@ -58,7 +58,7 @@ import { pearsonCorrelation, spearmanCorrelation } from '../utils/statisticalUti
 import { runCorrelation } from '../utils/hubTestService';
 import { COEFFICIENTS, guardianTestFor } from './correlationCoefficients';
 import { useDeclaration, declaredOptions } from '../../Guardian/declaration';
-import { formatPValue, formatNumber, formatPClause } from '../../../utils/formatStats';
+import { formatPValue, formatSixSignificant, formatPClause } from '../../../utils/formatStats';
 import guardianService from '../../../services/GuardianService';
 import GuardianWarning from '../../Guardian/GuardianWarning';
 import TheTestDoesNotRun from '../../Guardian/TheTestDoesNotRun';
@@ -600,7 +600,7 @@ const CorrelationTests = ({ data }) => {
                   <Typography variant="caption" color="text.secondary">
                     {coefficient.label}
                   </Typography>
-                  <Typography variant="h6">{formatNumber(pairwiseCorrelation.coefficient, 4)}</Typography>
+                  <Typography variant="h6">{formatSixSignificant(pairwiseCorrelation.coefficient)}</Typography>
                   <Typography variant="caption" color="text.secondary">
                     {getCorrelationDirection(pairwiseCorrelation.coefficient)} {getCorrelationStrength(pairwiseCorrelation.coefficient)}
                   </Typography>
@@ -633,7 +633,7 @@ const CorrelationTests = ({ data }) => {
               <Card>
                 <CardContent>
                   <Typography variant="caption" color="text.secondary">R² (Explained Variance)</Typography>
-                  <Typography variant="h6">{formatNumber(rSquared, 4)}</Typography>
+                  <Typography variant="h6">{formatSixSignificant(rSquared)}</Typography>
                   <Typography variant="caption" color="text.secondary">
                     {rSquared === null ? '\u2014' : `${(rSquared * 100).toFixed(1)}%`}
                   </Typography>
@@ -663,7 +663,7 @@ const CorrelationTests = ({ data }) => {
                 <TableBody>
                   <TableRow>
                     <TableCell>Correlation Coefficient ({coefficient.symbol})</TableCell>
-                    <TableCell align="right">{formatNumber(pairwiseCorrelation.coefficient, 4)}</TableCell>
+                    <TableCell align="right">{formatSixSignificant(pairwiseCorrelation.coefficient)}</TableCell>
                   </TableRow>
                   <TableRow>
                     <TableCell>Sample Size (n)</TableCell>
@@ -676,7 +676,7 @@ const CorrelationTests = ({ data }) => {
                   {coefficient.rSquared && (
                   <TableRow>
                     <TableCell>Coefficient of Determination (R²)</TableCell>
-                    <TableCell align="right">{formatNumber(rSquared, 4)}</TableCell>
+                    <TableCell align="right">{formatSixSignificant(rSquared)}</TableCell>
                   </TableRow>
                   )}
                   <TableRow>
@@ -704,14 +704,14 @@ const CorrelationTests = ({ data }) => {
                     <>
                       There is a <strong>{getCorrelationStrength(pairwiseCorrelation.coefficient).toLowerCase()}</strong>{' '}
                       <strong>{getCorrelationDirection(pairwiseCorrelation.coefficient).toLowerCase()}</strong> correlation
-                      between {xColumn} and {yColumn} ({coefficient.symbol} = {formatNumber(pairwiseCorrelation.coefficient, 3)}, {formatPClause(pairwiseCorrelation.pValue)} {'<'} {alpha}).
+                      between {xColumn} and {yColumn} ({coefficient.symbol} = {formatSixSignificant(pairwiseCorrelation.coefficient)}, {formatPClause(pairwiseCorrelation.pValue)} {'<'} {alpha}).
                       {coefficient.rSquared && (
                         <> The correlation explains {rSquared === null ? '\u2014' : `${(rSquared * 100).toFixed(1)}%`} of the variance (R²).</>
                       )}
                     </>
                   ) : (
                     <>
-                      There is no significant correlation between {xColumn} and {yColumn} ({coefficient.symbol} = {formatNumber(pairwiseCorrelation.coefficient, 3)}, {formatPClause(pairwiseCorrelation.pValue)} {'>='} {alpha}).
+                      There is no significant correlation between {xColumn} and {yColumn} ({coefficient.symbol} = {formatSixSignificant(pairwiseCorrelation.coefficient)}, {formatPClause(pairwiseCorrelation.pValue)} {'>='} {alpha}).
                     </>
                   )}
                 </Typography>
@@ -725,8 +725,8 @@ const CorrelationTests = ({ data }) => {
               Scatter Plot: {xColumn} vs {yColumn}
             </Typography>
             <Typography variant="caption" color="text.secondary" paragraph>
-              {coefficient.symbol} = {formatNumber(pairwiseCorrelation.coefficient, 3)}
-              {coefficient.rSquared && <>, R² = {formatNumber(rSquared, 3)}</>}
+              {coefficient.symbol} = {formatSixSignificant(pairwiseCorrelation.coefficient)}
+              {coefficient.rSquared && <>, R² = {formatSixSignificant(rSquared)}</>}
             </Typography>
             <Box sx={{ width: '100%', height: 400 }}>
               <ResponsiveContainer>
@@ -871,7 +871,7 @@ const CorrelationTests = ({ data }) => {
                           >
                             {r !== null ? (
                               <>
-                                {r.toFixed(3)}
+                                {formatSixSignificant(r)}
                                 {isSignificant && ' *'}
                               </>
                             ) : '-'}
@@ -969,7 +969,7 @@ const CorrelationTests = ({ data }) => {
                           <TableCell>{corr.var2}</TableCell>
                           <TableCell align="right">
                             <Chip
-                              label={corr.r.toFixed(3)}
+                              label={formatSixSignificant(corr.r)}
                               size="small"
                               sx={{
                                 bgcolor: corr.r > 0 ? '#e3f2fd' : '#ffebee',

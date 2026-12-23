@@ -84,6 +84,7 @@ import {
 import ProfessionalContainer from '../components/common/ProfessionalContainer';
 import { NumericTableInput } from '../components/statistical';
 import service from '../services/HighPrecisionStatisticalService';
+import { formatPValue, formatSixSignificant } from '../utils/formatStats';
 import GuardiansAnswer from '../components/Guardian/GuardiansAnswer';
 import NotAssessedByGuardian, { PairsOfTheMatrixNotAsked } from '../components/Guardian/NotAssessedByGuardian';
 import TheTestDoesNotRun from '../components/Guardian/TheTestDoesNotRun';
@@ -133,18 +134,11 @@ const MODEL_TYPES = [
 // The two of them that are ordinary least squares, the one regression that Guardian has rules for.
 const LEAST_SQUARES = ['simple_linear', 'multiple_linear'];
 
-const num = (value, digits = 4) => {
-  const parsed = typeof value === 'number' ? value : parseFloat(value);
-  return Number.isFinite(parsed) ? parsed.toFixed(digits) : '—';
-};
+// A statistic, an estimate and the ends of an interval: six significant digits.
+const num = (value) => formatSixSignificant(value);
 
-const pValue = (value, digits = 4) => {
-  const parsed = typeof value === 'number' ? value : parseFloat(value);
-  if (!Number.isFinite(parsed)) return '—';
-  const smallest = 10 ** -digits;
-  if (parsed > 0 && parsed < smallest) return `< ${smallest.toFixed(digits)}`;
-  return parsed.toFixed(digits);
-};
+// A p-value prints as Guardian's panel prints one.
+const pValue = (value) => formatPValue(value);
 
 const strength = (r) => {
   const magnitude = Math.abs(r);
@@ -330,7 +324,7 @@ const CorrelationTab = ({ table }) => {
                     <strong>{method === 'kendall' ? 'τ' : 'r'}</strong>
                   </TableCell>
                   <TableCell align="right">
-                    <strong>{num(result.r, 6)}</strong>
+                    <strong>{num(result.r)}</strong>
                   </TableCell>
                 </TableRow>
                 <TableRow>
@@ -340,7 +334,7 @@ const CorrelationTab = ({ table }) => {
                 <TableRow>
                   <TableCell>{Math.round(confidenceLevel * 100)}% CI</TableCell>
                   <TableCell align="right">
-                    [{num(result.ciLower, 4)}, {num(result.ciUpper, 4)}]
+                    [{num(result.ciLower)}, {num(result.ciUpper)}]
                   </TableCell>
                 </TableRow>
                 <TableRow>
@@ -663,15 +657,15 @@ const RegressionTab = ({ table }) => {
                   <TableBody>
                     <TableRow>
                       <TableCell>Intercept</TableCell>
-                      <TableCell align="right">{num(result.intercept, 5)}</TableCell>
+                      <TableCell align="right">{num(result.intercept)}</TableCell>
                       <TableCell align="right">—</TableCell>
                       <TableCell align="right">—</TableCell>
                     </TableRow>
                     {result.coefficients.map((coefficient) => (
                       <TableRow key={coefficient.key}>
                         <TableCell>{coefficient.label}</TableCell>
-                        <TableCell align="right">{num(coefficient.value, 5)}</TableCell>
-                        <TableCell align="right">{num(coefficient.se, 5)}</TableCell>
+                        <TableCell align="right">{num(coefficient.value)}</TableCell>
+                        <TableCell align="right">{num(coefficient.se)}</TableCell>
                         <TableCell align="right">{pValue(coefficient.p)}</TableCell>
                       </TableRow>
                     ))}
@@ -686,12 +680,12 @@ const RegressionTab = ({ table }) => {
               </Typography>
               <Grid container spacing={2}>
                 {[
-                  ['R²', num(result.rSquared, 4)],
-                  ['Adjusted R²', num(result.adjRSquared, 4)],
-                  ['RMSE', num(result.rmse, 4)],
-                  ['MAE', num(result.mae, 4)],
-                  ['AIC', num(result.aic, 2)],
-                  ['BIC', num(result.bic, 2)],
+                  ['R²', num(result.rSquared)],
+                  ['Adjusted R²', num(result.adjRSquared)],
+                  ['RMSE', num(result.rmse)],
+                  ['MAE', num(result.mae)],
+                  ['AIC', num(result.aic)],
+                  ['BIC', num(result.bic)],
                 ].map(([label, value]) => (
                   <Grid item xs={6} sm={4} key={label}>
                     <Typography variant="caption" color="text.secondary">
@@ -843,7 +837,7 @@ const MatrixTab = ({ table }) => {
                             >
                               {cell ? (
                                 <>
-                                  {num(cell.r, 3)}
+                                  {num(cell.r)}
                                   {i !== j && cell.p < 0.05 && (
                                     <Typography component="span" variant="caption">
                                       {cell.p < 0.001 ? ' ***' : cell.p < 0.01 ? ' **' : ' *'}

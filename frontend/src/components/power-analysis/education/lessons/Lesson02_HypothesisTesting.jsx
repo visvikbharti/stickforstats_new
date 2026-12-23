@@ -419,7 +419,7 @@ const Lesson02_HypothesisTesting = ({ onComplete }) => {
               </Paper>
 
               <Typography variant="body2" color="text.secondary">
-                We need a rigorous framework to answer such questions while controlling
+                We need a formal framework to answer such questions while controlling
                 the probability of being wrong.
               </Typography>
             </CardContent>

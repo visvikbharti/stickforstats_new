@@ -88,23 +88,6 @@ Read an adjusted p-value above 1 as 1.
 
 ## Pages
 
-### A page that computes the Mann-Whitney test in the browser
-
-- **Where:** `/statistics/advanced-tests`.
-- **What happens:** the page computes U and a p-value in the browser, by a normal approximation
-  without a correction for ties and without a continuity correction. It does not ask the server, so
-  its result can differ from every other result of the test in this software.
-- **Until it is fixed:** use the Non-Parametric Tests tab of the analysis hub.
-
-### The Repeated Measures tab of the analysis hub computes in the browser
-
-**Where:** the tab "Repeated Measures ANOVA" under Advanced Statistics in the analysis hub. **What
-happens:** the tab sends the server a request that the server answers 400, so every result on it is
-the tab's own calculation in the browser, and the tab says so above the result. With the setting
-"Auto (if needed)", which is the default, that calculation applies the Greenhouse-Geisser correction
-when a quantity it computes as Mauchly's W is below 0.75, and no correction otherwise: a rule of its
-own. **Instead:** use the Repeated Measures design of `/modules/anova`.
-
 ### The question box answers no question: this version cannot read one
 
 **Where:** `/smart-analysis` and its route, `POST /api/v1/autonomous/query/`. **What happens:** a
@@ -155,8 +138,8 @@ LaTeX or JATS-XML), and check by hand the statistics that stand only in a figure
 
 **Where:** `/modules/t-test-real`, and "Paired Samples t-test Results" on the Parametric Tests tab
 of the analysis hub. **What happens:** on the first page the mean difference, the confidence
-interval and the effect size of a paired test and of a one-sample test read "N/A". In the hub the
-row "Mean Difference" shows a dash. The standard error, the t-statistic, the degrees of freedom and
+interval and the effect size of a paired test and of a one-sample test show a dash. In the hub the
+row "Mean Difference" shows a dash too. The standard error, the t-statistic, the degrees of freedom and
 the p-value are shown. **Instead:** the mean difference is the t-statistic times the standard error.
 
 ### The debugger of a paired test says that it has no numeric data
@@ -240,6 +223,10 @@ question or for your data.
   (`unit_ids`) and no declarations (`matched`, `declared_independent`). A request that sends them
   gets the answer of its two columns, also where Guardian's check of the same request would stop it
   (a subject that contributes more than one row, identifiers that do not line up row by row).
+  Four of the routes report checks of the assumptions in their own answer: under the option
+  `check_assumptions` the routes of the t-test, of the one-way ANOVA and of the correlation, and at
+  every request the route of the regression by least squares, report each check of the registry as
+  Guardian's engine decides it, with its severity. They stop no test and make no report of Guardian.
 - **What to do:** send the same data and the name of the test to `POST /api/guardian/check/`, and
   read its answer beside the result.
 
@@ -268,6 +255,29 @@ are answered with status 500 and an empty message. When the response is an exact
 more predictors, the answer has an R squared of 1 and no F test, or status 500, as the arithmetic
 rounds. **Instead:** look at the data for an exact fit, a response that does not vary or two rows
 only before sending the request again.
+
+### Nine routes outside Guardian's procedures answer with status 500
+
+**Where and what happens:** no request was found that these nine routes answer; each fails inside
+the route, on a request of the form that it asks for, and none computes a procedure of Guardian's
+registry.
+
+- `POST /api/power/calculate/`: the route takes seven names of a test and knows none of them when it
+  computes. Use the routes under `/api/v1/power/`.
+- `POST /api/causal/mediation/causal/`: the route hands its service an argument that the service
+  does not take.
+- `POST /api/mixed/icc/` and `POST /api/mixed/lmm/fit/`: each imports two names that its package
+  does not export. Use `POST /api/v1/core/mixed/icc/` and `POST /api/v1/core/mixed/lmm/fit/`.
+- `POST /api/mixed/lmm/compare/` and `POST /api/mixed/lmm/diagnostics/`: the answer holds the AIC
+  and the BIC of a fit by restricted maximum likelihood, which are not numbers, and cannot be
+  written.
+- `POST /api/v1/survival/tutorial/`: the answer holds a number that is not finite and cannot be
+  written.
+- `POST /api/v1/factor/determine/` and `POST /api/v1/factor/efa/`: no factor model can be fitted
+  with the installed libraries.
+
+**Until it is fixed:** these routes give no result. A test holds each of them to status 500, so that
+a route which begins to answer is seen.
 
 ## What Guardian assesses, and what it does not
 

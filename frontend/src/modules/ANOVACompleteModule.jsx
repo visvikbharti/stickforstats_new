@@ -53,6 +53,7 @@ import {
   formatPClause
 } from './anovaResultAdapter';
 import { formatDegreesOfFreedom } from '../utils/degreesOfFreedom';
+import { formatSixSignificant } from '../utils/formatStats';
 
 // Import shared components
 import {
@@ -128,7 +129,7 @@ const TwoWayResults = ({ results, names }) => {
             <Chip size="small" variant="outlined" label={`Type ${results.sumOfSquaresType} sum of squares`} />
             <Chip size="small" variant="outlined" label={`n = ${results.nTotal}`} />
             {typeof results.modelRSquared === 'number' && (
-              <Chip size="small" variant="outlined" label={`Model R² = ${formatStat(results.modelRSquared, 3)}`} />
+              <Chip size="small" variant="outlined" label={`Model R² = ${formatSixSignificant(results.modelRSquared)}`} />
             )}
           </Box>
 
@@ -153,13 +154,13 @@ const TwoWayResults = ({ results, names }) => {
                         <Chip size="small" color="primary" label="significant" sx={{ ml: 1 }} />
                       )}
                     </TableCell>
-                    <TableCell align="right">{formatStat(effect.f_statistic, 4)}</TableCell>
+                    <TableCell align="right">{formatSixSignificant(effect.f_statistic)}</TableCell>
                     <TableCell align="right">
                       {formatStat(effect.df, 0)}, {formatStat(effect.df_residual, 0)}
                     </TableCell>
                     <TableCell align="right">{formatPValue(effect.p_value)}</TableCell>
-                    <TableCell align="right">{formatStat(effect.partial_eta_squared, 3)}</TableCell>
-                    <TableCell align="right">{formatStat(effect.sum_of_squares, 2)}</TableCell>
+                    <TableCell align="right">{formatSixSignificant(effect.partial_eta_squared)}</TableCell>
+                    <TableCell align="right">{formatSixSignificant(effect.sum_of_squares)}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -210,7 +211,7 @@ const RepeatedMeasuresResults = ({ results }) => (
             <TableBody>
               <TableRow>
                 <TableCell><strong>F</strong></TableCell>
-                <TableCell align="right">{formatStat(results.f_statistic, 4)}</TableCell>
+                <TableCell align="right">{formatSixSignificant(results.f_statistic)}</TableCell>
               </TableRow>
               <TableRow>
                 <TableCell><strong>df</strong></TableCell>
@@ -224,7 +225,7 @@ const RepeatedMeasuresResults = ({ results }) => (
                   <strong>p</strong>
                   <Typography variant="caption" display="block" color="text.secondary">
                     {results.p_value_method}
-                    {' '}(ε = {formatStat(results.greenhouse_geisser.epsilon, 3)}; df{' '}
+                    {' '}(ε = {formatSixSignificant(results.greenhouse_geisser.epsilon)}; df{' '}
                     {formatStat(results.greenhouse_geisser.df_between, 2)},{' '}
                     {formatStat(results.greenhouse_geisser.df_within, 2)})
                   </Typography>
@@ -239,7 +240,7 @@ const RepeatedMeasuresResults = ({ results }) => (
               </TableRow>
               <TableRow data-testid="rm-effect-size">
                 <TableCell>Generalized η²</TableCell>
-                <TableCell align="right">{formatStat(results.generalized_eta_squared, 3)}</TableCell>
+                <TableCell align="right">{formatSixSignificant(results.generalized_eta_squared)}</TableCell>
               </TableRow>
             </TableBody>
           </Table>
@@ -644,7 +645,7 @@ MS = Mean Square`}
               {anovaResults.f_statistic !== null && (
                 <>
                   : F({formatDegreesOfFreedom(anovaResults.degrees_of_freedom_between)},{' '}
-                  {formatDegreesOfFreedom(anovaResults.degrees_of_freedom_within)}) = {formatStat(anovaResults.f_statistic, 2)},{' '}
+                  {formatDegreesOfFreedom(anovaResults.degrees_of_freedom_within)}) = {formatSixSignificant(anovaResults.f_statistic)},{' '}
                   {formatPClause(anovaResults.p_value)}
                   {anovaResults.table_note && <div data-testid="table-note">{anovaResults.table_note}</div>}
                   {anovaResults.effect_sizes_note && <div data-testid="effect-sizes-note">{anovaResults.effect_sizes_note}</div>}
@@ -670,18 +671,15 @@ MS = Mean Square`}
               customMetrics={[
                 {
                   label: 'Sum of Squares (Between)',
-                  value: anovaResults.sum_of_squares_between,
-                  precision: 2
+                  value: anovaResults.sum_of_squares_between
                 },
                 {
                   label: 'Sum of Squares (Within)',
-                  value: anovaResults.sum_of_squares_within,
-                  precision: 2
+                  value: anovaResults.sum_of_squares_within
                 },
                 {
                   label: 'Omega Squared (ω²)',
                   value: anovaResults.omega_squared,
-                  precision: 3,
                   description: 'Less biased effect size estimate'
                 }
               ]}
@@ -703,7 +701,7 @@ MS = Mean Square`}
                 },
                 {
                   type: 'effect',
-                  text: `Effect size (η² = ${formatStat(anovaResults.eta_squared, 3)}) indicates ${
+                  text: `Effect size (η² = ${formatSixSignificant(anovaResults.eta_squared)}) indicates ${
                     anovaResults.eta_squared < 0.01 ? 'negligible' :
                     anovaResults.eta_squared < 0.06 ? 'small' :
                     anovaResults.eta_squared < 0.14 ? 'medium' : 'large'
@@ -743,10 +741,10 @@ MS = Mean Square`}
                             {comparison.group1} vs {comparison.group2}
                           </td>
                           <td style={{ padding: '8px', borderBottom: '1px solid var(--divider-color, #eee)', textAlign: 'center' }}>
-                            {formatStat(comparison.mean_diff, 3)}
+                            {formatSixSignificant(comparison.mean_diff)}
                           </td>
                           <td style={{ padding: '8px', borderBottom: '1px solid var(--divider-color, #eee)', textAlign: 'center' }}>
-                            {formatPValue(comparison.p_value, 4)}
+                            {formatPValue(comparison.p_value)}
                           </td>
                           <td style={{ padding: '8px', borderBottom: '1px solid var(--divider-color, #eee)', textAlign: 'center' }}>
                             {comparison.significant ? (

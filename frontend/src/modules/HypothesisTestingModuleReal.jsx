@@ -8,7 +8,7 @@ import {
   Fab, Zoom, Fade, CircularProgress, Snackbar
 } from '@mui/material';
 import { Info, School, Assessment,
-  Psychology, Science, Functions, CheckCircle,
+  Psychology, Functions, CheckCircle,
   Warning, Error, BarChart, Lightbulb,
   ExpandMore, NavigateNext, Casino
 } from '@mui/icons-material';
@@ -21,7 +21,7 @@ import { useAppTheme } from '../context/AppThemeContext';
 import jStat from 'jstat';
 import { runPowerCalculation } from '../components/statistical-analysis/utils/hubTestService';
 
-// REAL BACKEND INTEGRATION
+// The service that sends a request to the server
 import { HighPrecisionStatisticalService } from '../services/HighPrecisionStatisticalService';
 import { REAL_EXAMPLE_DATASETS } from '../data/RealExampleDatasets';
 
@@ -39,7 +39,7 @@ const AnimatedProgress = styled(LinearProgress)(() => ({
   borderRadius: 4,
 }));
 
-// Type I & Type II Error Simulation with Real Backend
+// Type I & Type II Error Visualization
 const TypeITypeIIErrorSimulation = ({ darkMode }) => {
   const [alpha, setAlpha] = useState(0.05);
   const [beta, setBeta] = useState(0.20);
@@ -50,7 +50,6 @@ const TypeITypeIIErrorSimulation = ({ darkMode }) => {
   const [simulationData, setSimulationData] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
-  const [backendPrecision, setBackendPrecision] = useState(50);
   const [realDataExample, setRealDataExample] = useState(null);
 
   // Load real example data
@@ -104,8 +103,6 @@ const TypeITypeIIErrorSimulation = ({ darkMode }) => {
         setPower(null);
       }
 
-      setBackendPrecision(50); // Our backend provides 50 decimal precision
-
     } catch (err) {
       console.error('Error generating error data:', err);
       setError('Failed to generate visualization. Please check backend connection.');
@@ -143,7 +140,6 @@ const TypeITypeIIErrorSimulation = ({ darkMode }) => {
             : parseFloat(reportedPower);
 
         setPower(Number.isFinite(observedPower) ? observedPower : null);
-        setBackendPrecision(result.precision || 50);
 
         // Update visualization based on real results
         await generateErrorData();
@@ -164,12 +160,6 @@ const TypeITypeIIErrorSimulation = ({ darkMode }) => {
       <Typography variant="h5" gutterBottom sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
         <Warning color="error" />
         Type I & Type II Error Visualization
-        <Chip
-          label={`${backendPrecision}-decimal precision`}
-          size="small"
-          color="success"
-          sx={{ ml: 2 }}
-        />
       </Typography>
 
       {realDataExample && (
@@ -247,7 +237,7 @@ const TypeITypeIIErrorSimulation = ({ darkMode }) => {
               sx={{ mt: 2 }}
               color="primary"
             >
-              {loading ? 'Calculating...' : 'Run Real Analysis'}
+              {loading ? 'Calculating...' : 'Calculate'}
             </Button>
           </Paper>
 
@@ -421,7 +411,7 @@ const TypeITypeIIErrorSimulation = ({ darkMode }) => {
   );
 };
 
-// P-Value Distribution Explorer with Real Backend
+// P-Value Distribution Explorer
 const PValueDistributionExplorer = ({ darkMode }) => {
   const [nullTrue, setNullTrue] = useState(true);
   const [effectSize, setEffectSize] = useState(0);
@@ -430,7 +420,6 @@ const PValueDistributionExplorer = ({ darkMode }) => {
   const [pValueData, setPValueData] = useState([]);
   const [isSimulating, setIsSimulating] = useState(false);
   const [error, setError] = useState(null);
-  const [backendPrecision, setBackendPrecision] = useState(50);
   const [realDataset, setRealDataset] = useState(null);
 
   useEffect(() => {
@@ -484,10 +473,6 @@ const PValueDistributionExplorer = ({ darkMode }) => {
               pValues.push(p);
               const bin = Math.floor(p * 20);
               histogram[Math.min(bin, 19)]++;
-
-              if (result.precision) {
-                setBackendPrecision(result.precision);
-              }
             }
           } catch (testError) {
             console.error('Individual test failed:', testError);
@@ -522,12 +507,6 @@ const PValueDistributionExplorer = ({ darkMode }) => {
       <Typography variant="h5" gutterBottom sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
         <BarChart color="secondary" />
         P-Value Distribution Explorer
-        <Chip
-          label={`${backendPrecision}-decimal precision`}
-          size="small"
-          color="success"
-          sx={{ ml: 2 }}
-        />
       </Typography>
 
       {realDataset && (
@@ -606,7 +585,7 @@ const PValueDistributionExplorer = ({ darkMode }) => {
               disabled={isSimulating}
               sx={{ mt: 2 }}
             >
-              {isSimulating ? 'Running Real Tests...' : 'Run Simulation'}
+              {isSimulating ? 'Calculating...' : 'Run Simulation'}
             </Button>
 
             {error && (
@@ -717,7 +696,7 @@ const HypothesisTestingModuleReal = () => {
         const result = await service.getDescriptiveStatistics([1, 2, 3, 4, 5]);
         if (result) {
           setNotification({
-            message: 'Connected to 50-decimal precision backend',
+            message: 'Connected to the server',
             severity: 'success'
           });
           setBackendStatus('connected');
@@ -755,13 +734,7 @@ const HypothesisTestingModuleReal = () => {
           justifyContent: 'center'
         }}>
           <Psychology sx={{ mr: 2, fontSize: 40 }} />
-          Hypothesis Testing Mastery
-          <Chip
-            label="50-decimal precision"
-            color="success"
-            size="small"
-            sx={{ ml: 2 }}
-          />
+          Hypothesis Testing
         </Typography>
       }
       gradient="primary"
@@ -771,16 +744,10 @@ const HypothesisTestingModuleReal = () => {
       <Box sx={{ mb: 4 }}>
 
         <Typography variant="h6" color="text.secondary" paragraph>
-          Master statistical inference with real data and 50-decimal precision calculations
+          Statistical inference on example data. The server computes the tests.
         </Typography>
 
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, mb: 3 }}>
-          <Chip
-            icon={<Science />}
-            label="High-precision backend"
-            color="primary"
-            variant="outlined"
-          />
           <Chip
             icon={<School />}
             label="Real Data Examples"
@@ -1010,20 +977,20 @@ const HypothesisTestingModuleReal = () => {
                         </StepLabel>
                         <Box sx={{ pl: 4, pb: 2 }}>
                           <Typography variant="body2">
-                            Data from actual clinical trials (de-identified)<br/>
-                            50-decimal precision calculations via backend
+                            The example datasets of this page<br/>
+                            The server computes the test
                           </Typography>
                         </Box>
                       </Step>
 
                       <Step expanded>
                         <StepLabel>
-                          <Typography variant="subtitle1">Calculate with High Precision</Typography>
+                          <Typography variant="subtitle1">Calculate</Typography>
                         </StepLabel>
                         <Box sx={{ pl: 4, pb: 2 }}>
                           <Typography variant="body2">
-                            Backend provides 50 decimal places<br/>
-                            Far exceeding standard calculator precision
+                            The page shows the statistic with six significant digits<br/>
+                            and the p-value in scientific notation below 0.001
                           </Typography>
                         </Box>
                       </Step>
@@ -1034,8 +1001,8 @@ const HypothesisTestingModuleReal = () => {
                         </StepLabel>
                         <Box sx={{ pl: 4, pb: 2 }}>
                           <Typography variant="body2">
-                            Decision based on real data and precise calculations<br/>
-                            No simulated or mock results
+                            Compare the p-value with the significance level<br/>
+                            chosen before the data were seen
                           </Typography>
                         </Box>
                       </Step>

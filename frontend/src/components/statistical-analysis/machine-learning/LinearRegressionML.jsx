@@ -52,6 +52,7 @@ import guardianService from '../../../services/GuardianService';
 import GuardianWarning from '../../Guardian/GuardianWarning';
 import TheTestDoesNotRun from '../../Guardian/TheTestDoesNotRun';
 import { doesNotRun } from '../../Guardian/theAnswer';
+import { formatSixSignificant } from '../../../utils/formatStats';
 
 /**
  * Main Linear Regression Component
@@ -552,19 +553,19 @@ const LinearRegressionML = ({ data }) => {
                   <Grid container spacing={1}>
                     <Grid item xs={6}>
                       <Typography variant="caption" color="text.secondary">R² Score</Typography>
-                      <Typography variant="h6">{modelResults.trainMetrics.r2.toFixed(4)}</Typography>
+                      <Typography variant="h6">{formatSixSignificant(modelResults.trainMetrics.r2)}</Typography>
                     </Grid>
                     <Grid item xs={6}>
                       <Typography variant="caption" color="text.secondary">RMSE</Typography>
-                      <Typography variant="h6">{modelResults.trainMetrics.rmse.toFixed(4)}</Typography>
+                      <Typography variant="h6">{formatSixSignificant(modelResults.trainMetrics.rmse)}</Typography>
                     </Grid>
                     <Grid item xs={6}>
                       <Typography variant="caption" color="text.secondary">MSE</Typography>
-                      <Typography variant="body2">{modelResults.trainMetrics.mse.toFixed(4)}</Typography>
+                      <Typography variant="body2">{formatSixSignificant(modelResults.trainMetrics.mse)}</Typography>
                     </Grid>
                     <Grid item xs={6}>
                       <Typography variant="caption" color="text.secondary">MAE</Typography>
-                      <Typography variant="body2">{modelResults.trainMetrics.mae.toFixed(4)}</Typography>
+                      <Typography variant="body2">{formatSixSignificant(modelResults.trainMetrics.mae)}</Typography>
                     </Grid>
                   </Grid>
                 </CardContent>
@@ -580,19 +581,19 @@ const LinearRegressionML = ({ data }) => {
                   <Grid container spacing={1}>
                     <Grid item xs={6}>
                       <Typography variant="caption" color="text.secondary">R² Score</Typography>
-                      <Typography variant="h6">{modelResults.testMetrics.r2.toFixed(4)}</Typography>
+                      <Typography variant="h6">{formatSixSignificant(modelResults.testMetrics.r2)}</Typography>
                     </Grid>
                     <Grid item xs={6}>
                       <Typography variant="caption" color="text.secondary">RMSE</Typography>
-                      <Typography variant="h6">{modelResults.testMetrics.rmse.toFixed(4)}</Typography>
+                      <Typography variant="h6">{formatSixSignificant(modelResults.testMetrics.rmse)}</Typography>
                     </Grid>
                     <Grid item xs={6}>
                       <Typography variant="caption" color="text.secondary">MSE</Typography>
-                      <Typography variant="body2">{modelResults.testMetrics.mse.toFixed(4)}</Typography>
+                      <Typography variant="body2">{formatSixSignificant(modelResults.testMetrics.mse)}</Typography>
                     </Grid>
                     <Grid item xs={6}>
                       <Typography variant="caption" color="text.secondary">MAE</Typography>
-                      <Typography variant="body2">{modelResults.testMetrics.mae.toFixed(4)}</Typography>
+                      <Typography variant="body2">{formatSixSignificant(modelResults.testMetrics.mae)}</Typography>
                     </Grid>
                   </Grid>
                 </CardContent>
@@ -617,7 +618,7 @@ const LinearRegressionML = ({ data }) => {
                 <TableBody>
                   <TableRow>
                     <TableCell>Intercept</TableCell>
-                    <TableCell align="right">{modelResults.intercept.toFixed(4)}</TableCell>
+                    <TableCell align="right">{formatSixSignificant(modelResults.intercept)}</TableCell>
                     <TableCell align="right">-</TableCell>
                   </TableRow>
                   {features.map((feature) => {
@@ -626,7 +627,7 @@ const LinearRegressionML = ({ data }) => {
                     return (
                       <TableRow key={feature}>
                         <TableCell>{feature}</TableCell>
-                        <TableCell align="right">{coef.toFixed(4)}</TableCell>
+                        <TableCell align="right">{formatSixSignificant(coef)}</TableCell>
                         <TableCell align="right">
                           <Chip
                             label={absCoef > 1 ? 'High' : absCoef > 0.5 ? 'Medium' : 'Low'}

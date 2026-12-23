@@ -258,7 +258,7 @@ ValidationProgress.displayName = 'ValidationProgress';
 /**
  * Compliance indicator
  */
-export const ComplianceIndicator = memo(({ compliant, standard = 'FDA 21 CFR Part 11' }) => {
+export const ComplianceIndicator = memo(({ compliant, standard = 'Standard' }) => {
   return (
     <Chip
       icon={compliant ? <VerifiedUser /> : <Security />}

@@ -253,7 +253,8 @@ class WebhookDeliveryService:
             "title": submission.title or "",
             "report_id": str(report.id),
             "report_type": report.report_type,
-            "overall_assessment": report.overall_assessment,
+            # no assessment of a manuscript is made: the field stays and holds null
+            "overall_assessment": report.overall_assessment or None,
             "sqs_score": float(report.sqs_score) if report.sqs_score is not None else None,
             "claims_found": submission.claims_found,
             "consistency_rate": (

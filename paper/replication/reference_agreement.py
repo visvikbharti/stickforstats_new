@@ -63,6 +63,7 @@ import subprocess
 import sys
 from decimal import Decimal, getcontext
 from fractions import Fraction
+from pathlib import Path
 
 # --------------------------------------------------------------------------------------
 # Provenance: seed, paths, versions
@@ -635,6 +636,60 @@ def row_regression(cols, n):
     return row
 
 
+# ---------------------------------------------------------------------------------------------
+# Table 3 of the article: the agreement as a whole number of significant digits
+# ---------------------------------------------------------------------------------------------
+#: What two systems measured (--store writes the entry of the system that runs it).
+MEASURED = Path(__file__).resolve().parent / "reference_agreement_measured.json"
+#: A double carries at most 15.95 significant decimal digits: 15 whole digits is the most that can be measured.
+MOST_WHOLE_DIGITS = 15
+#: The rows of Table 3: the test as the script names it, the reference as the table writes it, and by what the value
+#: of StickForStats is computed.
+TABLE_3 = (
+    ("Student's t-test (equal variances)", "t-statistic", "SciPy `ttest_ind(equal_var=True)`", "own code"),
+    ("Welch's t-test (the route's default)", "t-statistic and degrees of freedom", "SciPy `ttest_ind(equal_var=False)`", "own code"),
+    ("Paired t-test", "t-statistic", "SciPy `ttest_rel`", "own code"),
+    ("One-way ANOVA (equal variances)", "F-statistic", "SciPy `f_oneway`", "own code"),
+    ("Welch's ANOVA (the route's default)", "F-statistic", "statsmodels `anova_oneway(use_var=\"unequal\")`", "own code"),
+    ("Pearson correlation", "r", "SciPy `pearsonr`", "own code"),
+    ("Spearman correlation", "rho", "SciPy `spearmanr`", "own code"),
+    ("Pearson's chi-square test (no continuity correction)", "chi-squared", "SciPy `chi2_contingency(correction=False)`",
+     "own code, with the p-value from SciPy"),
+    ("Mann-Whitney U", "U-statistic", "SciPy `mannwhitneyu`", "own code"),
+    ("Shapiro-Wilk", "W-statistic", "SciPy `shapiro`", "SciPy is called"),
+    ("Linear regression", "coefficients", "statsmodels OLS", "own code"),
+)
+THE_SAME_BY_CONSTRUCTION = "the same value, by construction"
+
+
+def this_system() -> str:
+    return f"{platform.system()} {platform.machine()}"
+
+
+def whole_digits(row):
+    """The agreement of a row as Table 3 gives it: the whole significant digits of its worst quantity, at most 15;
+    None for a row whose value is the reference library's own."""
+    if row.delegated:
+        return None
+    worst = row.worst.sig_digits
+    return MOST_WHOLE_DIGITS if math.isinf(worst) else min(MOST_WHOLE_DIGITS, int(math.floor(worst)))
+
+
+def stored_measurements() -> dict:
+    return json.loads(MEASURED.read_text(encoding="utf-8")) if MEASURED.exists() else {}
+
+
+def render_table_3(stored=None) -> str:
+    """Table 3 as the article prints it: for each row the smaller of what the systems of the stored file measured."""
+    stored = stored_measurements() if stored is None else stored
+    lines = ["| Test | Metric | Reference | Computed by | Agreement (significant digits) |", "|---|---|---|---|---|"]
+    for name, metric, reference, computed_by in TABLE_3:
+        digits = [system[name] for system in stored.values()]
+        agreement = THE_SAME_BY_CONSTRUCTION if computed_by == "SciPy is called" else str(min(digits))
+        lines.append(f"| {name} | {metric} | {reference} | {computed_by} | {agreement} |")
+    return "\n".join(lines)
+
+
 def calculations(rows) -> list:
     """The calculations of StickForStats that the rows compare with a reference implementation.
 
@@ -727,6 +782,28 @@ def main() -> int:
             agree = f"{w.sig_digits:.1f} significant digits ({w.ulps} ULP)"
         kind = "delegated" if r.delegated else "own"
         print(f"| {r.name} | {r.metric} | {r.reference} | {kind} | {agree} |")
+    print()
+
+    # ---------------- Table 3 of the article ----------------
+    now = {r.name: whole_digits(r) for r in measured}
+    print("=" * 100)
+    print(f"TABLE 3 OF THE ARTICLE: whole significant digits, measured now on {this_system()}")
+    print("=" * 100)
+    for name, digits in now.items():
+        print(f"  {name}: {THE_SAME_BY_CONSTRUCTION if digits is None else digits}")
+    if "--store" in sys.argv[1:]:
+        stored = stored_measurements()
+        stored[this_system()] = now
+        MEASURED.write_text(json.dumps(stored, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        print(f"stored under {this_system()!r} in {MEASURED.name}")
+    stored = stored_measurements()
+    if stored:
+        print()
+        print(f"Table 3, the smaller of the systems of {MEASURED.name} ({', '.join(sorted(stored))}):")
+        print(render_table_3(stored))
+        behind = [name for name, digits in now.items() if digits is not None and digits < min(s[name] for s in stored.values() if s.get(name) is not None)]
+        if behind:
+            failures.append("this run measures fewer digits than Table 3 prints for: " + ", ".join(behind))
     print()
 
     print("Per-quantity detail, every number printed above:")

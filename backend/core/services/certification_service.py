@@ -335,7 +335,7 @@ class CertificationService:
             question_ids = list(answers.keys())
 
         if not question_ids:
-            return {"error": "No questions to grade"}
+            return {"error": "No questions to score"}
 
         questions = list(
             CertificationQuestion.objects.filter(id__in=question_ids)

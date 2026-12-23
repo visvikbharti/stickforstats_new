@@ -52,7 +52,8 @@ def the_summary():
 
 
 def whole(number):
-    return f"{number:,}"
+    """A whole number of a table. The journal's instructions say of tables: "Commas should not be used to indicate numerical values"."""
+    return f"{number}"
 
 
 def the_four(summary):

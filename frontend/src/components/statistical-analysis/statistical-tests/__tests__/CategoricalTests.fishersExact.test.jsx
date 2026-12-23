@@ -170,9 +170,9 @@ describe("the tab of categorical tests runs Fisher's exact test where it names i
     expect(within(shown).getByText("Fisher's exact test")).toBeInTheDocument();
     expect(within(shown).getByText('0.2063')).toBeInTheDocument();
     expect(within(shown).getByText('Not Significant')).toBeInTheDocument();
-    expect(within(shown).getByText('12.0000')).toBeInTheDocument();
+    expect(within(shown).getByText('12')).toBeInTheDocument();
     expect(within(shown).getByText('95% interval of the odds ratio')).toBeInTheDocument();
-    expect(within(shown).getByText('0.5141 to 280.0892')).toBeInTheDocument();
+    expect(within(shown).getByText('0.514122 to 280.089')).toBeInTheDocument();
     expect(within(shown).getByText(/every table with the margins of this one is counted in whole numbers/)).toBeInTheDocument();
     // the chi-square result stays beside it
     expect(screen.getAllByText('0.0989').length).toBeGreaterThan(0);

@@ -82,7 +82,7 @@ function TabPanel({ children, value, index, ...other }) {
 /**
  * Quality Score Circle Component
  */
-function QualityScoreCircle({ score, grade, gradeColor }) {
+function QualityScoreCircle({ score, scoreColor }) {
   return (
     <Box sx={{ position: 'relative', display: 'inline-flex' }}>
       <CircularProgress
@@ -91,7 +91,7 @@ function QualityScoreCircle({ score, grade, gradeColor }) {
         size={120}
         thickness={4}
         sx={{
-          color: gradeColor,
+          color: scoreColor,
           '& .MuiCircularProgress-circle': {
             strokeLinecap: 'round'
           }
@@ -110,11 +110,11 @@ function QualityScoreCircle({ score, grade, gradeColor }) {
           flexDirection: 'column'
         }}
       >
-        <Typography variant="h3" component="div" sx={{ fontWeight: 'bold', color: gradeColor }}>
-          {grade}
+        <Typography variant="h3" component="div" sx={{ fontWeight: 'bold', color: scoreColor }}>
+          {score}
         </Typography>
         <Typography variant="caption" color="text.secondary">
-          {score}/100
+          of 100
         </Typography>
       </Box>
     </Box>
@@ -444,8 +444,7 @@ const PaperParserHub = () => {
                   </Typography>
                   <QualityScoreCircle
                     score={report.qualitySummary.score}
-                    grade={report.qualitySummary.grade}
-                    gradeColor={report.qualitySummary.gradeColor}
+                    scoreColor={report.qualitySummary.scoreColor}
                   />
                 </CardContent>
               </Card>

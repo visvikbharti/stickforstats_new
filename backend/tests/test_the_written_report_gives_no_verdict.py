@@ -4,7 +4,8 @@ It said "Pass — statistical quality meets reviewer expectations" over a manusc
 nothing above the minor level, beside a score that is said not to measure the quality of the statistics. The other
 three headlines told an editor what to do ("revisions recommended", "substantial revision needed", "do not accept
 without reanalysis"), and a letter grade stood beside the score. The report now counts the findings by the severity
-that each rule gives its finding. The answer of the API keeps its fields `overall_assessment` and `sqs_grade`.
+that each rule gives its finding. The answer of the API keeps its fields `overall_assessment` and `sqs_grade`; since
+version 1.3.0 both hold null (tests/test_the_analyzer_gives_no_grade_and_no_assessment.py).
 """
 import re
 from pathlib import Path
@@ -41,11 +42,12 @@ class TheWrittenReportGivesNoVerdictTest(SimpleTestCase):
         self.assertIn(f"{CHECKLIST_SCORE}: {report.sqs_score:.1f}/100\n", summary)
         self.assertIn(f"  {CHECKLIST_SCORE_MEANS}\n", summary)
         self.assertTrue(summary.endswith("The findings are no verdict on the manuscript."))
-        # the two fields of the answer are still there
+        # the two fields of the answer are still there, and hold null since version 1.3.0
         body = report.to_dict()
-        self.assertIn(body["overall_assessment"], ("pass", "minor_issues", "major_issues", "critical"))
-        self.assertRegex(body["sqs_grade"], r"^[A-F]$")
-        self.assertNotIn(body["overall_assessment"].upper(), summary.replace("FINDINGS OF SEVERITY MAJOR", ""))
+        self.assertIsNone(body["overall_assessment"])
+        self.assertIsNone(body["sqs_grade"])
+        for word in ("PASS", "MINOR_ISSUES", "MAJOR_ISSUES", "CRITICAL"):
+            self.assertNotIn(word, summary.replace("FINDINGS OF SEVERITY MAJOR", ""))
 
     def test_the_summary_names_a_finding_by_the_severity_of_its_rule(self):
         report = ManuscriptGuardian().review_text(TEXT * 3)

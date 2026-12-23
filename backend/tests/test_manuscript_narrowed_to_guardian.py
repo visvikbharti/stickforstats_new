@@ -90,11 +90,17 @@ class TheOtherPartsOfThePlatform(Narrowed):
         self.assertNotRegex(THE_PARAGRAPH, r"\d")                                # no count and no number of theirs
 
     def test_the_main_text_names_them_nowhere_else(self):
-        elsewhere = self.main.replace(THE_PARAGRAPH, "")
+        # They are named in the one paragraph of the Implementation and, since 23 Dec 2026, in one limit, which says that
+        # they have known issues and that the article makes no claim about them.
+        the_limit = ("*The other parts of the platform:* the teaching modules, the further analysis modules and the two tools for manuscripts are "
+                     "not assessed by Guardian. Some of their pages and routes do not work as they say; the repository lists what is known in the "
+                     "file `KNOWN_ISSUES.md`, and this article makes no claim about them.")
+        self.assertEqual(self.main.count(the_limit), 1)
+        elsewhere = self.main.replace(THE_PARAGRAPH, "").replace(the_limit, "")
         for name in THE_OTHER_PARTS:
             self.assertNotIn(name.lower(), elsewhere.lower(), name)
         for name in NAMED_IN_THE_PARAGRAPH:
-            self.assertEqual(self.main.lower().count(name.lower()), 1, name)
+            self.assertEqual(self.main.replace(the_limit, "").lower().count(name.lower()), 1, name)
         # the Background speaks of statcheck as a tool of others, once; its sentence on meta-analyses as a practice of the field has left
         self.assertEqual(elsewhere.lower().count("meta-analys"), 0)
         self.assertEqual(elsewhere.count("statcheck"), 1)
@@ -114,7 +120,8 @@ class TheOtherPartsOfThePlatform(Narrowed):
         parts = re.findall(r"(?m)^### (S1\.2\.\d) (.+)$", self.supplement)
         self.assertEqual(parts, [("S1.2.1", "Installation"), ("S1.2.2", "Guardian's answer over the API"),
                                  ("S1.2.3", "A rank test, beside R's"),
-                                 ("S1.2.4", "The calls of the client, and the client that is on PyPI")])
+                                 ("S1.2.4", "The calls of the client, and the client that is on PyPI"),
+                                 ("S1.2.5", "The unit of analysis over the API: the request of Case Study 1")])
         for gone in ("Command-line manuscript checking", "High-precision descriptive statistics", "Supplementary Case Study 2", "Fig. S1", "magnesium",
                      "Egger", "Viechtbauer"):
             self.assertNotIn(gone, self.supplement, gone)
@@ -176,7 +183,7 @@ class TheNumbersInOrder(Narrowed):
         names = [item.split(":")[0].strip() for item in listed.rstrip(".").split(";")]
         # written by paper/bmc_bioinformatics/list_the_abbreviations.py from the text (tests.test_manuscript_the_form_of_the_journal)
         self.assertEqual(names, ["ABE", "AI", "ANOVA", "API", "BE", "CI", "CONSORT", "CRISPR", "cssDNA", "DOI", "DSB", "FPKM", "GEO", "GLM", "HDR",
-                                 "iPSC", "JARS-Quant", "NCBI", "OLS", "OSF", "PE", "REST", "RNA-seq", "SD", "ssODN", "TOPSIS", "TPM", "UCI", "ULP"])
+                                 "iPSC", "JARS-Quant", "NCBI", "OLS", "OSF", "PE", "REST", "RNA-seq", "SD", "ssODN", "TOPSIS", "TPM", "UCI"])
         for short in names:
             self.assertTrue(used(short), short)
         # those that the list of the submitted version held beside them left with the last sentence that used them
@@ -321,10 +328,9 @@ class TheSiteAndTheFilesAround(Narrowed):
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
         # the table of agreements, which no script printed, has left the README altogether
         self.assertNotIn("| Test | Reference | Agreement |", readme)
-        section = readme[readme.index("\n## Validation\n"):]
-        section = section[:section.index("\n## ", 5)]
-        self.assertNotIn("G*Power", section)
-        self.assertNotIn("Meta-analysis", section)
+        # and so has its section "Validation"
+        self.assertNotIn("\n## Validation\n", readme)
+        self.assertNotIn("G*Power", readme)
         lines = readme.splitlines()
         first = lines.index("cd stickforstats_new/backend")
         steps = [line for line in lines[first:first + 20] if line.startswith("cd ")]

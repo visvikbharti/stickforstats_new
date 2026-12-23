@@ -75,8 +75,8 @@ const ReceiptVerifyPage = () => {
     setError(null);
     setResult(null);
     try {
-      const verdict = await verifyReceipt(trimmed, (tok || '').trim() || undefined);
-      setResult(verdict);
+      const answer = await verifyReceipt(trimmed, (tok || '').trim() || undefined);
+      setResult(answer);
     } catch (err) {
       setError(err?.response?.data?.error || err?.message || 'Verification request failed.');
     } finally {
@@ -189,7 +189,7 @@ const ReceiptVerifyPage = () => {
                   <Row label="Signature alg" value={`${result.sig_alg} (key ${result.key_id})`} />
                   {result.verdict && (
                     <Row
-                      label="Attested verdict"
+                      label="What the checks found, as the receipt holds it"
                       value={
                         <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, fontFamily: 'inherit' }}>
                           <Chip size="small" label={`${CHECKLIST_SCORE}: ${result.verdict.sqs_score ?? '—'}`} />

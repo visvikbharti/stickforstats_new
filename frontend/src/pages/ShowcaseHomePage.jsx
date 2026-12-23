@@ -24,7 +24,6 @@ import {
   BubbleChart as BubbleChartIcon,
   CheckCircle as CheckCircleIcon,
   Speed as SpeedIcon,
-  Storage as StorageIcon,
   Cloud as CloudIcon
 } from '@mui/icons-material';
 
@@ -97,11 +96,6 @@ const ShowcaseHomePage = () => {
       title: 'Open Source',
       description: 'Transparent, verifiable calculations with no hidden algorithms',
       icon: <SpeedIcon />
-    },
-    {
-      title: 'Scientific Integrity',
-      description: 'All calculations validated against established statistical methods',
-      icon: <StorageIcon />
     }
   ];
 
@@ -157,7 +151,7 @@ const ShowcaseHomePage = () => {
           </Typography>
           <Grid container spacing={4} sx={{ mt: 2 }}>
             {platformFeatures.map((feature, index) => (
-              <Grid item xs={12} md={4} key={index}>
+              <Grid item xs={12} md={6} key={index}>
                 <Box sx={{ textAlign: 'center' }}>
                   <Box sx={{ color: 'primary.main', mb: 2 }}>
                     {feature.icon}
@@ -290,8 +284,6 @@ const ShowcaseHomePage = () => {
           <Typography variant="body2">
             StickForStats is an open-source statistical platform featuring statistical tests,
             7 education hubs, Guardian assumption checking, Publication Plot Builder, and more.
-            All calculations are validated with focus on scientific accuracy
-            and transparent, verifiable computations.
           </Typography>
         </Paper>
       </Container>

@@ -1437,7 +1437,7 @@ class HighPrecisionRegression:
     def _check_assumptions(self, diagnostics: RegressionDiagnostics) -> Dict[str, bool]:
         """Check regression assumptions."""
         return {
-            "linearity": True,  # Would need residual plots to properly assess
+            "linearity": None,  # nothing here assesses it, so it is not reported as met
             "independence": not diagnostics.autocorrelation_detected,
             "homoscedasticity": not diagnostics.heteroscedasticity_detected,
             "normality": not diagnostics.normality_violated,
@@ -2444,7 +2444,6 @@ def demonstrate_regression():
     """Demonstrate high-precision regression capabilities."""
     print("=" * 80)
     print("HIGH-PRECISION REGRESSION ANALYSIS DEMONSTRATION")
-    print("Achieving 50 Decimal Places Precision")
     print("=" * 80)
 
     # Create sample data
@@ -2552,8 +2551,7 @@ def demonstrate_regression():
     print(f"Scikit-learn intercept: {sklearn_model.intercept_:.15f}")
     print(f"High-precision intercept: {str(result.intercept)[:50]}")
 
-    print("\n✅ All regression methods implemented with 50 decimal precision!")
-    print("✅ Comprehensive diagnostics and assumption checking included!")
+    print("\n✅ Comprehensive diagnostics and assumption checking included!")
     print("✅ Multiple regularization and robust methods available!")
 
 

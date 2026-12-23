@@ -60,7 +60,7 @@ import {
 } from '../utils/statisticalUtils';
 import { runTTest, runOneWayAnova } from '../utils/hubTestService';
 import { groupName, leftOutSentence, rowsThatTakePart } from '../utils/groupCells';
-import { formatPValue, formatPClause } from '../../../utils/formatStats';
+import { formatPValue, formatPClause, formatSixSignificant } from '../../../utils/formatStats';
 import { typedNumber } from '../../../utils/typedNumber';
 import guardianService from '../../../services/GuardianService';
 import { useDeclaration, declaredOptions } from '../../Guardian/declaration';
@@ -79,7 +79,11 @@ import { DebuggerPanel } from '../../statistical-debugger';
  * groups are constant. Rendering it as a number would be a lie, and calling .toFixed() on it
  * throws and blanks the whole page. Em dash.
  */
-const fmt = (value, digits = 4) =>
+const fmt = (value) =>
+  Number.isFinite(value) ? formatSixSignificant(value) : '\u2014';
+
+/** Degrees of freedom, which may be fractional (Welch), with a fixed number of decimals. */
+const fmtDf = (value, digits = 4) =>
   Number.isFinite(value) ? value.toFixed(digits) : '\u2014';
 
 /** The two two-group designs: same inputs, same group order. */
@@ -896,15 +900,15 @@ const ParametricTests = ({ data }) => {
                 <TableBody>
                   <TableRow>
                     <TableCell>Sample Mean</TableCell>
-                    <TableCell align="right">{fmt(oneSampleResult.sampleMean, 4)}</TableCell>
+                    <TableCell align="right">{fmt(oneSampleResult.sampleMean)}</TableCell>
                   </TableRow>
                   <TableRow>
                     <TableCell>Standard Error</TableCell>
-                    <TableCell align="right">{fmt(oneSampleResult.standardError, 4)}</TableCell>
+                    <TableCell align="right">{fmt(oneSampleResult.standardError)}</TableCell>
                   </TableRow>
                   <TableRow>
                     <TableCell>t-statistic</TableCell>
-                    <TableCell align="right">{fmt(oneSampleResult.statistic, 4)}</TableCell>
+                    <TableCell align="right">{fmt(oneSampleResult.statistic)}</TableCell>
                   </TableRow>
                   <TableRow>
                     <TableCell>Degrees of Freedom</TableCell>
@@ -946,8 +950,8 @@ const ParametricTests = ({ data }) => {
             <Alert severity={oneSampleResult.significant ? "warning" : "info"} sx={{ mt: 2 }}>
               <Typography variant="body2">
                 {oneSampleResult.significant
-                  ? `The sample mean (${fmt(oneSampleResult.sampleMean, 2)}) is significantly different from ${populationMean} (${formatPClause(oneSampleResult.pValue)} < ${alpha}).`
-                  : `The sample mean (${fmt(oneSampleResult.sampleMean, 2)}) is not significantly different from ${populationMean} (${formatPClause(oneSampleResult.pValue)} >= ${alpha}).`}
+                  ? `The sample mean (${fmt(oneSampleResult.sampleMean)}) is significantly different from ${populationMean} (${formatPClause(oneSampleResult.pValue)} < ${alpha}).`
+                  : `The sample mean (${fmt(oneSampleResult.sampleMean)}) is not significantly different from ${populationMean} (${formatPClause(oneSampleResult.pValue)} >= ${alpha}).`}
               </Typography>
             </Alert>
           )}
@@ -1047,15 +1051,15 @@ const ParametricTests = ({ data }) => {
                 <TableBody>
                   <TableRow>
                     <TableCell>Mean Difference</TableCell>
-                    <TableCell align="right">{fmt(independentResult.meanDifference, 4)}</TableCell>
+                    <TableCell align="right">{fmt(independentResult.meanDifference)}</TableCell>
                   </TableRow>
                   <TableRow>
                     <TableCell>Standard Error</TableCell>
-                    <TableCell align="right">{fmt(independentResult.standardError, 4)}</TableCell>
+                    <TableCell align="right">{fmt(independentResult.standardError)}</TableCell>
                   </TableRow>
                   <TableRow>
                     <TableCell>t-statistic</TableCell>
-                    <TableCell align="right">{fmt(independentResult.statistic, 4)}</TableCell>
+                    <TableCell align="right">{fmt(independentResult.statistic)}</TableCell>
                   </TableRow>
                   <TableRow>
                     <TableCell>Degrees of Freedom</TableCell>
@@ -1199,8 +1203,8 @@ const ParametricTests = ({ data }) => {
                     <TableRow key={group.name}>
                       <TableCell>{group.name}</TableCell>
                       <TableCell align="right">{group.n}</TableCell>
-                      <TableCell align="right">{fmt(group.mean, 4)}</TableCell>
-                      <TableCell align="right">{fmt(group.sd, 4)}</TableCell>
+                      <TableCell align="right">{fmt(group.mean)}</TableCell>
+                      <TableCell align="right">{fmt(group.sd)}</TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
@@ -1220,27 +1224,27 @@ const ParametricTests = ({ data }) => {
                     <TableCell>
                       Mean Difference ({welchResult.groups[0]?.name} − {welchResult.groups[1]?.name})
                     </TableCell>
-                    <TableCell align="right">{fmt(welchResult.meanDifference, 4)}</TableCell>
+                    <TableCell align="right">{fmt(welchResult.meanDifference)}</TableCell>
                   </TableRow>
                   <TableRow>
                     <TableCell>
                       {Number.isFinite(welchResult.ciLevel) ? Math.round(welchResult.ciLevel * 100) : 95}% CI of the Difference
                     </TableCell>
                     <TableCell align="right">
-                      [{fmt(welchResult.ciLower, 3)}, {fmt(welchResult.ciUpper, 3)}]
+                      [{fmt(welchResult.ciLower)}, {fmt(welchResult.ciUpper)}]
                     </TableCell>
                   </TableRow>
                   <TableRow>
                     <TableCell>Standard Error</TableCell>
-                    <TableCell align="right">{fmt(welchResult.standardError, 4)}</TableCell>
+                    <TableCell align="right">{fmt(welchResult.standardError)}</TableCell>
                   </TableRow>
                   <TableRow>
                     <TableCell>t-statistic</TableCell>
-                    <TableCell align="right">{fmt(welchResult.statistic, 4)}</TableCell>
+                    <TableCell align="right">{fmt(welchResult.statistic)}</TableCell>
                   </TableRow>
                   <TableRow>
                     <TableCell>Degrees of Freedom (Welch–Satterthwaite)</TableCell>
-                    <TableCell align="right">{fmt(welchResult.df, 4)}</TableCell>
+                    <TableCell align="right">{fmtDf(welchResult.df, 4)}</TableCell>
                   </TableRow>
                   <TableRow>
                     <TableCell>p-value</TableCell>
@@ -1248,7 +1252,7 @@ const ParametricTests = ({ data }) => {
                   </TableRow>
                   <TableRow>
                     <TableCell>Cohen's d*</TableCell>
-                    <TableCell align="right">{fmt(welchResult.dStar, 3)}</TableCell>
+                    <TableCell align="right">{fmt(welchResult.dStar)}</TableCell>
                   </TableRow>
                   <TableRow>
                     <TableCell><strong>Result (α = {alpha})</strong></TableCell>
@@ -1265,7 +1269,7 @@ const ParametricTests = ({ data }) => {
             </TableContainer>
 
             <Typography variant="body1" sx={{ mt: 2 }}>
-              {`Welch's t-test: t(${fmt(welchResult.df, 2)}) = ${fmt(welchResult.statistic, 2)}, ${formatPClause(welchResult.pValue)}`}
+              {`Welch's t-test: t(${fmtDf(welchResult.df, 2)}) = ${fmt(welchResult.statistic)}, ${formatPClause(welchResult.pValue)}`}
             </Typography>
             <Typography variant="caption" color="text.secondary" display="block">
               d* = (m₁ − m₂) / √((s₁² + s₂²) / 2): the variances are averaged, not pooled.
@@ -1386,15 +1390,15 @@ const ParametricTests = ({ data }) => {
                 <TableBody>
                   <TableRow>
                     <TableCell>Mean Difference</TableCell>
-                    <TableCell align="right">{fmt(pairedResult.sampleMean, 4)}</TableCell>
+                    <TableCell align="right">{fmt(pairedResult.sampleMean)}</TableCell>
                   </TableRow>
                   <TableRow>
                     <TableCell>Standard Error</TableCell>
-                    <TableCell align="right">{fmt(pairedResult.standardError, 4)}</TableCell>
+                    <TableCell align="right">{fmt(pairedResult.standardError)}</TableCell>
                   </TableRow>
                   <TableRow>
                     <TableCell>t-statistic</TableCell>
-                    <TableCell align="right">{fmt(pairedResult.statistic, 4)}</TableCell>
+                    <TableCell align="right">{fmt(pairedResult.statistic)}</TableCell>
                   </TableRow>
                   <TableRow>
                     <TableCell>Degrees of Freedom</TableCell>
@@ -1542,23 +1546,23 @@ const ParametricTests = ({ data }) => {
                 <TableBody>
                   <TableRow>
                     <TableCell>Between Groups</TableCell>
-                    <TableCell align="right">{fmt(anovaResult.ssb, 4)}</TableCell>
+                    <TableCell align="right">{fmt(anovaResult.ssb)}</TableCell>
                     <TableCell align="right">{anovaResult.dfb}</TableCell>
-                    <TableCell align="right">{fmt(anovaResult.msb, 4)}</TableCell>
-                    <TableCell align="right">{fmt(anovaResult.fStatistic, 4)}</TableCell>
+                    <TableCell align="right">{fmt(anovaResult.msb)}</TableCell>
+                    <TableCell align="right">{fmt(anovaResult.fStatistic)}</TableCell>
                     <TableCell align="right">{formatPValue(anovaResult.pValue)}</TableCell>
                   </TableRow>
                   <TableRow>
                     <TableCell>Within Groups</TableCell>
-                    <TableCell align="right">{fmt(anovaResult.ssw, 4)}</TableCell>
-                    <TableCell align="right">{anovaResult.welch ? fmt(anovaResult.dfw, 4) : anovaResult.dfw}</TableCell>
-                    <TableCell align="right">{fmt(anovaResult.msw, 4)}</TableCell>
+                    <TableCell align="right">{fmt(anovaResult.ssw)}</TableCell>
+                    <TableCell align="right">{anovaResult.welch ? fmtDf(anovaResult.dfw, 4) : anovaResult.dfw}</TableCell>
+                    <TableCell align="right">{fmt(anovaResult.msw)}</TableCell>
                     <TableCell align="right">-</TableCell>
                     <TableCell align="right">-</TableCell>
                   </TableRow>
                   <TableRow>
                     <TableCell><strong>Total</strong></TableCell>
-                    <TableCell align="right"><strong>{fmt(anovaResult.ssb + anovaResult.ssw, 4)}</strong></TableCell>
+                    <TableCell align="right"><strong>{fmt(anovaResult.ssb + anovaResult.ssw)}</strong></TableCell>
                     <TableCell align="right"><strong>{!anovaResult.welch && Number.isFinite(anovaResult.dfb + anovaResult.dfw) ? anovaResult.dfb + anovaResult.dfw : '\u2014'}</strong></TableCell>
                     <TableCell align="right">-</TableCell>
                     <TableCell align="right">-</TableCell>
@@ -1583,7 +1587,7 @@ const ParametricTests = ({ data }) => {
                 sx={{ mr: 1 }}
               />
               <Chip
-                label={`η² = ${fmt(anovaResult.etaSquared, 4)}`}
+                label={`η² = ${fmt(anovaResult.etaSquared)}`}
                 color="primary"
                 variant="outlined"
               />
@@ -1607,7 +1611,7 @@ const ParametricTests = ({ data }) => {
             <Alert severity={anovaResult.significant ? "warning" : "info"} sx={{ mt: 2 }}>
               <Typography variant="body2">
                 {anovaResult.significant
-                  ? `At least one group mean differs significantly from the others (${formatPClause(anovaResult.pValue)} < ${alpha}). Effect size η² = ${fmt(anovaResult.etaSquared, 4)}.`
+                  ? `At least one group mean differs significantly from the others (${formatPClause(anovaResult.pValue)} < ${alpha}). Effect size η² = ${fmt(anovaResult.etaSquared)}.`
                   : `All group means appear to be equal (${formatPClause(anovaResult.pValue)} >= ${alpha}).`}
               </Typography>
             </Alert>

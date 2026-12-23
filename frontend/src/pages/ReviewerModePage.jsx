@@ -186,9 +186,8 @@ export default function ReviewerModePage() {
           Reviewer Mode
         </Typography>
         <Typography variant="body1" color="text.secondary">
-          Upload a manuscript. Get a one-page statistical-quality report in
-          under a minute — verdict, at-a-glance stats, and top three concerns,
-          sized for a reviewer who has thirty minutes and a decision to make.
+          Upload a manuscript. Get a one-page report on its statistical reporting:
+          summary counts and the top three concerns.
         </Typography>
       </Box>
 

@@ -136,7 +136,8 @@ class TheWordsOfTheAuthorsTest(Form):
         begins = ["*Threshold dependence:*", "*Power of assumption tests:*", "*Incomplete coverage:*", "*Power of the shape check at small n:*",
                   "*The unit of analysis is declared, not tested:*", "Four further limits are those of the RNA-seq study of Case Study 2 itself.",
                   "On the same samples and the same design", "One patient gives", "Analysis C compares other patients", "Analysis A uses",
-                  "*Routes that do not ask Guardian:*", "*The named test:*", "*The count model itself:*", "*What the article does not show:*"]
+                  "*Routes that do not ask Guardian:*", "*The named test:*", "*The count model itself:*", "*What the article does not show:*",
+                  "*The other parts of the platform:*"]
         self.assertEqual(len(paragraphs), len(begins) + 1)
         for paragraph, beginning in zip(paragraphs[1:], begins):
             self.assertTrue(paragraph.strip().startswith(beginning), paragraph[:60])

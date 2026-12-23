@@ -36,7 +36,7 @@ _ATTEMPTED = {Verdict.VERIFIED, Verdict.DISCREPANT, Verdict.ASSUMPTION_VIOLATED}
 
 CERTIFY_NOTE = (
     "This report checks the internal consistency of the reported statistics and, where raw "
-    "data were available, re-runs the authors' tests and audits their assumptions. It does NOT "
+    "data were available, computes the reported test statistics again from them. It does NOT "
     "certify the scientific validity, design, or conclusions of the study. "
     f'"{STATISTIC_REPRODUCED}": {STATISTIC_REPRODUCED_MEANS[0].lower()}{STATISTIC_REPRODUCED_MEANS[1:]} '
     "A claim that was not computed again says why, and what can be done."

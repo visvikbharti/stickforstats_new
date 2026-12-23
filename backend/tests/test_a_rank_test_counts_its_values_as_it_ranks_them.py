@@ -44,6 +44,7 @@ single value is answered with status 422 and the sentence of the decision.
 import itertools
 import json
 import math
+import warnings
 from decimal import Decimal
 from pathlib import Path
 from unittest import mock
@@ -297,9 +298,20 @@ class TheCorrelationRouteAsksGuardianFirstTest(Posts, TestCase):
             for what, more in sent_with_it.items():
                 with self.subTest(method=method, sent_with_it=what):
                     self.assertEqual(self.stopped(CORRELATION, {"x": NINE_TIMES_ONE_VALUE, "y": OTHER, "method": method, **more}), alone)
+        # A request whose test runs is put to the engine for its decision, with the two columns and nothing else; Guardian's
+        # report is made only for a request that is stopped, again from the two columns and nothing else.
+        from core.guardian.guardian_core import GuardianCore
+
+        with mock.patch("api.v1.correlation_views.ask_guardian", wraps=guardian_first.ask) as asked, \
+                mock.patch.object(GuardianCore, "decide", autospec=True, side_effect=GuardianCore.decide) as decided:
+            self.post(CORRELATION, {"x": OTHER[::-1], "y": OTHER, "method": "pearson", "declared_independent": True, "unit_ids": [subjects, subjects],
+                                    "options": {"check_assumptions": False}})
+        self.assertEqual(asked.call_count, 0)
+        self.assertEqual([(call.args[1:], call.kwargs) for call in decided.call_args_list], [(([OTHER[::-1], OTHER], "pearson", 0.05), {})])
         with mock.patch("api.v1.correlation_views.ask_guardian", wraps=guardian_first.ask) as asked:
-            self.post(CORRELATION, {"x": OTHER[::-1], "y": OTHER, "method": "pearson", "declared_independent": True, "unit_ids": [subjects, subjects]})
-        self.assertEqual(asked.call_args.args, ("pearson", [OTHER[::-1], OTHER], {}))
+            self.post(CORRELATION, {"x": NINE_TIMES_ONE_VALUE, "y": OTHER, "method": "pearson", "declared_independent": True,
+                                    "unit_ids": [subjects, subjects]})
+        self.assertEqual(asked.call_args.args, ("pearson", [NINE_TIMES_ONE_VALUE, OTHER], {}))
 
     def test_values_that_a_rank_test_reads_as_one_stop_the_two_rank_correlations(self):
         for method in ("spearman", "kendall"):
@@ -733,5 +745,59 @@ class TheDocumentsSayWhatTheCodeDoesTest(Posts, TestCase):
             self.assertEqual(status, 200, answer)
             answers[method] = (f"{answer['result']['statistic']:.3f}", answer["result"]["p_value"])
         self.assertEqual(answers, {"spearman": ("0.098", 1.0), "kendall": ("0.086", 1.0)})
+
+    def test_two_groups_a_million_apart_get_a_p_value_of_exactly_zero_from_the_engine(self):
+        near, far = [0.001 * k for k in range(30)], [1000000.0 + 0.001 * k for k in range(30)]
+        said = {}
+        for test in ("welch_t", "one_way_anova"):
+            status, answer = self.engine(test, {"a": near, "b": far}, declared_independent=True, outcome_type="continuous")
+            self.assertEqual(status, 200, answer)
+            said[test] = (f"{answer['result']['statistic']:.1e}", answer["result"]["p_value"])
+        self.assertEqual(said, {"welch_t": ("-4.4e+08", 0.0), "one_way_anova": ("1.9e+17", 0.0)})
+        self.assertEqual(float(np.nextafter(0.0, 1.0)), 5e-324)
+
+    def test_what_scipy_the_friedman_route_and_the_engine_answer_for_rank_sums_that_do_not_differ(self):
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            with np.errstate(all="ignore"):
+                h, friedman = stats.kruskal(SAME, SAME, SAME), stats.friedmanchisquare(*ITS_CONDITIONS)
+        self.assertEqual((f"{float(h.statistic):.1e}", f"{float(friedman.statistic):.1e}"), ("-8.1e-14", "-5.7e-14"))
+        self.assertEqual((SAME.count(1.0), SAME.count(2.0), len(EVERY_RANK_THREE_TIMES), len(ITS_CONDITIONS)), (32, 19, 21, 7))
+        self.assertEqual(self.post(FRIEDMAN, {"measurements": EVERY_RANK_THREE_TIMES})[1]["results"]["test_statistic"], "2E-47")
+        # the same three groups as a one-way ANOVA: their means do not differ at all, SciPy's F is what rounding leaves
+        # of an F of zero (its last digits and its sign are a matter of the machine), and the engine computes its own
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            with np.errstate(all="ignore"):
+                self.assertLess(abs(float(stats.f_oneway(SAME, SAME, SAME).statistic)), 1e-20)
+        status, answer = self.engine("one_way_anova", {"a": SAME, "b": SAME, "c": SAME}, declared_independent=True, outcome_type="continuous")
+        self.assertEqual((status, answer["result"]["statistic"], answer["result"]["p_value"]), (200, 0.0, 1.0))
+        # two groups of 20 and 15 values whose mean ranks are both 18
+        second = [18.0] + [float(v) for k in range(1, 8) for v in (2 * k, 36 - 2 * k)]
+        first = [float(v) for v in range(1, 36) if float(v) not in second]
+        ranks = stats.rankdata(first + second)
+        self.assertEqual((len(first), len(second), float(np.mean(ranks[:20])), float(np.mean(ranks[20:]))), (20, 15, 18.0, 18.0))
+        scipys = stats.kruskal(first, second)
+        self.assertEqual((f"{float(scipys.statistic):.1e}", f"{float(scipys.pvalue):.8f}"), ("1.4e-14", "0.99999990"))
+        status, answer = self.engine("kruskal_wallis", {"a": first, "b": second}, declared_independent=True)
+        self.assertEqual((status, answer["result"]["statistic"], answer["result"]["p_value"]), (200, 0.0, 1.0))
+
+    def test_the_engine_answers_a_regression_that_has_no_test_without_a_result_and_with_the_sentence_of_the_stop(self):
+        x = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6]
+        sentences = {
+            "a predictor": ([1.0, 2.0, 4.0, 3.0, 6.0, 5.0], [5.0] * 6, "predictor 1 takes a single value in the rows analysed, so its "
+                            "coefficient cannot be told from the intercept."),
+            "the outcome": ([5.0] * 6, x, "the outcome takes a single value in the rows analysed, so there is nothing for a predictor to "
+                            "explain: R-squared and the F statistic are not defined."),
+            "a line": ([3 * v for v in x], x, "the outcome is an exact linear function of the predictors in the rows analysed, up to the "
+                       "rounding of the data: no residual variation is left, so the standard errors and the t and F statistics are not "
+                       "defined."),
+        }
+        for what, (y, predictor, sentence) in sentences.items():
+            with self.subTest(what=what):
+                status, answer = self.engine("linear_regression", {"y": y, "x": predictor}, declared_independent=True)
+                self.assertEqual(status, 200, answer)
+                self.assertIsNone(answer["result"])
+                self.assertEqual(answer["guardian_report"]["notes"], ["Ordinary least squares does not run: " + sentence])
 
 

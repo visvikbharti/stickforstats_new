@@ -251,7 +251,7 @@ class TheSecondPartAndTheLinksTest(SimpleTestCase):
         for statement in ("Every row is another subject", "The outcome is a continuous measurement"):
             self.assertIn(f"'{statement}'", declaration)
             self.assertIn(f'"{statement}"', self.guide)
-        self.assertIn('With nothing declared a result reads "not verified".', self.guide)
+        self.assertIn('With nothing declared a result reads "unverified".', self.guide)
 
     def test_no_page_of_the_hub_sends_an_identifier_of_the_unit(self):
         sends = [path for path in self.client_source.rglob("*.js*") if "__tests__" not in path.parts and ".test." not in path.name

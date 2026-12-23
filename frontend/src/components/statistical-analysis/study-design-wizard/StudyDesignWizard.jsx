@@ -444,7 +444,7 @@ const StudyDesignWizard = ({ onComplete, onCancel }) => {
               <ol style={{ margin: 0, paddingLeft: 20 }}>
                 <li>Select your study type and research design</li>
                 <li>Define your independent and dependent variables</li>
-                <li>Get AI-powered test recommendations based on your design</li>
+                <li>Get test recommendations based on your design</li>
                 <li>Calculate required sample size with power analysis</li>
                 <li>Check feasibility against practical constraints</li>
                 <li>Generate a complete study protocol for pre-registration</li>

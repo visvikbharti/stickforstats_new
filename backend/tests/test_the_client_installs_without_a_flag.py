@@ -20,7 +20,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 MANIFEST = json.loads((ROOT / "frontend" / "package.json").read_text(encoding="utf-8"))
 LOCK = json.loads((ROOT / "frontend" / "package-lock.json").read_text(encoding="utf-8"))
-WHERE_THE_CLIENT_IS_INSTALLED = (".github/workflows/ci.yml", "frontend/Dockerfile", "README.md", "docs/PROJECT_ONBOARDING_2026-06-27.md")
+WHERE_THE_CLIENT_IS_INSTALLED = (".github/workflows/ci.yml", "frontend/Dockerfile", "README.md", "CONTRIBUTING.md")
 
 
 def major(version):

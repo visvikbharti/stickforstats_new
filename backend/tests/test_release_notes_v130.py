@@ -115,7 +115,9 @@ class TheFormOfTheNotesTest(TestCase):
         self.assertEqual(re.findall(r"^## (.+)$", self.text, re.M), HEADINGS)
         self.assertEqual(re.findall(r"^### (.+)$", self.text, re.M),
                          ["The tests that the profile of an upload suggests", "The unit of analysis", "The columns of a regression",
-                          "Routes that ask Guardian before they compute", 'Answers that say "not assessed by Guardian"', "The Python client"])
+                          "Routes that ask Guardian before they compute", 'Answers that say "not assessed by Guardian"',
+                          "The two tools for manuscripts", "The checks of the assumptions in the answer of four routes",
+                          "Texts of answers that were written again", "The Python client"])
 
     def test_every_line_of_the_first_part_is_a_number_that_was_wrong_and_a_test_computes_it(self):
         start = self.text.index("\n## Fixed\n")
@@ -132,7 +134,7 @@ class TheFormOfTheNotesTest(TestCase):
         self.assertNotIn(chr(8212), self.text)                # no em dash
         for word in ("reviewer", "journal", "revision", "this branch", "audit"):
             self.assertNotIn(word, self.text.lower(), word)
-        self.assertLessEqual(len(self.text.splitlines()), 230)
+        self.assertLessEqual(len(self.text.splitlines()), 270)            # 260 until the part on the checks of four routes
 
 
 @local("rank-tests")

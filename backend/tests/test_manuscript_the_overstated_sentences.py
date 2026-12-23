@@ -60,7 +60,8 @@ WENT = {
         "A finding of the check of similar shapes never stops a rank test: it is reported with the result (Table 2), so it informs the "
         "interpretation of the test without blocking it.",
     "normality and variance validators recommend exactly these rank tests": None,
-    "critical for validation studies and extreme-value computations": "An optional high-precision mode computes with 50 decimal digits (mpmath 1.4.1 [32]).",
+    "critical for validation studies and extreme-value computations": "compute their statistics in decimal arithmetic of 50 digits at every request (Python's `decimal` module and "
+                                                                      "mpmath 1.4.1 [32]); it is not an option of a request",
     "computed by the real backend at 50-decimal precision": "A two-sample t-test on two strongly right-skewed samples of 14 values each.",
     "were cross-validated against": None,                      # the comparison of the meta-analysis left with the narrowing of the article
     "all AI-suggested code was reviewed by the authors": None,
@@ -69,7 +70,7 @@ WENT = {
     "Optional 50-digit precision mode": None,
     "All statistical calculations were validated against": "The calculations listed in Table 3 were compared with SciPy and statsmodels by calling "
                                                            "StickForStats' own API endpoints on fixed datasets",
-    "against the exact solution StickForStats is correct to": "| 440 ULP (13.1 significant digits) |",
+    "against the exact solution StickForStats is correct to": "| Linear regression | coefficients | statsmodels OLS | own code | 13 |",
     "A Design Contract ensures": "A design contract states the aim that \"no statistical result may exist without an explicit, traceable assumption "
                                  "context\". It is not met everywhere yet:",
     "Guardian ensures valid analyses": None,                    # the paragraph on the Advisor and the Parser left with the narrowing
@@ -129,7 +130,7 @@ class WhereGuardianIsAsked(Texts):
         self.assertNotIn("Additional file", abstract)
         self.assertNotIn("Table ", abstract)                                # an abstract points to no table
         self.once("by a part of the platform that we call Guardian. Guardian " + sentence
-                  + " The check is thus made by default and not on the analyst's initiative.")
+                  + " On those routes the check is made by default and not on the analyst's initiative.")
         self.once("\nGuardian " + sentence + " On those routes the request is put to Guardian's router before the test is computed;")
         # nothing in the section contradicts it: no middleware intercepts a request
         for gone in ("the Guardian middleware intercepts the request", "When a user requests a statistical test"):
@@ -327,8 +328,9 @@ class TheNumberOfTheCalculations(Texts):
         rows = [row.strip("| ").split(" | ") for row in self.rows_of_table_4() if not row.startswith("|---")]
         abstract = self.manuscript[self.manuscript.index("**Results:**"):self.manuscript.index("**Conclusions:**")]
         # a calculation that the platform hands to SciPy stays in the table, marked as delegated, and is not counted
-        own = [row for row in rows if not row[3].startswith("delegated")]
-        self.assertEqual([row[0] for row in rows if row[3].startswith("delegated")], ["Shapiro-Wilk"])
+        own = [row for row in rows if row[3] != "SciPy is called"]
+        self.assertEqual([row[0] for row in rows if row[3] == "SciPy is called"], ["Shapiro-Wilk"])
+        self.assertEqual({row[3] for row in own}, {"own code", "own code, with the p-value from SciPy"})
         self.assertEqual(re.findall(r"Numerical agreement with SciPy and statsmodels is reported for (\d+) calculations\.", abstract), [str(len(own))])
         self.assertEqual(len(own), len(rows) - 1)
         self.assertTrue(abstract.rstrip().endswith("calculations."))

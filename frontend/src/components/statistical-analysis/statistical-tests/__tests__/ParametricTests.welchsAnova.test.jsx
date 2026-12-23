@@ -103,7 +103,7 @@ test("Welch's ANOVA is asked for by its name, Guardian is asked about it, and th
   );
   const hp = answers.welch_anova.high_precision_result;
   const between = cellsOf('Between Groups');
-  expect(between[4]).toBe(Number(hp.f_statistic).toFixed(4));
+  expect(between[4]).toBe(String(Number(Number(hp.f_statistic).toPrecision(6))));
   // the second degrees of freedom are estimated: four decimals, and no total of the two
   expect(cellsOf('Within Groups')[2]).toBe(Number(hp.df_within).toFixed(4));
   expect(Number.isInteger(Number(hp.df_within))).toBe(false);
@@ -125,7 +125,7 @@ test('the classical F test runs when it is chosen by its name, and its result sa
     expect(guardianService.checkAssumptions).toHaveBeenLastCalledWith(expect.anything(), 'one_way_anova', 0.05, { design: 'between' })
   );
   const hp = answers.one_way_anova.high_precision_result;
-  expect(cellsOf('Between Groups')[4]).toBe(Number(hp.f_statistic).toFixed(4));
+  expect(cellsOf('Between Groups')[4]).toBe(String(Number(Number(hp.f_statistic).toPrecision(6))));
   expect(cellsOf('Within Groups')[2]).toBe(String(Number(hp.df_within)));
   expect(cellsOf('Total')[2]).toBe(String(Number(hp.df_between) + Number(hp.df_within)));
   expect(screen.queryByTestId('welch-anova-table-note')).not.toBeInTheDocument();

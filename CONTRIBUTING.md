@@ -60,8 +60,7 @@ We welcome:
 - **Browser Extension**: Chrome/Firefox extension features
 - **Jupyter Extension**: JupyterLab widget improvements
 - **LMS Integration**: Canvas, Blackboard, Moodle connectors
-- **Internationalization**: We support 16 languages (ar, de, en, es, fr, hi, id, ja, ko, pl, pt, ru, th, tr, vi, zh) -- new languages and translation improvements welcome
-- **Compliance Documentation**: SOC 2, FDA 21 CFR Part 11, GDPR updates
+- **Internationalization**: Translations exist for ar, de, en, es, fr, hi, id, ja, ko, pl, pt, ru, th, tr, vi and zh. New languages and corrections of translations are welcome
 - **Autonomous Pipeline**: SmartProfiler, CascadeEngine, PlainLanguageTranslator improvements
 - **Journal API**: Webhook handlers, batch processing, submission system plugins (OJS, ScholarOne)
 
@@ -72,17 +71,17 @@ The v2.0 repository is organized as follows:
 ```
 stickforstats/
 ├── backend/
-│   ├── api/v1/           # 195 REST API endpoints
+│   ├── api/v1/           # REST API endpoints
 │   ├── core/
-│   │   ├── guardian/     # 8 assumption validators
+│   │   ├── guardian/     # Guardian: the checks of assumptions
 │   │   ├── services/     # Smart profiler, cascade engine, manuscript parser, etc.
 │   │   └── tasks.py      # 13 Celery async tasks
 │   └── stickforstats/    # Django settings + Celery config
 ├── frontend/
 │   ├── src/
 │   │   ├── components/   # React components (autonomous/, manuscript/, etc.)
-│   │   ├── pages/        # 25 page components
-│   │   └── i18n/         # 16 languages
+│   │   ├── pages/        # Page components
+│   │   └── i18n/         # Translations
 │   └── public/           # PWA manifest + service worker
 ├── mobile/               # React Native app
 ├── desktop/              # Tauri desktop app
@@ -95,8 +94,7 @@ stickforstats/
 ├── infrastructure/
 │   ├── keycloak/         # SSO configuration
 │   └── kong/             # API Gateway configuration
-├── compliance/           # SOC 2, FDA, GDPR, Security Matrix
-├── paper/                # JSS publication materials
+├── paper/                # The article and its replication package
 └── docs/                 # Documentation
 ```
 
@@ -383,11 +381,10 @@ Every plugin must include a `config.json` at its root:
 - Time limits (listed above) are strictly enforced. Plugins that exceed their limit are terminated.
 - Include a README and at least one example in your plugin package.
 - Write tests that demonstrate correct output for known inputs.
-- See `docs/plugin-marketplace.md` for the full API reference and publishing instructions.
 
 ## Translation Guide
 
-StickForStats supports 16 languages. Translations are organized into four namespace files per language.
+Translations are organized into four namespace files per language.
 
 ### Namespace Files
 

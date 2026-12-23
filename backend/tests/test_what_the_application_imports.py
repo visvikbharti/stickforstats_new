@@ -37,7 +37,11 @@ class WhatTheApplicationImports(SimpleTestCase):
 
     def test_the_readme_and_the_document_hold_the_same_text(self):
         self.assertTrue(self.document.startswith("# What the application imports, and what the replication scripts download\n\n"))
-        self.assertEqual(self.readme.count("## What the application imports, and what the replication scripts download\n\n" + self.text), 1)
+        # the README holds the first part, the files that the application imports, word for word, and points to the document
+        first_part = self.text.split("\n\n**Datasets that the replication scripts download themselves**")[0]
+        self.assertIn("**Files that the application imports**", first_part)
+        self.assertEqual(self.readme.count("## What the application imports\n\n" + first_part), 1)
+        self.assertNotIn("**Datasets that the replication scripts download themselves**", self.readme)
         self.assertIn("(docs/WHAT_THE_APPLICATION_IMPORTS.md)", self.readme)
         self.assertIn("(docs/WORKED_EXAMPLE_RNA_SEQ.md)", self.readme)
         self.assertTrue((ROOT / "docs" / "WORKED_EXAMPLE_RNA_SEQ.md").is_file())
@@ -73,16 +77,15 @@ class WhatTheApplicationImports(SimpleTestCase):
         downloading = sorted(path.name for path in REPLICATION.glob("*.py") if "urlretrieve(" in path.read_text(encoding="utf-8"))
         named = sorted(name for row in self.rows.values() if row[0].startswith("| `") for name in re.findall(r"`([a-z_A-Z0-9]+\.py)`", row[0]))
         self.assertEqual(named, downloading)
-        self.assertEqual(named, ["case_study_4_genomics.py", "validate_wine_quality_REAL.py", "verify_case_studies_FINAL.py"])
+        # the scripts of analyses that left the article left the package on 23 Dec 2026, and with them two that downloaded
+        self.assertEqual(named, ["case_study_4_genomics.py"])
         genomics = (REPLICATION / "case_study_4_genomics.py").read_text(encoding="utf-8")
         self.assertIn("https://ftp.ncbi.nlm.nih.gov/geo/series/GSE271nnn/GSE271517/suppl/GSE271517_Sample_Counts.csv.gz", genomics)
         self.assertIn("    if not COUNTS.exists():", genomics)            # only where the file is not there
         self.assertIn('COUNTS_MD5 = "', genomics)
-        for name in ("validate_wine_quality_REAL.py", "verify_case_studies_FINAL.py"):
-            self.assertIn("archive.ics.uci.edu/ml/machine-learning-databases/wine-quality/winequality-red.csv", (REPLICATION / name).read_text(encoding="utf-8"))
-        for name in ("oa_pilot.py", "pilot_data_availability.py"):
-            self.assertIn(f"`verification/{name}`", self.text)
-            self.assertIn("ncbi.nlm.nih.gov", (REPLICATION / "verification" / name).read_text(encoding="utf-8"))
+        for gone in ("validate_wine_quality_REAL.py", "verify_case_studies_FINAL.py", "verification/oa_pilot.py", "MASTER_VERIFICATION.py"):
+            self.assertFalse((REPLICATION / gone).exists(), gone)
+            self.assertNotIn(gone, self.text)
 
     def test_no_route_calls_the_three_modules_that_can_fetch_from_public_archives(self):
         self.assertIn("No page and no route of it downloads a dataset", self.text)
@@ -111,10 +114,12 @@ class WhatTheApplicationImports(SimpleTestCase):
     def test_every_file_that_is_said_to_be_kept_is_there(self):
         kept = re.findall(r"`((?:case_study_4/data|data)/[^`]+)`", self.text)
         self.assertEqual(sorted(kept), ["case_study_4/data/GSE271517_Sample_Counts.csv.gz", "case_study_4/data/GSE271517_sample_assignment.csv",
-                                        "data/crispr_topsis_scores.json", "data/iv_magnesium_meta_analysis.csv", "data/winequality-red.csv",
-                                        "data/winequality-white.csv"])
+                                        "data/crispr_topsis_scores.json", "data/iv_magnesium_meta_analysis.csv", "data/r_datasets/",
+                                        "data/winequality-red.csv"])
         for file in kept:
-            self.assertTrue((REPLICATION / file).is_file(), file)
+            self.assertTrue((REPLICATION / file).exists(), file)
+        self.assertEqual(sorted(path.name for path in (REPLICATION / "data" / "r_datasets").glob("*.csv")),
+                         ["PlantGrowth.csv", "ToothGrowth.csv", "mtcars.csv", "sleep.csv"])
         with open(REPLICATION / "data" / "iv_magnesium_meta_analysis.csv", encoding="utf-8") as handle:
             self.assertEqual(sum(1 for line in handle if line.strip()) - 1, 16)
-        self.assertIn("the sixteen trials of the magnesium\nmeta-analysis (`data/iv_magnesium_meta_analysis.csv`)", self.text)
+        self.assertIn("the sixteen trials of a\nmagnesium meta-analysis (`data/iv_magnesium_meta_analysis.csv`), which two tests of the server use as data", self.text)

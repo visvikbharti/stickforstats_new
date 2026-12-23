@@ -174,7 +174,7 @@ aPage('/modules/t-test-real', {
     inARouter(<TTestRealBackend />);
     type(/Sample 1/, A);
     type(/Sample 2/, B);
-    press(/Calculate \(Real Backend\)/);
+    press(/^Calculate$/);
   },
   given: () => caseOf('/modules/t-test-real', 'two_sample'),
   result: (options) => screen.findByTestId('test-that-ran', {}, options),
@@ -199,7 +199,7 @@ aPage('/modules/correlation-regression, a correlation', {
     press(/Calculate correlation/);
   },
   given: () => caseOf('/modules/correlation-regression', 'pearson'),
-  result: (options) => screen.findByText('0.510000', {}, options),
+  result: (options) => screen.findByText('0.51', {}, options),
 });
 
 aPage('/modules/correlation-regression, a regression', {
@@ -230,7 +230,7 @@ aPage('/enhanced-analysis', {
 test('/modules/anova-real asks about the ANOVA of Welch, which its route computes for a one-way request', async () => {
   inARouter(<ANOVARealBackend />);
   [A, B, C].forEach((values, i) => type(`Group ${i + 1}`, values));
-  press(/Run ANOVA/);
+  press(/^Calculate$/);
   expect(await screen.findByTestId('guardian-status')).toHaveTextContent('unverified');
   expect(asked()).toEqual([{ data: [A, B, C], testType: 'welch_anova', alpha: 0.05, options: { design: 'between' } }]);
   expect(await screen.findByText(/ANOVA Results/)).toBeInTheDocument();

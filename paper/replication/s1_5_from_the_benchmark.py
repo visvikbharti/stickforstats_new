@@ -15,6 +15,8 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+from routes_that_ask_guardian import IN_THEIR_OWN_ANSWER  # noqa: E402  (the same words as section S1.1.4)
 RESULTS = HERE / "benchmark_results.csv"
 ADDITIONAL = HERE.parent / "bmc_bioinformatics" / "additional_file_1.md"
 BEGINS = ("<!-- The table of the benchmark and its reading begin. They are written by paper/replication/s1_5_from_the_benchmark.py from "
@@ -51,6 +53,9 @@ def render(rows=None):
     lines += ["",
               "Read the paired differences, not the absolute medians: the absolute latency of a development server of one process drifts between runs and "
               "with the position in the run, whereas the conditions are compared on identical data within one iteration.",
+              "",
+              'The condition "guardian" is a request with the option `check_assumptions`, and no request to Guardian. The 13 routes that compute a '
+              "procedure of the registry and do not ask Guardian themselves are listed in section S1.1.4. " + IN_THEIR_OWN_ANSWER,
               "",
               f"What the table says. The check of the assumptions inside a route costs {number(inside[0])} to {number(inside[-1])} ms over the "
               f"{len(inside)} routes (the median of the paired differences of each). The call to Guardian by itself, `/api/guardian/check/`, takes a median of "

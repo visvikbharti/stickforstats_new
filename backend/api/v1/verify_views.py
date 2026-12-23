@@ -40,7 +40,7 @@ from core.manuscript.data_loader import load_dataframe
 from core.manuscript.bundle_ingest import ingest_bundle
 from core.manuscript.reference_linker import make_reference_aware_linker
 from core.manuscript.why_not import failed
-from ._upload_utils import file_too_large_error, manuscript_file_type, classify_upload
+from ._upload_utils import ACCEPTED_FORMS, file_too_large_error, manuscript_file_type, classify_upload
 
 try:
     from core.models import VerificationRun
@@ -136,7 +136,7 @@ class VerifyAnalyzeView(APIView):
             file_type = manuscript_file_type(uploaded.name)
             if file_type is None:
                 return Response(
-                    {"error": f"Unsupported manuscript type: {uploaded.name}. Accepted: .pdf, .tex, .docx, .txt, .xml"},
+                    {"error": f"Unsupported manuscript type: {uploaded.name}. Accepted: {ACCEPTED_FORMS}"},
                     status=status.HTTP_400_BAD_REQUEST,
                 )
             try:

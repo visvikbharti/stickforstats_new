@@ -123,9 +123,17 @@ class SectionS14Test(SimpleTestCase):
         self.assertGreater(len(named), 50)
         for name in named:
             self.assertTrue((ROOT / name).is_file(), name)
+        # two tables: the files that test Guardian's code, and the files that hold the wording of a document
+        counted = self.script.count()
         rows = re.findall(r"(?m)^\| `(backend/[^`]+)` \| (\d+) \|$", self.section)
-        self.assertEqual(len(rows), len(named))
-        self.assertEqual(sum(int(tests) for _name, tests in rows), self.script.count()["tests"])
+        of_documents = re.findall(r"(?m)^\| `(backend/[^`]+)` \| ([^|]+) \| (\d+) \|$", self.section)
+        self.assertEqual(len(rows) + len(of_documents), len(named))
+        self.assertEqual((len(rows), sum(int(tests) for _name, tests in rows)), (counted["files"], counted["tests"]))
+        self.assertEqual((len(of_documents), sum(int(tests) for _name, _read, tests in of_documents)),
+                         (counted["document_files"], counted["document_tests"]))
+        self.assertEqual(set(dict(rows)) & {name for name, _read, _tests in of_documents}, set())
+        for name, read, _tests in of_documents:
+            self.assertEqual(read, "; ".join(counted["documents_read"][name[len("backend/"):]]), name)
 
     def test_it_says_what_is_counted_and_what_is_not(self):
         for said in ("A test file of the backend is counted when it imports Guardian's package (`core.guardian`)",
@@ -149,8 +157,9 @@ class TheDescriptionInTheMainTextTest(SimpleTestCase):
 
     def test_the_main_text_describes_section_s1_4_as_it_is(self):
         text = re.sub(r"<!--.*?-->", "", MANUSCRIPT.read_text(encoding="utf-8"), flags=re.S)
-        self.assertIn("(S1.4) Guardian's tests: the test files of the backend that import Guardian's package, each with its number of test "
-                      "functions, counted by `paper/replication/guardian_tests_counted.py`;", text)
+        self.assertIn("(S1.4) Guardian's tests: the test files of the backend that import Guardian's package, in two tables (those that test its "
+                      "code, and those that hold the wording of a document to the code), each with its number of test functions, counted by "
+                      "`paper/replication/guardian_tests_counted.py`;", text)
         for gone in ("22 integration, 16 middleware", "25 component and 30 hook frontend tests", "Guardian test-suite coverage"):
             self.assertNotIn(gone, text)
 
@@ -265,7 +274,7 @@ class TheCallsOfTheClientTest(SimpleTestCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
-        cls.part = without_notes(the_part("### S1.2.4 The calls of the client, and the client that is on PyPI\n", "## S1.3 "))
+        cls.part = without_notes(the_part("### S1.2.4 The calls of the client, and the client that is on PyPI\n", "### S1.2.5 "))
         cls.flat = " ".join(cls.part.split())
         cls.printed = (ROOT / "paper" / "replication" / "python_client" / "what_they_printed.txt").read_text(encoding="utf-8")
 
@@ -340,7 +349,7 @@ class TheCallsOfTheClientTest(SimpleTestCase):
                     "assumption was not assessed, and a confidence of 1.0 where the answer has no score, which is the value that this "
                     "client starts from: the score is read from `confidence_score` of the answer itself.")
         self.assertEqual(self.flat.count(sentence), 1)
-        self.assertTrue(self.flat.endswith(sentence + " ---"))          # it is the last sentence of the part
+        self.assertTrue(self.flat.endswith(sentence))                   # it is the last sentence of the part
         # what the server sends for that client is held by tests/test_the_published_client_reads_a_true_summary.py
         self.assertTrue((Path(settings.BASE_DIR) / "tests/test_the_published_client_reads_a_true_summary.py").is_file())
 

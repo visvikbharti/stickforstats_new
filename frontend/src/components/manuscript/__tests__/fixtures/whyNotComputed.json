@@ -12,7 +12,7 @@
   "n_decision_changing": 0,
   "n_references_resolved": 0,
   "n_citation_conflicts": 0,
-  "certify_note": "This report checks the internal consistency of the reported statistics and, where raw data were available, re-runs the authors' tests and audits their assumptions. It does NOT certify the scientific validity, design, or conclusions of the study. \"Statistic reproduced\": the reported test statistic was computed again from the uploaded data and agrees with the report, within its rounding or 2%; this does not say that the analysis was the right one, and the p-value and the effect size are not compared. A claim that was not computed again says why, and what can be done.",
+  "certify_note": "This report checks the internal consistency of the reported statistics and, where raw data were available, computes the reported test statistics again from them. It does NOT certify the scientific validity, design, or conclusions of the study. \"Statistic reproduced\": the reported test statistic was computed again from the uploaded data and agrees with the report, within its rounding or 2%; this does not say that the analysis was the right one, and the p-value and the effect size are not compared. A claim that was not computed again says why, and what can be done.",
   "not_computed": [],
   "claims": [
    {
@@ -123,7 +123,7 @@
   "n_decision_changing": 0,
   "n_references_resolved": 0,
   "n_citation_conflicts": 0,
-  "certify_note": "This report checks the internal consistency of the reported statistics and, where raw data were available, re-runs the authors' tests and audits their assumptions. It does NOT certify the scientific validity, design, or conclusions of the study. \"Statistic reproduced\": the reported test statistic was computed again from the uploaded data and agrees with the report, within its rounding or 2%; this does not say that the analysis was the right one, and the p-value and the effect size are not compared. A claim that was not computed again says why, and what can be done.",
+  "certify_note": "This report checks the internal consistency of the reported statistics and, where raw data were available, computes the reported test statistics again from them. It does NOT certify the scientific validity, design, or conclusions of the study. \"Statistic reproduced\": the reported test statistic was computed again from the uploaded data and agrees with the report, within its rounding or 2%; this does not say that the analysis was the right one, and the p-value and the effect size are not compared. A claim that was not computed again says why, and what can be done.",
   "not_computed": [
    {
     "case": "no_claim_found",
@@ -185,7 +185,7 @@
   "n_decision_changing": 0,
   "n_references_resolved": 0,
   "n_citation_conflicts": 0,
-  "certify_note": "This report checks the internal consistency of the reported statistics and, where raw data were available, re-runs the authors' tests and audits their assumptions. It does NOT certify the scientific validity, design, or conclusions of the study. \"Statistic reproduced\": the reported test statistic was computed again from the uploaded data and agrees with the report, within its rounding or 2%; this does not say that the analysis was the right one, and the p-value and the effect size are not compared. A claim that was not computed again says why, and what can be done.",
+  "certify_note": "This report checks the internal consistency of the reported statistics and, where raw data were available, computes the reported test statistics again from them. It does NOT certify the scientific validity, design, or conclusions of the study. \"Statistic reproduced\": the reported test statistic was computed again from the uploaded data and agrees with the report, within its rounding or 2%; this does not say that the analysis was the right one, and the p-value and the effect size are not compared. A claim that was not computed again says why, and what can be done.",
   "not_computed": [
    {
     "case": "no_data_matched",
@@ -291,7 +291,7 @@
   "n_decision_changing": 0,
   "n_references_resolved": 0,
   "n_citation_conflicts": 0,
-  "certify_note": "This report checks the internal consistency of the reported statistics and, where raw data were available, re-runs the authors' tests and audits their assumptions. It does NOT certify the scientific validity, design, or conclusions of the study. \"Statistic reproduced\": the reported test statistic was computed again from the uploaded data and agrees with the report, within its rounding or 2%; this does not say that the analysis was the right one, and the p-value and the effect size are not compared. A claim that was not computed again says why, and what can be done.",
+  "certify_note": "This report checks the internal consistency of the reported statistics and, where raw data were available, computes the reported test statistics again from them. It does NOT certify the scientific validity, design, or conclusions of the study. \"Statistic reproduced\": the reported test statistic was computed again from the uploaded data and agrees with the report, within its rounding or 2%; this does not say that the analysis was the right one, and the p-value and the effect size are not compared. A claim that was not computed again says why, and what can be done.",
   "not_computed": [
    {
     "case": "analysis_not_supported",
@@ -410,7 +410,7 @@
   "n_decision_changing": 0,
   "n_references_resolved": 0,
   "n_citation_conflicts": 0,
-  "certify_note": "This report checks the internal consistency of the reported statistics and, where raw data were available, re-runs the authors' tests and audits their assumptions. It does NOT certify the scientific validity, design, or conclusions of the study. \"Statistic reproduced\": the reported test statistic was computed again from the uploaded data and agrees with the report, within its rounding or 2%; this does not say that the analysis was the right one, and the p-value and the effect size are not compared. A claim that was not computed again says why, and what can be done.",
+  "certify_note": "This report checks the internal consistency of the reported statistics and, where raw data were available, computes the reported test statistics again from them. It does NOT certify the scientific validity, design, or conclusions of the study. \"Statistic reproduced\": the reported test statistic was computed again from the uploaded data and agrees with the report, within its rounding or 2%; this does not say that the analysis was the right one, and the p-value and the effect size are not compared. A claim that was not computed again says why, and what can be done.",
   "not_computed": [
    {
     "case": "processing_failed",

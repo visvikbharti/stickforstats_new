@@ -34,7 +34,7 @@ accepts everything at once and routes each file to the correct job automatically
    The same statistic is more reliably read from XML than from a scanned figure; the
    pipeline records which tier each file used.
 
-2. **Honesty gate — never a confident-but-wrong verdict.**
+2. **Honesty gate — never a confident-but-wrong outcome.**
    Low extraction coverage or OCR-sourced text must *lower* confidence, never inflate it.
    Claims that cannot be reliably extracted resolve to `UNVERIFIABLE_EXTRACTION`; claims
    with no linkable data resolve to `INSUFFICIENT_DATA` (a first-class, honest outcome —
@@ -173,7 +173,7 @@ Privacy: no external egress — only the uploaded files are read.
 - **PDF with two columns.** The cells of tables are recovered; the statistics of the running text of a
   born-digital two-column PDF can still be scrambled, because the reading order, the hyphenation at the
   ends of lines and the ligatures are not repaired.
-- **Ingestion runs in the request.** A bundle is read, parsed and verified in the thread of the request,
+- **Ingestion runs in the request.** A bundle is read, parsed and checked in the thread of the request,
   and no worker is used.
 - **Routing is by the extension of a file.** The content type and the first bytes of a file are not
   checked, but for XML.

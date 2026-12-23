@@ -52,15 +52,13 @@ import { CHECKLIST_SCORE, CHECKLIST_SCORE_MEANS } from '../manuscript/names';
 const API_BASE_URL = (process.env.REACT_APP_API_URL || 'http://localhost:8000/api') + '/v1';
 
 /**
- * Grade color mapping
+ * The colour in which the score is drawn. No letter is given to a manuscript.
  */
-const getGradeColors = (theme) => ({
-  'A': theme.palette.success.main,
-  'B': theme.palette.success.light,
-  'C': theme.palette.warning.main,
-  'D': theme.palette.warning.dark,
-  'F': theme.palette.error.main,
-});
+const colourOfTheScore = (score, theme) => (
+  score >= 80 ? theme.palette.success.main
+    : score >= 60 ? theme.palette.warning.main
+      : theme.palette.error.main
+);
 
 /**
  * Field icons mapping
@@ -77,10 +75,9 @@ const FIELD_ICONS = {
 /**
  * Circular Score Display Component
  */
-const ScoreCircle = ({ score, grade, size = 140 }) => {
+const ScoreCircle = ({ score, size = 140 }) => {
   const theme = useTheme();
-  const gradeColors = getGradeColors(theme);
-  const gradeColor = gradeColors[grade] || theme.palette.grey[600];
+  const scoreColor = colourOfTheScore(score, theme);
 
   return (
     <Box sx={{ position: 'relative', display: 'inline-flex' }}>
@@ -90,7 +87,7 @@ const ScoreCircle = ({ score, grade, size = 140 }) => {
         size={size}
         thickness={4}
         sx={{
-          color: gradeColor,
+          color: scoreColor,
           '& .MuiCircularProgress-circle': {
             strokeLinecap: 'round'
           }
@@ -112,12 +109,12 @@ const ScoreCircle = ({ score, grade, size = 140 }) => {
         <Typography
           variant="h2"
           component="div"
-          sx={{ fontWeight: 'bold', color: gradeColor, lineHeight: 1 }}
+          sx={{ fontWeight: 'bold', color: scoreColor, lineHeight: 1 }}
         >
-          {grade}
+          {Math.round(score)}
         </Typography>
         <Typography variant="body2" color="text.secondary">
-          {Math.round(score)}/100
+          of 100
         </Typography>
       </Box>
     </Box>
@@ -343,7 +340,6 @@ const SQSScoreDisplay = ({ extractedText, paperData, onAnalysisComplete }) => {
                   </Typography>
                   <ScoreCircle
                     score={analysisResult.percentage}
-                    grade={analysisResult.grade}
                   />
                   <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>
                     {CHECKLIST_SCORE_MEANS}

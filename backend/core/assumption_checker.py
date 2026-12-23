@@ -290,7 +290,7 @@ class AssumptionChecker:
                 raise ValueError(
                     f"Unknown normality test method {method!r}, or the sample is too small for "
                     f"it. Choose one of: shapiro, dagostino, anderson, jarque_bera, combined. "
-                    f"This branch used to return is_normal=False -- a verdict of NON-normality "
+                    f"This branch used to return is_normal=False -- a finding of NON-normality "
                     f"from a test that was never run."
                 )
 
@@ -479,7 +479,7 @@ class AssumptionChecker:
                 raise ValueError(
                     f"Unknown homoscedasticity test method {method!r}. Choose one of: levene, "
                     f"bartlett, fligner, combined. This branch used to return "
-                    f"is_equal_var=False -- a verdict of UNEQUAL variances from a test that was "
+                    f"is_equal_var=False -- a finding of UNEQUAL variances from a test that was "
                     f"never run."
                 )
 

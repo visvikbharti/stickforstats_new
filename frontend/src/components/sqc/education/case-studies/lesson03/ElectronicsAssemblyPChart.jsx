@@ -1153,7 +1153,7 @@ const ElectronicsAssemblyPChart = ({ onComplete }) => {
       </Typography>
 
       <Typography variant="body1" paragraph>
-        Click the button below to analyze the 30-day PCB assembly dataset using the production-grade
+        Click the button below to analyze the 30-day PCB assembly dataset using the
         SciPy backend API. The backend will calculate p-chart statistics, control limits, and detect
         out-of-control conditions.
       </Typography>

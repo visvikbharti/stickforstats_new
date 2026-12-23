@@ -29,7 +29,10 @@ test until it has a request. The tests of the three dicts hold what was seen. On
 route starts to answer with a result: the route then gets a request in REQUESTS.
 """
 import math
+import re
+from pathlib import Path
 
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
 from django.test import SimpleTestCase, TestCase, override_settings
@@ -590,6 +593,15 @@ class EveryMarkedRouteShowsTheMarkerTest(TestCase):
                 response = self._send(method, path, body, signed_in)
                 self.assertEqual(response.status_code, 500, "the route answers this request now: it gets a request in REQUESTS")
                 self.assertNotIn(b'"guardian"', response.content)
+
+    def test_the_list_of_known_issues_names_each_of_them(self):
+        known = (Path(settings.BASE_DIR).parent / "KNOWN_ISSUES.md").read_text(encoding="utf-8")
+        entry = known[known.index("### Nine routes outside Guardian's procedures answer with status 500"):]
+        entry = entry[:entry.index("\n## ")]
+        self.assertEqual(len(NOT_ANSWERED_HERE), 9)
+        named = re.findall(r"`POST (/api/[a-z0-9/_-]+)`: |`POST (/api/[a-z0-9/_-]+)` and `POST (/api/[a-z0-9/_-]+)`: ", entry)
+        self.assertEqual(sorted(path for found in named for path in found if path),
+                         sorted(path for _method, path, _body, _signed_in, _why in NOT_ANSWERED_HERE.values()))
 
     def test_the_answers_without_a_result_carry_the_marker(self):
         for route, (method, path, body, signed_in, members, _) in ANSWERS_WITHOUT_A_RESULT.items():

@@ -66,7 +66,7 @@ const API_ENDPOINTS = [
   // ── Statistical Tests ───────────────────────────────────────────────────
   {
     method: 'POST', path: '/api/v1/stats/ttest/', name: 'Independent Samples T-Test',
-    description: 'Compare means of two independent groups. Includes Guardian assumption validation, 50-decimal precision via mpmath, and automatic effect size (Cohen\'s d).',
+    description: 'Compare means of two independent groups. Guardian checks the assumptions of the test and reports each finding beside the result. Returns the effect size (Cohen\'s d).',
     auth: 'Token / API Key', category: 'Statistical Tests',
     request: { body: { group1: '[4.2, 5.1, 3.8, 6.0, 5.5]', group2: '[7.1, 8.3, 6.9, 7.5, 8.0]', alpha: '0.05', test_type: 'independent' } },
     response: { example: { t_statistic: -5.014, p_value: 0.00105, effect_size_cohens_d: 2.243, confidence_interval: [-4.37, -1.43], degrees_of_freedom: 8, guardian: { confidence: 0.92, violations: [] } } },
@@ -80,7 +80,7 @@ const API_ENDPOINTS = [
   },
   {
     method: 'POST', path: '/api/v1/stats/ancova/', name: 'ANCOVA',
-    description: 'Analysis of covariance — compare group means while controlling for covariates. High-precision computation with 50-decimal accuracy.',
+    description: 'Analysis of covariance: compare group means while controlling for covariates.',
     auth: 'Token / API Key', category: 'Statistical Tests',
     request: { body: { dependent: '[5,6,7,8]', groups: '[1,1,2,2]', covariates: '[[2,3,4,5]]', alpha: '0.05' } },
     response: { example: { f_statistic: 12.5, p_value: 0.038, adjusted_means: { group_1: 5.8, group_2: 7.2 }, eta_squared: 0.68 } },
@@ -101,7 +101,7 @@ const API_ENDPOINTS = [
   },
   {
     method: 'POST', path: '/api/v1/stats/descriptive/', name: 'Descriptive Statistics',
-    description: 'Compute mean, median, mode, standard deviation, skewness, kurtosis, quartiles, and 50-decimal precision values.',
+    description: 'Compute mean, median, mode, standard deviation, skewness, kurtosis and quartiles.',
     auth: 'Token / API Key', category: 'Statistical Tests',
     request: { body: { data: '[4, 8, 15, 16, 23, 42]' } },
     response: { example: { mean: 18.0, median: 15.5, std_dev: 13.28, skewness: 0.89, kurtosis: -0.35, n: 6 } },
@@ -164,14 +164,14 @@ const API_ENDPOINTS = [
     description: `Upload a PDF. Returns the ${CHECKLIST_SCORE[0].toLowerCase()}${CHECKLIST_SCORE.slice(1)}, 0 to 100. ${CHECKLIST_SCORE_MEANS}`,
     auth: 'Token / API Key', category: 'Reporting Checklist Score',
     request: { body: { file: '<multipart PDF or DOCX>', journal: 'jss' } },
-    response: { example: { sqs_score: 78, grade: 'B+', categories: { reporting: 92, methodology: 85, assumptions: 65, effect_sizes: 70, reproducibility: 80, visualization: 75 }, violations: 7, rules_checked: 45 } },
+    response: { example: { sqs_score: 78, grade: null, categories: { reporting: 92, methodology: 85, assumptions: 65, effect_sizes: 70, reproducibility: 80, visualization: 75 }, violations: 7, rules_checked: 45 } },
   },
   {
     method: 'POST', path: '/api/v1/sqs/analyze-text/', name: 'Reporting Checklist: Text',
     description: 'Analyze raw manuscript text (plain text or LaTeX) for statistical quality without file upload.',
     auth: 'Token / API Key', category: 'Reporting Checklist Score',
     request: { body: { text: 'We performed a t-test (p<0.05) showing significance...', journal: 'jss' } },
-    response: { example: { sqs_score: 45, grade: 'D', issues: [{ rule: 'R1', message: 'Exact p-values should be reported', severity: 'critical' }] } },
+    response: { example: { sqs_score: 45, grade: null, issues: [{ rule: 'R1', message: 'Exact p-values should be reported', severity: 'critical' }] } },
   },
   {
     method: 'GET', path: '/api/v1/sqs/rules/', name: 'Reporting Checklist: Rules',
@@ -682,7 +682,7 @@ const API_ENDPOINTS = [
   },
   {
     method: 'POST', path: '/api/v1/ai-advisor/interpret/', name: 'Interpret Results',
-    description: 'Submit statistical results for AI-powered interpretation. Returns a plain-English explanation with caveats.',
+    description: 'Submit statistical results for interpretation. Returns a plain-English explanation with caveats.',
     auth: 'Token / API Key', category: 'AI Advisor',
     request: { body: { test: 't-test', t_statistic: 2.45, p_value: 0.021, effect_size: 0.65, n: 30 } },
     response: { example: { interpretation: 'The difference between groups is statistically significant with a medium effect size...', caveats: ['Sample size is moderate; consider replication'], apa_text: 't(28) = 2.45, p = .021, d = 0.65' } },
@@ -1171,8 +1171,8 @@ const APIDocsPage = () => {
             StickForStats API Documentation
           </Typography>
           <Typography variant="body1" color="text.secondary" sx={{ mb: 2 }}>
-            Complete reference for the StickForStats REST API. All statistical endpoints include automatic
-            Guardian assumption validation with 50-decimal precision via mpmath.
+            Reference for the StickForStats REST API. Guardian checks the assumptions of the requested test
+            and reports each finding with its severity beside the result.
           </Typography>
 
           <Alert severity="info" sx={{ mb: 2 }}>
@@ -1184,8 +1184,6 @@ const APIDocsPage = () => {
           <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
             <Chip label={`${API_ENDPOINTS.length} Endpoints`} color="primary" />
             <Chip label={`${CATEGORY_ORDER.length} Categories`} variant="outlined" />
-            <Chip label="Guardian Protected" icon={<ShieldIcon />} color="success" variant="outlined" />
-            <Chip label="50-Decimal Precision" variant="outlined" />
           </Box>
         </Box>
 

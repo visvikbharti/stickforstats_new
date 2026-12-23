@@ -96,6 +96,25 @@ def render(registry=None, bound=None, checks=None):
         "|---|---|---|",
     ]
     lines += [f"| {table_1.HEAD[name][1][0].upper() + table_1.HEAD[name][1][1:]} | `{name}` | {len(keys)} |" for name, keys in kinds.items()]
+    # The diagnostics themselves: under one name of a report there can be more than one (normality per group, of the
+    # differences, of the residuals), and each is counted once however many procedures have it.
+    diagnostics = {}
+    for spec in registry.values():
+        for assumption in spec.assumptions:
+            if assumption.diagnostic is not None:
+                kind = bound.get(assumption.diagnostic, assumption.name)
+                diagnostics.setdefault(assumption.diagnostic, (kind, []))[1].append(spec.key)
+    lines += [
+        "",
+        f"The {len(kinds)} kinds are made by **{len(diagnostics)} diagnostics**, each of them used by at least one procedure. Under one name "
+        "of a report there can be more than one diagnostic: normality, for one, is assessed on each group, on the differences of a paired "
+        "test, or on residuals, by the procedure.",
+        "",
+        "| Diagnostic, by its name in the registry | Kind of check | Procedures that have it |",
+        "|---|---|---|",
+    ]
+    lines += [f"| `{diagnostic}` | `{kind}` | {len(keys)}: " + ", ".join(f"`{key}`" for key in keys) + " |"
+              for diagnostic, (kind, keys) in diagnostics.items()]
     lines += [
         "",
         f"What follows from a finding is fixed for each assumption in the registry (Table 2 of the manuscript). Of the "

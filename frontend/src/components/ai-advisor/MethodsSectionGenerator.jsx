@@ -262,7 +262,7 @@ ${participants.n ? `A total of *N* = ${participants.n} participants` : 'Particip
 This study employed a ${design || 'research'} design.${varsStr ? ` Variables measured included: ${varsStr}.` : ''}
 
 ### Statistical Analysis
-${testsNames ? `Statistical analyses included ${testsNames}.` : 'Appropriate statistical tests were conducted.'} All analyses were performed using StickForStats v1.0 with a significance level of α = ${alphaLevel}. ${corrections.filter((c) => c !== 'None').length > 0 ? `Multiple comparison corrections (${corrections.filter((c) => c !== 'None').join(', ')}) were applied where appropriate.` : ''} ${assumptionChecks ? `Assumption checks included ${assumptionChecks}.` : 'Assumptions for all statistical tests were verified prior to analysis.'}
+${testsNames ? `Statistical analyses included ${testsNames}.` : 'Appropriate statistical tests were conducted.'} All analyses were performed using StickForStats v1.0 with a significance level of α = ${alphaLevel}. ${corrections.filter((c) => c !== 'None').length > 0 ? `Multiple comparison corrections (${corrections.filter((c) => c !== 'None').join(', ')}) were applied where appropriate.` : ''} ${assumptionChecks ? `Assumption checks included ${assumptionChecks}.` : ''}
 
 ${additionalNotes ? `### Additional Notes\n${additionalNotes}` : ''}
 

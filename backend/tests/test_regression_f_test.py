@@ -193,3 +193,19 @@ class TheReleaseNoteTest(TestCase):
         self.assertEqual(1 - special.betainc(0.5, 5.0, f / (f + 10)), 0.0)
         self.assertIn("with `f_p_value` 0.", self.section)
 
+    def test_a_p_value_near_1e_10_keeps_its_digits(self):
+        y = [2.9, 3.1, 7.0, 7.2, 10.9, 11.3, 14.8, 15.1, 18.9, 19.2, 22.8, 23.1]
+        response = self.client.post(URL, data=json.dumps({"type": "simple_linear", "X": self.X, "y": y}), content_type="application/json")
+        self.assertEqual(response.status_code, 200, response.content[:300])
+        answer = response.json()
+        f = float(answer["statistics"]["f_statistic"])
+        self.assertEqual((f'{float(answer["statistics"]["f_p_value"]):.8e}', f'{float(answer["p_values"]["X1"]):.8e}'),
+                         ("2.23265894e-10", "2.23265894e-10"))
+        # one minus the distribution function, computed in double precision and then read from the digits a
+        # double prints, loses the last digits
+        from decimal import Decimal
+
+        from scipy import special
+
+        self.assertEqual(f"{1 - Decimal(repr(float(special.betainc(0.5, 5.0, f / (f + 10))))):.8e}", "2.23265900e-10")
+

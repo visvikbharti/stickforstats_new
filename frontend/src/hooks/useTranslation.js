@@ -72,7 +72,7 @@ const translations = {
     'modules.pca.title': 'Principal Component Analysis',
     'modules.pca.description': 'Reduce dimensionality and identify patterns in complex datasets',
     'modules.doe.title': 'Design of Experiments',
-    'modules.doe.description': 'Plan and analyze experiments with statistical rigor',
+    'modules.doe.description': 'Plan and analyze experiments',
     'modules.sqc.title': 'Statistical Quality Control',
     'modules.sqc.description': 'Monitor and control quality with statistical process control tools',
     'modules.statistics.title': 'Advanced Statistics',

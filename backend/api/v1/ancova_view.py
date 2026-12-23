@@ -273,7 +273,7 @@ class HighPrecisionANCOVAView(guardian_scope.NotAssessedByGuardianMixin, APIView
             recommendations = self._generate_recommendations(response_data)
             response_data["recommendations"] = recommendations
 
-            logger.info("Successfully calculated ANCOVA with 50 decimal precision")
+            logger.info("ANCOVA calculated")
             return Response(response_data, status=status.HTTP_200_OK)
 
         except Exception as e:

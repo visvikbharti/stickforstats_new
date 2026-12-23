@@ -139,7 +139,6 @@ const AuditDashboard = () => {
       test: validation.test,
       score: validation.score,
       assumptions: validation.assumptionsPassed ? 'All Passed' : 'Some Violations',
-      precision: '50-decimal',
       reproducible: true
     });
     setCertificationDialog(true);
@@ -159,14 +158,13 @@ TEST INFORMATION
 Test Type: ${cert.test}
 Methodology Score: ${cert.score}/100
 Assumptions: ${cert.assumptions}
-Precision: ${cert.precision}
 Reproducible: ${cert.reproducible ? 'Yes' : 'No'}
 
 VALIDATION DETAILS
 ------------------
-This analysis has been validated using the StickForStats
-methodology framework with comprehensive assumption checking
-and 50-decimal precision calculations.
+This record states the test, its methodology score and the
+outcome of the assumption checks, as recorded for this analysis.
+It does not verify the analysis.
 
 All calculations are fully auditable and reproducible.
 
@@ -803,8 +801,8 @@ Version: 1.0.0
                 Assumptions: <strong>{currentCertification.assumptions}</strong>
               </Typography>
               <Alert severity="success">
-                This validation has been performed with 50-decimal precision
-                and is fully reproducible.
+                This record states the score and the outcome of the assumption checks.
+                It does not verify the analysis.
               </Alert>
             </Box>
           )}

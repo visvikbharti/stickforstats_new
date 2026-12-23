@@ -95,7 +95,7 @@ test("Welch's ANOVA: its name, its degrees of freedom with two decimals, and the
   await showResult(captured.welch);
   const result = captured.welch.answer.high_precision_result;
   const line = screen.getByTestId('test-that-ran');
-  expect(line).toHaveTextContent("Welch's ANOVA: F(2, 12.74) = 14.11, p = 0.0006");
+  expect(line).toHaveTextContent("Welch's ANOVA: F(2, 12.74) = 14.1057, p = 5.89e-4");
   expect(line).not.toHaveTextContent(String(result.df_within));
   expect(screen.getByTestId('table-note')).toHaveTextContent(result.table_note);
   expect(result.table_note).toMatch(/Welch's F is not their ratio/);
@@ -120,12 +120,12 @@ test("Welch's ANOVA with Bonferroni comparisons: the answer's sentence stands ab
   expect(rows[1]).toHaveTextContent('Group 1 vs Group 2');
   expect(rows[1]).toHaveTextContent('1.0000');
   expect(rows[2]).toHaveTextContent('Group 1 vs Group 3');
-  expect(rows[2]).toHaveTextContent('< 0.0001');
+  expect(rows[2]).toHaveTextContent('7.42e-6');
 });
 
 test('the classical test: its name, whole degrees of freedom, and no sentence about the post-hoc test', async () => {
   await showResult(captured.classical);
-  expect(screen.getByTestId('test-that-ran')).toHaveTextContent('One-way ANOVA (equal variances): F(2, 21) = 23.95, p < 0.0001');
+  expect(screen.getByTestId('test-that-ran')).toHaveTextContent('One-way ANOVA (equal variances): F(2, 21) = 23.9525, p = 3.82e-6');
   expect(screen.queryByTestId('table-note')).toBeNull();
   expect(screen.queryByTestId('post-hoc-note')).toBeNull();
   expect(screen.getByTestId('effect-sizes-note')).toHaveTextContent(/whichever F test ran/);
@@ -155,7 +155,7 @@ test("a group without variation: Welch's ANOVA is not defined, the page says why
 test('an answer that names no test is shown under the name of the design', async () => {
   const { answer, request } = captured.classical;
   await showResult({ request, answer: { ...answer, test_name: undefined, procedure: undefined } });
-  expect(screen.getByTestId('test-that-ran')).toHaveTextContent('One-Way ANOVA: F(2, 21) = 23.95');
+  expect(screen.getByTestId('test-that-ran')).toHaveTextContent('One-Way ANOVA: F(2, 21) = 23.9525');
   expect(screen.getByTestId('result-display')).toHaveTextContent('One-Way ANOVA | Between: 2, Within: 21 |');
 });
 

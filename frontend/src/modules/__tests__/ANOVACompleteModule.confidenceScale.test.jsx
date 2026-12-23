@@ -61,22 +61,22 @@ const runWithReport = async (answer) => {
   fireEvent.click(screen.getByRole('tab', { name: /Analysis/ }));
   fireEvent.click(screen.getByRole('button', { name: 'submit test groups' }));
   expect(await screen.findByTestId('guardians-answer', {}, { timeout: 5000 })).toBeInTheDocument();
-  expect(await screen.findByText(/Confidence Score:/, {}, { timeout: 5000 })).toBeInTheDocument();
+  expect(await screen.findByText(/Score:/, {}, { timeout: 5000 })).toBeInTheDocument();
 };
 
 afterEach(() => jest.clearAllMocks());
 
-test('a reported score of 0.722 is shown as 72.2%', async () => {
+test('a reported score of 0.722 is shown as 0.72, a number from 0 to 1, and not as a percentage', async () => {
   // As executed: one minor outlier violation gives 0.722.
   await runWith(0.722, [{ assumption: 'outliers', severity: 'minor', message: 'Outliers detected in group 2' }]);
-  expect(screen.getByText('72.2%')).toBeInTheDocument();
-  expect(screen.queryByText(/^(0\.7|1)%$/)).not.toBeInTheDocument();
+  expect(screen.getByTestId('confidence-score')).toHaveTextContent('Score: 0.72 (from 0 to 1).');
+  expect(screen.queryByText(/^(0\.7|1|72\.2)%$/)).not.toBeInTheDocument();
 });
 
-test('a clean report (1.0) is shown as 100.0%, not as 1%', async () => {
+test('a clean report (1.0) is shown as 1.00', async () => {
   await runWith(1);
-  expect(screen.getByText('100.0%')).toBeInTheDocument();
-  expect(screen.queryByText('1.0%')).not.toBeInTheDocument();
+  expect(screen.getByTestId('confidence-score')).toHaveTextContent('Score: 1.00 (from 0 to 1).');
+  expect(screen.queryByText('100.0%')).not.toBeInTheDocument();
 });
 
 // The module replaced a score that the answer does not give by 0, and showed an answer whose
@@ -86,7 +86,7 @@ test('an answer whose assumptions were not all assessed has no score, and the pa
   await runWithReport({ ...report(null), status: 'unverified', assumptions_satisfied: null });
   expect(screen.getByTestId('guardian-status')).toHaveTextContent('unverified');
   expect(screen.getByTestId('no-confidence-score')).toHaveTextContent(
-    'Confidence Score: none. A score is given only when every assumption of the test was assessed.'
+    'Score: none. A score is given only when every assumption of the test was assessed.'
   );
   expect(screen.queryByText('0.0%')).not.toBeInTheDocument();
 });

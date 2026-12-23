@@ -113,7 +113,7 @@ COMPONENT_SCHEMAS = {
     },
     "HighPrecisionNumber": {
         "type": "string",
-        "description": "Numeric value represented as a string to preserve 50-digit precision.",
+        "description": "Numeric value as a string, so that JSON drops none of its digits.",
         "example": "0.04532681243907021452381560827103945619842571",
     },
     "PaginatedList": {
@@ -589,9 +589,10 @@ def _build_paths() -> dict:  # noqa: C901  (intentionally large for completeness
             "operationId": "runTTest",
             "summary": "High-precision t-test (one-sample, two-sample, or paired)",
             "description": (
-                "Performs a t-test with 50-decimal-digit precision. "
-                "Includes automatic Guardian assumption checking, effect sizes, "
-                "and optional cross-validation against standard-precision results."
+                "Computes a one-sample, two-sample or paired t-test. "
+                "Guardian checks the assumptions of the requested test and reports each finding "
+                "with its severity beside the result. The answer holds effect sizes and, on request, "
+                "a comparison with the standard-precision result."
             ),
             "requestBody": _json_body(_ref("TTestRequest")),
             "responses": {
@@ -2043,19 +2044,15 @@ def build_openapi_spec() -> dict:
             "title": "StickForStats API",
             "version": SOFTWARE_VERSION,
             "description": (
-                "High-precision statistical analysis REST API with Guardian "
-                "assumption protection.  All numeric results are computed to "
-                "50-decimal-digit precision using mpmath.  The API supports "
+                "REST API of StickForStats, a statistics web application.  The API offers "
                 "classical tests, power analysis, categorical / nonparametric "
                 "methods, survival analysis, factor analysis, meta-analysis, "
-                "causal inference, mixed models, AI-assisted guidance, "
-                "autonomous natural-language queries, the reporting checklist score of a manuscript, "
-                "and automated manuscript review.\n\n"
-                "**Guardian Statistical Protection System** automatically "
-                "validates assumptions (normality, homogeneity, sample size, "
-                "outliers, independence, multicollinearity, sphericity, "
-                "proportional hazards) before every test and returns a "
-                "confidence score with actionable violation details."
+                "causal inference, mixed models "
+                "and the reporting checklist score of a manuscript.\n\n"
+                "**Guardian** checks the assumptions of the requested test and reports each "
+                "finding with its severity beside the result; it names a test that fits and "
+                "runs none; it does not verify an analysis.  A result reads one of four words: "
+                "clear, caveats, unverified, blocked."
             ),
             "contact": {
                 "name": "StickForStats Team",
@@ -2079,7 +2076,7 @@ def build_openapi_spec() -> dict:
             },
             {
                 "name": "Power Analysis",
-                "description": "Power, sample size, and effect size calculations (50-digit precision)",
+                "description": "Power, sample size, and effect size calculations",
             },
             {
                 "name": "Categorical Analysis",
@@ -2109,7 +2106,7 @@ def build_openapi_spec() -> dict:
             },
             {
                 "name": "AI Advisor",
-                "description": "Claude-powered statistical guidance, NLP query parsing, APA report generation",
+                "description": "Statistical guidance and query parsing. A language model answers only where the operator sets a key; none is connected by default.",
             },
             {
                 "name": "Reporting checklist score",

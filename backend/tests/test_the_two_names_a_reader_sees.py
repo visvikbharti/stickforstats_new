@@ -136,23 +136,19 @@ class WhereTheyStand(SimpleTestCase):
         self.assertEqual(found, [])
 
     def test_the_old_words_stand_in_no_current_document(self):
+        # (the list of features and the user guide of an earlier version left the tree on 23 Dec 2026)
         documents = [REPO / "README.md", REPO / "CONTRIBUTING.md"] + [REPO / "docs" / name for name in (
-            "API_DOCUMENTATION.md", "FEATURES_DOCUMENTATION.md", "INGESTION_ARCHITECTURE.md")] + sorted((REPO / "docs/user-guide").glob("*.md"))
+            "API_DOCUMENTATION.md", "INGESTION_ARCHITECTURE.md", "VERIFIER_GUIDE.md", "RELEASE_NOTES_v1.3.0.md")]
         for path in documents:
             self.assertNotRegex(path.read_text(encoding="utf-8"), OLD_SCORE, path.name)
-        for name in ("README.md", "docs/API_DOCUMENTATION.md", "docs/FEATURES_DOCUMENTATION.md"):
+        # (the README no longer describes the score: it names the two tools for manuscripts in one sentence)
+        for name in ("docs/API_DOCUMENTATION.md",):
             text = (REPO / name).read_text(encoding="utf-8")
             self.assertIn(CHECKLIST_SCORE, text, name)
             self.assertIn(CHECKLIST_SCORE_MEANS, text, name)
         self.assertIn(f'named "{STATISTIC_REPRODUCED}". {STATISTIC_REPRODUCED_MEANS}',
                       " ".join((REPO / "docs/INGESTION_ARCHITECTURE.md").read_text(encoding="utf-8").split()))
 
-    def test_the_documents_list_the_six_categories_of_the_code(self):
-        for name in ("README.md", "docs/FEATURES_DOCUMENTATION.md"):
-            text = (REPO / name).read_text(encoding="utf-8")
-            for key, category in CATEGORIES.items():
-                rules = sum(rule["category"] == key for rule in ALL_RULES)
-                self.assertIn(f"| {category['name']} | {category['max_points']} | {rules} | {category['description']} |", text, name)
 
 
 @override_settings(SECURE_SSL_REDIRECT=False, RATE_LIMIT_ENABLED=False)

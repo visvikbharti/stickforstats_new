@@ -241,13 +241,13 @@ const IntegrationTestSuite = () => {
       ]
     },
     highPrecision: {
-      name: 'High Precision Statistical Service',
+      name: 'Statistical Service (long decimals)',
       icon: <AutoFixHigh />,
       service: HighPrecisionStatisticalService,
       tests: [
         {
           id: 'one_sample_t',
-          name: 'One-Sample T-Test (50 decimals)',
+          name: 'One-Sample T-Test (long decimal input)',
           method: 'performOneSampleTTest',
           params: {
             data: [
@@ -265,7 +265,7 @@ const IntegrationTestSuite = () => {
         },
         {
           id: 'anova_high_precision',
-          name: 'One-Way ANOVA (50 decimals)',
+          name: 'One-Way ANOVA (long decimal input)',
           method: 'performOneWayANOVA',
           params: {
             groups: [
@@ -614,7 +614,7 @@ const IntegrationTestSuite = () => {
         </Typography>
 
         <Typography variant="subtitle1" color="text.secondary" gutterBottom>
-          Comprehensive testing of all services with 50 decimal precision verification
+          Calls each service and counts the decimals of its answers
         </Typography>
 
         <Divider sx={{ my: 2 }} />
@@ -707,7 +707,7 @@ const IntegrationTestSuite = () => {
               <Card>
                 <CardContent>
                   <Typography color="text.secondary" gutterBottom>
-                    Precision Verified
+                    Answers with 30 or more decimals
                   </Typography>
                   <Typography variant="h4" color="info.main">
                     {Object.values(precisionVerification).filter(pv =>

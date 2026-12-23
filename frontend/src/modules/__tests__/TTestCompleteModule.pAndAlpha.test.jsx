@@ -60,7 +60,7 @@ test('a p-value of 7.76e-8 prints with significant figures, and α prints as 0.0
     await screen.findByText(/The test is statistically significant \(p = 7\.76e-8 < α = 0\.05\)\./)
   ).toBeInTheDocument();
   expect(screen.getByText('7.76e-8')).toBeInTheDocument();
-  expect(screen.getByTitle('Full precision: 7.7615315650003952552146497347420289454645218856193E-8')).toBeInTheDocument();
+  expect(screen.queryByTitle(/Full precision/)).toBeNull();
   expect(screen.getByText('Significant')).toBeInTheDocument();
   expect(screen.queryAllByText(/0\.0000|0\.050000000000000044/)).toHaveLength(0);
 });

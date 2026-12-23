@@ -22,6 +22,7 @@ from .serializers import RegressionRequestSerializer, MissingDataRequestSerializ
 from .parameter_adapter import parameter_adapter
 from .cache_utils import cache_statistical_result
 from core.guardian import scope as guardian_scope
+from .views import NORMALITY_ASSUMPTIONS, _json_safe, a_check_as_the_engine_reports_it, the_decision_of_the_engine
 
 
 # What a request for plots is told. No plotting for regression results exists on the server.
@@ -327,8 +328,29 @@ class HighPrecisionRegressionView(guardian_scope.MarksItsOtherAnalysesMixin, API
             if hasattr(result, "interpretation") and result.interpretation:
                 response_data["interpretation"] = result.interpretation
 
-            # Add assumptions check
-            if hasattr(result, "assumptions_met") and result.assumptions_met:
+            # The assumptions. For ordinary least squares, which is the procedure of the registry, they
+            # are the checks of the registry as the engine's decision reports them, on the fit that the
+            # request names (the outcome on its predictors): "assumptions" holds each check with its
+            # grade, and "assumptions_met" says of each whether it is met, with null where it was not
+            # evaluated. (Until v1.3.0 "assumptions_met" held "linearity": true for every request,
+            # which nothing computed, and graded the others by rules of this route: the Durbin-Watson
+            # statistic outside 1.5 to 2.5, a Breusch-Pagan p-value below 0.05, a Jarque-Bera p-value
+            # below 0.05, a variance inflation factor above 10 and Cook's distance above 4/n. Those
+            # quantities stay under "diagnostics", as numbers.) The other kinds of regression are no
+            # procedure of the registry and keep the flags of this route, without one for linearity.
+            if regression_type in ("simple_linear", "multiple_linear"):
+                columns = [[float(value) for value in y]] + [[float(value) for value in X[:, j]] for j in range(X.shape[1])]
+                decided = the_decision_of_the_engine("linear_regression", columns, 0.05)
+                checks = {}
+                for name, names in (("independence", ("independence",)), ("linearity", ("linearity",)),
+                                    ("homoscedasticity", ("homoscedasticity",)), ("residual_normality", NORMALITY_ASSUMPTIONS),
+                                    ("serial_independence", ("serial_independence",))):
+                    reported = a_check_as_the_engine_reports_it("linear_regression", columns, 0.05, names, decision=decided)
+                    if reported is not None:
+                        checks[name] = reported
+                response_data["assumptions"] = _json_safe(checks)
+                response_data["assumptions_met"] = {name: check["is_met"] for name, check in checks.items()}
+            elif hasattr(result, "assumptions_met") and result.assumptions_met:
                 response_data["assumptions_met"] = result.assumptions_met
 
             # Add warnings

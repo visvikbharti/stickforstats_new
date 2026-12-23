@@ -29,7 +29,7 @@ jest.mock('../../components/common/ProfessionalContainer', () => ({ children }) 
 test('the p-value prints with significant figures', async () => {
   render(<MemoryRouter><TTestRealBackend /></MemoryRouter>);
   fireEvent.click(screen.getByRole('button', { name: 'Load Example' }));
-  fireEvent.click(screen.getByRole('button', { name: /Calculate \(Real Backend\)/ }));
+  fireEvent.click(screen.getByRole('button', { name: /^Calculate$/ }));
   expect(await screen.findByText('7.76e-8')).toBeInTheDocument();
   expect(screen.queryByText(/7\.7615315650003952552146497347420289454645218856193E-8/)).not.toBeInTheDocument();
 });

@@ -366,3 +366,7 @@ class TheReleaseNotesTest(TestCase):
         # never coarser than whole numbers: two times in whole milliseconds are two values
         self.assertEqual(values(1733312345678.0, 1733312345679.0), 2)
 
+    def test_linearity_is_an_f_test_of_a_squared_term_and_critical_below_a_tenth_of_the_level(self):
+        self.assertEqual(router.DEFAULT_POLICY.normality_critical_divisor, 10)
+        self.assertEqual(router.LINEARITY_CHECK, "F test of a squared term")
+

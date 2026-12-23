@@ -93,7 +93,7 @@ class ThePlacesThatCallItTest(SimpleTestCase):
                 response = self.post("/api/v1/stats/ttest/", {"test_type": "two_sample", "data1": list(SKEWED * unit),
                                                               "data2": list(SECOND * unit)})
                 self.assertEqual(response.status_code, 200, response.content[:300])
-                normality = response.json()["assumptions"]["normality_data1"]
+                normality = response.json()["assumptions"]["normality"]            # the engine's check, on the sample that rejects
                 self.assertIs(normality["is_met"], False)
                 self.assertLess(abs(normality["test_statistic"] - 0.5411089), 1e-6)
 
@@ -103,7 +103,7 @@ class ThePlacesThatCallItTest(SimpleTestCase):
                 response = self.post("/api/v1/stats/anova/", {"anova_type": "one_way", "groups": [
                     list(SKEWED * unit), list(SECOND * unit), list(SKEWED * 2.0 * unit)]})
                 self.assertEqual(response.status_code, 200, response.content[:300])
-                self.assertIs(response.json()["assumptions"]["normality_group_1"]["is_met"], False)
+                self.assertIs(response.json()["assumptions"]["normality"]["is_met"], False)
 
     def test_the_normality_endpoint_does_not_call_small_values_identical(self):
         at_one = self.post("/api/v1/stats/normality/", {"data": list(SKEWED)}).json()

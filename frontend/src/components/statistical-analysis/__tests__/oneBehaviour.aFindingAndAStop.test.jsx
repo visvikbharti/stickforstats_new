@@ -14,7 +14,6 @@ import ParametricTests from '../statistical-tests/ParametricTests';
 import NonParametricTests from '../statistical-tests/NonParametricTests';
 import CorrelationTests from '../statistical-tests/CorrelationTests';
 import CategoricalTests from '../statistical-tests/CategoricalTests';
-import RepeatedMeasuresANOVA from '../advanced-stats/RepeatedMeasuresANOVA';
 import LinearRegressionML from '../machine-learning/LinearRegressionML';
 import RegressionCalculator from '../../statistical/RegressionCalculator';
 import AdvancedStatisticalTests from '../../statistics/AdvancedStatisticalTests';
@@ -117,16 +116,11 @@ const PAGES = [
     go: async () => { choose(0, "Student's t-test (equal variances)"); choose(2, 'measurement'); choose(3, 'group'); } },
   { name: 'the rank tests of the hub', Page: () => <NonParametricTests data={groups} />, result: 'Mann-Whitney U Test',
     go: async () => { choose(0, 'Mann-Whitney U Test (2 independent groups)'); choose(2, 'measurement'); choose(3, 'group'); } },
-  { name: 'the correlation of the hub', Page: () => <CorrelationTests data={A.map((x, i) => ({ x, y: B[i] }))} />, result: '0.9000',
+  { name: 'the correlation of the hub', Page: () => <CorrelationTests data={A.map((x, i) => ({ x, y: B[i] }))} />, result: '0.9',
     go: async () => { choose(2, 'x'); choose(3, 'y'); } },
   { name: 'the table of counts of the hub', Page: () => <CategoricalTests data={table} />, result: '2.5063',
     go: async () => { choose(0, 'treatment'); choose(1, 'outcome'); } },
-  { name: 'the repeated-measures ANOVA of the hub', Page: () => <RepeatedMeasuresANOVA data={wide} />, result: /F-statistic|F\(/, button: 'Run Analysis',
-    go: async () => {
-      fireEvent.mouseDown(screen.getAllByRole('combobox')[0]);
-      ['before', 'after', 'later'].forEach((name) => fireEvent.click(within(screen.getByRole('listbox')).getByRole('option', { name })));
-      await close();
-    } },
+  // (the repeated-measures ANOVA of the hub computed in the browser; the tab points to /modules/anova since version 1.3.0)
   { name: 'the linear regression of the hub', Page: () => <LinearRegressionML data={long} />, result: 'Training Set Performance', button: 'Train Model',
     go: async () => {
       choose(0, 'response');

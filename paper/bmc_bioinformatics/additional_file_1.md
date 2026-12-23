@@ -71,6 +71,32 @@ The diagnostics are of **12 kinds**, by the name under which a report gives the 
 | Constant variance of the residuals | `homoscedasticity` | 1 |
 | Serial independence of the residuals | `serial_independence` | 1 |
 
+The 12 kinds are made by **21 diagnostics**, each of them used by at least one procedure. Under one name of a report there can be more than one diagnostic: normality, for one, is assessed on each group, on the differences of a paired test, or on residuals, by the procedure.
+
+| Diagnostic, by its name in the registry | Kind of check | Procedures that have it |
+|---|---|---|
+| `unit_independence` | `independence` | 6: `welch_t`, `independent_t`, `mann_whitney_u`, `welch_anova`, `one_way_anova`, `kruskal_wallis` |
+| `outcome_type` | `outcome_type` | 6: `welch_t`, `independent_t`, `paired_t`, `welch_anova`, `one_way_anova`, `repeated_measures_anova` |
+| `normality_per_group` | `normality` | 6: `welch_t`, `independent_t`, `one_sample_t`, `welch_anova`, `one_way_anova`, `pearson` |
+| `equal_variance` | `variance_homogeneity` | 4: `welch_t`, `independent_t`, `welch_anova`, `one_way_anova` |
+| `outliers` | `outliers` | 6: `welch_t`, `independent_t`, `one_sample_t`, `welch_anova`, `one_way_anova`, `pearson` |
+| `rank_resolution_two_sample` | `rank_resolution` | 1: `mann_whitney_u` |
+| `similar_shapes` | `similar_shapes` | 2: `mann_whitney_u`, `kruskal_wallis` |
+| `matching_complete` | `independence` | 5: `paired_t`, `wilcoxon_signed_rank`, `sign_test`, `friedman`, `repeated_measures_anova` |
+| `normality_of_differences` | `normality` | 1: `paired_t` |
+| `outliers_of_differences` | `outliers` | 1: `paired_t` |
+| `rank_resolution_paired` | `rank_resolution` | 2: `wilcoxon_signed_rank`, `sign_test` |
+| `row_independence` | `independence` | 7: `one_sample_t`, `pearson`, `spearman`, `kendall`, `chi_square_independence`, `fisher_exact`, `linear_regression` |
+| `normality_of_block_residuals` | `normality` | 1: `repeated_measures_anova` |
+| `outliers_of_residuals` | `outliers` | 1: `repeated_measures_anova` |
+| `linearity` | `linearity` | 1: `pearson` |
+| `expected_frequencies` | `expected_frequencies` | 1: `chi_square_independence` |
+| `table_is_2x2` | `table_is_2x2` | 1: `fisher_exact` |
+| `linearity_of_regression` | `linearity` | 1: `linear_regression` |
+| `homoscedasticity` | `homoscedasticity` | 1: `linear_regression` |
+| `residual_normality` | `normality` | 1: `linear_regression` |
+| `serial_independence` | `serial_independence` | 1: `linear_regression` |
+
 What follows from a finding is fixed for each assumption in the registry (Table 2 of the manuscript). Of the 56 assumptions with a diagnostic: for 25, the test is stopped; for 1, an exact computation takes the place of the requested test; for 28, the finding is reported with the result; for 2, the finding is given for information.
 
 **The design check for count models.** A count model for RNA-seq counts is not a procedure of the registry, and the numbers above do not count it. Before such a model is fitted Guardian makes its design check (`backend/core/guardian/design_check.py`): 5 checks, in this order. (1) The table holds raw counts, that is, whole numbers of zero or more. (2) Every condition has at least two samples. (3) The unit of analysis is declared, as the subject of every sample or as the statement that every sample is another subject. (4) Repeated subjects are in the design. (5) The design can be estimated. A check that is not passed stops the request, and the checks after it are not reached. The answer says two things: the design was checked by Guardian, with the outcome of each check; the assumptions of the count model itself are not assessed.
@@ -175,6 +201,8 @@ A request for one of the 18 procedures of the registry is assessed by Guardian o
 - `api/v1/stats/regression/`
 - `api/v1/stats/ttest/`
 
+Four of these routes report checks of the assumptions in their own answer: under the option `check_assumptions` the routes of the t-test, of the one-way ANOVA and of the correlation, and at every request the route of the regression by least squares, report for the test that runs each check of the registry as Guardian's engine decides it, with its severity. They stop no test, read no declaration of the unit of analysis and make no report of Guardian.
+
 **2 routes** put the request to Guardian's design check for count models before a model is fitted (the second of them is the address of a job, which answers with what Guardian said of the job's request):
 
 - `api/v1/genomics/count-models/`
@@ -190,7 +218,7 @@ A request for one of the 18 procedures of the registry is assessed by Guardian o
 *Reproduced by the commands quoted below. All transcripts are verbatim output, captured on
 18 December 2026 with the Python client of the repository, version 1.3.0: those of parts S1.2.2 to
 S1.2.4 against a locally running server of version 1.3.0; the installation of part S1.2.1 does not
-ask the server.*
+ask the server. The transcript of part S1.2.5 was captured in the same way on 23 December 2026.*
 
 ### S1.2.1 Installation
 
@@ -382,6 +410,63 @@ a check found something or an assumption was not assessed, and a confidence of 1
 has no score, which is the value that this client starts from: the score is read from
 `confidence_score` of the answer itself.
 
+### S1.2.5 The unit of analysis over the API: the request of Case Study 1
+
+<!-- DRAFT, to be read by V.B. (23 Dec 2026): this part is new. It prints the request of Case Study 1 in which the variant of every score is given as its unit, and what Guardian answers. The main text says that the unit was given through the API and that no page sends identifiers. -->
+In Case Study 1 the variant of every score was given to Guardian as its unit. No page of version 1.3.0
+sends identifiers: the pages take the statement that every row is another subject. The identifiers go
+through the API, in the field `unit_ids` of a request, one list for each column. The methods of the
+Python client for single tests do not send that field, so the request is put to Guardian's check
+route by the client's method for any route (`paper/replication/python_client/the_unit_of_case_study_1.py`;
+the script of the case study, `paper/replication/case_study_1_crispr.py`, puts the same three requests
+in its own process and fails when an answer is another):
+
+```python
+import json
+from pathlib import Path
+
+from stickforstats import StickForStats
+
+records = json.loads((Path(__file__).resolve().parents[1] / "data" / "crispr_topsis_scores.json").read_text())
+variants = list(dict.fromkeys(r["variant_id"] for r in records))
+modalities = list(dict.fromkeys(r["modality"] for r in records))
+score = {(r["variant_id"], r["modality"]): r["topsis_score"] for r in records}
+data = {m: [score[v, m] for v in variants] for m in modalities}
+unit_ids = {m: variants for m in modalities}
+print("unit_ids      :", ", ".join(variants), "(for each of", len(modalities), "columns)")
+
+sfs = StickForStats(base_url="http://localhost:8000/api")
+for test in ("anova", "one_way_anova", "kruskal_wallis"):
+    g = sfs.post("guardian/check/", json={"data": data, "test_type": test, "unit_ids": unit_ids})
+    print("request       :", test)
+    print("  status      :", g["status"], "| can_proceed:", g["can_proceed"])
+    print("  named       :", [each["test"] for each in g["recommendations"]])
+    print("  note        :", g["notes"][0])
+```
+
+Output, from a local server of version 1.3.0, on 23 December 2026:
+
+```
+unit_ids      : HBB_SCD, LMNA_HGPS, COL7A1_DEB, CFTR_CF, DMD_DMD, PCSK9_FH, SCN1A_DS, PAH_PKU, NF1_NF, TP53_LFS (for each of 4 columns)
+request       : anova
+  status      : blocked | can_proceed: False
+  named       : ['repeated_measures_anova']
+  note        : Welch's ANOVA does not run: 40 observations come from 10 units; 10 units contribute more than one (maximum 4); 10 appear in more than one group. Every unit appears exactly once in each group. If the same units were measured in every group, request the repeated-measures ANOVA (Greenhouse-Geisser corrected). If the identifiers only repeat between groups and the units are different, give every unit its own identifier, or leave the identifiers out and declare the rows independent.
+request       : one_way_anova
+  status      : blocked | can_proceed: False
+  named       : ['repeated_measures_anova']
+  note        : One-way ANOVA (equal variances) does not run: 40 observations come from 10 units; 10 units contribute more than one (maximum 4); 10 appear in more than one group. Every unit appears exactly once in each group. If the same units were measured in every group, request the repeated-measures ANOVA (Greenhouse-Geisser corrected). If the identifiers only repeat between groups and the units are different, give every unit its own identifier, or leave the identifiers out and declare the rows independent.
+request       : kruskal_wallis
+  status      : blocked | can_proceed: False
+  named       : ['friedman']
+  note        : Kruskal-Wallis test does not run: 40 observations come from 10 units; 10 units contribute more than one (maximum 4); 10 appear in more than one group. Every unit appears exactly once in each group. If the same units were measured in every group, request the Friedman test. If the identifiers only repeat between groups and the units are different, give every unit its own identifier, or leave the identifiers out and declare the rows independent.
+```
+
+With the variant given, each of the three tests of the first analysis is stopped (`blocked`), and the
+answer names the blocked test of the same kind and runs none: repeated-measures ANOVA for the two
+ANOVAs, and the Friedman test for the Kruskal-Wallis test. Without `unit_ids` the same three requests
+run, and the unit is reported as not assessed.
+
 ---
 
 ## S1.3 Additional validation on standard R datasets
@@ -549,28 +634,19 @@ without ties, which is also what R's `psmirnov` gives. The statistic is the same
 <!-- Section S1.4 begins. It is written by paper/replication/guardian_tests_counted.py from the test files of the backend, and a test compares the two: change the tests, not the section. -->
 Guardian's own tests are counted here as the manuscript counts them. A test file of the backend is counted when it imports Guardian's package (`core.guardian`): the registry of the procedures, the router, the scope, the design check for count models, or the check itself. In each file the test functions are counted: a function or a method whose name begins with `test_`, once where it is written. Nothing is run for the count, and a test runner reports a larger number where a class of tests inherits the tests of another. The tests of the other parts of the platform and the tests of the web client are not counted here.
 
-| Test file | Test functions |
+Such a file is counted apart, whole, when it reads a document whose wording it holds to the code: the article, Additional file 1, the README, the list of known issues, the release notes, the API documentation or the landing page. Some of the tests of such a file test code as well; they are not counted among the tests of Guardian's code. The first table holds the 44 files that test Guardian's code, the second the 37 files that hold the wording of a document.
+
+| Test file of Guardian's code | Test functions |
 |---|---|
 | `backend/core/guardian/tests/test_guardian_integration.py` | 20 |
 | `backend/core/tests/test_guardian_math_fixes.py` | 12 |
 | `backend/tests/test_a_declaration_is_true_or_false.py` | 19 |
 | `backend/tests/test_a_page_asks_guardian_about_the_test_it_computes.py` | 6 |
-| `backend/tests/test_a_rank_test_counts_its_values_as_it_ranks_them.py` | 44 |
 | `backend/tests/test_a_request_is_read_by_the_gate.py` | 16 |
-| `backend/tests/test_a_value_that_lies_far_from_the_others_is_a_warning.py` | 16 |
-| `backend/tests/test_additional_file_1_severity_and_score.py` | 7 |
 | `backend/tests/test_advice_in_words_holds_no_result.py` | 8 |
 | `backend/tests/test_anderson_darling_in_one_place.py` | 22 |
-| `backend/tests/test_api_documentation_count_models.py` | 8 |
-| `backend/tests/test_api_documentation_guardian_check.py` | 10 |
-| `backend/tests/test_api_documentation_normality.py` | 7 |
 | `backend/tests/test_cascade_router.py` | 49 |
-| `backend/tests/test_every_marked_route_shows_the_marker.py` | 6 |
-| `backend/tests/test_every_route_is_sorted.py` | 15 |
-| `backend/tests/test_expert_mode_is_retired.py` | 13 |
 | `backend/tests/test_feature_matrix_decision.py` | 13 |
-| `backend/tests/test_fishers_route_asks_guardian_first.py` | 36 |
-| `backend/tests/test_genomics_count_model_jobs.py` | 45 |
 | `backend/tests/test_genomics_count_models_route.py` | 41 |
 | `backend/tests/test_guardian_check_constant_group.py` | 6 |
 | `backend/tests/test_guardian_check_from_router.py` | 48 |
@@ -589,49 +665,65 @@ Guardian's own tests are counted here as the manuscript counts them. A test file
 | `backend/tests/test_guardian_units_tables_and_results.py` | 31 |
 | `backend/tests/test_guardian_validators.py` | 51 |
 | `backend/tests/test_guardian_verdict_names_the_stop.py` | 5 |
-| `backend/tests/test_known_issues_file.py` | 56 |
-| `backend/tests/test_manuscript_case_study_2.py` | 22 |
-| `backend/tests/test_manuscript_counts_of_checks.py` | 7 |
-| `backend/tests/test_manuscript_guardians_design_check.py` | 12 |
-| `backend/tests/test_manuscript_narrowed_to_guardian.py` | 18 |
-| `backend/tests/test_manuscript_numbers_made_again.py` | 28 |
-| `backend/tests/test_manuscript_table_1_and_fig_2.py` | 11 |
-| `backend/tests/test_manuscript_table_2.py` | 8 |
-| `backend/tests/test_manuscript_the_genomics_page.py` | 4 |
-| `backend/tests/test_manuscript_the_overstated_sentences.py` | 18 |
-| `backend/tests/test_manuscript_true_of_version_1_3_0.py` | 32 |
 | `backend/tests/test_names_outside_the_registry.py` | 26 |
-| `backend/tests/test_no_power_analysis_is_advised_after_a_result_that_is_not_significant.py` | 6 |
 | `backend/tests/test_no_route_chooses_by_a_preliminary_test.py` | 29 |
 | `backend/tests/test_normality_names_its_statistic.py` | 14 |
 | `backend/tests/test_not_assessed_by_guardian.py` | 8 |
 | `backend/tests/test_one_table_one_p_value_and_exact_rank_correlations.py` | 17 |
 | `backend/tests/test_p_values_full_precision.py` | 8 |
 | `backend/tests/test_rank_tests_in_one_place.py` | 25 |
-| `backend/tests/test_release_notes_v130.py` | 43 |
 | `backend/tests/test_rows_removed_together.py` | 39 |
 | `backend/tests/test_shapiro_wilk_in_one_place.py` | 11 |
-| `backend/tests/test_the_anova_route_computes_welchs_anova_by_default.py` | 22 |
-| `backend/tests/test_the_checks_of_a_regression_beside_r.py` | 24 |
-| `backend/tests/test_the_chi_square_test_is_pearsons.py` | 5 |
-| `backend/tests/test_the_engines_route_passes_the_null_value_on.py` | 12 |
-| `backend/tests/test_the_friedman_route_asks_guardian_first.py` | 26 |
 | `backend/tests/test_the_hubs_correlation_tab_asks_about_its_coefficient.py` | 5 |
-| `backend/tests/test_the_kruskal_wallis_route_asks_guardian_first.py` | 16 |
-| `backend/tests/test_the_landing_pages_checks_are_the_registrys.py` | 13 |
-| `backend/tests/test_the_mann_whitney_route_asks_guardian_first.py` | 15 |
 | `backend/tests/test_the_other_routes_carry_the_marker.py` | 14 |
 | `backend/tests/test_the_published_client_reads_a_true_summary.py` | 5 |
-| `backend/tests/test_the_question_path_does_not_choose_by_a_normality_test.py` | 20 |
-| `backend/tests/test_the_readme_names_the_checks_of_the_registry.py` | 10 |
 | `backend/tests/test_the_shapes_of_two_case_studies.py` | 13 |
-| `backend/tests/test_the_t_test_route_computes_welchs_test_by_default.py` | 14 |
-| `backend/tests/test_the_wilcoxon_and_the_sign_route_ask_guardian_first.py` | 16 |
+| `backend/tests/test_the_wilcoxon_and_the_sign_route_ask_guardian_first.py` | 17 |
 | `backend/tests/test_undefined_is_not_zero.py` | 18 |
-| `backend/tests/test_values_as_on_paper_whole_numbers_and_linearity.py` | 24 |
 | `backend/tests/test_welch_t_test.py` | 11 |
 | `backend/tests/test_welchs_tests_are_offered_first.py` | 5 |
-| **All 80 files** | **1,583** |
+| **All 44 files** | **911** |
+
+| Test file that holds the wording of a document | Reads | Test functions |
+|---|---|---|
+| `backend/tests/test_a_rank_test_counts_its_values_as_it_ranks_them.py` | the list of known issues; the release notes | 47 |
+| `backend/tests/test_a_value_that_lies_far_from_the_others_is_a_warning.py` | the list of known issues; the release notes | 17 |
+| `backend/tests/test_additional_file_1_severity_and_score.py` | Additional file 1 | 7 |
+| `backend/tests/test_api_documentation_count_models.py` | the API documentation | 8 |
+| `backend/tests/test_api_documentation_guardian_check.py` | the list of known issues; the API documentation | 10 |
+| `backend/tests/test_api_documentation_normality.py` | the API documentation | 7 |
+| `backend/tests/test_every_marked_route_shows_the_marker.py` | the list of known issues | 7 |
+| `backend/tests/test_every_route_is_sorted.py` | the list of known issues | 15 |
+| `backend/tests/test_expert_mode_is_retired.py` | the article; the API documentation | 13 |
+| `backend/tests/test_fishers_route_asks_guardian_first.py` | the README; the API documentation | 36 |
+| `backend/tests/test_genomics_count_model_jobs.py` | the article | 45 |
+| `backend/tests/test_known_issues_file.py` | the README; the list of known issues; the API documentation; the landing page | 56 |
+| `backend/tests/test_manuscript_case_study_2.py` | the article; Additional file 1 | 22 |
+| `backend/tests/test_manuscript_counts_of_checks.py` | the article | 7 |
+| `backend/tests/test_manuscript_guardians_design_check.py` | the article; Additional file 1 | 12 |
+| `backend/tests/test_manuscript_narrowed_to_guardian.py` | the article; Additional file 1; the README; the list of known issues | 18 |
+| `backend/tests/test_manuscript_numbers_made_again.py` | the article; Additional file 1 | 31 |
+| `backend/tests/test_manuscript_table_1_and_fig_2.py` | the article | 11 |
+| `backend/tests/test_manuscript_table_2.py` | the article | 8 |
+| `backend/tests/test_manuscript_the_genomics_page.py` | the article | 4 |
+| `backend/tests/test_manuscript_the_overstated_sentences.py` | the article; Additional file 1; the list of known issues | 18 |
+| `backend/tests/test_manuscript_true_of_version_1_3_0.py` | the article; the README; the release notes | 32 |
+| `backend/tests/test_no_power_analysis_is_advised_after_a_result_that_is_not_significant.py` | the release notes | 6 |
+| `backend/tests/test_release_notes_v130.py` | the list of known issues; the release notes | 43 |
+| `backend/tests/test_the_anova_route_computes_welchs_anova_by_default.py` | the API documentation | 22 |
+| `backend/tests/test_the_checks_of_a_regression_beside_r.py` | the article; the release notes | 24 |
+| `backend/tests/test_the_chi_square_test_is_pearsons.py` | the article | 5 |
+| `backend/tests/test_the_engines_route_passes_the_null_value_on.py` | the release notes; the API documentation | 12 |
+| `backend/tests/test_the_friedman_route_asks_guardian_first.py` | the API documentation | 26 |
+| `backend/tests/test_the_kruskal_wallis_route_asks_guardian_first.py` | the API documentation | 16 |
+| `backend/tests/test_the_landing_pages_checks_are_the_registrys.py` | the article; the landing page | 15 |
+| `backend/tests/test_the_mann_whitney_route_asks_guardian_first.py` | the API documentation | 15 |
+| `backend/tests/test_the_question_path_does_not_choose_by_a_normality_test.py` | the release notes; the API documentation | 20 |
+| `backend/tests/test_the_readme_names_the_checks_of_the_registry.py` | the README; the API documentation | 10 |
+| `backend/tests/test_the_routes_report_the_checks_of_the_registry.py` | Additional file 1; the list of known issues | 9 |
+| `backend/tests/test_the_t_test_route_computes_welchs_test_by_default.py` | the API documentation | 14 |
+| `backend/tests/test_values_as_on_paper_whole_numbers_and_linearity.py` | the list of known issues; the release notes | 25 |
+| **All 37 files** | | **693** |
 <!-- Section S1.4 ends. -->
 
 ---
@@ -639,6 +731,7 @@ Guardian's own tests are counted here as the manuscript counts them. A test file
 ## S1.5 Performance benchmarks
 
 <!-- DRAFT, to be read by V.B. (22 Dec 2026): this section is written again from a run of the benchmark of 22 Dec 2026 against a server of the candidate of version 1.3.0 (part C3). The table and the sentences that read it are written by a script from the file that the benchmark stores. What the section said of version 1.2.0 left: its table, the three sentences on it (an in-endpoint check of 1.0 to 2.4 ms, a pre-flight call of about 356 ms, a validation against R of 108 ms) and its environment. One row reads very differently now: the route of the Pearson correlation took a median of 2.2 ms in version 1.2.0 and takes about 220 ms in version 1.3.0, with or without Guardian. -->
+<!-- DRAFT, to be read by V.B. (23 Dec 2026): the benchmark was run again on 23 Dec 2026, because two of its routes changed on that day (part B5). The route of the Pearson correlation takes a median of 3.76 ms where the run of 22 Dec measured 219.87 ms: before it computed, the route had Guardian make a whole report, which draws three pictures of the data, and used of it only whether the test is stopped; it asks the engine for its decision now. The paragraph on the condition "guardian" is new: it says what the four routes report under that option, in the words of section S1.1.4. Under that option the routes graded parts of the same data by rules of their own (the regression route answered "linearity": true for every request); they report the checks of the registry now. -->
 *Regenerated by: `paper/replication/benchmark_api.py`, which stores `paper/replication/benchmark_results.csv`; the table and its reading are written from that file by `paper/replication/s1_5_from_the_benchmark.py`.*
 
 The benchmark draws a fresh random data set for every request, so that no measured response is served from the response cache of the API. It interleaves the
@@ -647,31 +740,33 @@ conditions on identical data in a seeded random order, treats any answer but sta
 and so from that cache.)
 
 <!-- The table of the benchmark and its reading begin. They are written by paper/replication/s1_5_from_the_benchmark.py from paper/replication/benchmark_results.csv, and a test compares the two: run the benchmark, not an editor. -->
-Across the run below, of 2026-12-22 (UTC), cache hits were **0 of 1,700 measured requests**: 100 requests for each route and condition, after 10 that are not counted.
+Across the run below, of 2026-12-23 (UTC), cache hits were **0 of 1,700 measured requests**: 100 requests for each route and condition, after 10 that are not counted.
 
 | Endpoint | Condition | n | median (ms) | p95 | p99 | paired difference from standard (ms) | 95% CI |
 |---|---|---|---|---|---|---|---|
-| t-test (independent) | standard | 100 | 21.06 | 23.02 | 26.68 | - | - |
-| t-test (independent) | guardian | 100 | 24.44 | 28.02 | 28.74 | 3.47 | [3.28, 3.70] |
-| t-test (independent) | validate | 100 | 132.37 | 140.38 | 146.19 | 111.13 | [110.86, 111.38] |
-| t-test (independent) | both | 100 | 135.30 | 153.11 | 160.18 | 114.44 | [114.06, 114.83] |
-| ANOVA (one-way) | standard | 100 | 19.56 | 21.92 | 23.91 | - | - |
-| ANOVA (one-way) | guardian | 100 | 23.88 | 26.16 | 27.12 | 4.25 | [4.19, 4.39] |
-| ANOVA (one-way) | validate | 100 | 19.48 | 21.72 | 23.11 | 0.01 | [-0.19, 0.08] |
-| ANOVA (one-way) | both | 100 | 23.85 | 26.08 | 27.21 | 4.36 | [4.27, 4.45] |
-| Pearson correlation | standard | 100 | 219.87 | 311.78 | 332.46 | - | - |
-| Pearson correlation | guardian | 100 | 220.79 | 312.66 | 316.85 | 1.11 | [0.50, 1.60] |
-| Pearson correlation | validate | 100 | 220.01 | 314.40 | 320.14 | 0.13 | [-0.25, 0.48] |
-| Pearson correlation | both | 100 | 220.51 | 321.29 | 342.16 | 0.93 | [0.37, 1.37] |
-| Multiple linear regression | standard | 100 | 116.52 | 123.70 | 144.31 | - | - |
-| Multiple linear regression | guardian | 100 | 116.78 | 123.90 | 128.93 | 0.18 | [-0.06, 0.38] |
-| Multiple linear regression | validate | 100 | 116.59 | 121.20 | 145.21 | -0.06 | [-0.29, 0.20] |
-| Multiple linear regression | both | 100 | 116.72 | 122.11 | 127.30 | -0.08 | [-0.25, 0.25] |
-| Guardian pre-flight (/api/guardian/check/) | preflight | 100 | 343.07 | 439.96 | 488.84 | - | - |
+| t-test (independent) | standard | 100 | 22.75 | 25.54 | 27.54 | - | - |
+| t-test (independent) | guardian | 100 | 26.11 | 29.20 | 32.87 | 3.29 | [3.03, 3.55] |
+| t-test (independent) | validate | 100 | 141.19 | 149.99 | 160.54 | 118.71 | [117.94, 119.19] |
+| t-test (independent) | both | 100 | 144.97 | 157.04 | 168.15 | 121.94 | [121.44, 122.68] |
+| ANOVA (one-way) | standard | 100 | 20.59 | 22.75 | 23.46 | - | - |
+| ANOVA (one-way) | guardian | 100 | 24.67 | 26.66 | 27.90 | 4.04 | [3.94, 4.13] |
+| ANOVA (one-way) | validate | 100 | 20.79 | 22.86 | 23.70 | 0.04 | [-0.07, 0.14] |
+| ANOVA (one-way) | both | 100 | 24.61 | 26.07 | 28.24 | 3.98 | [3.89, 4.12] |
+| Pearson correlation | standard | 100 | 3.76 | 4.10 | 4.29 | - | - |
+| Pearson correlation | guardian | 100 | 4.86 | 5.37 | 5.79 | 1.10 | [1.02, 1.15] |
+| Pearson correlation | validate | 100 | 3.76 | 4.57 | 5.15 | 0.00 | [-0.04, 0.04] |
+| Pearson correlation | both | 100 | 4.88 | 5.28 | 5.41 | 1.11 | [1.05, 1.14] |
+| Multiple linear regression | standard | 100 | 118.06 | 124.74 | 128.52 | - | - |
+| Multiple linear regression | guardian | 100 | 117.86 | 121.09 | 124.38 | -0.25 | [-0.73, 0.02] |
+| Multiple linear regression | validate | 100 | 117.90 | 126.34 | 209.38 | -0.15 | [-0.58, 0.27] |
+| Multiple linear regression | both | 100 | 118.26 | 125.34 | 127.17 | -0.04 | [-0.41, 0.31] |
+| Guardian pre-flight (/api/guardian/check/) | preflight | 100 | 349.04 | 444.59 | 471.13 | - | - |
 
 Read the paired differences, not the absolute medians: the absolute latency of a development server of one process drifts between runs and with the position in the run, whereas the conditions are compared on identical data within one iteration.
 
-What the table says. The check of the assumptions inside a route costs 0.18 to 4.25 ms over the 4 routes (the median of the paired differences of each). The call to Guardian by itself, `/api/guardian/check/`, takes a median of 343.07 ms, which a user who clicks through the interface will feel. The validation of a result against R, where a request asks for it, adds 111.13 ms to the t-test, because it starts R; it is not asked for by default. The slowest of the four routes without any check is the one of the Pearson correlation, with a median of 219.87 ms.
+The condition "guardian" is a request with the option `check_assumptions`, and no request to Guardian. The 13 routes that compute a procedure of the registry and do not ask Guardian themselves are listed in section S1.1.4. Four of these routes report checks of the assumptions in their own answer: under the option `check_assumptions` the routes of the t-test, of the one-way ANOVA and of the correlation, and at every request the route of the regression by least squares, report for the test that runs each check of the registry as Guardian's engine decides it, with its severity. They stop no test, read no declaration of the unit of analysis and make no report of Guardian.
+
+What the table says. The check of the assumptions inside a route costs -0.25 to 4.04 ms over the 4 routes (the median of the paired differences of each). The call to Guardian by itself, `/api/guardian/check/`, takes a median of 349.04 ms, which a user who clicks through the interface will feel. The validation of a result against R, where a request asks for it, adds 118.71 ms to the t-test, because it starts R; it is not asked for by default. The slowest of the four routes without any check is the one of the Multiple linear regression, with a median of 118.06 ms.
 <!-- The table of the benchmark and its reading end. -->
 
 Environment: a server of version 1.3.0 started by `manage.py runserver 127.0.0.1:8000 --noreload` (one process), `DJANGO_DEBUG=True`, Django 4.2.30, SQLite, the cache in local memory (no Redis), Python 3.11.11, NumPy 2.4.6, macOS 26.7.2 on arm64.
@@ -832,12 +927,12 @@ Chen et al. 2024 is reference 42 of the main text.
 <!-- The table of the two runs begins. It is written by paper/replication/table_of_the_two_runs.py from the two stored summaries of the four analyses, and a test compares the two: change the summaries, not the table. -->
 **Table S1. The first run and the run of the article.** The four analyses of Case Study 2 were run twice, with the same samples, designs, filter and false discovery rate. The first run used R 4.4.1, edgeR 4.2.2, limma 3.60.6 and DESeq2 1.44.0. The conda channels hold no build of those versions of the three packages, so the analyses were run again with the builds that the channels hold: R 4.4.1, edgeR 4.4.0, limma 3.62.0 and DESeq2 1.46.0. That was decided and written under the plan before the second run was made. The numbers of the article are those of the second run; the results of both runs are in the replication package.
 
-| Analysis | Genes kept, first run | Genes kept, run of the article | Genes called, first run | Genes called, run of the article | Of the 1,411 calls of version 1.2.0, keep their call: first run | The same: run of the article |
+| Analysis | Genes kept, first run | Genes kept, run of the article | Genes called, first run | Genes called, run of the article | Of the 1411 calls of version 1.2.0, keep their call: first run | The same: run of the article |
 |---|---|---|---|---|---|---|
-| A (edgeR, paired; 35 samples) | 28,141 | 28,136 | 111 | 107 | 29 | 27 |
-| B (limma-voom, patient as a random block; 91 samples) | 17,303 | 17,303 | 530 | 530 | 347 | 347 |
-| C (edgeR, independent; 45 samples) | 20,627 | 20,627 | 443 | 450 |  |  |
-| D (DESeq2, paired; 35 samples) | 28,141 | 28,136 | 476 | 476 |  |  |
+| A (edgeR, paired; 35 samples) | 28141 | 28136 | 111 | 107 | 29 | 27 |
+| B (limma-voom, patient as a random block; 91 samples) | 17303 | 17303 | 530 | 530 | 347 | 347 |
+| C (edgeR, independent; 45 samples) | 20627 | 20627 | 443 | 450 |  |  |
+| D (DESeq2, paired; 35 samples) | 28141 | 28136 | 476 | 476 |  |  |
 
 The calls of version 1.2.0 are followed in analyses A and B, as in the article; the other two cells are empty.
 <!-- The table of the two runs ends. -->
@@ -845,10 +940,10 @@ The calls of version 1.2.0 are followed in analyses A and B, as in the article; 
 ## References cited in this Additional file
 
 Box GEP. Some theorems on quadratic forms applied in the study of analysis of variance
-problems. Ann Math Stat. 1954;25(2):290–302.
+problems. Ann Math Stat. 1954;25(2):290-302.
 
 Lumley T, Diehr P, Emerson S, Chen L. The importance of the normality assumption in large
-public health data sets. Annu Rev Public Health. 2002;23:151–69.
+public health data sets. Annu Rev Public Health. 2002;23:151-69.
 
 R Core Team. R: a language and environment for statistical computing. Version 4.4.1.
 Vienna: R Foundation for Statistical Computing; 2024. The `mtcars`, `ToothGrowth` and

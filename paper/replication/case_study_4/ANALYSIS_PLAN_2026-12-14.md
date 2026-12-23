@@ -146,3 +146,27 @@ same Dockerfile and the same two lock files (`backend/Dockerfile`, `backend/requ
 `environment.linux-64.lock`; none of the three has changed since), which therefore holds the same R
 and the same builds of the three packages. The scripts that are run are those of the archive of the
 candidate, in a copy of it, so that the stored results are not touched.
+
+## A note added on 23 December 2026: what existed of these data before the plan
+
+The plan above is unchanged. This note says what the repository held of GSE271517 when the plan was
+committed (14 December 2026, 19:00 IST), because the sentence "No analysis had been run" under "How
+each word of the plan is read" is true of the four analyses of the plan and is not true of the data.
+The authors knew the results below when they wrote the plan.
+
+| What | Committed | Samples | Design | Engine | Genes called at an FDR of 5% |
+|---|---|---|---|---|---|
+| `outputs/C_full_deseq2_results.csv` | 7 May 2026 | all 91 | the tissue alone | pyDESeq2 | 1,781 of 27,221 kept |
+| `outputs/C_patient_level_sensitivity.md` | 7 May 2026 | 55, one from each patient (the primary tumour where a patient gave both) | the tissue alone | pyDESeq2 | 704 |
+| `outputs/D_guardian_vs_naive.csv`, the per-gene tests of version 1.2.0 | 7 May 2026 | all 91 | every sample as independent | a test for each gene, and a t-test on every gene | 1,411 and 1,006 |
+| `outputs/threeway/` | 24 June 2026 | all 91 | the tissue alone, no patient and no block | DESeq2, edgeR and limma-voom in R | 1,782, 2,506 and 964 |
+
+None of the four analyses of the plan had been run in its samples, its design and its engine. No
+earlier analysis used the 35 samples of the 10 patients with both tissues (A and D), and none had
+the patient in its design. limma-voom had been run on the 91 samples of B without the block. The
+analysis of one sample for each patient is of the kind of C, with 55 samples and another engine.
+
+The series had been chosen on 7 May 2026 for the submitted version of the article, among the
+candidate series of a search of GEO whose records are kept in `evidence/`; the audit log of that
+day gives the reasons: its topic, and at least 20 samples in each group. The submitted version
+reported the per-gene tests alone. The earlier files stay in this folder.

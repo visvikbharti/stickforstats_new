@@ -619,7 +619,7 @@ const Lesson03_AttributesControlCharts = ({ onComplete }) => {
                   )}
 
                   <Alert severity="success" sx={{ mt: 2 }}>
-                    <strong>Real Backend Analysis:</strong> These results come from the Django backend
+                    <strong>Backend analysis:</strong> These results come from the Django backend
                     using SciPy/NumPy for calculations and matplotlib for visualization. Proportions are
                     treated as individual measurements for I-MR chart analysis, which is statistically
                     valid for monitoring attribute data over time!

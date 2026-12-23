@@ -8,7 +8,7 @@ from the registry of procedures and from the answers of the router.
     .venv-django/bin/python paper/replication/methods_of_the_checks_from_the_registry.py --write    # writes it into the manuscript
     .venv-django/bin/python paper/replication/methods_of_the_checks_from_the_registry.py --table    # prints the same as a table
     .venv-django/bin/python paper/replication/methods_of_the_checks_from_the_registry.py --write-table   # writes the table into the
-                                                                                    # README and into docs/FEATURES_DOCUMENTATION.md
+                                                                                    # README and the list of the landing page
 
 The list has an entry for every kind of check, in the order of the columns of Table 1
 (``table_1_from_the_registry.py``, whose names it uses). An entry says two things.
@@ -33,7 +33,7 @@ when the rows are declared to be in sequence (``ONLY_WHEN``).
 The manuscript holds the list between two marker lines, and the test fails when the manuscript's
 list is not the one this script writes.
 
-The README and ``docs/FEATURES_DOCUMENTATION.md`` hold the same entries as a table, without the
+The README holds the same entries as a table, without the
 numbers of the manuscript's references, between two marker lines of their own; a test of the backend
 (``backend/tests/test_the_readme_names_the_checks_of_the_registry.py``) compares them with what this
 script writes.
@@ -50,7 +50,7 @@ MANUSCRIPT = ROOT / "paper" / "bmc_bioinformatics" / "manuscript.md"
 BEGINS = ("<!-- The list of the checks begins. It is written by paper/replication/methods_of_the_checks_from_the_registry.py from the "
           "registry of procedures and from the answers of the router, and a test compares the two: change the registry, not the list. -->")
 ENDS = "<!-- The list of the checks ends. -->"
-DOCUMENTS_WITH_THE_TABLE = (ROOT / "README.md", ROOT / "docs" / "FEATURES_DOCUMENTATION.md")
+DOCUMENTS_WITH_THE_TABLE = (ROOT / "README.md",)
 TABLE_BEGINS = ("<!-- The table of the checks begins. It is written by paper/replication/methods_of_the_checks_from_the_registry.py from the "
                 "registry of procedures and from the answers of the router, and a test compares the two: change the registry, not the table. -->")
 TABLE_ENDS = "<!-- The table of the checks ends. -->"
@@ -186,6 +186,20 @@ def render_table(procedures=None, router=None):
     return "\n".join(lines)
 
 
+#: The same rows for the landing page of the client, which prints them as its list of checks.
+FOR_THE_LANDING_PAGE = ROOT / "frontend" / "src" / "components" / "Landing" / "guardianChecksInWords.json"
+
+
+def for_the_landing_page(procedures=None, router=None):
+    """The rows of the table as the file that the landing page reads."""
+    import json
+
+    rows = rows_of_the_table(procedures, router)
+    held = {"written_by": "paper/replication/methods_of_the_checks_from_the_registry.py --write-table, from the registry of procedures",
+            "rows": [{"check": name, "how": how, "method": method} for name, how, method in rows]}
+    return json.dumps(held, indent=2, ensure_ascii=False) + "\n"
+
+
 def replace_table_in(text, table):
     """A document's text with the table between its two marker lines replaced."""
     if text.count(TABLE_BEGINS) != 1 or text.count(TABLE_ENDS) != 1 or text.index(TABLE_BEGINS) > text.index(TABLE_ENDS):
@@ -253,6 +267,8 @@ if __name__ == "__main__":
         for document in DOCUMENTS_WITH_THE_TABLE:
             document.write_text(replace_table_in(document.read_text(encoding="utf-8"), table), encoding="utf-8")
             print(f"The table of the checks is written into {document.relative_to(ROOT)}.")
+        FOR_THE_LANDING_PAGE.write_text(for_the_landing_page(), encoding="utf-8")
+        print(f"The rows of the table are written into {FOR_THE_LANDING_PAGE.relative_to(ROOT)}.")
     elif sys.argv[1:]:
         sys.exit("usage: methods_of_the_checks_from_the_registry.py [--write | --table | --write-table]")
     else:

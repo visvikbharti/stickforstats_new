@@ -337,7 +337,7 @@ function analyzeAssumptions(testType, assumptions, data) {
       type: 'no_assumptions_checked',
       severity: 'warning',
       message: 'No assumption checks were performed',
-      explanation: 'Statistical tests have assumptions that should be verified. Without checking, results may be invalid.'
+      explanation: 'Statistical tests have assumptions that should be checked. Without checking, results may be invalid.'
     });
     analysis.overallValidity = 'unknown';
     return analysis;

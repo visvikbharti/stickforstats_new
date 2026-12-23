@@ -155,7 +155,7 @@ class AuditSummaryView(APIView):
             # Process methodology metrics
             methodology_metrics = []
             method_aspects = [
-                "Sample Size Adequacy",
+                "Sample Size",
                 "Power Analysis",
                 "Assumption Testing",
                 "Effect Size Reporting",

@@ -44,7 +44,7 @@ const run = async (answer) => {
   mockSent.length = 0;
   render(<MemoryRouter><TTestRealBackend /></MemoryRouter>);
   fireEvent.click(screen.getByRole('button', { name: 'Load Example' }));
-  fireEvent.click(screen.getByRole('button', { name: /Calculate \(Real Backend\)/ }));
+  fireEvent.click(screen.getByRole('button', { name: /^Calculate$/ }));
   await screen.findByTestId('test-that-ran');
 };
 

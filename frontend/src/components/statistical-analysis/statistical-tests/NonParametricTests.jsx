@@ -56,7 +56,7 @@ import { groupName, leftOutSentence, rowsThatTakePart } from '../utils/groupCell
 import { isExactPValue, methodChipLabel, pValueMethodOf, pValueRowNote } from './rankTestMethod';
 import guardianService from '../../../services/GuardianService';
 import { useDeclaration, declaredOptions } from '../../Guardian/declaration';
-import { formatPValue, formatNumber } from '../../../utils/formatStats';
+import { formatPValue, formatSixSignificant } from '../../../utils/formatStats';
 import GuardianWarning from '../../Guardian/GuardianWarning';
 import TheTestDoesNotRun from '../../Guardian/TheTestDoesNotRun';
 import { doesNotRun } from '../../Guardian/theAnswer';
@@ -822,7 +822,7 @@ const NonParametricTests = ({ data }) => {
         <Paper elevation={2} sx={{ p: 4, mb: 3, textAlign: 'center' }}>
           <CircularProgress />
           <Typography variant="body2" sx={{ mt: 2 }}>
-            Calculating high-precision exact p-values...
+            Calculating...
           </Typography>
         </Paper>
       )}
@@ -875,12 +875,12 @@ const NonParametricTests = ({ data }) => {
                 <TableBody>
                   <TableRow>
                     <TableCell><strong>{spec.statisticLabel}</strong></TableCell>
-                    <TableCell align="right">{formatNumber(statistic, 4)}</TableCell>
+                    <TableCell align="right">{formatSixSignificant(statistic)}</TableCell>
                   </TableRow>
                   {zScore !== null && (
                     <TableRow>
                       <TableCell><strong>z</strong></TableCell>
-                      <TableCell align="right">{formatNumber(zScore, 4)}</TableCell>
+                      <TableCell align="right">{formatSixSignificant(zScore)}</TableCell>
                     </TableRow>
                   )}
                   <TableRow>
@@ -894,7 +894,7 @@ const NonParametricTests = ({ data }) => {
                   {effectSize !== null && (
                     <TableRow>
                       <TableCell><strong>{spec.effectSizeLabel}</strong></TableCell>
-                      <TableCell align="right">{formatNumber(effectSize, 4)}</TableCell>
+                      <TableCell align="right">{formatSixSignificant(effectSize)}</TableCell>
                     </TableRow>
                   )}
                   {Array.isArray(result.sample_sizes) && result.sample_sizes.length > 0 && (
@@ -927,8 +927,8 @@ const NonParametricTests = ({ data }) => {
                   {Object.entries(result.mean_ranks).map(([group, meanRank]) => (
                     <Chip
                       key={group}
-                      label={`${group}: ${formatNumber(parseFloat(meanRank), 2)}${
-                        result.sum_ranks?.[group] ? ` (R = ${formatNumber(parseFloat(result.sum_ranks[group]), 1)})` : ''
+                      label={`${group}: ${formatSixSignificant(parseFloat(meanRank))}${
+                        result.sum_ranks?.[group] ? ` (R = ${formatSixSignificant(parseFloat(result.sum_ranks[group]))})` : ''
                       }`}
                       size="small"
                       variant="outlined"

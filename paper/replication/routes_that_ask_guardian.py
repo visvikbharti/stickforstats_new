@@ -55,6 +55,15 @@ def as_a_list(routes):
     return [f"- `{route}`" for route in routes]
 
 
+#: What four of the routes that do not ask Guardian report themselves. Section S1.5 says it in the same words
+#: (s1_5_from_the_benchmark.py), and a test holds the two to each other.
+IN_THEIR_OWN_ANSWER = (
+    "Four of these routes report checks of the assumptions in their own answer: under the option `check_assumptions` the routes of the t-test, of the one-w"
+    "ay ANOVA and of the correlation, and at every request the route of the regression by least squares, report for the test that runs each check of the re"
+    "gistry as Guardian's engine decides it, with its severity. They stop no test, read no declaration of the unit of analysis and make no report of Guardian."
+)
+
+
 def render(lists=None):
     lists = the_lists() if lists is None else lists
     asks, not_yet, design, marked = (lists[name] for name in NAMES)
@@ -66,6 +75,7 @@ def render(lists=None):
              "them asks Guardian in a request of its own (`POST /api/guardian/check/`), and a caller of the API who wants the assessment sends "
              "that request too. `KNOWN_ISSUES.md` names them:",
              "", *as_a_list(not_yet), "",
+             IN_THEIR_OWN_ANSWER, "",
              f"**{len(design)} routes** put the request to Guardian's design check for count models before a model is fitted (the second of them is "
              "the address of a job, which answers with what Guardian said of the job's request):",
              "", *as_a_list(design), "",

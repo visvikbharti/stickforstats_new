@@ -533,7 +533,7 @@ class MissingDataService {
     if (results && results.available === false) {
       processed.is_mcar = null;
       processed.interpretation = results.reason
-        || "Little's MCAR test is not available; no MCAR verdict can be reported.";
+        || "Little's MCAR test is not available; no MCAR result can be reported.";
       return processed;
     }
 

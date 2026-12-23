@@ -88,7 +88,8 @@ class SQSReport:
             "total_score": round(self.total_score, 2),
             "max_score": self.max_score,
             "percentage": round(self.percentage, 1),
-            "grade": self.grade,
+            # no grade of a manuscript is given: the field stays in the answer and holds null
+            "grade": None,
             "percentile": self.percentile,
             "category_scores": {
                 cat: {
@@ -411,7 +412,6 @@ class SQSReportGenerator:
         lines.extend(textwrap.wrap(CHECKLIST_SCORE_MEANS, 60))
         lines.append("")
         lines.append(f"Overall Score: {report.total_score:.1f} / {report.max_score:.0f} ({report.percentage:.1f}%)")
-        lines.append(f"Grade: {report.grade}")
         lines.append(f"Field: {report.field.title()}")
         lines.append(f"Analyzed: {report.analyzed_at.strftime('%Y-%m-%d %H:%M')}")
         lines.append("")
@@ -483,7 +483,7 @@ class SQSReportGenerator:
     <div class="header">
         <h1>{CHECKLIST_SCORE}</h1>
         <p>{CHECKLIST_SCORE_MEANS}</p>
-        <div class="score-circle">{report.grade}</div>
+        <div class="score-circle">{report.total_score:.0f}</div>
         <h2>{report.total_score:.1f} / {report.max_score:.0f} ({report.percentage:.1f}%)</h2>
         <p>Field: {report.field.title()} | Analyzed: {report.analyzed_at.strftime('%Y-%m-%d')}</p>
     </div>
@@ -534,7 +534,7 @@ class SQSReportGenerator:
         critical_missing = len([f for f in report.all_findings if not f.found and f.severity == "critical"])
 
         summary = f"""
-{CHECKLIST_SCORE}: {report.total_score:.0f}/100 (Grade: {report.grade})
+{CHECKLIST_SCORE}: {report.total_score:.0f}/100
 {CHECKLIST_SCORE_MEANS}
 
 Category Summary:

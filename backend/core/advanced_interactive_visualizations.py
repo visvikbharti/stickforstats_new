@@ -1359,7 +1359,7 @@ class AdvancedVisualizationSystem:
     def _generate_latex_caption(self, fig: go.Figure) -> str:
         """Generate LaTeX caption for figure."""
         title = fig.layout.title.text if fig.layout.title else "Statistical Figure"
-        return f"\\caption{{{title}. Generated using high-precision statistical analysis with 50 decimal places accuracy.}}"
+        return f"\\caption{{{title}}}"
 
 
 def demonstrate_advanced_visualizations():

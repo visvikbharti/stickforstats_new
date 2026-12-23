@@ -274,8 +274,8 @@ class AnalysisPlanGenerator:
         },
         AssumptionCheck.OUTLIERS: {
             "description": "Identify extreme values",
-            "test_name": "IQR method / Z-scores",
-            "threshold": "> 1.5 IQR or |Z| > 3",
+            "test_name": "Largest studentized residual (Grubbs' test)",
+            "threshold": "A small p-value marks the most extreme value as an outlier",
             "alternative": "Use robust methods or remove with justification",
         },
         AssumptionCheck.SAMPLE_SIZE: {

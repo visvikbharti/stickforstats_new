@@ -739,8 +739,8 @@ class GuardianReportGenerator:
 
         <b>Sample Size Considerations:</b><br/>
         Some tests are robust to assumption violations with large samples (n > 30).
-        However, Guardian prioritizes scientific rigor and recommends appropriate
-        alternatives when assumptions are clearly violated.<br/><br/>
+        Guardian reports a finding with its severity at every sample size, and names a test that
+        does not make the assumption in question. It runs none in place of the requested one.<br/><br/>
 
         <b>Consulting a Statistician:</b><br/>
         If you're unsure which alternative test to use, or if your research design

@@ -1,0 +1,65 @@
+{
+  "written_by": "paper/replication/methods_of_the_checks_from_the_registry.py --write-table, from the registry of procedures",
+  "rows": [
+    {
+      "check": "Independent units or rows",
+      "how": "Read from what the request declares, and not computed from the values",
+      "method": "Unit of analysis (declared design); Matching (declared design)"
+    },
+    {
+      "check": "The type of the outcome",
+      "how": "Read from what the request declares, and not computed from the values",
+      "method": "Outcome type (declared)"
+    },
+    {
+      "check": "Normality",
+      "how": "Computed from the values",
+      "method": "Shapiro-Wilk up to 5,000 values and Anderson-Darling above"
+    },
+    {
+      "check": "Equal variances",
+      "how": "Computed from the values",
+      "method": "Brown-Forsythe (median-centred Levene)"
+    },
+    {
+      "check": "Outliers",
+      "how": "Computed from the values",
+      "method": "Largest studentized residual (Grubbs' test)"
+    },
+    {
+      "check": "The smallest attainable exact p-value",
+      "how": "From the sizes of the samples or from the table itself, and by no test on the values",
+      "method": "Smallest attainable exact p-value"
+    },
+    {
+      "check": "Similar shapes of the groups",
+      "how": "Computed from the values",
+      "method": "Kolmogorov-Smirnov (median-centred)"
+    },
+    {
+      "check": "Linearity",
+      "how": "Computed from the values",
+      "method": "F test of a squared term"
+    },
+    {
+      "check": "Expected counts",
+      "how": "From the sizes of the samples or from the table itself, and by no test on the values",
+      "method": "Cochran's expected-frequency rule"
+    },
+    {
+      "check": "A table of two rows and two columns",
+      "how": "From the sizes of the samples or from the table itself, and by no test on the values",
+      "method": "Table shape"
+    },
+    {
+      "check": "Constant variance of the residuals",
+      "how": "Computed from the values",
+      "method": "Breusch-Pagan Test"
+    },
+    {
+      "check": "Serial independence of the residuals",
+      "how": "Computed from the values",
+      "method": "Lag-1 Autocorrelation (Pearson); made only when the rows are declared to be in the order of time or of a sequence"
+    }
+  ]
+}

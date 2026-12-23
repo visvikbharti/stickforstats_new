@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import {
   Box, Stepper, Step, StepLabel, Button, Card, CardContent,
   Typography, Alert, CircularProgress, LinearProgress, Chip, Paper, Grid,
-  IconButton, Tooltip, Badge, Fade, Collapse, useTheme
+  IconButton, Badge, Fade, Collapse, useTheme
 } from '@mui/material';
 import {
   Shield as ShieldIcon,
@@ -18,7 +18,7 @@ import axios from 'axios';
 import { getApiUrl } from '../config/apiConfig';
 import TestSelectionDashboard from './TestSelectionDashboard';
 import GuardianWarning from './Guardian/GuardianWarning';
-import { formatPValue } from '../utils/formatStats';
+import { formatPValue, formatSixSignificant } from '../utils/formatStats';
 
 // Golden Ratio
 const PHI = 1.618;
@@ -42,12 +42,12 @@ const MasterTestRunner = () => {
     {
       label: 'Select Statistical Test',
       icon: <ScienceIcon />,
-      description: 'Choose from 40+ statistical tests'
+      description: 'Choose a statistical test'
     },
     {
-      label: 'Guardian Pre-Flight Check',
+      label: 'Assumption Checks',
       icon: <ShieldIcon />,
-      description: 'Verify statistical assumptions'
+      description: 'Guardian checks the assumptions of the test'
     },
     {
       label: 'Input Data',
@@ -57,7 +57,7 @@ const MasterTestRunner = () => {
     {
       label: 'Execute Test',
       icon: <PlayArrowIcon />,
-      description: 'Run analysis with 50-decimal precision'
+      description: 'Calculate'
     },
     {
       label: 'View Results',
@@ -208,29 +208,10 @@ const MasterTestRunner = () => {
     setExecutionTime(null);
   };
 
-  // Format number with 50-decimal precision
+  // A number as the page shows it: six significant digits.
   const formatPrecisionNumber = (num) => {
-    if (typeof num === 'string') return num;
-    if (typeof num !== 'number') return 'N/A';
-
-    // For display, show first 10 decimals with option to expand
-    const shortForm = num.toFixed(10);
-    const fullForm = num.toFixed(50);
-
-    return (
-      <Box>
-        <Typography component="span">{shortForm}</Typography>
-        <Tooltip title={`Full precision: ${fullForm}`}>
-          <Chip
-            label="50D"
-            size="small"
-            color="primary"
-            sx={{ ml: 1, cursor: 'pointer' }}
-            onClick={() => navigator.clipboard.writeText(fullForm)}
-          />
-        </Tooltip>
-      </Box>
-    );
+    if (typeof num !== 'number' && typeof num !== 'string') return 'N/A';
+    return formatSixSignificant(num);
   };
 
   // Render current step content
@@ -246,7 +227,7 @@ const MasterTestRunner = () => {
           <Card sx={{ mt: 2 }}>
             <CardContent>
               <Typography variant="h6" sx={{ mb: 2 }}>
-                🛡️ Guardian Pre-Flight Check
+                Guardian's Assumption Checks
               </Typography>
               {loading ? (
                 <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', py: 4 }}>
@@ -257,7 +238,7 @@ const MasterTestRunner = () => {
                 <Box>
                   {guardianReport.all_assumptions_met ? (
                     <Alert severity="success" sx={{ mb: 2 }}>
-                      ✅ All statistical assumptions are met. Test can proceed safely.
+                      Guardian reported no finding for the generated sample values of this step. Your data are entered at the next step.
                     </Alert>
                   ) : (
                     <>
@@ -340,7 +321,7 @@ const MasterTestRunner = () => {
                 <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', py: 4 }}>
                   <CircularProgress size={60} />
                   <Typography sx={{ mt: 2 }}>
-                    Running {selectedTest?.name} with 50-decimal precision...
+                    Calculating {selectedTest?.name}...
                   </Typography>
                   <LinearProgress sx={{ width: '100%', mt: 2 }} />
                 </Box>
@@ -469,10 +450,10 @@ const MasterTestRunner = () => {
             fontWeight: 'bold'
           }}
         >
-          Master Test Runner
+          Run a Statistical Test
         </Typography>
         <Typography variant="subtitle1" sx={{ textAlign: 'center', mb: 4, color: 'text.secondary' }}>
-          Complete statistical analysis workflow with Guardian protection and 50-decimal precision
+          Choose a test, enter data and calculate. The server computes the test.
         </Typography>
       </motion.div>
 
@@ -525,8 +506,7 @@ const MasterTestRunner = () => {
             <Typography variant="subtitle2">
               <strong>Selected Test:</strong> {selectedTest.name} |
               <strong> Category:</strong> {selectedTest.category} |
-              <strong> Guardian:</strong> {selectedTest.guardian ? '🛡️ Protected' : '⚠️ Standard'} |
-              <strong> Precision:</strong> {selectedTest.precision}D
+              <strong> Guardian:</strong> {selectedTest.guardian ? 'asked to check the assumptions' : 'not asked'}
             </Typography>
           </Alert>
         </Fade>

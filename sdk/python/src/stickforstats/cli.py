@@ -336,8 +336,8 @@ if _cli_available:
 
             dist = result.verdict_distribution or {}
             if dist:
-                vt = Table(title="Verdict distribution")
-                vt.add_column("Verdict", style="cyan")
+                vt = Table(title="Outcomes of the claims")
+                vt.add_column("Outcome", style="cyan")
                 vt.add_column("Count", style="green", justify="right")
                 for verdict, count in dist.items():
                     vt.add_row(verdict, str(count))

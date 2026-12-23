@@ -123,7 +123,6 @@ class TheScriptsUnderPaperTest(SimpleTestCase):
     ROOT = Path(settings.BASE_DIR).parent
     HARVEST = "paper/retraction_backtest/code/harvest.py"
     GENES = "paper/replication/case_study_4/code/lookup_gene_ids.py"
-    PILOT = "paper/replication/verification/pilot_data_availability.py"
     WRITTEN_IN = re.compile(
         r"mailto:[A-Za-z0-9._%+-]+@|User-Agent[^\n]*[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+\.|[&?\"']email=[A-Za-z0-9._%+-]+@|"
         r"CONTACT\w*\s*=\s*[\"'][A-Za-z0-9._%+-]+@")
@@ -169,23 +168,8 @@ class TheScriptsUnderPaperTest(SimpleTestCase):
         self.assertEqual(self._load(self.GENES, " lab@example.org ").USER_AGENT, "stickforstats-case-study-4/1.0 (lab@example.org)")
         self.assertNotIn("@", self._load(self.GENES, "lab@example.org\r\nX-Other: 1").USER_AGENT)
 
-    def test_the_data_availability_pilot(self):
-        without = self._load(self.PILOT, None)
-        self.assertEqual(without.UA, {"User-Agent": "stickforstats-pilot/1.0 (research)"})
-        self.assertEqual(without.TOOL, "&tool=stickforstats-pilot")
-        with_one = self._load(self.PILOT, "lab@example.org")
-        self.assertEqual(with_one.UA, {"User-Agent": "stickforstats-pilot/1.0 (research; mailto:lab@example.org)"})
-        self.assertEqual(with_one.TOOL, "&tool=stickforstats-pilot&email=lab%40example.org")
-        self.assertEqual(self._load(self.PILOT, "not an address").TOOL, "&tool=stickforstats-pilot")
-
-    def test_the_corpus_fetcher_of_the_manuscript_validation(self):
-        # It carried another address, one at the site's own domain; a default address is a default address.
-        corpus = "paper/replication/manuscript_validation/fetch_corpus.py"
-        self.assertEqual(self._load(corpus, None).UA, {"User-Agent": "stickforstats-validation/2.0 (research)"})
-        self.assertEqual(self._load(corpus, "lab@example.org").UA,
-                         {"User-Agent": "stickforstats-validation/2.0 (research; mailto:lab@example.org)"})
-        for not_one_address in ("lab at example.org", "lab@example.org\r\nX-Other: 1", "a@example.org, b@example.org"):
-            self.assertEqual(self._load(corpus, not_one_address).UA, {"User-Agent": "stickforstats-validation/2.0 (research)"})
+    # (Two more scripts read the same setting, the data-availability pilot and the corpus fetcher of the evaluation of the
+    # manuscript tools. Both left the replication package on 23 Dec 2026 with that evaluation, and their two tests with them.)
 
     def test_the_retraction_harvest_script(self):
         without = self._constants_of_the_harvest_script(None)

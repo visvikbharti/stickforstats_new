@@ -20,7 +20,6 @@ from core.guardian import procedures
 
 ROOT = Path(settings.BASE_DIR).parent
 README = ROOT / "README.md"
-FEATURES = ROOT / "docs" / "FEATURES_DOCUMENTATION.md"
 API = ROOT / "docs" / "API_DOCUMENTATION.md"
 
 
@@ -41,8 +40,10 @@ class TheTableOfTheChecksTest(SimpleTestCase):
         cls.table = cls.script.render_table()
         cls.kinds = {name for key in procedures.REGISTRY for name in procedures.requirements(key) + procedures.informational(key)}
 
-    def test_the_readme_and_the_features_document_hold_the_table_that_the_script_writes(self):
-        self.assertEqual([path.name for path in self.script.DOCUMENTS_WITH_THE_TABLE], ["README.md", "FEATURES_DOCUMENTATION.md"])
+    def test_the_readme_holds_the_table_that_the_script_writes(self):
+        # (a second document held the table, a list of features of an earlier version; it left the tree on 23 Dec 2026)
+        self.assertEqual([path.name for path in self.script.DOCUMENTS_WITH_THE_TABLE], ["README.md"])
+        self.assertFalse((ROOT / "docs" / "FEATURES_DOCUMENTATION.md").exists())
         for document in self.script.DOCUMENTS_WITH_THE_TABLE:
             self.assertEqual(document.read_text(encoding="utf-8").count(self.table), 1,
                              f"{document.name}: python paper/replication/methods_of_the_checks_from_the_registry.py --write-table")
@@ -61,16 +62,15 @@ class TheTableOfTheChecksTest(SimpleTestCase):
             self.assertNotRegex(method, r"\[[0-9]")
             for part in method.split("; "):
                 self.assertIn(part.replace(" up to 5,000 values and Anderson-Darling above", ""), without_numbers, name)
-        self.assertIn(f"| Kinds of Guardian check | {len(self.kinds):<11} |", FEATURES.read_text(encoding="utf-8"))
 
     def test_no_document_counts_eight_validators_any_more(self):
-        for document in (README, FEATURES):
+        for document in (README,):
             text = document.read_text(encoding="utf-8")
             for gone in ("8 Validators", "8 validators", "Modality | Kernel density", "Missing Data Validator", "Scale Type Validator",
                          "Multicollinearity Validator"):
                 self.assertNotIn(gone, text, (document.name, gone))
         # the list of changes of the first version keeps what that version had, and says what is so now
-        self.assertIn("- Guardian Statistical Protection System (8 validators, 38 tests in that version; since version 1.3.0 the checks are the "
+        self.assertIn("- Guardian (8 validators, 38 tests in that version; since version 1.3.0 the checks are the "
                       "kinds of check of the registry, which the README lists)", API.read_text(encoding="utf-8"))
 
     def test_the_replacement_refuses_a_document_without_its_two_marker_lines(self):
@@ -90,11 +90,15 @@ class TheSentencesOfTheReadmeTest(SimpleTestCase):
         count = len(procedures.REGISTRY)
         sentence = (f"Guardian checks the assumptions of a test before the test is run, for the {count} procedures of its registry, on the routes "
                     "that ask it, and reports what it found with the result")
-        self.assertEqual(self.readme.count(sentence), 2)                     # the first paragraph, and the section on Guardian
-        self.assertIn(sentence + "; an analysis outside the registry is said to be not assessed.", self.readme)
-        self.assertIn("**A statistical analysis platform that checks the assumptions of a test before it runs**", self.readme)
-        self.assertIn("Upload your data, choose a test, and receive the result with Guardian's report and a plain-language interpretation.",
-                      self.readme)
+        flat = " ".join(self.readme.split())
+        self.assertEqual(flat.count(sentence.replace("Guardian checks", "Its Guardian system checks")), 1)       # the first paragraph
+        self.assertIn(sentence.replace("Guardian checks", "Its Guardian system checks")
+                      + "; an analysis outside the registry is said to be not assessed.", flat)
+        self.assertTrue(flat.startswith("# StickForStats"))
+        self.assertIn("StickForStats is an open-source web platform for statistical analysis.", flat)
+        # what Guardian does not do, in the words of the article
+        self.assertIn("It names a test that fits, and runs none in place of the requested one.", flat)
+        self.assertIn("It does not verify an analysis: what it could not check it reports as not assessed.", flat)
 
     def test_what_it_no_longer_says(self):
         for gone in ("The Comprehensive Statistical Analysis Platform", "From Data Upload to Journal Submission", "journal-ready results",
@@ -107,16 +111,16 @@ class TheSentencesOfTheReadmeTest(SimpleTestCase):
             self.assertNotIn(gone, self.readme, gone)
 
     def test_the_validation_is_what_a_script_measures(self):
-        section = self.readme[self.readme.index("\n## Validation\n"):]
-        section = section[:section.index("\n## ", 5)]
-        self.assertIn("Numerical agreement with SciPy and statsmodels is measured by `paper/replication/reference_agreement.py`, which prints "
-                      "the validation table of the article", section)
-        self.assertIn("The statistics of the case studies are recomputed by the scripts in `paper/replication/`.", section)
-        self.assertNotIn("|", section)                                       # the table of agreements that no script printed is gone
-        self.assertTrue((ROOT / "paper" / "replication" / "reference_agreement.py").is_file())
-        self.assertIn("An optional high-precision mode computes with 50 decimal digits (mpmath).", self.readme)
-        self.assertIn('The statistical engine is compared with SciPy and statsmodels for the calculations named under "Validation" below.',
-                      self.readme)
+        # the README has no section "Validation" and no table of agreements any more; it names the two scripts that set
+        # Guardian's checks beside base R, and points to the replication package for the numbers of the article
+        self.assertNotIn("\n## Validation\n", self.readme)
+        self.assertNotIn("| Test | Reference | Agreement |", self.readme)
+        flat = " ".join(self.readme.split())
+        self.assertIn("Every check that is computed from the values was set beside base R 4.4.1 on one small dataset for each procedure "
+                      "(`paper/replication/checks_beside_r.py` and `paper/replication/r/checks_beside_r.R`).", flat)
+        for script in ("checks_beside_r.py", "r/checks_beside_r.R", "reference_agreement.py", "README.md"):
+            self.assertTrue((ROOT / "paper" / "replication" / script).is_file(), script)
+        self.assertIn("`paper/replication/README.md`: the scripts that make the numbers of the article", self.readme)
 
 
 class WhatTheReadmeSaysOfTheCascadeEngineTest(APITestCase):
@@ -131,9 +135,9 @@ class WhatTheReadmeSaysOfTheCascadeEngineTest(APITestCase):
         return response.json()
 
     def test_the_sentence_stands_in_the_readme(self):
-        self.assertIn("**The cascade engine** -- Guardian's answer says whether the requested test runs. When a finding stops it, the answer "
-                      "says why and, where the rule names one, names the test that fits. The one computation put in the place of a requested one "
-                      "is the exact test for a sparse 2 x 2 table.", README.read_text(encoding="utf-8"))
+        self.assertIn("It names a test that fits, and runs none in place of the requested one. The one computation that takes the place of a "
+                      "requested one is the exact test for a chi-square request on a sparse 2 x 2 table.",
+                      " ".join(README.read_text(encoding="utf-8").split()))
 
     def test_a_sparse_table_of_two_by_two_is_computed_exactly_and_a_larger_one_is_not(self):
         sparse = self.ask({"data": {"table": [[3, 1], [1, 4]]}, "test": "chi_square"})

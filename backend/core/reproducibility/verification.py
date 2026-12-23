@@ -137,7 +137,7 @@ class ReproducibilityVerifier:
                 result["details"].append(f"  Got: {current_hash[:16]}...")
                 result["passed"] = False
             else:
-                result["details"].append(f"✓ {name}: hash verified")
+                result["details"].append(f"✓ {name}: hash matches")
 
             # Check shape
             if hasattr(current_data, "shape"):
@@ -177,7 +177,7 @@ class ReproducibilityVerifier:
             result["passed"] = False
             result["details"].append("Random seed reproducibility failed")
         else:
-            result["details"].append(f"✓ Master seed {bundle.master_seed} verified")
+            result["details"].append(f"✓ Master seed {bundle.master_seed} reproduces")
 
         # Verify module seeds
         for module, seed in bundle.module_seeds.items():
@@ -190,7 +190,7 @@ class ReproducibilityVerifier:
             if not np.allclose(module_test_1, module_test_2):
                 result["warnings"].append(f"Module seed for {module} not reproducible")
             else:
-                result["details"].append(f"✓ Module seed for {module} verified")
+                result["details"].append(f"✓ Module seed for {module} reproduces")
 
         return result
 
@@ -266,7 +266,7 @@ class ReproducibilityVerifier:
                     result["warnings"].append(f"{test_name}: non-finite test statistic")
 
         result["details"].append(
-            f"Verified {min(3, len(bundle.hypothesis_tests))} of {len(bundle.hypothesis_tests)} tests"
+            f"Checked {min(3, len(bundle.hypothesis_tests))} of {len(bundle.hypothesis_tests)} tests"
         )
 
         return result
@@ -310,7 +310,7 @@ class ReproducibilityVerifier:
                     result["details"].append(f"✗ {effect_type}: non-finite value")
 
         result["details"].append(
-            f"Verified {min(3, len(bundle.effect_sizes))} of {len(bundle.effect_sizes)} effect sizes"
+            f"Checked {min(3, len(bundle.effect_sizes))} of {len(bundle.effect_sizes)} effect sizes"
         )
 
         return result

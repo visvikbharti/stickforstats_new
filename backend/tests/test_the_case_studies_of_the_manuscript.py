@@ -55,7 +55,7 @@ class TheMainText(unittest.TestCase):
         for gone in ("all four cases", "four published biomedical datasets", "The first three cases", "the fourth case",
                      "generalizes across domains: a CRISPR"):
             self.assertNotIn(gone, self.read)
-        self.assertIn("In both case studies of the main text (Table 6) Guardian flagged a methodological issue.", self.read)
+        self.assertIn("In both case studies of the main text (Table 6) the issue was the unit of analysis, and Guardian acted on it once the unit was declared.", self.read)
         # no supplementary case study is left, and no sentence counts one
         for gone in ("the two of Additional file 1", "and the two of Additional file 1", "four case studies", "and in the one of Additional file 1",
                      "(Table S1), Guardian flagged"):

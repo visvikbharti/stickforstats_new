@@ -616,9 +616,8 @@ const PowerAnalysisStep = ({ data, updateData, errors }) => {
       <Alert severity="info" sx={{ mt: 3 }} icon={<InfoIcon />}>
         <Typography variant="caption">
           <strong>Reference:</strong> Cohen, J. (1988). Statistical Power Analysis for the
-          Behavioral Sciences (2nd ed.). Computed from the exact non-central t and F distributions
-          and verified against statsmodels. (We have not run G*Power itself, so we no longer claim
-          to have been validated against it.)
+          Behavioral Sciences (2nd ed.). Computed from the exact non-central t and F distributions.
+          The numbers were compared with statsmodels. G*Power itself was not run.
         </Typography>
       </Alert>
     </Box>

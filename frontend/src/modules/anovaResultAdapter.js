@@ -9,29 +9,14 @@
 const toNumber = (value) =>
   value === null || value === undefined ? null : Number(value);
 
-// A missing statistic renders as an em dash rather than crashing on .toFixed().
+// Degrees of freedom with a fixed number of decimals. A missing one renders as an em dash
+// rather than crashing on .toFixed(). A statistic or an estimate is not printed by this
+// function: it goes through formatSixSignificant (utils/formatStats.js).
 export const formatStat = (value, decimals) =>
   typeof value === 'number' && Number.isFinite(value) ? value.toFixed(decimals) : '—';
 
-// Post-hoc p-values are routinely smaller than the display precision (1e-8 is
-// common), and toFixed() would render them as a flat "0.0000" — which reads as
-// exactly zero. Report them as below the threshold instead. An exact 0 too: the
-// backend sends 0 only when the tail underflows, so it is below the threshold.
-export const formatPValue = (value, decimals = 4) => {
-  if (typeof value !== 'number' || !Number.isFinite(value)) return '—';
-
-  const smallest = 10 ** -decimals;
-  if (value >= 0 && value < smallest) return `< ${smallest.toFixed(decimals)}`;
-
-  return value.toFixed(decimals);
-};
-
-// formatPValue as a clause for running text: "p = 0.0435", or "p < 0.0001" where
-// "p = < 0.0001" would not read.
-export const formatPClause = (value, decimals = 4) => {
-  const text = formatPValue(value, decimals);
-  return text.startsWith('<') ? `p ${text}` : `p = ${text}`;
-};
+// A p-value prints as Guardian's panel prints one.
+export { formatPValue, formatPClause } from '../utils/formatStats';
 
 /**
  * `post_hoc_results` arrives keyed by comparison, e.g.

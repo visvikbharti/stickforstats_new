@@ -55,7 +55,7 @@ const choose = (testType) => {
 
 const type = (label, text) => fireEvent.change(screen.getByLabelText(label), { target: { value: text } });
 
-const calculate = () => fireEvent.click(screen.getByRole('button', { name: /Calculate \(Real Backend\)/ }));
+const calculate = () => fireEvent.click(screen.getByRole('button', { name: /^Calculate$/ }));
 
 test('a paired test sends the complete rows and says how many it left out', async () => {
   render(<MemoryRouter><TTestRealBackend /></MemoryRouter>);

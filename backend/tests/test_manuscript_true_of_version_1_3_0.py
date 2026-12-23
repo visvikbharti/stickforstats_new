@@ -158,13 +158,16 @@ class TheEvaluationParagraphTest(Texts):
                       f"(a finding in {seen['variance homogeneity'][0]} of 10 seeds)", said)
         self.assertIn(f"F = {seen['linearity'][1]:.2f}-{seen['linearity'][2]:.2f} for the squared term ({seen['linearity'][0]} of 10;", said)
 
-    def test_the_three_refusals_and_the_check_that_has_no_p_value(self):
+    def test_the_refusals_and_the_check_that_has_no_p_value(self):
         said = self.paragraph_
         refusals = {
             "at least 2 are required": ({"group1": [], "group2": []}, {"group1": [1.0], "group2": [2.0]}),
             "there is no within-group variation to test": ({"group1": [5.0] * 50, "group2": [5.0] * 50},),
             "infinite values in the data; no assumption can be assessed": ({"group1": [float("inf"), 1.0, 2.0], "group2": [1.0, 2.0, 3.0]},),
+            "the values are too large or too small in magnitude for double-precision arithmetic; express them in another unit":
+                ({"group1": [1e308, -1e308, 5e307, 1e306], "group2": [5e307, -5e307, 1e307, 1e305]},),
         }
+        self.assertNotIn("Three inputs that cannot be assessed", said)
         for sentence, payloads in refusals.items():
             self.assertIn(f'"{sentence}"', said)
             for payload in payloads:
@@ -356,7 +359,7 @@ class TheVersionsTest(Texts):
         node = {name: client[f"node_modules/{name}"]["version"] for name in ("react", "@mui/material", "recharts", "jstat")}
         implementation = self.paragraph("The backend is implemented in Python 3.11")
         for said in (f"Django {lock['django']} and Django REST Framework {lock['djangorestframework']}", f"NumPy {lock['numpy']} [",
-                     f"SciPy {lock['scipy']} [", f"statsmodels {lock['statsmodels']} [", f"(mpmath {lock['mpmath']} [",
+                     f"SciPy {lock['scipy']} [", f"statsmodels {lock['statsmodels']} [", f"mpmath {lock['mpmath']} [",
                      f"React {node['react']} with Material-UI {node['@mui/material']}", f"Recharts {node['recharts']} for",
                      f"jStat {node['jstat']} for", f"Celery {lock['celery']} with Redis 7"):
             self.assertIn(said, implementation, said)
@@ -385,8 +388,17 @@ class TheTestsAndTheRoutesTest(Texts):
         self.assertIn(script.sentence(counted), paragraph,
                       "the numbers have changed: python paper/replication/guardian_tests_counted.py --write")
         self.assertEqual(len(script.IN_THE_MANUSCRIPT.findall(self.whole)), 1)
-        self.assertEqual(script.sentence({"tests": 1234, "files": 56}),
-                         "1,234 test functions in 56 files, counted by `paper/replication/guardian_tests_counted.py`")
+        self.assertEqual(script.sentence({"tests": 1234, "files": 56, "document_tests": 789, "document_files": 12}),
+                         "1,234 test functions in 56 files that test Guardian's code, and 789 test functions in 12 files that hold the wording of "
+                         "a document to the code, counted by `paper/replication/guardian_tests_counted.py`")
+        # the two parts are apart: a file that reads a document is in the second, whole
+        self.assertEqual(set(counted["by_file"]) & set(counted["documents_by_file"]), set())
+        self.assertIn("tests/test_manuscript_table_2.py", counted["documents_by_file"])
+        self.assertIn("tests/test_guardian_router.py", counted["by_file"])
+        self.assertEqual(script.documents_read('open("README.md"); x = "docs/RELEASE_NOTES_v1.3.0.md"'), ["the README", "the release notes"])
+        self.assertEqual(script.documents_read("from core.guardian import router"), [])
+        # no file of a virtual environment inside backend/ is read
+        self.assertFalse([path for path in script.test_files() if "site-packages" in path.parts or "venv" in path.parts])
         # a test is counted once where it is written: a class that inherits the tests of another adds none
         self.assertEqual(script.tests_of(ast.parse("class A:\n    def test_a(self): pass\n    def other(self): pass\n"
                                                    "class B(A):\n    def test_b(self): pass\n")), 2)
@@ -394,8 +406,9 @@ class TheTestsAndTheRoutesTest(Texts):
         self.assertTrue(script.imports_guardian(ast.parse("from core import guardian\n")))
         self.assertTrue(script.imports_guardian(ast.parse("import core.guardian.procedures\n")))
         self.assertFalse(script.imports_guardian(ast.parse("from core.manuscript import why_not\nimport core.guardians\n")))
-        self.assertIn("tests/test_manuscript_true_of_version_1_3_0.py", counted["by_file"])      # this file imports Guardian, and is counted
-        self.assertGreater(counted["by_file"]["tests/test_every_route_is_sorted.py"], 0)
+        # this file imports Guardian and reads the article: it is counted among the files that hold the wording of a document
+        self.assertIn("tests/test_manuscript_true_of_version_1_3_0.py", counted["documents_by_file"])
+        self.assertGreater(counted["documents_by_file"]["tests/test_every_route_is_sorted.py"], 0)     # it reads the list of known issues
         for gone in ("2,400", "1,427", "1,031", "160 Guardian-specific", "on every commit"):
             self.assertNotIn(gone, self.body, gone)
 
@@ -432,11 +445,16 @@ class TheValidationTableTest(Texts):
         rows = {row[0]: row for row in self.rows()}
         self.assertEqual(rows["Linear regression"][2], "statsmodels OLS")
         self.assertEqual(rows["Welch's ANOVA (the route's default)"][2:4],
-                         ['statsmodels `anova_oneway(use_var="unequal")`', "independent, in double precision"])
+                         ['statsmodels `anova_oneway(use_var="unequal")`', "own code"])
         self.assertEqual(rows["Welch's t-test (the route's default)"][2], "SciPy `ttest_ind(equal_var=False)`")
         self.assertEqual(rows["Student's t-test (equal variances)"][2], "SciPy `ttest_ind(equal_var=True)`")
-        self.assertEqual(rows["Mann-Whitney U"][3],
-                         "statistic independent; the p-value is counted by StickForStats itself and is not compared here")
+        # (the table was written again on 23 Dec 2026: what was said in a cell of a row stands in the note under the table)
+        self.assertEqual(rows["Mann-Whitney U"][3], "own code")
+        self.assertEqual(rows["Shapiro-Wilk"][3:5], ["SciPy is called", "the same value, by construction"])
+        note = " ".join(self.body[self.body.index("| Linear regression | coefficients |"):].split("\n\n")[1].split())
+        self.assertIn("three values are computed in double precision: the F-statistic of Welch's ANOVA, the degrees of freedom of Welch's t-test, "
+                      "and the U-statistic, which is a count. The p-value of the Mann-Whitney test is counted by StickForStats itself and is "
+                      "not compared here.", note)
         self.assertNotIn("p-values of the chi-square and Mann-Whitney tests", self.body)
         self.assertEqual(self.flat.count("Reproducibility scripts are provided in the repository"), 0)
 

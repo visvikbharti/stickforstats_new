@@ -1,0 +1,74 @@
+[
+  {
+    "file": "DEPLOY.md",
+    "kind": "2",
+    "words": "`verified: edge is gated after revert`",
+    "reason": "The line quotes what the deploy script prints after it has checked the live edge; it is an instruction on what to look for."
+  },
+  {
+    "file": "docs/API_DOCUMENTATION.md",
+    "kind": "1",
+    "words": "\\brerouted\\b",
+    "reason": "The name of a field of Guardian's answer, which the route still returns and a caller may read."
+  },
+  {
+    "file": "docs/API_DOCUMENTATION.md",
+    "kind": "2",
+    "words": "not verified|`verified` \\| bool|false discovery rate",
+    "reason": "Messages of an answer that say something was not verified, the name of a filter of the plugin list, and a term of the subject."
+  },
+  {
+    "file": "docs/API_DOCUMENTATION.md",
+    "kind": "3",
+    "words": "computed with 50 digits, and `metadata` says which is which",
+    "reason": "A sentence on which numbers of one answer are computed with which precision, held by a test of that route; it is no headline."
+  },
+  {
+    "file": "docs/API_DOCUMENTATION.md",
+    "kind": "8",
+    "words": "\"overall_assessment\":|\"grade\":|\"status\": \"poor\"|/lti/grade/",
+    "reason": "Names and values of fields in examples of answers, and the route of an LMS that passes a mark of coursework."
+  },
+  {
+    "file": "docs/INGESTION_ARCHITECTURE.md",
+    "kind": "2",
+    "words": "`VERIFIED`",
+    "reason": "The code of an outcome of one claim in the answer of the route, given with the name that a reader sees."
+  },
+  {
+    "file": "docs/INGESTION_ARCHITECTURE.md",
+    "kind": "8",
+    "words": "`verdict`|`verdicts\\.py`|verdict distribution|per-claim verdicts",
+    "reason": "The names of fields of the answer and of a module of the server; they are outcomes of single claims and no judgement of a manuscript."
+  },
+  {
+    "file": "docs/RELEASE_NOTES_v1.1.0.md",
+    "kind": "8",
+    "words": "statcheck-grade",
+    "reason": "The record of an older release, kept as it was written; the word is part of a compound and no mark."
+  },
+  {
+    "file": "docs/WORKED_EXAMPLE_RNA_SEQ.md",
+    "kind": "2",
+    "words": "false discovery rate of 0\\.05",
+    "reason": "A term of the subject, in a sentence quoted from the genomics page of the example."
+  },
+  {
+    "file": "sdk/jupyter/src/stickforstats_jupyter/display.py",
+    "kind": "2",
+    "words": "^verified$",
+    "reason": "The name of a field of a claim in the answer of the server, which the display reads."
+  },
+  {
+    "file": "sdk/python/README.md",
+    "kind": "2",
+    "words": "claim\\.verified",
+    "reason": "The name of a field of a claim in the answer of the server, read in an example of code."
+  },
+  {
+    "file": "sdk/python/README.md",
+    "kind": "8",
+    "words": "report\\.verdict_distribution",
+    "reason": "The name of a field of the answer of the verifier, read in an example of code."
+  }
+]

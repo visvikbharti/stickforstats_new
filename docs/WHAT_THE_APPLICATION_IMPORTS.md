@@ -24,10 +24,8 @@ The scripts under `paper/replication/` read their data from the repository where
 | Script | Dataset | From | Kept in the repository |
 |---|---|---|---|
 | `case_study_4_genomics.py` | The table of raw counts of GEO accession GSE271517 | The supplementary files of the accession at NCBI GEO | Yes: `case_study_4/data/GSE271517_Sample_Counts.csv.gz`, as it was downloaded, with its MD5 in the script. The sample sheet with the patient of every sample was assembled from the sample records of the accession and is `case_study_4/data/GSE271517_sample_assignment.csv` |
-| `validate_wine_quality_REAL.py`, `verify_case_studies_FINAL.py` | The red and the white table of the UCI Wine Quality data | The UCI Machine Learning Repository | Yes: `data/winequality-red.csv`, `data/winequality-white.csv` |
 
-Two scripts of the evaluation of the manuscript checker, `verification/oa_pilot.py` and `verification/pilot_data_availability.py`,
-ask the services of NCBI for open-access articles. The other data of the replication package come with the repository and are
-downloaded by no script: the scores of Case Study 1 (`data/crispr_topsis_scores.json`), the sixteen trials of the magnesium
-meta-analysis (`data/iv_magnesium_meta_analysis.csv`), and the datasets `mtcars`, `ToothGrowth` and `PlantGrowth`, which are part
-of R.
+The other data of the replication package come with the repository and are downloaded by no script: the scores of Case Study 1
+(`data/crispr_topsis_scores.json`), the red table of the UCI Wine Quality data (`data/winequality-red.csv`), the sixteen trials of a
+magnesium meta-analysis (`data/iv_magnesium_meta_analysis.csv`), which two tests of the server use as data, and the datasets `mtcars`,
+`ToothGrowth`, `PlantGrowth` and `sleep`, which are part of R and were written from it (`data/r_datasets/`).

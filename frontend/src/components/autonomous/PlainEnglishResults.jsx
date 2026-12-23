@@ -40,7 +40,6 @@ import {
   Tooltip,
   Stack,
   LinearProgress,
-  CircularProgress,
   Accordion,
   AccordionSummary,
   AccordionDetails,
@@ -472,81 +471,24 @@ const CascadePathVisualization = ({ cascadeResult }) => {
 };
 
 /**
- * Guardian Confidence Score
+ * Guardian's score
  *
- * Circular progress indicator colored by confidence level.
+ * The number from 0 to 1 that the answer gives, with two decimals; no percentage and no gauge.
  */
 const GuardianConfidenceScore = ({ score }) => {
-  const theme = useTheme();
-
-  if (score == null) return null;
-
-  const percentage = Math.round(score * 100);
-
-  const getColor = () => {
-    if (score > 0.8) return theme.palette.success.main;
-    if (score > 0.5) return theme.palette.warning.main;
-    return theme.palette.error.main;
-  };
-
-  const color = getColor();
+  if (typeof score !== 'number' || !Number.isFinite(score)) return null;
 
   return (
     <Paper variant="outlined" sx={{ p: 3, mb: 3 }}>
       <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 2 }}>
         <ShieldIcon color="action" />
         <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
-          Guardian Confidence Score
+          Guardian: assumption checks
         </Typography>
       </Stack>
-      <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
-        <Box sx={{ position: 'relative', display: 'inline-flex' }}>
-          {/* Background circle */}
-          <CircularProgress
-            variant="determinate"
-            value={100}
-            size={120}
-            thickness={6}
-            sx={{ color: theme.palette.grey[200] }}
-          />
-          {/* Colored progress circle */}
-          <CircularProgress
-            variant="determinate"
-            value={percentage}
-            size={120}
-            thickness={6}
-            sx={{
-              color,
-              position: 'absolute',
-              left: 0,
-            }}
-          />
-          {/* Center label */}
-          <Box
-            sx={{
-              position: 'absolute',
-              top: 0,
-              left: 0,
-              bottom: 0,
-              right: 0,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              flexDirection: 'column',
-            }}
-          >
-            <Typography variant="h4" sx={{ fontWeight: 700, color, lineHeight: 1 }}>
-              {percentage}%
-            </Typography>
-          </Box>
-        </Box>
-      </Box>
-      <Typography variant="body2" color="text.secondary" sx={{ mt: 2, textAlign: 'center' }}>
-        {percentage >= 80
-          ? 'High confidence -- assumptions well supported'
-          : percentage >= 50
-            ? 'Moderate confidence -- some assumptions may be violated'
-            : 'Low confidence -- significant assumption violations detected'}
+      <Typography variant="body2" data-testid="confidence-score">
+        Score: <strong>{score.toFixed(2)}</strong> (from 0 to 1). It is a summary for display and no probability,
+        and it decides nothing: no test is stopped by it and none is chosen by it.
       </Typography>
     </Paper>
   );
@@ -807,7 +749,7 @@ const PlainEnglishResults = ({ result, mode, onModeChange, onNextStep }) => {
       {/* 4. Cascade Path Visualization */}
       <CascadePathVisualization cascadeResult={cascadeResult} />
 
-      {/* 5. Guardian Confidence Score */}
+      {/* 5. Guardian's score */}
       <GuardianConfidenceScore score={confidenceScore} />
 
       {/* 6. Warnings */}

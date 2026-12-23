@@ -3,8 +3,8 @@
 **Created:** 2026-06-01 · **Audience:** beta testers and power users who prefer the terminal.
 
 `sfs` is the official command-line client for StickForStats. It wraps the same backend API the
-web app uses, so every result comes from the identical statistical engine (Guardian assumption
-checks, high-precision point estimates, manuscript verification).
+web app uses, so every result comes from the identical statistical engine (Guardian's checks of
+assumptions, the statistical tests, the manuscript verifier).
 
 > **Important — it is a *client*, not a standalone calculator.** `sfs` does **not** compute
 > statistics locally; every command calls a running StickForStats API over HTTPS. You need a

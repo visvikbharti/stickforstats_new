@@ -433,9 +433,11 @@ class TheInterfaceTest(SimpleTestCase):
         sent, unread, calls = self._names_sent_to_the_check()
         # The scan found the calls it is about. A call that is added or taken away changes the number,
         # and somebody looks at it.
-        self.assertEqual(calls, 9)
+        # (9 until 23 Dec 2026: the tab of the hub that computed a repeated-measures ANOVA in the browser asked the check
+        # too; it computes nothing now and points to the page of the ANOVA.)
+        self.assertEqual(calls, 8)
         self.assertEqual(sorted({name for _, name in sent}),
-                         ["chi_square", "mann_whitney", "one_sample_t", "one_way_anova", "paired_t", "regression", "repeated_measures",
+                         ["chi_square", "mann_whitney", "one_sample_t", "one_way_anova", "paired_t", "regression",
                           "student_t", "welch_anova", "welch_t_test"])
         for where, name in sent:
             normalised = name.strip().lower().replace(" ", "_").replace("-", "_")

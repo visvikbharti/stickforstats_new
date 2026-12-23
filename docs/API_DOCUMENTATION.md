@@ -3,7 +3,7 @@
 **Version of the software**: 1.3.0. Where a heading below says "v2.0", it names the second generation of the API and no release of the software.
 
 > Developer reference for the StickForStats High-Precision Statistical Analysis API.
-> 195 endpoints across 14 categories. All computations use 50-digit precision via mpmath.
+> The endpoints are listed below by category.
 
 **Base URL**: `http://localhost:8000/api/v1/`
 
@@ -90,7 +90,7 @@ All endpoints return consistent error responses:
 
 ## 1. Statistical Tests
 
-High-precision statistical tests computed with mpmath (50 decimal digits). All test endpoints accept `POST` with JSON data and return results including test statistics, p-values, effect sizes, confidence intervals, and APA-formatted strings.
+Statistical tests. All test endpoints accept `POST` with JSON data and return results including test statistics, p-values, effect sizes, confidence intervals, and APA-formatted strings.
 
 ### Core Statistical Tests
 
@@ -1021,7 +1021,7 @@ POST /api/guardian/validate/normality/
 
 ## 3. Autonomous Analysis
 
-**NEW in v2.0.** The Autonomous Intelligence Layer provides a natural language interface to the full statistical pipeline. Upload data, ask a question in plain English, and receive Guardian-validated results with human-readable explanations.
+**NEW in v2.0.** The Autonomous Intelligence Layer provides a natural language interface to the full statistical pipeline. Upload data, ask a question in plain English, and receive the result with Guardian's report and an explanation in plain language.
 
 | Method | Endpoint | Description | Auth |
 |--------|----------|-------------|------|
@@ -1249,7 +1249,7 @@ alpha: 0.05              (optional)
   "authors": ["Smith, J.", "Doe, A."],
   "word_count": 8542,
   "sqs_score": 72.5,
-  "sqs_grade": "B",
+  "sqs_grade": null,
   "claims_found": 14,
   "claims_consistent": 12,
   "claims_inconsistent": 2,
@@ -1403,9 +1403,9 @@ authors: ["Smith, J."]            (optional, JSON array)
 {
   "submission_id": "uuid-...",
   "status": "completed",
-  "overall_assessment": "minor_issues",
+  "overall_assessment": null,
   "sqs_score": 72.5,
-  "sqs_grade": "B",
+  "sqs_grade": null,
   "claims_found": 14,
   "consistency_rate": 0.857,
   "decision_errors": 1,
@@ -1446,7 +1446,7 @@ alpha: 0.05                (optional)
       "file_index": 0,
       "status": "completed",
       "sqs_score": 72.5,
-      "sqs_grade": "B",
+      "sqs_grade": null,
       "claims_found": 14,
       "consistency_rate": 0.857,
       "processing_time_ms": 3420,
@@ -1511,7 +1511,7 @@ POST /api/v1/sqs/analyze-text/
   "score_name": "Reporting checklist score (rule-based)",
   "score_means": "The score counts points for what 45 rules in 6 categories find in the words of the text; it is not a measure of the quality of the statistics.",
   "percentage": 25.0,
-  "grade": "F",
+  "grade": null,
   "category_scores": {
     "effect_sizes": {
       "name": "Effect Sizes",
@@ -1579,7 +1579,7 @@ POST /api/v1/sqs/analyze-text/
 
 ## 6. AI Advisor
 
-Claude-powered statistical guidance with NLP-enhanced query parsing. Provides test recommendations, result interpretation, methods section generation, and APA reporting.
+Statistical guidance answered from fixed templates. No language model is connected (see `KNOWN_ISSUES.md`). The routes cover test recommendations, result interpretation, methods section generation, and APA reporting.
 
 ### Core Advisor Endpoints
 
@@ -2082,7 +2082,7 @@ PATCH /api/v1/marketplace/plugins/bayesian-ttest/config/
       "consent_type": "ai_processing",
       "granted": false,
       "updated_at": "2026-01-10T08:00:00Z",
-      "description": "AI-powered statistical guidance using your data"
+      "description": "Statistical guidance using your data"
     }
   ]
 }
@@ -2583,7 +2583,7 @@ Navigate to `http://localhost:8000/api/v1/schema/swagger/` for interactive API d
 
 ### v1.0.0 (January 2025)
 - High-precision statistical tests (t-test, ANOVA, ANCOVA, correlation, regression)
-- Guardian Statistical Protection System (8 validators, 38 tests in that version; since version 1.3.0 the checks are the kinds of check of the registry, which the README lists)
+- Guardian (8 validators, 38 tests in that version; since version 1.3.0 the checks are the kinds of check of the registry, which the README lists)
 - Reporting checklist score (45 rules, 6 categories)
 - AI Advisor with NLP-enhanced endpoints
 - Categorical analysis (chi-square, Fisher's, McNemar, G-test, binomial, multinomial)
@@ -2594,7 +2594,7 @@ Navigate to `http://localhost:8000/api/v1/schema/swagger/` for interactive API d
 - Meta-analysis (fixed/random effects, publication bias, sensitivity)
 - Causal inference (DAGs, propensity scores, DiD, mediation)
 - Mixed models (ICC, LMM, model comparison)
-- Power analysis (11 endpoints covering t-test, ANOVA, correlation, chi-square)
+- Power analysis (t-test, ANOVA, correlation, chi-square)
 - Regression (linear, multiple, polynomial, logistic, ridge, lasso)
 - Report management and audit system
 - Confidence intervals, probability distributions, SQC, DOE, PCA modules
@@ -2603,4 +2603,3 @@ Navigate to `http://localhost:8000/api/v1/schema/swagger/` for interactive API d
 
 *Last Updated: February 19, 2026*
 *API Version: 2.0.0*
-*Total Endpoints: 195*

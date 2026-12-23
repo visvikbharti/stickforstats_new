@@ -9,7 +9,7 @@ import {
 } from '@mui/material';
 import {
   Calculate as CalculateIcon, Clear as ClearIcon,
-  School as SchoolIcon, Science as ScienceIcon, MenuBook as MenuBookIcon,
+  School as SchoolIcon, MenuBook as MenuBookIcon,
   Functions as FunctionsIcon, CheckCircle as CheckCircleIcon,
   ExpandMore as ExpandMoreIcon, Lightbulb as LightbulbIcon,
   Timeline as TimelineIcon,
@@ -27,7 +27,7 @@ import GuardiansAnswer from '../components/Guardian/GuardiansAnswer';
 import TheTestDoesNotRun from '../components/Guardian/TheTestDoesNotRun';
 import { doesNotRun } from '../components/Guardian/theAnswer';
 import { RANK_TESTS_PAGE, handOverTo } from '../components/Guardian/whereATestRuns';
-import { formatPValue, formatPClause } from '../utils/formatStats';
+import { formatPValue, formatPClause, formatSixSignificant } from '../utils/formatStats';
 import {
   LineChart, Line,
   XAxis, YAxis, CartesianGrid, Tooltip as ChartTooltip,
@@ -811,17 +811,16 @@ const TTestCompleteModule = () => {
                       <TableRow>
                         <TableCell>T-Statistic</TableCell>
                         <TableCell align="right" sx={{ fontFamily: 'monospace' }}>
-                          {results.high_precision_result.t_statistic}
+                          {formatSixSignificant(results.high_precision_result.t_statistic)}
                         </TableCell>
                       </TableRow>
                       <TableRow>
                         <TableCell>P-Value</TableCell>
-                        {/* Three significant figures, with the full high-precision value on
-                            hover; significant at the α the analysis ran with, not a fixed 0.05. */}
+                        {/* Printed as Guardian's panel prints a p-value; significant at the α the
+                            analysis ran with, not a fixed 0.05. */}
                         <TableCell
                           align="right"
                           sx={{ fontFamily: 'monospace' }}
-                          title={results.high_precision_result.p_value != null ? `Full precision: ${results.high_precision_result.p_value}` : undefined}
                         >
                           {formatPValue(results.high_precision_result.p_value)}
                           {Number.isFinite(parseFloat(results.high_precision_result.p_value)) &&
@@ -1060,13 +1059,12 @@ const TTestCompleteModule = () => {
         {/* Header */}
         <Box sx={{ mb: 4, textAlign: 'center' }}>
           <Typography variant="h3" gutterBottom>
-            T-Test Complete Module
+            T-Test Analysis
           </Typography>
           <Typography variant="subtitle1" color="text.secondary">
             Comprehensive statistical analysis with educational resources
           </Typography>
           <Box sx={{ mt: 2 }}>
-            <Chip icon={<ScienceIcon />} label="High-precision backend" color="primary" sx={{ mr: 1 }} />
             <Chip icon={<SchoolIcon />} label="Interactive Learning" color="secondary" sx={{ mr: 1 }} />
             <Chip icon={<TimelineIcon />} label="Power Analysis" color="success" />
           </Box>

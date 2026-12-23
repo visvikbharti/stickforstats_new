@@ -7,7 +7,7 @@
  * adjusted_p_value (null for failed-test / zero-variance genes).
  */
 
-import { formatPValue, formatNumber, compareWithMissingLast } from './formatStats';
+import { formatPValue, formatNumber, formatSixSignificant, compareWithMissingLast } from './formatStats';
 
 const DASH = '—';
 
@@ -60,5 +60,49 @@ describe('compareWithMissingLast', () => {
     const genes = [{ p: null }, { p: 0.5 }, { p: 0.01 }];
     const asc = [...genes].sort((a, b) => compareWithMissingLast(a.p, b.p, 'asc'));
     expect(asc.map((g) => g.p)).toEqual([0.01, 0.5, null]);
+  });
+});
+
+describe('formatSixSignificant', () => {
+  it('rounds a number to six significant digits', () => {
+    expect(formatSixSignificant(14.105663219)).toBe('14.1057');
+    expect(formatSixSignificant(-1.3449342576123503)).toBe('-1.34493');
+    expect(formatSixSignificant(280.08916856317136)).toBe('280.089');
+    expect(formatSixSignificant(0.5015072606096839)).toBe('0.501507');
+    expect(formatSixSignificant(1234567.89)).toBe('1234570');
+  });
+
+  it('prints no trailing zeros, and a whole number stays whole', () => {
+    expect(formatSixSignificant(2.5)).toBe('2.5');
+    expect(formatSixSignificant(18)).toBe('18');
+    expect(formatSixSignificant(0)).toBe('0');
+    expect(formatSixSignificant(0.51)).toBe('0.51');
+  });
+
+  it('uses scientific notation below 1e-6', () => {
+    expect(formatSixSignificant(0.000123456789)).toBe('0.000123457');
+    expect(formatSixSignificant(1.23456789e-7)).toBe('1.23457e-7');
+  });
+
+  it("reads the server's long decimal strings", () => {
+    expect(formatSixSignificant('-8.6617013131302910540300793932505604890876456526992')).toBe('-8.6617');
+    expect(formatSixSignificant('5.4593746560036878105938697628621229725446757246637')).toBe('5.45937');
+    expect(formatSixSignificant('12')).toBe('12');
+    expect(formatSixSignificant('7.7615315650003952552146497347420289454645218856193E-8')).toBe('7.76153e-8');
+  });
+
+  it('renders a placeholder for a missing value or a text that is no number (no crash)', () => {
+    expect(formatSixSignificant(null)).toBe(DASH);
+    expect(formatSixSignificant(undefined)).toBe(DASH);
+    expect(formatSixSignificant(NaN)).toBe(DASH);
+    expect(formatSixSignificant('')).toBe(DASH);
+    expect(formatSixSignificant('N/A')).toBe(DASH);
+    expect(formatSixSignificant({})).toBe(DASH);
+    expect(formatSixSignificant(true)).toBe(DASH);
+  });
+
+  it('prints an infinite value as a sign, not as a number', () => {
+    expect(formatSixSignificant(Infinity)).toBe('∞');
+    expect(formatSixSignificant(-Infinity)).toBe('-∞');
   });
 });

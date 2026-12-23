@@ -8,7 +8,7 @@ application imports ([WHAT_THE_APPLICATION_IMPORTS.md](WHAT_THE_APPLICATION_IMPO
 say already. What is not implemented is said here as not implemented.
 
 The Verifier has not been evaluated on independent manuscripts, and its output is not to be read
-as a verification of a manuscript. Its best verdict has the name "Statistic reproduced", and that
+as a verification of a manuscript. Its best outcome for a claim has the name "Statistic reproduced", and that
 name means this and no more: the reported test statistic was computed again from the uploaded data
 and agrees with the report, within its rounding or 2%; this does not say that the analysis was the
 right one, and the p-value and the effect size are not compared.
@@ -128,7 +128,7 @@ is another test.
 
 ### 6. What the report shows of a match, and what you cannot do
 
-For each claim the page shows the reported result, the name of its verdict, the test that was run
+For each claim the page shows the reported result, the name of its outcome, the test that was run
 again with its statistic, the reported p-value beside the one computed again, the file in which
 the claim stands, and how its table was chosen (by the content of the table, or by a pointer in
 the sentence). It lists each uploaded file with what it was read as, and for a table its numbers
@@ -198,7 +198,7 @@ and their limits. This part adds the layout and what you declare.
 - **What you declare.** Guardian's panel has two boxes, and neither is ticked beforehand: "Every
   row is another subject", and, for the t-tests and the ANOVA, "The outcome is a continuous
   measurement". Guardian cannot see either in the values. With nothing declared a result reads
-  "not verified". A declaration holds for the data, the test and the columns it was made for.
+  "unverified". A declaration holds for the data, the test and the columns it was made for.
 - **A column of identifiers is not read by the pages of the hub.** The check of the server takes
   the identifier of the unit of each observation in a request (`unit_ids`; see "The unit of
   analysis" in [RELEASE_NOTES_v1.3.0.md](RELEASE_NOTES_v1.3.0.md)), and no page of the hub sends
@@ -214,4 +214,4 @@ and their limits. This part adds the layout and what you declare.
   subject. This column is what the design check reads: it is how two samples of one patient are
   known to belong together, which the counts do not show.
 - **A worked example** from a public accession to the exported script is in Additional file 1 of
-  the article, section S1.7, and its script is `paper/replication/case_study_4/worked_example.py`.
+  the article, section S1.6, and its script is `paper/replication/case_study_4/worked_example.py`.

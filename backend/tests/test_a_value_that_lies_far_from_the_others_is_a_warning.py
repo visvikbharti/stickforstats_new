@@ -298,3 +298,8 @@ class TheDocumentsTest(TestCase):
         hidden = self.far_value_of([[1, 2, 3, 2, 1, 3, 2, 60, 61], list(rng.normal(0, 1, 9))])
         alone = self.far_value_of([[1, 2, 3, 2, 1, 3, 2, 2, 61], list(rng.normal(0, 1, 9))])
         self.assertEqual((hidden.status.value, alone.status.value), ("satisfied", "violated"))
+
+    def test_eight_of_the_200_pairs_of_small_normal_groups_get_the_warning_from_the_decision(self):
+        # the same 200 pairs as the t-test route is sent, through the engine's decision, which is what the route reports
+        warned = sum(self.far_value_of([group_1, group_2]).status.value == "violated" for group_1, group_2 in two_normal_groups())
+        self.assertEqual(warned, 8)

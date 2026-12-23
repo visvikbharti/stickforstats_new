@@ -74,7 +74,7 @@ const LESSONS = [
   {
     id: 2,
     title: 'Michaelis-Menten Equation Derivation',
-    description: 'Step-by-step derivation of the MM equation with mathematical rigor and biological interpretation',
+    description: 'Step-by-step derivation of the MM equation with the mathematics and the biological interpretation',
     duration: '25-30 min',
     complexity: 'Intermediate',
     icon: FunctionsIcon,
@@ -277,7 +277,7 @@ const BiophysicsLearningHub = () => {
           {/* Feature Chips */}
           <Box sx={{ display: 'flex', gap: 1, mt: 3, flexWrap: 'wrap' }}>
             <Chip label="9 Comprehensive Lessons" sx={{ bgcolor: 'rgba(255,255,255,0.2)', color: 'white' }} />
-            <Chip label="Mathematical Rigor" sx={{ bgcolor: 'rgba(255,255,255,0.2)', color: 'white' }} />
+            <Chip label="Mathematical Derivations" sx={{ bgcolor: 'rgba(255,255,255,0.2)', color: 'white' }} />
             <Chip label="Interactive Simulations" sx={{ bgcolor: 'rgba(255,255,255,0.2)', color: 'white' }} />
             <Chip label="Real-World Examples" sx={{ bgcolor: 'rgba(255,255,255,0.2)', color: 'white' }} />
           </Box>

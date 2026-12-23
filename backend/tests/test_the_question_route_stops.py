@@ -144,7 +144,8 @@ class WhereTheRouteIsDescribedTest(SimpleTestCase):
         sentence = "This version does not read the question: the route answers that it cannot. See KNOWN_ISSUES.md."
         # The Python client of the repository has no call for a question since its version 1.3.0: its README and the
         # quick start of its command line show none, and neither does the example of the Python client in the README.
-        places = {"README.md": 2, "sdk/python/README.md": 0, "sdk/r/README.md": 2, "docs/CLI_QUICKSTART.md": 0,
+        # The README promises no question any more (it was written again for version 1.3.0), so the sentence left it too.
+        places = {"README.md": 0, "sdk/python/README.md": 0, "sdk/r/README.md": 2, "docs/CLI_QUICKSTART.md": 0,
                   "sdk/jupyter/README.md": 1, "mobile/README.md": 1}
         for name, count in places.items():
             text = (ROOT / name).read_text(encoding="utf-8")
@@ -155,10 +156,8 @@ class WhereTheRouteIsDescribedTest(SimpleTestCase):
         for gone in ("describe your research question in plain English, and receive validated results",
                      "ask a question in plain English -- get validated results and a report"):
             self.assertNotIn(gone, readme)
-        for promise in ("Upload data and get a profile of its variables.",
-                        "Intent detection parses your query, maps it to the appropriate statistical test"):
-            after = readme[readme.index(promise):]
-            self.assertLess(after.index(sentence), 260, promise)
+        for gone in ("Upload data and get a profile of its variables.", "Intent detection parses your query", "plain English"):
+            self.assertNotIn(gone, readme)
         for gone in ("client.autonomous.query(", "sfs query"):
             for name in ("README.md", "sdk/python/README.md", "docs/CLI_QUICKSTART.md"):
                 self.assertNotIn(gone, (ROOT / name).read_text(encoding="utf-8"), name)

@@ -172,30 +172,30 @@ describe('adaptPostHocResults', () => {
 describe('formatPValue', () => {
   it('does not render a tiny but nonzero p-value as a flat 0.0000', () => {
     // The backend routinely returns post-hoc p-values around 1e-8.
-    expect(formatPValue(5.8946656435820541e-8, 4)).toBe('< 0.0001');
-    expect(formatPValue(0.0000027648, 4)).toBe('< 0.0001');
+    expect(formatPValue(5.8946656435820541e-8)).toBe('5.89e-8');
+    expect(formatPValue(0.0000027648)).toBe('2.76e-6');
   });
 
-  it('renders an ordinary p-value at the requested precision', () => {
-    expect(formatPValue(0.0435, 4)).toBe('0.0435');
-    expect(formatPValue(1, 4)).toBe('1.0000');
+  it('renders an ordinary p-value with four decimals', () => {
+    expect(formatPValue(0.0435)).toBe('0.0435');
+    expect(formatPValue(1)).toBe('1.0000');
   });
 
-  it('renders an exact zero as below the threshold, not as 0.0000', () => {
+  it('renders an exact zero as below machine epsilon, not as 0.0000', () => {
     // The backend sends 0 only when the tail underflows; "0.0000" read as exactly zero.
-    expect(formatPValue(0, 4)).toBe('< 0.0001');
+    expect(formatPValue(0)).toBe('< 2.2e-16');
   });
 
   it('writes a clause for running text, with the bound as a bound', () => {
-    expect(formatPClause(0.0435, 4)).toBe('p = 0.0435');
-    expect(formatPClause(5.9e-8, 4)).toBe('p < 0.0001');
-    expect(formatPClause(0, 4)).toBe('p < 0.0001');
+    expect(formatPClause(0.0435)).toBe('p = 0.0435');
+    expect(formatPClause(5.9e-8)).toBe('p = 5.90e-8');
+    expect(formatPClause(0)).toBe('p < 2.2e-16');
   });
 
   it('renders a missing value as an em dash', () => {
-    expect(formatPValue(null, 4)).toBe('—');
-    expect(formatPValue(undefined, 4)).toBe('—');
-    expect(formatPValue(NaN, 4)).toBe('—');
+    expect(formatPValue(null)).toBe('—');
+    expect(formatPValue(undefined)).toBe('—');
+    expect(formatPValue(NaN)).toBe('—');
   });
 });
 

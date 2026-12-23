@@ -958,7 +958,7 @@ const EnhancedStatisticalAnalysis = () => {
                             {analysisType === 'descriptive' && (
                               <>
                                 <strong>Descriptive Statistics:</strong> Comprehensive analysis of central tendency,
-                                dispersion, and distribution shape with 50-decimal precision.
+                                dispersion, and distribution shape.
                               </>
                             )}
                             {analysisType === 'ttest' && (

@@ -13,7 +13,7 @@
  */
 import React from 'react';
 import '@testing-library/jest-dom';
-import { render, screen } from '@testing-library/react';
+import { within, render, screen } from '@testing-library/react';
 import GuardianWarning from '../GuardianWarning';
 import fixture from './fixtures/guardianExport.json';
 
@@ -25,8 +25,10 @@ const show = (report) => render(
 );
 
 const COLOUR = { success: 'MuiAlert-colorSuccess', info: 'MuiAlert-colorInfo', warning: 'MuiAlert-colorWarning', danger: 'MuiAlert-colorError' };
-const WHEN_NOT_ALL_ASSESSED = 'Confidence Score: none. A score is given only when every assumption of the test was assessed.';
-const WHEN_THE_TEST_DOES_NOT_RUN = 'Confidence Score: none. The test does not run.';
+const WHEN_NOT_ALL_ASSESSED = 'Score: none. A score is given only when every assumption of the test was assessed.';
+const WHEN_THE_TEST_DOES_NOT_RUN = 'Score: none. The test does not run.';
+// The score is shown as a number from 0 to 1 with two decimals, with the sentence of the article, and not as a percentage.
+const WHAT_THE_SCORE_IS = 'It is a summary for display and no probability, and it decides nothing: no test is stopped by it and none is chosen by it.';
 
 test('the fixture holds an answer of each kind', () => {
   const kinds = fixture.cases.map((c) => [c.check.status, c.check.guardian_status.level, c.check.confidence_score, c.check.assumptions_satisfied]);
@@ -64,7 +66,11 @@ describe.each(withAScore.map((c) => [c.label, c.check]))('%s', (label, check) =>
   it('shows the score that the answer gives', () => {
     show(check);
 
-    expect(screen.getByText(`${(check.confidence_score * 100).toFixed(1)}%`)).toBeInTheDocument();
+    expect(screen.getByTestId('confidence-score')).toHaveTextContent(
+      `Score: ${check.confidence_score.toFixed(2)} (from 0 to 1). ${WHAT_THE_SCORE_IS}`
+    );
+    expect(screen.queryByText(/\d%/)).toBeNull();
+    expect(screen.queryByText('φ')).toBeNull();
     expect(screen.queryByTestId('no-confidence-score')).toBeNull();
   });
 });
@@ -77,6 +83,42 @@ describe.each(withoutAScore.map((c) => [c.label, c.check, c.check.can_proceed ? 
     expect(screen.queryByText(/^\d+\.\d%$/)).toBeNull();
     expect(screen.queryByText('φ')).toBeNull();
   });
+});
+
+test('the heading says what the panel is', () => {
+  show(fixture.cases[0].check);
+  expect(screen.getByText('Guardian: assumption checks')).toBeInTheDocument();
+  expect(screen.queryByText(/Protection System/)).toBeNull();
+});
+
+test('every finding is named with its severity before the panel is opened, the critical ones first', () => {
+  const check = {
+    ...fixture.cases[0].check,
+    status: 'caveats',
+    assumptions_satisfied: false,
+    violations: [
+      { assumption: 'outliers', severity: 'warning', test_name: "Largest studentized residual (Grubbs' test)", message: 'One value lies far from the others.', p_value: 0.01 },
+      { assumption: 'normality', severity: 'minor', test_name: 'Shapiro-Wilk', message: 'Normality rejected.', p_value: 0.03 },
+      { assumption: 'linearity', severity: 'critical', test_name: 'F test of a squared term', message: 'A straight line is not enough.', p_value: 0.001 },
+    ],
+  };
+  show(check);
+  const named = screen.getByTestId('findings-named');
+  expect(within(named).getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+    'critical: linearity (F test of a squared term)',
+    "warning: outliers (Largest studentized residual (Grubbs' test))",
+    'minor: normality (Shapiro-Wilk)',
+  ]);
+  // It is not inside the part that opens, which is closed. (The part that opens has no role and no label of its own to ask for.)
+  // eslint-disable-next-line testing-library/no-node-access
+  expect(named.closest('.MuiCollapse-root')).toBeNull();
+  // eslint-disable-next-line testing-library/no-node-access
+  expect(document.querySelector('.MuiCollapse-hidden')).not.toBeNull();
+});
+
+test('an answer without a finding names none', () => {
+  show({ ...fixture.cases[0].check, violations: [] });
+  expect(screen.queryByTestId('findings-named')).toBeNull();
 });
 
 describe('an answer whose assumptions are not verified', () => {
@@ -133,7 +175,7 @@ describe('an answer that gives itself no level', () => {
   it('shows a score of 0 that it does give', () => {
     show({ ...plain, confidence_score: 0 });
 
-    expect(screen.getByText('0.0%')).toBeInTheDocument();
+    expect(screen.getByTestId('confidence-score')).toHaveTextContent('Score: 0.00 (from 0 to 1).');
     expect(screen.queryByTestId('no-confidence-score')).toBeNull();
   });
 });

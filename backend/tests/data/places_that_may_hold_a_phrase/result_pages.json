@@ -1,0 +1,8 @@
+[
+  {
+    "file": "frontend/src/components/statistical/NonParametricTests.jsx",
+    "kind": "7",
+    "words": "Runs [Tt]est",
+    "reason": "The runs test is here a test of randomness that a visitor may request by name, not a check that Guardian makes."
+  }
+]

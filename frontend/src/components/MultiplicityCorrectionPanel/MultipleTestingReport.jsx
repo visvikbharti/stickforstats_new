@@ -141,7 +141,7 @@ const MultipleTestingReport = ({
         },
         {
           heading: 'Statistical Software',
-          text: 'All analyses were performed using StickForStats v1.0, a validated statistical analysis platform.'
+          text: 'All analyses were performed using StickForStats.'
         }
       ]
     };

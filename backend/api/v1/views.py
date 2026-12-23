@@ -109,29 +109,42 @@ def equal_variance_as_the_engine_reports_it(procedure, groups, alpha):
 FAR_VALUE_ASSUMPTIONS = ("outliers", "outliers_of_differences", "outliers_of_residuals")
 
 
-def far_value_as_the_engine_reports_it(procedure, groups, alpha, design=None):
-    """The check for one value that lies far from the others, taken from the engine's decision for
-    the procedure and worded by the engine.
+#: The names under which the registry lists its check of normality: of each sample, of the differences
+#: of a paired design, of the residuals within the blocks of a repeated design, of the residuals of a regression.
+NORMALITY_ASSUMPTIONS = ("normality", "normality_of_differences", "normality_of_block_residuals", "residual_normality")
 
-    It is the largest studentized residual of each sample (Grubbs' test), with the level of the
-    request shared by the samples: on data without such a value it gives an alarm in that share of
-    analyses, at every sample size. A finding is a warning and never more. It stops no test; its
-    sentence says which value it is, and its advice what to do with it. A check that could not be
-    made says so; it is never counted as met.
+
+def a_check_as_the_engine_reports_it(procedure, groups, alpha, names, design=None, decision=None, **declared):
+    """One check of the registry for the procedure, taken from the engine's decision and worded by the engine.
+
+    `names` are the names under which the registry may list the check; the procedure has one of
+    them. The grade is the engine's: a finding has the severity that Guardian's report gives it,
+    and a check that could not be made says so; it is never counted as met. An assumption for
+    which the registry names no diagnostic is reported as not evaluated, with that reason. A
+    procedure that does not list the check gets None.
+
+    A caller that reports several checks of one request hands over the `decision` that
+    `the_decision_of_the_engine` returned for it, so that the engine decides once.
     """
-    entry = next(a for a in guardian_procedures.REGISTRY[procedure].assumptions if a.name in FAR_VALUE_ASSUMPTIONS)
+    entry = next((a for a in guardian_procedures.REGISTRY[procedure].assumptions if a.name in names), None)
+    if entry is None:
+        return None
     reported = {
         "procedure": procedure,
-        "reported_as": "assumption",
+        "assumption": entry.name,
+        "reported_as": "assumption" if entry.on_violation != "inform" else "information",
         "reason": entry.why,
         "status": "not_evaluated", "is_met": None, "severity": None,
         "test_name": None, "test_statistic": None, "p_value": None, "message": None,
         "recommendation": None, "details": None,
     }
-    try:
-        decision, _context, _note = GuardianCore().decide(groups, procedure, alpha, design=design)
-    except (GuardianInputError, UnknownTestTypeError) as refusal:
-        reported["message"] = f"The check was not made: {refusal}"
+    if entry.diagnostic is None:
+        reported["message"] = "Guardian has no diagnostic for this assumption; it is for the analyst to judge."
+        return reported
+    if decision is None:
+        decision = the_decision_of_the_engine(procedure, groups, alpha, design=design, **declared)
+    if isinstance(decision, str):
+        reported["message"] = decision
         return reported
     outcome = next((o for o in decision.trace[-1].outcomes if o.assumption == entry.name), None)
     if outcome is None:
@@ -147,6 +160,31 @@ def far_value_as_the_engine_reports_it(procedure, groups, alpha, design=None):
         "message": outcome.message or None, "recommendation": outcome.recommendation or None,
         "details": outcome.details,
     })
+    return reported
+
+
+def the_decision_of_the_engine(procedure, groups, alpha, design=None, **declared):
+    """The engine's decision for the procedure on these data, or the sentence that says why none was made."""
+    try:
+        decision, _context, _note = GuardianCore().decide(groups, procedure, alpha, design=design, **declared)
+    except (GuardianInputError, UnknownTestTypeError) as refusal:
+        return f"The check was not made: {refusal}"
+    return decision
+
+
+def far_value_as_the_engine_reports_it(procedure, groups, alpha, design=None):
+    """The check for one value that lies far from the others, taken from the engine's decision for
+    the procedure and worded by the engine.
+
+    It is the largest studentized residual of each sample (Grubbs' test), with the level of the
+    request shared by the samples: on data without such a value it gives an alarm in that share of
+    analyses, at every sample size. A finding is a warning and never more. It stops no test; its
+    sentence says which value it is, and its advice what to do with it. A check that could not be
+    made says so; it is never counted as met.
+    """
+    reported = a_check_as_the_engine_reports_it(procedure, groups, alpha, FAR_VALUE_ASSUMPTIONS, design=design)
+    del reported["assumption"]
+    reported["reported_as"] = "assumption"
     return reported
 
 
@@ -200,7 +238,6 @@ class HighPrecisionTTestView(APIView):
 
             # Initialize services
             calculator = HighPrecisionCalculator(precision=50)
-            assumption_checker = AssumptionChecker()
             validator = StatisticalValidator()
 
             # Extract data
@@ -237,26 +274,19 @@ class HighPrecisionTTestView(APIView):
                 logger.info("Checking assumptions for t-test")
                 assumptions = {}
 
-                # Check normality
-                normality_result1 = assumption_checker.check_normality(np.array(data1))
-                assumptions["normality_data1"] = {
-                    "is_met": normality_result1.is_met,
-                    "p_value": normality_result1.p_value,
-                    "test_statistic": normality_result1.test_statistic,
-                    "confidence": normality_result1.confidence,
-                    "warning": normality_result1.warning_message,
-                }
+                # Normality: as the engine's decision reports it for the test that runs, which is the
+                # check of the registry: of each sample for a test on independent groups and for one
+                # sample, of the differences for a paired test, with the grade of Guardian's report.
+                # (Until v1.3.0 this route ran Shapiro-Wilk on each sample of every design and
+                # answered met or not met at the level, under "normality_data1" and "normality_data2".)
+                of_the_request = [data1, data2] if data2 else [data1]
+                the_design = "paired" if test_type == "paired" else None
+                level = validated_data.get("alpha", 0.05)
+                decided = the_decision_of_the_engine(procedure, of_the_request, level, design=the_design)
+                assumptions["normality"] = a_check_as_the_engine_reports_it(
+                    procedure, of_the_request, level, NORMALITY_ASSUMPTIONS, design=the_design, decision=decided)
 
                 if data2:
-                    normality_result2 = assumption_checker.check_normality(np.array(data2))
-                    assumptions["normality_data2"] = {
-                        "is_met": normality_result2.is_met,
-                        "p_value": normality_result2.p_value,
-                        "test_statistic": normality_result2.test_statistic,
-                        "confidence": normality_result2.confidence,
-                        "warning": normality_result2.warning_message,
-                    }
-
                     # Equal variances, for a two-sample test: as the engine's decision reports them for
                     # the test that runs. For Welch's test that is information; for Student's it is
                     # an assumption, and the registry names Welch's test beside it.
@@ -264,15 +294,8 @@ class HighPrecisionTTestView(APIView):
                         assumptions["equal_variance"] = equal_variance_as_the_engine_reports_it(
                             procedure, [data1, data2], validated_data.get("alpha", 0.05))
 
-                # Check sample size
-                size_result = assumption_checker.check_sample_size(len(data1), "ttest")
-                assumptions["sample_size"] = {
-                    "is_met": size_result.is_met,
-                    "test_statistic": size_result.test_statistic,
-                    "confidence": size_result.confidence,
-                    "details": size_result.details,
-                    "warning": size_result.warning_message,
-                }
+                # (A check of the sample size stood here, by a rule of this route. The registry has no
+                # such check, and the engine refuses a sample that is too small to assess.)
 
                 # One value that lies far from the others: as the engine's decision reports it for the
                 # test that runs. A finding is a warning, with the sentence and the advice of the check.
@@ -645,8 +668,8 @@ class ValidationDashboardView(APIView):
         """Return a description of the reproducible validation approach (not live metrics)."""
         info = {
             "disclaimer": (
-                "This endpoint describes how StickForStats is validated; it does not "
-                "report live test results. Run the reproducibility harness to verify."
+                "This endpoint describes how StickForStats is tested; it does not "
+                "report live test results. Run the reproducibility harness to check."
             ),
             "high_precision": {
                 "enabled": True,
@@ -670,7 +693,7 @@ class ValidationDashboardView(APIView):
                     "(paper/replication/case_study_4_genomics.py)",
                 ],
                 "cross_checks": (
-                    "Selected results cross-validated against SciPy, statsmodels, and R (metafor)."
+                    "Selected results are compared with SciPy, statsmodels, and R (metafor)."
                 ),
             },
             "test_suite": {
@@ -851,17 +874,23 @@ class HighPrecisionANOVAView(guardian_scope.MarksItsOtherAnalysesMixin, APIView)
                 logger.info(f"Checking assumptions for {anova_type} ANOVA")
                 assumptions = {}
 
-                # Check normality for each group
-                for i, group in enumerate(groups):
-                    normality_result = assumption_checker.check_normality(np.array(group))
-                    assumptions[f"normality_group_{i+1}"] = {
-                        "is_met": normality_result.is_met,
-                        "p_value": normality_result.p_value,
-                        "test_statistic": normality_result.test_statistic,
-                        "confidence": normality_result.confidence,
-                        "warning_message": normality_result.warning_message,
-                        "details": normality_result.details,
-                    }
+                # Normality. For a one-way request: as the engine's decision reports it for the test
+                # that runs, which is the check of the registry, with the grade of Guardian's report.
+                # The other designs keep the check of this route: Shapiro-Wilk on each group, met or
+                # not met at the level.
+                if procedure is not None:
+                    assumptions["normality"] = a_check_as_the_engine_reports_it(procedure, list(groups), 0.05, NORMALITY_ASSUMPTIONS)
+                else:
+                    for i, group in enumerate(groups):
+                        normality_result = assumption_checker.check_normality(np.array(group))
+                        assumptions[f"normality_group_{i+1}"] = {
+                            "is_met": normality_result.is_met,
+                            "p_value": normality_result.p_value,
+                            "test_statistic": normality_result.test_statistic,
+                            "confidence": normality_result.confidence,
+                            "warning_message": normality_result.warning_message,
+                            "details": normality_result.details,
+                        }
 
                 # Equal variances. For a one-way request: as the engine's decision reports them for
                 # the test that runs. For Welch's ANOVA that is information; for the classical F

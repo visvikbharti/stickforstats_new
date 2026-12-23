@@ -138,7 +138,7 @@ const CertificationPage = () => {
               'Multiple Regression',
               'Logistic Regression',
               'Non-Parametric Tests (Mann-Whitney, Kruskal-Wallis, Wilcoxon)',
-              'Guardian Statistical Protection System',
+              'Guardian assumption checks',
               'Statistical Assumptions and Validation',
               'Effect Size Interpretation',
               'Power Analysis',
@@ -949,7 +949,7 @@ function getDemoQuestions(levelId) {
         id: 'p001',
         question: "What does the Guardian's VarianceHomogeneityValidator use to test equal variances?",
         options: ["Bartlett's test", "Levene's test (median-based)", 'F-test', "Brown-Forsythe test"],
-        topic: 'Guardian Statistical Protection System',
+        topic: 'Guardian assumption checks',
       },
       {
         id: 'p002',
@@ -961,7 +961,7 @@ function getDemoQuestions(levelId) {
         id: 'p003',
         question: 'Guardian finds that two small independent groups depart from normality. Which test does it name beside the t-test?',
         options: ['ANOVA', 'Mann-Whitney U test', 'Chi-square test', 'Linear regression'],
-        topic: 'Guardian Statistical Protection System',
+        topic: 'Guardian assumption checks',
       },
     ],
     expert: [

@@ -41,7 +41,8 @@ class ReceiptServiceTests(TestCase):
         self.assertTrue(receipt.signature)
         self.assertEqual(receipt.subject_hash, "a" * 64)
         self.assertEqual(receipt.sig_alg, "RS256")
-        self.assertEqual(receipt.receipt_json["verdict"]["sqs_grade"], "B")
+        # no grade of a manuscript is given: the key of the signed body stays and holds an empty text
+        self.assertEqual(receipt.receipt_json["verdict"]["sqs_grade"], "")
 
         v = receipt_service.verify_receipt(receipt.receipt_id, token=token)
         self.assertTrue(v["valid"])
@@ -49,7 +50,7 @@ class ReceiptServiceTests(TestCase):
         self.assertTrue(v["signature_ok"])
         self.assertTrue(v["token_ok"])
         self.assertFalse(v["is_revoked"])
-        self.assertEqual(v["verdict"]["sqs_grade"], "B")
+        self.assertEqual(v["verdict"]["sqs_grade"], "")
         self.assertEqual(v["subject_hash"], "a" * 64)
 
     def test_body_tamper_detected(self):

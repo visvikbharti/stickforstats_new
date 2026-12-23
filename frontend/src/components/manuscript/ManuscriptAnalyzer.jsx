@@ -58,13 +58,15 @@ import { DisciplineCompliancePanel } from './ReviewerReport';
 import { formatPValue } from '../../utils/formatStats';
 import { formatP } from './VerificationReport';
 import { CHECKLIST_SCORE, CHECKLIST_SCORE_MEANS } from './names';
+import { MANUSCRIPT_FORMS, MANUSCRIPT_FORMS_IN_WORDS, MAX_MANUSCRIPT_BYTES, MAX_MANUSCRIPT_MB, NOT_EVALUATED } from './whatIsTaken';
 
 // ---------------------------------------------------------------------------
 // Constants
 // ---------------------------------------------------------------------------
 
-const ACCEPTED_EXTENSIONS = ['.pdf', '.tex', '.latex', '.docx'];
-const MAX_FILE_SIZE = 50 * 1024 * 1024; // 50 MB
+// The forms and the size are those of the server (whatIsTaken.js); the page said four forms and twice the size.
+const ACCEPTED_EXTENSIONS = MANUSCRIPT_FORMS;
+const MAX_FILE_SIZE = MAX_MANUSCRIPT_BYTES;
 
 const FIELD_OPTIONS = [
   { value: 'general', label: 'General' },
@@ -178,7 +180,9 @@ function groupFindingsBySeverity(findings) {
 function OverviewCards({ report, theme }) {
   const score = report?.sqs_score ?? 0;
   const claimsCount = report?.claims_found ?? 0;
-  const consistencyRate = report?.consistency_rate ?? 0;
+  // null where no claim was computed again: then there is no rate, and the card says so (it printed 0%).
+  const hasRate = typeof report?.consistency_rate === 'number';
+  const consistencyRate = hasRate ? report.consistency_rate : 0;
   // The answer's `overall_assessment` and `sqs_grade` are not shown: each reads as a verdict on the quality of the
   // manuscript, and the checks give none. The last card counts what they found.
   const findingsCount = (report?.findings || []).length;
@@ -219,7 +223,16 @@ function OverviewCards({ report, theme }) {
     },
     {
       title: 'Consistency Rate',
-      content: (
+      content: !hasRate ? (
+        <Box sx={{ textAlign: 'center' }} data-testid="no-consistency-rate">
+          <Typography variant="h4" sx={{ fontWeight: 700, color: theme.palette.text.secondary, lineHeight: 1.1 }}>
+            none
+          </Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+            No claim could be computed again.
+          </Typography>
+        </Box>
+      ) : (
         <Box sx={{ textAlign: 'center' }}>
           <Typography
             variant="h2"
@@ -905,11 +918,14 @@ const ManuscriptAnalyzer = () => {
       {/* Header */}
       <Box sx={{ mb: 3 }}>
         <Typography variant="h4" sx={{ fontWeight: 700, mb: 0.5 }}>
-          Manuscript Statistical Analyzer
+          Analyzer: checks of the statistics that a manuscript reports
         </Typography>
         <Typography variant="body1" color="text.secondary">
-          Upload a manuscript to have the statistics that it reports checked.
-          Checks for reporting consistency, methodological rigor, and common statistical errors.
+          Upload a manuscript. The Analyzer reads the statistics that the text reports, computes each p-value again
+          from the reported statistic where it can, and counts the points of a reporting checklist.
+        </Typography>
+        <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }} data-testid="not-evaluated">
+          {NOT_EVALUATED}
         </Typography>
       </Box>
 
@@ -930,7 +946,7 @@ const ManuscriptAnalyzer = () => {
           <input
             ref={fileInputRef}
             type="file"
-            accept=".pdf,.tex,.latex,.docx"
+            accept={MANUSCRIPT_FORMS.join(',')}
             style={{ display: 'none' }}
             onChange={handleFileInputChange}
           />
@@ -952,10 +968,10 @@ const ManuscriptAnalyzer = () => {
                 Drag and drop your manuscript here
               </Typography>
               <Typography variant="body2" color="text.secondary">
-                or click to browse -- PDF, LaTeX, and DOCX files accepted
+                or click to browse: {MANUSCRIPT_FORMS_IN_WORDS}
               </Typography>
               <Typography variant="caption" color="text.secondary" sx={{ mt: 0.5 }}>
-                Maximum file size: 50 MB
+                Maximum file size: {MAX_MANUSCRIPT_MB} MB
               </Typography>
             </>
           )}
@@ -1187,7 +1203,7 @@ const ManuscriptAnalyzer = () => {
                 <>
                   <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
                     Generate a signed, tamper-evident receipt that binds this manuscript&apos;s
-                    fingerprint to the verdict above. Anyone — an editor or reviewer — can verify
+                    fingerprint to the findings above. Anyone, an editor or a reader, can check
                     it later with no account and without needing to trust us.
                   </Typography>
                   {receiptError && (

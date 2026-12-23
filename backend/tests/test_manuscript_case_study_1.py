@@ -135,4 +135,8 @@ class CaseStudy1InTheManuscript(SimpleTestCase):
         after = passed[[index for index, line in enumerate(passed) if "epsilon-squared" in line][0] + 1:]
         self.assertEqual([line.split("]", 1)[1].split(":")[0].strip() for line in after], [
             "F by two routes", "F", "epsilon", "corrected df (conditions)", "corrected df (error)", "log10(p)",
-            "chi-square by two routes", "chi-square (3 df)", "log10(p)", "Kendall's W", "variants that rank the modalities in one order"])
+            "chi-square by two routes", "chi-square (3 df)", "log10(p)", "Kendall's W", "variants that rank the modalities in one order",
+            # with the variant of every score given through the request: the three tests are stopped, and each names the blocked test
+            "Welch's ANOVA        status blocked; the test runs", "One-way ANOVA        status blocked; the test runs",
+            "Kruskal-Wallis test  status blocked; the test runs"])
+        self.assertEqual([line.rsplit("named: ", 1)[1] for line in after[-3:]], ["repeated_measures_anova", "repeated_measures_anova", "friedman"])

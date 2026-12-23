@@ -35,14 +35,14 @@ class NoAdviceAfterANormalityCheckTest(TestCase):
         answer = self._post("/api/v1/stats/ttest/", {"test_type": "two_sample", "data1": SKEWED, "data2": EVEN,
                                                      "options": {"check_assumptions": True}})
         # the check rejected, and the answer says so where it reports its checks
-        self.assertIs(answer["assumptions"]["normality_data1"]["is_met"], False)
-        self.assertLess(float(answer["assumptions"]["normality_data1"]["p_value"]), 0.001)
+        self.assertIs(answer["assumptions"]["normality"]["is_met"], False)
+        self.assertLess(float(answer["assumptions"]["normality"]["p_value"]), 0.001)
         self._names_no_test_for_normality(answer["recommendations"])
 
     def test_the_anova_route(self):
         answer = self._post("/api/v1/stats/anova/", {"anova_type": "one_way", "groups": [SKEWED, EVEN, THIRD],
                                                      "options": {"check_assumptions": True}})
-        self.assertIs(answer["assumptions"]["normality_group_1"]["is_met"], False)
+        self.assertIs(answer["assumptions"]["normality"]["is_met"], False)
         self._names_no_test_for_normality(answer["recommendations"])
 
     def test_the_normality_check_of_one_column(self):

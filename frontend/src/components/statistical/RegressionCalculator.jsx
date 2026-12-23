@@ -1,7 +1,7 @@
 /**
  * Regression Calculator Component
  * ================================
- * Complete UI for performing various types of regression analysis with 50 decimal precision
+ * The page for regression analysis; the server fits the model
  * Supports linear, multiple, polynomial, logistic, and robust regression
  *
  * Features:
@@ -9,7 +9,7 @@
  * - Interactive data input with validation
  * - Model diagnostics and assumption checking
  * - Residual analysis and visualization
- * - 50 decimal precision display
+ * - Numbers shown with six significant digits
  * - Model comparison and selection
  * - Prediction interface
  * - Export to publication-ready formats
@@ -17,7 +17,7 @@
 
 import React, { useState, useCallback, useMemo, useEffect } from 'react';
 
-import { significanceStars, formatPValue, formatPClause } from '../../utils/formatStats';
+import { significanceStars, formatPValue, formatPClause, formatSixSignificant } from '../../utils/formatStats';
 import {
   Box,
   Card,
@@ -69,8 +69,6 @@ import {
   Functions as FunctionsIcon,
   ScatterPlot as ScatterPlotIcon,
   TableChart as TableChartIcon,
-  Visibility as VisibilityIcon,
-  VisibilityOff as VisibilityOffIcon,
   Calculate as CalculateIcon,
   ContentCopy as ContentCopyIcon,
   Refresh as RefreshIcon,
@@ -79,7 +77,6 @@ import {
 } from '@mui/icons-material';
 
 // Import utilities
-import Decimal from 'decimal.js';
 import Papa from 'papaparse';
 import jsPDF from 'jspdf';
 import 'jspdf-autotable';
@@ -92,8 +89,6 @@ import GuardianWarning from '../Guardian/GuardianWarning';
 import TheTestDoesNotRun from '../Guardian/TheTestDoesNotRun';
 import { doesNotRun } from '../Guardian/theAnswer';
 
-// Configure Decimal precision
-Decimal.set({ precision: 50, rounding: Decimal.ROUND_HALF_UP });
 
 const RegressionCalculator = () => {
   // State management
@@ -140,8 +135,6 @@ const RegressionCalculator = () => {
   const [results, setResults] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
-  const [showFullPrecision, setShowFullPrecision] = useState(false);
-  const [displayPrecision, setDisplayPrecision] = useState(6);
   const [helpDialogOpen, setHelpDialogOpen] = useState(false);
   const [exportDialogOpen, setExportDialogOpen] = useState(false);
   const [modelComparison, setModelComparison] = useState([]);
@@ -268,18 +261,11 @@ const RegressionCalculator = () => {
   }, [dataPoints.y, dataPoints.X, regressionType, modelOptions.confidenceLevel]);
 
   // Helper functions
-  const formatNumber = useCallback((value, precision = displayPrecision) => {
+  // A number as the page shows it: six significant digits.
+  const formatNumber = useCallback((value) => {
     if (value === null || value === undefined) return 'N/A';
-    try {
-      const decimal = new Decimal(value.toString());
-      if (showFullPrecision) {
-        return decimal.toString();
-      }
-      return decimal.toFixed(precision);
-    } catch (e) {
-      return value.toString();
-    }
-  }, [displayPrecision, showFullPrecision]);
+    return formatSixSignificant(typeof value === 'number' ? value : String(value));
+  }, []);
 
   const parseDataInput = useCallback(() => {
     try {
@@ -519,9 +505,9 @@ const RegressionCalculator = () => {
 
         const coeffData = results.coefficients.map(coef => [
           coef.name,
-          formatNumber(coef.value, 6),
-          formatNumber(coef.std_error, 6),
-          formatNumber(coef.t_statistic, 4),
+          formatNumber(coef.value),
+          formatNumber(coef.std_error),
+          formatNumber(coef.t_statistic),
           formatPValue(coef.p_value)
         ]);
 
@@ -540,15 +526,15 @@ const RegressionCalculator = () => {
       doc.text('Model Statistics:', 20, yPosition);
       yPosition += 7;
       doc.setFontSize(10);
-      doc.text(`R-squared: ${formatNumber(results.r_squared, 6)}`, 25, yPosition);
+      doc.text(`R-squared: ${formatNumber(results.r_squared)}`, 25, yPosition);
       yPosition += 5;
-      doc.text(`Adjusted R-squared: ${formatNumber(results.adjusted_r_squared, 6)}`, 25, yPosition);
+      doc.text(`Adjusted R-squared: ${formatNumber(results.adjusted_r_squared)}`, 25, yPosition);
       yPosition += 5;
-      doc.text(`F-statistic: ${formatNumber(results.f_statistic, 4)}`, 25, yPosition);
+      doc.text(`F-statistic: ${formatNumber(results.f_statistic)}`, 25, yPosition);
       yPosition += 5;
       doc.text(`p-value: ${formatPValue(results.f_p_value)}`, 25, yPosition);
       yPosition += 5;
-      doc.text(`RMSE: ${formatNumber(results.rmse, 6)}`, 25, yPosition);
+      doc.text(`RMSE: ${formatNumber(results.rmse)}`, 25, yPosition);
 
       // ANOVA table if available
       if (results.anova_table) {
@@ -558,12 +544,12 @@ const RegressionCalculator = () => {
         yPosition += 5;
 
         const anovaData = [
-          ['Regression', formatNumber(results.anova_table.ss_regression, 4),
-           results.anova_table.df_regression, formatNumber(results.anova_table.ms_regression, 4),
-           formatNumber(results.anova_table.f_statistic, 4), formatPValue(results.anova_table.p_value)],
-          ['Residual', formatNumber(results.anova_table.ss_residual, 4),
-           results.anova_table.df_residual, formatNumber(results.anova_table.ms_residual, 4), '', ''],
-          ['Total', formatNumber(results.anova_table.ss_total, 4),
+          ['Regression', formatNumber(results.anova_table.ss_regression),
+           results.anova_table.df_regression, formatNumber(results.anova_table.ms_regression),
+           formatNumber(results.anova_table.f_statistic), formatPValue(results.anova_table.p_value)],
+          ['Residual', formatNumber(results.anova_table.ss_residual),
+           results.anova_table.df_residual, formatNumber(results.anova_table.ms_residual), '', ''],
+          ['Total', formatNumber(results.anova_table.ss_total),
            results.anova_table.df_total, '', '', '']
         ];
 
@@ -905,26 +891,6 @@ const RegressionCalculator = () => {
               <AssessmentIcon sx={{ mr: 1, verticalAlign: 'middle' }} />
               Regression Results
             </Typography>
-            <Box sx={{ display: 'flex', gap: 1 }}>
-              <FormControl size="small">
-                <Select
-                  value={displayPrecision}
-                  onChange={(e) => setDisplayPrecision(e.target.value)}
-                >
-                  <MenuItem value={6}>6 decimals</MenuItem>
-                  <MenuItem value={10}>10 decimals</MenuItem>
-                  <MenuItem value={20}>20 decimals</MenuItem>
-                  <MenuItem value={30}>30 decimals</MenuItem>
-                  <MenuItem value={50}>50 decimals</MenuItem>
-                </Select>
-              </FormControl>
-              <IconButton
-                onClick={() => setShowFullPrecision(!showFullPrecision)}
-                color={showFullPrecision ? 'primary' : 'default'}
-              >
-                {showFullPrecision ? <VisibilityIcon /> : <VisibilityOffIcon />}
-              </IconButton>
-            </Box>
           </Box>
 
           <Tabs value={activeTab} onChange={(e, v) => setActiveTab(v)} sx={{ mb: 2 }}>
@@ -1159,7 +1125,7 @@ const RegressionCalculator = () => {
                             sx={{ mt: 1 }}
                           >
                             <Typography variant="body2">
-                              Shapiro-Wilk Test: W = {formatNumber(results.assumptions.normality.statistic, 4)}
+                              Shapiro-Wilk Test: W = {formatNumber(results.assumptions.normality.statistic)}
                             </Typography>
                             <Typography variant="body2">
                               {formatPClause(results.assumptions.normality.p_value, 'p-value')}
@@ -1185,7 +1151,7 @@ const RegressionCalculator = () => {
                             sx={{ mt: 1 }}
                           >
                             <Typography variant="body2">
-                              Breusch-Pagan Test: χ² = {formatNumber(results.assumptions.homoscedasticity.statistic, 4)}
+                              Breusch-Pagan Test: χ² = {formatNumber(results.assumptions.homoscedasticity.statistic)}
                             </Typography>
                             <Typography variant="body2">
                               {formatPClause(results.assumptions.homoscedasticity.p_value, 'p-value')}
@@ -1212,7 +1178,7 @@ const RegressionCalculator = () => {
                             sx={{ mt: 1 }}
                           >
                             <Typography variant="body2">
-                              Durbin-Watson: {formatNumber(results.assumptions.independence.statistic, 4)}
+                              Durbin-Watson: {formatNumber(results.assumptions.independence.statistic)}
                             </Typography>
                             <Typography variant="caption" display="block" sx={{ mt: 1 }}>
                               {results.assumptions.independence.statistic >= 1.5 &&
@@ -1244,7 +1210,7 @@ const RegressionCalculator = () => {
                                 {Object.entries(results.assumptions.multicollinearity.vif_values).map(([variable, vif]) => (
                                   <TableRow key={variable}>
                                     <TableCell>{variable}</TableCell>
-                                    <TableCell align="right">{formatNumber(vif, 3)}</TableCell>
+                                    <TableCell align="right">{formatNumber(vif)}</TableCell>
                                     <TableCell align="center">
                                       <Chip
                                         size="small"
@@ -1462,11 +1428,11 @@ const RegressionCalculator = () => {
                 {modelComparison.map((model, index) => (
                   <TableRow key={index}>
                     <TableCell>{model.name}</TableCell>
-                    <TableCell align="right">{formatNumber(model.r_squared, 4)}</TableCell>
-                    <TableCell align="right">{formatNumber(model.adjusted_r_squared, 4)}</TableCell>
-                    <TableCell align="right">{formatNumber(model.rmse, 4)}</TableCell>
-                    <TableCell align="right">{formatNumber(model.aic, 2)}</TableCell>
-                    <TableCell align="right">{formatNumber(model.bic, 2)}</TableCell>
+                    <TableCell align="right">{formatNumber(model.r_squared)}</TableCell>
+                    <TableCell align="right">{formatNumber(model.adjusted_r_squared)}</TableCell>
+                    <TableCell align="right">{formatNumber(model.rmse)}</TableCell>
+                    <TableCell align="right">{formatNumber(model.aic)}</TableCell>
+                    <TableCell align="right">{formatNumber(model.bic)}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -1485,8 +1451,7 @@ const RegressionCalculator = () => {
       </Typography>
 
       <Typography variant="body1" color="text.secondary" paragraph>
-        Perform comprehensive regression analysis with 50 decimal precision. Supports multiple regression types
-        including linear, polynomial, logistic, and regularized methods.
+        Regression analysis: linear, polynomial, logistic and regularized fits. The server fits the model.
       </Typography>
 
       {error && (
@@ -1575,7 +1540,7 @@ const RegressionCalculator = () => {
           <Typography paragraph>
             Regression analysis is a statistical method for modeling the relationship between a dependent
             variable and one or more independent variables. This calculator supports various regression
-            techniques with 50 decimal precision.
+            techniques.
           </Typography>
 
           <Typography variant="h6" gutterBottom>Regression Types</Typography>

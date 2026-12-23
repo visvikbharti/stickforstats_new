@@ -1,0 +1,296 @@
+[
+  {
+    "file": "frontend/src/components/MultiplicityCorrectionPanel/*.jsx",
+    "kind": "2",
+    "words": "false discovery rate",
+    "reason": "The false discovery rate is the name of the error rate that the Benjamini-Hochberg procedure controls, a term of statistics."
+  },
+  {
+    "file": "frontend/src/components/statistical-debugger/utils/pitfallsDatabase.js",
+    "kind": "2",
+    "words": "Controlling the false discovery rate",
+    "reason": "It is the title of the paper of Benjamini and Hochberg, given as a reference."
+  },
+  {
+    "file": "frontend/src/components/power-analysis/education/lessons/Lesson02_HypothesisTesting.jsx",
+    "kind": "2",
+    "words": "false discovery rate \\(FDR\\)",
+    "reason": "The false discovery rate is the name of the error rate that the Benjamini-Hochberg procedure controls, a term of statistics."
+  },
+  {
+    "file": "frontend/src/components/ProfileViewer/*.tsx",
+    "kind": "8",
+    "words": "return 'Poor'",
+    "reason": "The word is the label of the lowest band of a data quality score of an uploaded dataset, not a verdict on a manuscript."
+  },
+  {
+    "file": "frontend/src/components/Reproducibility/BundleComparison.jsx",
+    "kind": "8",
+    "words": "'fair' : 'poor'",
+    "reason": "The word is a CSS class for the lowest band of a score that compares two bundles, not a verdict on a manuscript."
+  },
+  {
+    "file": "frontend/src/components/Reproducibility/DataFingerprintViewer.jsx",
+    "kind": "2",
+    "words": "Verified \\(M|'Verified' : 'Modified'|<span>Verified:</span>|\\bverified: (true|false),$|node\\.verified \\?",
+    "reason": "The page computes a hash of the data and compares it with the expected hash, and the word reports that comparison."
+  },
+  {
+    "file": "frontend/src/components/Reproducibility/PipelineRecorder.jsx",
+    "kind": "4",
+    "words": "id: 'hybrid'|useState\\('hybrid'\\)",
+    "reason": "The word is the identifier of a recording mode of the pipeline recorder and names no language model."
+  },
+  {
+    "file": "frontend/src/components/Reproducibility/SeedManager.jsx",
+    "kind": "3",
+    "words": "name: 'JavaScript Math\\.random'",
+    "reason": "It is the name of a random number generator that the user may choose in the list of generators."
+  },
+  {
+    "file": "frontend/src/components/ReproducibilityBundle/ReproducibilityBundleManager.jsx",
+    "kind": "2",
+    "words": "VERIFIED: \\{ label|VerificationStatus\\.VERIFIED|fp\\.verified \\?",
+    "reason": "The word is the status of a bundle or a fingerprint after the server compared its hashes, as the server sends it."
+  },
+  {
+    "file": "frontend/src/components/biophysics-education/lessons/Lesson8_CircularDichroism.jsx",
+    "kind": "5",
+    "words": "195(-198)? nm",
+    "reason": "The number is a wavelength in nanometres of a band of a circular dichroism spectrum, which the lesson teaches."
+  },
+  {
+    "file": "frontend/src/components/confidence_intervals/education/RealWorldApplications.jsx",
+    "kind": "4",
+    "words": "Schools implemented a hybrid approach",
+    "reason": "The sentence is about schools that mix online and classroom teaching in a worked example, and names no language model."
+  },
+  {
+    "file": "frontend/src/components/confidence_intervals/education/RealWorldApplications.jsx",
+    "kind": "2",
+    "words": "doesn't guarantee clinical importance|ensures 95% family-wise confidence",
+    "reason": "Both sentences teach properties of statistical methods, and neither says what the software does."
+  },
+  {
+    "file": "frontend/src/components/confidence_intervals/education/RealWorldApplications.jsx",
+    "kind": "5",
+    "words": "195 mg/dL",
+    "reason": "The number is a cholesterol level in an example sentence of the lesson."
+  },
+  {
+    "file": "frontend/src/components/confidence_intervals/simulations/CoverageSimulation.jsx",
+    "kind": "8",
+    "words": "'good' : 'poor'",
+    "reason": "The word classifies the simulated coverage of an interval method in a teaching simulation, not a manuscript."
+  },
+  {
+    "file": "frontend/src/components/confidence_intervals/simulations/CoverageSimulation.jsx",
+    "kind": "2",
+    "words": "Clopper-Pearson",
+    "reason": "That the Clopper-Pearson interval has at least nominal coverage is a mathematical property of the method that the page teaches."
+  },
+  {
+    "file": "frontend/src/components/confidence_intervals/simulations/NonNormalitySimulation.jsx",
+    "kind": "8",
+    "words": "^'poor';$",
+    "reason": "The word classifies the simulated coverage of an interval in a teaching simulation, not a manuscript."
+  },
+  {
+    "file": "frontend/src/components/doe/Fundamentals.jsx",
+    "kind": "2",
+    "words": "Orthogonality ensures|This property ensures that parameter estimates|Resolution V",
+    "reason": "The sentences teach what orthogonality and resolution of a design give, properties of the designs and not of the software."
+  },
+  {
+    "file": "frontend/src/components/doe/education/lessons/Lesson08_Taguchi.jsx",
+    "kind": "2",
+    "words": "This ensures the process is both on-target",
+    "reason": "The sentence teaches what the two-step optimisation of Taguchi gives, a property of the method taught."
+  },
+  {
+    "file": "frontend/src/components/doe/education/lessons/Lesson08_Taguchi.jsx",
+    "kind": "8",
+    "words": "label: 'Poor'|=== -1 \\? 'Poor'",
+    "reason": "The word is a level of the noise factor material quality in the simulated experiment of the lesson."
+  },
+  {
+    "file": "frontend/src/components/factor/Factor*.jsx",
+    "kind": "8",
+    "words": "adequacy_status === 'poor'",
+    "reason": "The word is a value of the field adequacy_status that the server sends for the sampling adequacy of a factor analysis."
+  },
+  {
+    "file": "frontend/src/components/pca/education/lessons/Lesson10_Applications.jsx",
+    "kind": "2",
+    "words": "should be validated, not assumed",
+    "reason": "The sentence instructs the learner to check an interpretation, and says nothing that the software does."
+  },
+  {
+    "file": "frontend/src/components/performance/Performance*.jsx",
+    "kind": "8",
+    "words": "'Needs Improvement' : 'Poor'|^: 'Poor'\\}$|<TableCell align=\"center\">Poor</TableCell>",
+    "reason": "The word is the lowest band of a web vitals measurement of page speed, not a verdict on a manuscript."
+  },
+  {
+    "file": "frontend/src/components/power-analysis/education/lessons/Lesson07_DifferentDesigns.jsx",
+    "kind": "2",
+    "words": "arcsine transformation ensures",
+    "reason": "The sentence teaches a mathematical property of the arcsine transformation of proportions."
+  },
+  {
+    "file": "frontend/src/components/power-analysis/education/lessons/Lesson10_RealWorld.jsx",
+    "kind": "2",
+    "words": "using a validated scale",
+    "reason": "The sentence describes a questionnaire scale in a study scenario of the lesson, not the software."
+  },
+  {
+    "file": "frontend/src/components/probability_distributions/AdvancedProbabilityDistributions.jsx",
+    "kind": "8",
+    "words": "\\? 'Good' : 'Poor'",
+    "reason": "The word says whether the rule of thumb for an approximation of the binomial holds for the chosen parameters."
+  },
+  {
+    "file": "frontend/src/utils/advancedStatistics.js",
+    "kind": "8",
+    "words": "quality: useApproximation \\? 'Good' : 'Poor'",
+    "reason": "The word says whether the rule of thumb for an approximation of the binomial holds for the given parameters."
+  },
+  {
+    "file": "frontend/src/components/probability_distributions/education/lessons/Lesson02_ContinuousDistributions.jsx",
+    "kind": "2",
+    "words": "\\} ensures$",
+    "reason": "The sentence teaches that the coefficient of the normal density makes it integrate to one, a mathematical fact."
+  },
+  {
+    "file": "frontend/src/components/probability_distributions/education/lessons/Lesson03_CentralLimitTheorem.jsx",
+    "kind": "2",
+    "words": "The CLT guarantees this",
+    "reason": "The sentence teaches what the central limit theorem states, a theorem and not a claim about the software."
+  },
+  {
+    "file": "frontend/src/components/probability_distributions/simulations/EmailArrivalsD3.jsx",
+    "kind": "2",
+    "words": "ensuring service reliability",
+    "reason": "The sentence says why an operator of a mail server models arrivals, in the story of the simulation."
+  },
+  {
+    "file": "frontend/src/components/sqc/education/SQCEducationHub.jsx",
+    "kind": "2",
+    "words": "Gage R&R studies",
+    "reason": "The line describes the purpose of a gage study in the title of a lesson, a term of quality control."
+  },
+  {
+    "file": "frontend/src/components/sqc/education/case-studies/lesson02/PharmaceuticalTabletCase.jsx",
+    "kind": "6",
+    "words": "21 CFR (Part )?211",
+    "reason": "The case study teaches the rules of Part 211 for a tablet factory; they bind the factory of the story, not the software."
+  },
+  {
+    "file": "frontend/src/components/sqc/education/case-studies/lesson02/PharmaceuticalTabletCase.jsx",
+    "kind": "2",
+    "words": "Ensures detection of process shifts|verified via calibration check|Using stable data \\(subgroups 1-17\\)",
+    "reason": "The sentences tell the story of the case and teach why limits come from stable data; none says what the software does."
+  },
+  {
+    "file": "frontend/src/components/sqc/education/case-studies/lesson03/ElectronicsAssemblyPChart.jsx",
+    "kind": "5",
+    "words": "inspected: 195,",
+    "reason": "The number is a count of inspected boards in the dataset of the case study."
+  },
+  {
+    "file": "frontend/src/components/sqc/education/case-studies/lesson03/ElectronicsAssemblyPChart.jsx",
+    "kind": "7",
+    "words": "Rule of Thumb: Sample Size Adequacy",
+    "reason": "It is the heading of the rule of thumb for the subgroup size of a p-chart, which the case study teaches."
+  },
+  {
+    "file": "frontend/src/components/sqc/education/case-studies/lesson04/AutomotivePistonRingCase.jsx",
+    "kind": "2",
+    "words": "Verified stable|stability has been verified|verified with I-MR chart",
+    "reason": "The sentences state the premise of the case study that the process is stable, a step the learner is taught to make."
+  },
+  {
+    "file": "frontend/src/components/sqc/education/case-studies/lesson06/ChemicalProcessEWMA.jsx",
+    "kind": "5",
+    "words": "batch 195\\+",
+    "reason": "The number is the batch at which the Shewhart chart of the story first signals."
+  },
+  {
+    "file": "frontend/src/components/sqc/education/case-studies/lesson06/ChemicalProcessEWMA.jsx",
+    "kind": "2",
+    "words": "with the goal of ensuring final",
+    "reason": "The line is part of a quotation from the guidance of the FDA on process analytical technology."
+  },
+  {
+    "file": "frontend/src/components/sqc/education/case-studies/lesson06/ChemicalProcessEWMA.jsx",
+    "kind": "6",
+    "words": "IQ/OQ/PQ for EWMA system",
+    "reason": "The line is a deliverable of the factory in the story of the case study, not a property of the software."
+  },
+  {
+    "file": "frontend/src/components/sqc/education/lessons/Lesson04_ProcessCapability.jsx",
+    "kind": "8",
+    "words": "level: 'Poor'|<TableCell>Poor</TableCell>",
+    "reason": "The word is the conventional name of a band of the capability index Cpk, which the lesson teaches."
+  },
+  {
+    "file": "frontend/src/components/sqc/education/lessons/Lesson05_MSA.jsx",
+    "kind": "2",
+    "words": "ensures it's adequate for its intended use",
+    "reason": "The sentence teaches the purpose of a measurement system analysis, a term of quality control."
+  },
+  {
+    "file": "frontend/src/components/statistical-debugger/utils/debuggerEngine.js",
+    "kind": "8",
+    "words": "analysis\\.quality = 'poor'",
+    "reason": "The word is a value of an internal field for data too scarce to analyse, not a verdict on a manuscript."
+  },
+  {
+    "file": "frontend/src/data/ExampleDatasets.js",
+    "kind": "8",
+    "words": "yLabel: \"Final Grade \\(%\\)\"",
+    "reason": "The word is the axis label of an example dataset of students' marks."
+  },
+  {
+    "file": "frontend/src/data/ExampleDatasets.js",
+    "kind": "5",
+    "words": "^y: \\[180, 185, 195,",
+    "reason": "The number is a value in an example dataset."
+  },
+  {
+    "file": "frontend/src/data/RealExampleDatasets.js",
+    "kind": "5",
+    "words": "^before: \\[180, 195,",
+    "reason": "The number is a value in an example dataset."
+  },
+  {
+    "file": "frontend/src/data/RealExampleDatasets.js",
+    "kind": "4",
+    "words": "^hybrid: \\[85,",
+    "reason": "The word is the name of a teaching method, a group of an example dataset, and names no language model."
+  },
+  {
+    "file": "frontend/src/pages/APIDocsPage.jsx",
+    "kind": "2",
+    "words": "icons-material/Verified'|verdict_distribution: \\{ VERIFIED|codes VERIFIED, DISCREPANT",
+    "reason": "VERIFIED is a code of the field verdict_distribution that the verifier's API sends, and Verified is the name of an icon of the library."
+  },
+  {
+    "file": "frontend/src/pages/APIDocsPage.jsx",
+    "kind": "8",
+    "words": "sqs_score: \\d+, grade: |verdict_distribution|verdict_name|path: '/api/v1/lti/grade/'|LMS gradebook",
+    "reason": "The words are names of fields and of a route of the API, and the grade of a student in a learning management system."
+  },
+  {
+    "file": "frontend/src/pages/BrowserCompatibilityTestPage.js",
+    "kind": "8",
+    "words": "case 'poor': return 'error'",
+    "reason": "The word is a level of browser support in a compatibility test of the page, not a verdict on a manuscript."
+  },
+  {
+    "file": "frontend/src/pages/MarketplacePage.jsx",
+    "kind": "2",
+    "words": "VerifiedIcon",
+    "reason": "The chip shows the field is_verified of a marketplace plugin as the server sends it, and the icon is named Verified by its library."
+  }
+]

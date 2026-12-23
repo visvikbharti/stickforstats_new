@@ -19,7 +19,9 @@ import fs from 'fs';
 import path from 'path';
 import '@testing-library/jest-dom';
 import { render, screen, fireEvent, within, waitFor } from '@testing-library/react';
-import GenomicsAnalysisPage, { ROUTE, ENGINES, OUTCOMES, SHOWN_AT_MOST, readSheet } from '../GenomicsAnalysisPage';
+import GenomicsAnalysisPage, {
+  ROUTE, ENGINES, OUTCOMES, SHOWN_AT_MOST, readSheet, HOW_TO_DECLARE_ON_THIS_PAGE, inTheWordsOfThePage,
+} from '../GenomicsAnalysisPage';
 import { asCsv, downloadText } from '../../utils/download';
 import { formatPValue } from '../../utils/formatStats';
 import taken from './fixtures/countModelAnswers.json';
@@ -152,10 +154,16 @@ test('with nothing declared of the subject the request says nothing of it, and t
   // (the cells of a row follow each other without a space: the check, its outcome, its sentence)
   expect(rows[0]).toContain('1. The table holds raw countspassed');
   expect(rows[1]).toContain('2. Every condition has at least two samplespassed');
-  expect(rows[2]).toContain(`3. The unit of analysis is declarednot passed${taken.nothing_declared.answer.sentence}`);
+  // The server's sentence tells a caller of the API which field to send. The page tells its user what to do on the page.
+  expect(taken.nothing_declared.answer.sentence).toContain('Send "subjects"');
+  const onThePage = inTheWordsOfThePage(taken.nothing_declared.answer.sentence);
+  expect(onThePage).toBe(`The unit of analysis is not declared, so no model is fitted. ${HOW_TO_DECLARE_ON_THIS_PAGE}`);
+  expect(onThePage).not.toMatch(/Send|declared_independent|"subjects"/);
+  expect(rows[2]).toContain(`3. The unit of analysis is declarednot passed${onThePage}`);
   expect(rows[3]).toBe('4. Repeated subjects are in the designnot reached');
   expect(rows[4]).toBe('5. The design can be estimatednot reached');
-  expect(screen.getByTestId('refusal')).toHaveTextContent('Nothing was run. ' + taken.nothing_declared.answer.sentence);
+  expect(screen.getByTestId('refusal')).toHaveTextContent('Nothing was run. ' + onThePage);
+  expect(document.body.textContent).not.toMatch(/Send "subjects"|declared_independent/);
   // the two things that Guardian says, in their order
   expect(check.textContent.indexOf("Guardian's design check")).toBeLessThan(check.textContent.indexOf('The count model itself: not assessed by Guardian.'));
   expect(check.textContent.toLowerCase()).not.toContain('clear');

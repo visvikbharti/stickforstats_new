@@ -22,6 +22,9 @@ MANUSCRIPT_EXT = {
     ".nxml": "jats",
 }
 
+#: The forms of a manuscript that the server takes, as its messages name them.
+ACCEPTED_FORMS = ", ".join(MANUSCRIPT_EXT)
+
 # tabular raw-data extensions (the dataset to RE-RUN an analysis against).
 # csv/tsv/txt/tab + Excel are read by verify_views._load_dataframe today;
 # SPSS/SAS/Stata/JSON are imported by DataImportService (richer importer).

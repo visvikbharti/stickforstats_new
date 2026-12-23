@@ -166,7 +166,7 @@ const BiophysicsHub = ({ data, onAnalysisComplete }) => {
                 Biophysics Analysis Suite
               </Typography>
               <Typography variant="body1" sx={{ opacity: 0.9, mt: 0.5 }}>
-                Professional-grade tools for enzyme kinetics, binding affinity, and dose-response analysis
+                Tools for enzyme kinetics, binding affinity, and dose-response analysis
               </Typography>
             </Box>
           </Box>
@@ -334,8 +334,7 @@ const BiophysicsHub = ({ data, onAnalysisComplete }) => {
       <Paper sx={{ p: 2, bgcolor: 'success.50', border: '1px solid', borderColor: 'success.200' }}>
         <Typography variant="body2" color="success.dark" sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
           <BiotechIcon fontSize="small" />
-          <strong>Validation:</strong> All curve fitting algorithms use Levenberg-Marquardt non-linear regression
-          and have been validated against GraphPad Prism and published datasets.
+          <strong>Method:</strong> All curve fitting algorithms use Levenberg-Marquardt non-linear regression.
         </Typography>
       </Paper>
     </Box>

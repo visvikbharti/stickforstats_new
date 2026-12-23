@@ -298,7 +298,7 @@ class GuardianReport:
         if self.status is None:
             # Every report comes from a decision of the router. One without a decision has nothing
             # to say, and must not fall through to "every assumption was assessed".
-            raise ValueError("a report without a decision of the router has no verdict")
+            raise ValueError("a report without a decision of the router has no sentence to give")
 
         def note_that_says(marker: str, otherwise: str) -> str:
             """The note that states the decision. What was removed for missing values is noted

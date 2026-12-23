@@ -360,17 +360,19 @@ class TheTwoRankTestsTest(SimpleTestCase):
         self.assertEqual(float(inside["p_value"]), float(rank_counts.twice_the_smaller(*rank_counts.rank_sum_tails([1.0] + [0.0] * 8, [0.0] * 50))))
 
 
-    def test_the_page_that_computes_in_the_browser(self):
+    def test_the_page_that_computed_in_the_browser_asks_the_server(self):
+        # /statistics/advanced-tests computed U and a p-value in the browser, without a correction for ties; it asks the
+        # route of the server now, as the hub does, and the entry on it left this file.
         page = (self.SRC / "components/statistics/AdvancedStatisticalTests.jsx").read_text(encoding="utf-8")
-        self.assertIn("const performMannWhitney = (data1, data2) => {", page)
-        self.assertIn("const sU = Math.sqrt(n1 * n2 * (n1 + n2 + 1) / 12);", page)        # no correction for ties
-        self.assertIn("const z = (U - mU) / sU;", page)                                   # no continuity correction
-        body = page[page.index("const performMannWhitney = (data1, data2) => {"):]
-        self.assertNotIn("api", body[:body.index("return {")].lower())
+        self.assertNotIn("performMannWhitney", page)
+        self.assertNotIn("n1 * n2 * (n1 + n2 + 1) / 12", page)
+        self.assertIn("const response = await fetch(getApiUrl(endpoints.nonparametric.mannWhitney), {", page)
+        self.assertIn("Nothing is computed in the browser in its place.", page)
+        config = (self.SRC / "config/apiConfig.js").read_text(encoding="utf-8")
+        self.assertIn("mannWhitney: '/v1/nonparametric/mann-whitney/',", config)
         statistics = (self.SRC / "pages/StatisticsPage.jsx").read_text(encoding="utf-8")
         self.assertIn('<Route path="/advanced-tests" element={<AdvancedStatisticalTests />} />', statistics)
-        self.assertIn("{ path: '/statistics/*', component: StatisticsPage,", (self.SRC / "routes/routeConfig.js").read_text(encoding="utf-8"))
-        self.assertIn("- **Where:** `/statistics/advanced-tests`.", FILE.read_text(encoding="utf-8"))
+        self.assertNotIn("A page that computes the Mann-Whitney test in the browser", FILE.read_text(encoding="utf-8"))
 
 
 @override_settings(SECURE_SSL_REDIRECT=False, RATE_LIMIT_ENABLED=False,
@@ -450,32 +452,26 @@ class RepeatedMeasuresTest(TestCase):
         return response.status_code, response.json()
 
 
-    def test_the_tab_of_the_hub_that_computes_in_the_browser(self):
-        self.assertIn("the tab sends the server a request that the server answers 400, so every result on it is the tab's own "
-                      "calculation in the browser", self.flat)
-        self.assertIn('With the setting "Auto (if needed)", which is the default, that calculation applies the '
-                      "Greenhouse-Geisser correction when a quantity it computes as Mauchly's W is below 0.75", self.flat)
+    def test_the_tab_of_the_hub_that_computed_in_the_browser_points_to_the_anova_page(self):
+        # The tab sent the server a request that the server answers 400 and then computed in the browser, applying the
+        # Greenhouse-Geisser correction when a quantity of its own was below 0.75. It computes nothing now and points to
+        # /modules/anova, whose request the server answers; the entry on it left this file.
+        self.assertNotIn("The Repeated Measures tab of the analysis hub computes in the browser", self.flat)
         tab = (self.SRC / "components/statistical-analysis/advanced-stats/RepeatedMeasuresANOVA.jsx").read_text(encoding="utf-8")
-        config = (self.SRC / "config/apiConfig.js").read_text(encoding="utf-8")
-        # the request of the tab, as its source builds it, and the route it is sent to
-        self.assertIn("repeatedMeasures: '/v1/anova/repeated-measures/'", config)
-        self.assertIn("fetch(getApiUrl(endpoints.anova.repeatedMeasures)", tab)
-        for field in ("data: data,", "condition_columns: conditionColumns,", "subject_id: subjectColumn || null,", "sphericity_correction: correction"):
-            self.assertIn(field, tab)
+        code = re.sub(r"/\*.*?\*/", "", tab, flags=re.S)
+        for gone in ("fetch(", "calculateClientSide", "mauchlyW", "0.75", "sphericity_correction"):
+            self.assertNotIn(gone, code, gone)
+        self.assertIn("export const WHERE_IT_IS_COMPUTED = '/modules/anova';", tab)
+        self.assertIn("{ path: '/modules/anova', component: ANOVACompleteModule,", (self.SRC / "routes/routeConfig.js").read_text(encoding="utf-8"))
+        # the request of the page that it points to is answered by the server
+        status, answer = self._post(self.GENERAL, anova_type="repeated_measures", groups=self.CONDITIONS)
+        self.assertEqual(status, 200, answer)
+        # and the request that the tab used to send is still answered 400
         rows = [{"subject": f"S{i}", "before": self.CONDITIONS[0][i], "during": self.CONDITIONS[1][i], "after": self.CONDITIONS[2][i]}
                 for i in range(8)]
         status, answer = self._post(self.REPEATED, data=rows, condition_columns=["before", "during", "after"], subject_id="subject",
                                     sphericity_correction="auto")
         self.assertEqual(status, 400, answer)
-        # what the tab does then, and what it says
-        self.assertIn("const fallback = calculateClientSide();", tab)
-        self.assertIn("<AlertTitle>Computed in your browser, not on the server</AlertTitle>", tab)
-        self.assertIn("const [correction, setCorrection] = useState('auto');", tab)
-        self.assertIn('<MenuItem value="auto">Auto (if needed)</MenuItem>', tab)
-        self.assertIn("if (correction === 'auto' && sphericity.mauchlyW < 0.75) {", tab)
-        self.assertIn("the tab \"Repeated Measures ANOVA\" under Advanced Statistics in the analysis hub", self.flat)
-        hub = (self.SRC / "components/statistical-analysis/advanced-stats/AdvancedStatistics.jsx").read_text(encoding="utf-8")
-        self.assertIn("name: 'Repeated Measures ANOVA',", hub)
 
 
 @override_settings(SECURE_SSL_REDIRECT=False, RATE_LIMIT_ENABLED=False)
@@ -966,8 +962,6 @@ ENTRIES_OF_THE_TESTS = [
     'The comparisons of the Tukey and the Games-Howell test hold no p-value',
 ]
 ENTRIES_OF_THE_PAGES = [
-    'A page that computes the Mann-Whitney test in the browser',
-    'The Repeated Measures tab of the analysis hub computes in the browser',
     'The question box answers no question: this version cannot read one',
     'The Guided Wizard runs no analysis',
     'The manuscript check reads a t-test from the sentence that holds it, and from one form of table',
@@ -988,6 +982,7 @@ ENTRIES_OF_THE_ROUTES = [
     'Identifiers are compared as written',
     'The Friedman call of the Python client is refused',
     'A regression with an exact fit is answered with status 500 and an empty message, or without an F test',
+    "Nine routes outside Guardian's procedures answer with status 500",
 ]
 ENTRIES_NOT_ASSESSED = [
     'The "estimated p-value" of a suggested transformation is not computed from a transformation (not assessed by Guardian)',
@@ -1130,7 +1125,8 @@ class TheEntriesOnThePagesTest(SimpleTestCase):
                       "the result and does not change which test runs. Choosing a test after its assumption check was seen can change its "
                       "error rate", box)
         landing = read(SRC / "components/Landing/ProfessionalLanding.jsx")
-        self.assertIn("<li>✅ Decide the test from the design of the study, before you look at the data</li>", landing)
+        # the landing page says of Guardian what the article says, and gives no advice of its own
+        self.assertIn("<li>It does not choose a test by a preliminary test of an assumption.</li>", landing)
         for gone in ("Use normality tests before parametric tests", "Parametric tests for normal data", "non-parametric for others",
                      "Check Assumptions First", "Choose Appropriate Tests", "Use Guardian recommendations for alternative tests"):
             for name, text in (("the hub", box), ("the landing page", landing), ("the list", self.flat)):
@@ -1368,9 +1364,12 @@ class WhatTheServerAnswersForTheEntriesOnThePagesTest(APITestCase):
 
     def test_the_fields_the_t_test_page_reads(self):
         page = read(T_TEST_PAGE)
-        for line in ("{results.mean_difference || 'N/A'}", "[{results.ci_lower || 'N/A'}, {results.ci_upper || 'N/A'}]",
-                     "{results.effect_size || 'N/A'}"):
+        # (the page rounds what it shows since 23 Dec 2026; a value that the answer does not hold is shown as a dash)
+        for line in ("{formatSixSignificant(results.mean_difference)}",
+                     "[{formatSixSignificant(results.ci_lower)}, {formatSixSignificant(results.ci_upper)}]",
+                     "{formatSixSignificant(results.effect_size)}"):
             self.assertIn(line, page)
+        self.assertIn("export function formatSixSignificant(value) {", read(SRC / "utils/formatStats.js"))
         reads = ("mean_difference", "ci_lower", "ci_upper", "effect_size")
         for test_type in ("paired", "one_sample"):
             result = self._t_test(test_type)["high_precision_result"]
@@ -1382,7 +1381,7 @@ class WhatTheServerAnswersForTheEntriesOnThePagesTest(APITestCase):
 
     def test_the_hub_looks_for_the_mean_difference_under_a_name_the_paired_answer_does_not_have(self):
         self.assertIn("    meanDifference: num(hp.mean_diff),", read(HUB_SERVICE))
-        self.assertIn("<TableCell align=\"right\">{fmt(pairedResult.sampleMean, 4)}</TableCell>", read(HUB_PARAMETRIC))
+        self.assertIn("<TableCell align=\"right\">{fmt(pairedResult.sampleMean)}</TableCell>", read(HUB_PARAMETRIC))
         result = self._t_test("paired")["high_precision_result"]
         self.assertNotIn("mean_diff", result)
         # the mean of the differences is there, under "mean", and it is the statistic times the standard error

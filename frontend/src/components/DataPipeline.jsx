@@ -2,21 +2,30 @@
  * End-to-End Data Pipeline Component
  * ====================================
  * Demonstrates the complete flow from data input to results
- * Uses REAL backend with 50 decimal precision throughout
+ * The server computes the test; the page shows numbers with six significant digits
  */
 
 import React, { useState } from 'react';
 import {
   Container, Paper, Typography, Box, Stepper, Step, StepLabel,
   StepContent, Button, TextField, Grid, Card, CardContent,
-  Alert, CircularProgress, Chip, Divider,
+  Alert, CircularProgress, Divider,
   Table, TableBody, TableCell, TableContainer, TableRow,
   List, ListItem, ListItemText, ListItemIcon
 } from '@mui/material';
 import { CheckCircle, Science, Download, PlayArrow
 } from '@mui/icons-material';
 import HighPrecisionStatisticalService from '../services/HighPrecisionStatisticalService';
+import { formatPValue, formatSixSignificant } from '../utils/formatStats';
 import { getApiUrl, endpoints } from '../config/apiConfig';
+
+// A number with six significant digits; a text that is no number is shown as it is.
+const formatShown = (value) => {
+  if (value === null || value === undefined) return formatSixSignificant(value);
+  if (typeof value === 'number') return formatSixSignificant(value);
+  if (typeof value === 'string' && value.trim() !== '' && !Number.isNaN(Number(value))) return formatSixSignificant(value);
+  return typeof value === 'object' ? JSON.stringify(value) : String(value);
+};
 
 const DataPipeline = () => {
   const [activeStep, setActiveStep] = useState(0);
@@ -163,10 +172,10 @@ const DataPipeline = () => {
     setActiveStep(4);
   };
 
-  // Step 5: Perform calculation with real backend
+  // Step 5: send the request to the server
   const performCalculation = async () => {
     setLoading(true);
-    addLogEntry(`Running ${selectedTest} with 50 decimal precision...`, 'info');
+    addLogEntry(`Calculating ${selectedTest}...`, 'info');
 
     try {
       let response;
@@ -206,14 +215,7 @@ const DataPipeline = () => {
       }
 
       setResults(response);
-      addLogEntry('✅ Calculation complete with 50 decimal precision', 'success');
-
-      // Log precision achieved
-      if (response.high_precision_result) {
-        const precision = String(response.high_precision_result.t_statistic ||
-                                response.high_precision_result.f_statistic || '').split('.')[1]?.length || 0;
-        addLogEntry(`Achieved ${precision} decimal places of precision`, 'success');
-      }
+      addLogEntry('Calculation complete', 'success');
 
       setActiveStep(5);
     } catch (error) {
@@ -230,7 +232,6 @@ const DataPipeline = () => {
       test: selectedTest,
       data: data,
       results: results,
-      precision: '50 decimal places',
       pipeline_log: pipelineLog
     };
 
@@ -256,10 +257,10 @@ const DataPipeline = () => {
     <Container maxWidth="lg" sx={{ py: 4 }}>
       <Paper elevation={3} sx={{ p: 4 }}>
         <Typography variant="h4" gutterBottom align="center" color="primary">
-          End-to-End Statistical Analysis Pipeline
+          Statistical Analysis, Step by Step
         </Typography>
         <Typography variant="body1" align="center" color="textSecondary" sx={{ mb: 4 }}>
-          Complete workflow from data input to results - All using REAL backend with 50 decimal precision
+          From data input to results. The server computes the test.
         </Typography>
 
         <Grid container spacing={3}>
@@ -364,7 +365,7 @@ const DataPipeline = () => {
                     {index === 5 && results && (
                       <Box>
                         <Alert severity="success" sx={{ mb: 2 }}>
-                          Analysis complete with 50 decimal precision!
+                          Analysis complete.
                         </Alert>
                         <Button
                           variant="contained"
@@ -418,7 +419,7 @@ const DataPipeline = () => {
               <Card sx={{ mt: 2 }}>
                 <CardContent>
                   <Typography variant="h6" gutterBottom>
-                    Results (50 Decimal Precision)
+                    Results
                   </Typography>
                   <Divider sx={{ mb: 2 }} />
                   {results.high_precision_result && (
@@ -430,7 +431,7 @@ const DataPipeline = () => {
                               <TableCell>{key.replace(/_/g, ' ')}</TableCell>
                               <TableCell>
                                 <Typography variant="body2" sx={{ fontFamily: 'monospace', fontSize: '0.85rem' }}>
-                                  {String(value).substring(0, 20)}...
+                                  {/p_?value/i.test(key) ? formatPValue(value) : formatShown(value)}
                                 </Typography>
                               </TableCell>
                             </TableRow>
@@ -444,17 +445,6 @@ const DataPipeline = () => {
             )}
           </Grid>
         </Grid>
-
-        {/* Success Badge */}
-        <Divider sx={{ my: 4 }} />
-        <Box sx={{ textAlign: 'center' }}>
-          <Chip
-            icon={<CheckCircle />}
-            label="Real Backend • 50 Decimal Precision • No Simulations"
-            color="success"
-            variant="outlined"
-          />
-        </Box>
       </Paper>
     </Container>
   );

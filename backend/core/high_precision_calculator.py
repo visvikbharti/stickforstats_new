@@ -653,7 +653,7 @@ def validate_precision():
     print(f"  Precision: {len(str(result['correlation']).split('.')[-1])} decimal places")
 
     print("\n" + "=" * 50)
-    print("Validation complete. All calculations use 50-digit precision.")
+    print("Done.")
 
 
 if __name__ == "__main__":

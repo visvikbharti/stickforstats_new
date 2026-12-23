@@ -93,6 +93,14 @@ const NativeChoice = ({ label, value, onChange, options, none }) => (
   </TextField>
 );
 
+// The sentence of the server speaks to a caller of the API: 'Send "subjects": ... send "declared_independent": true
+// instead.' The page speaks to its user, who sends no field: it says the same in the words of its own form.
+export const HOW_TO_DECLARE_ON_THIS_PAGE = 'Under "The subject of every sample", say that a column of the sheet holds the subject (patient, animal or '
+  + 'culture) of every sample and choose that column, or say that every sample comes from another subject.';
+export const inTheWordsOfThePage = (sentence) => (typeof sentence === 'string'
+  ? sentence.replace(/Send "subjects":[\s\S]*?send "declared_independent": true instead\./, HOW_TO_DECLARE_ON_THIS_PAGE)
+  : sentence);
+
 const DesignCheck = ({ guardian }) => (
   <Paper variant="outlined" sx={{ p: 2, mb: 2 }} data-testid="design-check">
     <Typography variant="h6" sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
@@ -104,7 +112,7 @@ const DesignCheck = ({ guardian }) => (
           <TableRow key={check.check} data-testid={`check-${check.check}`}>
             <TableCell>{place + 1}. {CHECKS[check.check] || check.check}</TableCell>
             <TableCell>{OUTCOMES[check.outcome] || check.outcome}</TableCell>
-            <TableCell>{check.sentence}</TableCell>
+            <TableCell>{inTheWordsOfThePage(check.sentence)}</TableCell>
           </TableRow>
         ))}
       </TableBody>
@@ -298,7 +306,7 @@ const GenomicsAnalysisPage = ({ secondsBetweenTwoLooks = 5 }) => {
         <Box>
           <DesignCheck guardian={answer.guardian} />
           {answer.status === 'stopped' && (
-            <Alert severity="error" sx={{ mb: 2 }} data-testid="refusal">Nothing was run. {answer.sentence}</Alert>
+            <Alert severity="error" sx={{ mb: 2 }} data-testid="refusal">Nothing was run. {inTheWordsOfThePage(answer.sentence)}</Alert>
           )}
           {offered && (
             <Paper variant="outlined" sx={{ p: 2, mb: 2 }} data-testid="offered-designs">

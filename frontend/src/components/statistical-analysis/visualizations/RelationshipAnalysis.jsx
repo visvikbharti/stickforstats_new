@@ -41,7 +41,7 @@ import {
   ZAxis
 } from 'recharts';
 import { pearsonCorrelation, linearRegression } from '../utils/statisticalUtils';
-import { formatPValue, formatNumber, formatPClause } from '../../../utils/formatStats';
+import { formatPValue, formatSixSignificant, formatPClause } from '../../../utils/formatStats';
 
 /**
  * Relationship Analysis Component
@@ -427,7 +427,7 @@ const RelationshipAnalysis = ({ data }) => {
                   strokeWidth={3}
                   dot={false}
                   strokeDasharray="5 5"
-                  name={`Trendline (R² = ${regression.rSquared.toFixed(3)})`}
+                  name={`Trendline (R² = ${formatSixSignificant(regression.rSquared)})`}
                 />
               </ComposedChart>
             </ResponsiveContainer>
@@ -439,7 +439,7 @@ const RelationshipAnalysis = ({ data }) => {
                   <Card variant="outlined">
                     <CardContent sx={{ py: 1.5 }}>
                       <Typography variant="caption" color="text.secondary">Slope</Typography>
-                      <Typography variant="h6">{regression.slope.toFixed(4)}</Typography>
+                      <Typography variant="h6">{formatSixSignificant(regression.slope)}</Typography>
                     </CardContent>
                   </Card>
                 </Grid>
@@ -447,7 +447,7 @@ const RelationshipAnalysis = ({ data }) => {
                   <Card variant="outlined">
                     <CardContent sx={{ py: 1.5 }}>
                       <Typography variant="caption" color="text.secondary">Intercept</Typography>
-                      <Typography variant="h6">{regression.intercept.toFixed(4)}</Typography>
+                      <Typography variant="h6">{formatSixSignificant(regression.intercept)}</Typography>
                     </CardContent>
                   </Card>
                 </Grid>
@@ -455,7 +455,7 @@ const RelationshipAnalysis = ({ data }) => {
                   <Card variant="outlined">
                     <CardContent sx={{ py: 1.5 }}>
                       <Typography variant="caption" color="text.secondary">R²</Typography>
-                      <Typography variant="h6">{regression.rSquared.toFixed(4)}</Typography>
+                      <Typography variant="h6">{formatSixSignificant(regression.rSquared)}</Typography>
                     </CardContent>
                   </Card>
                 </Grid>
@@ -466,7 +466,7 @@ const RelationshipAnalysis = ({ data }) => {
                       <Typography variant="h6">
                         {regression.rSquared > 0.9 ? 'Excellent' :
                          regression.rSquared > 0.7 ? 'Good' :
-                         regression.rSquared > 0.5 ? 'Moderate' : 'Poor'}
+                         regression.rSquared > 0.5 ? 'Moderate' : 'Weak'}
                       </Typography>
                     </CardContent>
                   </Card>
@@ -476,10 +476,10 @@ const RelationshipAnalysis = ({ data }) => {
 
             <Alert severity="info" sx={{ mt: 2 }}>
               <Typography variant="body2">
-                <strong>Regression Equation:</strong> {yColumn} = {regression.slope.toFixed(4)} × {xColumn} + {regression.intercept.toFixed(4)}
+                <strong>Regression Equation:</strong> {yColumn} = {formatSixSignificant(regression.slope)} × {xColumn} + {formatSixSignificant(regression.intercept)}
                 <br />
                 <br />
-                R² = {regression.rSquared.toFixed(4)} indicates that {(regression.rSquared * 100).toFixed(1)}% of the
+                R² = {formatSixSignificant(regression.rSquared)} indicates that {(regression.rSquared * 100).toFixed(1)}% of the
                 variance in {yColumn} is explained by {xColumn}.
               </Typography>
             </Alert>
@@ -574,7 +574,7 @@ const RelationshipAnalysis = ({ data }) => {
               <Card variant="outlined">
                 <CardContent sx={{ py: 1.5 }}>
                   <Typography variant="caption" color="text.secondary">Correlation (r)</Typography>
-                  <Typography variant="h6">{formatNumber(correlation.coefficient, 4)}</Typography>
+                  <Typography variant="h6">{formatSixSignificant(correlation.coefficient)}</Typography>
                 </CardContent>
               </Card>
             </Grid>
@@ -647,12 +647,12 @@ const RelationshipAnalysis = ({ data }) => {
                 <>
                   There is a <strong>{Math.abs(correlation.coefficient) > 0.7 ? 'strong' : Math.abs(correlation.coefficient) > 0.5 ? 'moderate' : 'weak'}</strong>{' '}
                   <strong>{correlation.coefficient > 0 ? 'positive' : 'negative'}</strong> correlation
-                  between {xColumn} and {yColumn} (r = {formatNumber(correlation.coefficient, 3)}, {formatPClause(correlation.pValue)}).
+                  between {xColumn} and {yColumn} (r = {formatSixSignificant(correlation.coefficient)}, {formatPClause(correlation.pValue)}).
                 </>
               ) : (
                 <>
                   No statistically significant correlation detected between {xColumn} and {yColumn}
-                  (r = {formatNumber(correlation.coefficient, 3)}, {formatPClause(correlation.pValue)}).
+                  (r = {formatSixSignificant(correlation.coefficient)}, {formatPClause(correlation.pValue)}).
                 </>
               )}
             </Typography>

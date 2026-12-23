@@ -134,7 +134,8 @@ class TheFourScriptsOfVersion120(SimpleTestCase):
 
     def test_the_readme_of_the_replication_package_says_where_they_are_in_two_lines(self):
         readme = (REPLICATION / "README.md").read_text(encoding="utf-8")
-        section = readme[readme.index("## What is not in this version\n"):readme.index("## Requirements\n")]
+        # (a second paragraph of the section, of 23 Dec 2026, names what else left the package; the two lines on the four scripts stand)
+        section = readme[readme.index("## What is not in this version\n"):readme.index("The scripts and data of the analyses that the revised article")]
         lines = [line for line in section.splitlines()[1:] if line.strip()]
         self.assertEqual(len(lines), 2)
         for script in THE_FOUR_SCRIPTS:

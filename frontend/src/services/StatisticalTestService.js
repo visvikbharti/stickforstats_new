@@ -442,19 +442,13 @@ class StatisticalTestService {
         statistics: response.data.statistics,
         assumptions: response.data.assumptions,
         guardian_report: guardianReport,
-        precision_info: {
-          decimal_places: 50,
-          method: 'Python Decimal Library',
-          verification: response.data.validation
-        },
         interpretation: response.data.interpretation,
         visualizations: response.data.visualizations,
         metadata: {
           test_type: testName,
           execution_time_ms: executionTime,
           timestamp: new Date().toISOString(),
-          api_version: 'v1',
-          precision_guarantee: '50-decimal'
+          api_version: 'v1'
         },
         comparison: response.data.comparison,
         additional_metrics: response.data.additional_metrics
@@ -623,7 +617,6 @@ class StatisticalTestService {
         results: response.data,
         metadata: {
           analysis_type: analysisType,
-          precision: '50-decimal',
           timestamp: new Date().toISOString()
         }
       };

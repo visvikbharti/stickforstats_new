@@ -86,9 +86,9 @@ test("the page opens with Welch's t-test, asks Guardian about it, and names it o
   await perform();
   const [{ welch_t_test: t }] = onTheServer.cases;
   expect(screen.getByTestId('title-of-the-result')).toHaveTextContent("Welch's t-test: results");
-  expect(cellAfter('Test Statistic')).toBe(t.t_statistic.toFixed(4));
+  expect(cellAfter('Test Statistic')).toBe(String(Number(t.t_statistic.toPrecision(6))));
   expect(cellAfter('Degrees of Freedom')).toBe(t.df.toFixed(4));
-  expect(cellAfter('95% CI')).toBe(`[${t.ci_lower.toFixed(3)}, ${t.ci_upper.toFixed(3)}]`);
+  expect(cellAfter('95% CI')).toBe(`[${String(Number(t.ci_lower.toPrecision(6)))}, ${String(Number(t.ci_upper.toPrecision(6)))}]`);
 });
 
 test("Student's t-test and the classical F test run when they are chosen by name, and their results say so", async () => {
@@ -105,7 +105,7 @@ test("Student's t-test and the classical F test run when they are chosen by name
   await waitFor(() => expect(guardianService.checkAssumptions).toHaveBeenLastCalledWith(expect.anything(), 'welch_anova', 0.05));
   await perform();
   expect(screen.getByTestId('title-of-the-result')).toHaveTextContent("Welch's ANOVA: results");
-  expect(cellAfter('Test Statistic')).toBe(f.f_statistic.toFixed(4));
+  expect(cellAfter('Test Statistic')).toBe(String(Number(f.f_statistic.toPrecision(6))));
 
   choose('One-way ANOVA (equal variances)');
   await waitFor(() => expect(guardianService.checkAssumptions).toHaveBeenLastCalledWith(expect.anything(), 'one_way_anova', 0.05));
@@ -113,7 +113,7 @@ test("Student's t-test and the classical F test run when they are chosen by name
   expect(screen.getByTestId('title-of-the-result')).toHaveTextContent('One-way ANOVA (equal variances): results');
   // (two groups of one size: the two F statistics are one number, and the tests differ in their second degrees of
   // freedom, so the title is what tells the two results apart)
-  expect(cellAfter('Test Statistic')).toBe(f.f_statistic.toFixed(4));
+  expect(cellAfter('Test Statistic')).toBe(String(Number(f.f_statistic.toPrecision(6))));
 });
 
 test('for two groups of unlike sizes the two tests give two statistics', () => {

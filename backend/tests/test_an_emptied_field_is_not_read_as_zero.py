@@ -34,7 +34,6 @@ A_DEFAULT_FOR_WHAT_WAS_TYPED = re.compile(r"(?:parseFloat|parseInt|Number)\(e\.t
 # default the visitor sees in the field; none was changed here, and a later change takes its line out of this list.
 STILL_THERE = [
     "components/Reproducibility/SeedManager.jsx",                                   # a seed
-    "components/ResultsDisplay.jsx",                                                # the number of decimals shown
     "components/power-analysis/education/simulations/PowerCurveSimulation.jsx",     # no page loads this file
     "components/statistical-analysis/advanced-stats/EffectSizePower.jsx",           # a number of groups
     "components/statistical-analysis/power-analysis/PowerAnalysisTool.jsx",         # two sample sizes, a number of groups, degrees of freedom

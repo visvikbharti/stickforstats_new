@@ -56,7 +56,8 @@ import GuardianWarning from '../Guardian/GuardianWarning';
 import TheTestDoesNotRun from '../Guardian/TheTestDoesNotRun';
 import { doesNotRun } from '../Guardian/theAnswer';
 import { RANK_TESTS_PAGE, handOverTo } from '../Guardian/whereATestRuns';
-import { formatPValue } from '../../utils/formatStats';
+import { formatPValue, formatSixSignificant } from '../../utils/formatStats';
+import { endpoints, getApiUrl } from '../../config/apiConfig';
 import { A_P_VALUE_IS, typedPValue } from '../../utils/typedNumber';
 
 /**
@@ -158,6 +159,7 @@ const AdvancedStatisticalTests = () => {
   const [hypothesisType, setHypothesisType] = useState('two-sided');
   const [alpha, setAlpha] = useState(0.05);
   const [testResults, setTestResults] = useState(null);
+  const [testError, setTestError] = useState(null);
 
   // Guardian Integration - Step 2: State Variables
   const [guardianResult, setGuardianResult] = useState(null);
@@ -244,12 +246,24 @@ const AdvancedStatisticalTests = () => {
   }, [data1, data2, testType, alpha]);
 
   // Perform statistical test
-  const performTest = () => {
+  const performTest = async () => {
     const arr1 = parseData(data1);
     const arr2 = parseData(data2);
     
     if (arr1.length === 0 || arr2.length === 0) {
       alert('Please enter valid data');
+      return;
+    }
+    setTestError(null);
+
+    if (testType === 'mann-whitney') {
+      setTestResults(null);
+      try {
+        const answered = await askTheServerForMannWhitney(arr1, arr2);
+        setTestResults({ ...answered, testName: theTest(testType)?.name });
+      } catch (error) {
+        setTestError(`The Mann-Whitney U test was not computed: ${error.message || 'the server did not answer.'} Nothing is computed in the browser in its place.`);
+      }
       return;
     }
 
@@ -261,9 +275,6 @@ const AdvancedStatisticalTests = () => {
         break;
       case 't-test':
         results = performTTest(arr1, arr2);
-        break;
-      case 'mann-whitney':
-        results = performMannWhitney(arr1, arr2);
         break;
       case 'welch-anova':
         results = welchAnova([arr1, arr2]);
@@ -327,58 +338,29 @@ const AdvancedStatisticalTests = () => {
     };
   };
 
-  // Mann-Whitney U test
-  const performMannWhitney = (data1, data2) => {
-    // Combine and rank data
-    const combined = [...data1.map(x => ({value: x, group: 1})), 
-                     ...data2.map(x => ({value: x, group: 2}))];
-    combined.sort((a, b) => a.value - b.value);
-    
-    // Assign ranks
-    for (let i = 0; i < combined.length; i++) {
-      combined[i].rank = i + 1;
+  // The Mann-Whitney U test is computed by the server, as on the analysis hub: its route gives the exact p-value where
+  // it can be counted and the normal approximation with the correction for ties where it cannot, and it names its method.
+  // (Until version 1.3.0 this page computed U and a p-value itself, by a normal approximation without a correction for ties.)
+  const askTheServerForMannWhitney = async (group1, group2) => {
+    const response = await fetch(getApiUrl(endpoints.nonparametric.mannWhitney), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ group1, group2, alternative: 'two-sided', use_continuity: true, calculate_effect_size: true }),
+    });
+    const payload = await response.json().catch(() => null);
+    if (!response.ok) {
+      throw new Error(payload?.error || payload?.detail || `The server answered ${response.status}.`);
     }
-    
-    // Handle ties
-    let i = 0;
-    while (i < combined.length) {
-      let j = i;
-      while (j < combined.length - 1 && combined[j].value === combined[j + 1].value) {
-        j++;
-      }
-      if (j > i) {
-        const avgRank = (combined[i].rank + combined[j].rank) / 2;
-        for (let k = i; k <= j; k++) {
-          combined[k].rank = avgRank;
-        }
-      }
-      i = j + 1;
-    }
-    
-    // Calculate U statistics
-    const R1 = combined.filter(x => x.group === 1).reduce((sum, x) => sum + x.rank, 0);
-    const R2 = combined.filter(x => x.group === 2).reduce((sum, x) => sum + x.rank, 0);
-    
-    const n1 = data1.length;
-    const n2 = data2.length;
-    const U1 = R1 - n1 * (n1 + 1) / 2;
-    const U2 = R2 - n2 * (n2 + 1) / 2;
-    const U = Math.min(U1, U2);
-    
-    // Normal approximation for large samples
-    const mU = n1 * n2 / 2;
-    const sU = Math.sqrt(n1 * n2 * (n1 + n2 + 1) / 12);
-    const z = (U - mU) / sU;
-    const pValue = 2 * (1 - jStat.normal.cdf(Math.abs(z), 0, 1));
-    
+    const inner = payload?.high_precision_result || payload?.results;
+    if (!inner) throw new Error('The server returned no result for this test.');
+    const number = (value) => (value === null || value === undefined || value === '' || !Number.isFinite(Number(value)) ? null : Number(value));
     return {
-      testStatistic: U,
-      zScore: z,
-      pValue,
-      rankSum1: R1,
-      rankSum2: R2,
-      sampleSize1: n1,
-      sampleSize2: n2
+      testStatistic: number(inner.u_statistic) ?? number(inner.test_statistic),
+      zScore: number(inner.z_score),
+      pValue: number(inner.exact_p_value) ?? number(inner.p_value),
+      method: inner.method || null,
+      sampleSize1: group1.length,
+      sampleSize2: group2.length,
     };
   };
 
@@ -719,6 +701,9 @@ const AdvancedStatisticalTests = () => {
           </Grid>
 
           <Grid item xs={12} md={6}>
+            {testError && (
+              <Alert severity="error" sx={{ mb: 2 }} data-testid="the-test-was-not-computed">{testError}</Alert>
+            )}
             {testResults && (
               <Card>
                 <CardContent>
@@ -731,7 +716,7 @@ const AdvancedStatisticalTests = () => {
                       <TableBody>
                         <TableRow>
                           <TableCell>Test Statistic</TableCell>
-                          <TableCell align="right">{testResults.testStatistic?.toFixed(4)}</TableCell>
+                          <TableCell align="right">{formatSixSignificant(testResults.testStatistic)}</TableCell>
                         </TableRow>
                         <TableRow>
                           <TableCell>p-value</TableCell>
@@ -743,6 +728,12 @@ const AdvancedStatisticalTests = () => {
                             />
                           </TableCell>
                         </TableRow>
+                        {testResults.method && (
+                          <TableRow>
+                            <TableCell>Method</TableCell>
+                            <TableCell align="right" data-testid="method-of-the-result">{testResults.method}</TableCell>
+                          </TableRow>
+                        )}
                         {testResults.degreesOfFreedom && (
                           <TableRow>
                             <TableCell>Degrees of Freedom</TableCell>
@@ -756,14 +747,14 @@ const AdvancedStatisticalTests = () => {
                         {testResults.effectSize && (
                           <TableRow>
                             <TableCell>Effect Size (Cohen's d)</TableCell>
-                            <TableCell align="right">{testResults.effectSize.toFixed(3)}</TableCell>
+                            <TableCell align="right">{formatSixSignificant(testResults.effectSize)}</TableCell>
                           </TableRow>
                         )}
                         {testResults.confidenceInterval && (
                           <TableRow>
                             <TableCell>95% CI</TableCell>
                             <TableCell align="right">
-                              [{testResults.confidenceInterval[0].toFixed(3)}, {testResults.confidenceInterval[1].toFixed(3)}]
+                              [{formatSixSignificant(testResults.confidenceInterval[0])}, {formatSixSignificant(testResults.confidenceInterval[1])}]
                             </TableCell>
                           </TableRow>
                         )}
@@ -786,13 +777,13 @@ const AdvancedStatisticalTests = () => {
                         Group Statistics
                       </Typography>
                       <Typography variant="body2">
-                        Group 1 Mean: {testResults.mean1.toFixed(3)} (n = {testResults.sampleSize1})
+                        Group 1 Mean: {formatSixSignificant(testResults.mean1)} (n = {testResults.sampleSize1})
                       </Typography>
                       <Typography variant="body2">
-                        Group 2 Mean: {testResults.mean2.toFixed(3)} (n = {testResults.sampleSize2})
+                        Group 2 Mean: {formatSixSignificant(testResults.mean2)} (n = {testResults.sampleSize2})
                       </Typography>
                       <Typography variant="body2">
-                        Difference: {testResults.difference.toFixed(3)} ± {testResults.standardError.toFixed(3)}
+                        Difference: {formatSixSignificant(testResults.difference)} ± {formatSixSignificant(testResults.standardError)}
                       </Typography>
                     </Box>
                   )}

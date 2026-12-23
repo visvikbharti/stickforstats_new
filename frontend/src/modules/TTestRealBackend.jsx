@@ -1,8 +1,8 @@
 /**
- * T-Test Module with REAL Backend Integration - PROFESSIONAL UI
- * ==============================================================
- * This module uses actual backend calculations with 50-decimal precision
- * Now with Professional UI featuring dark mode, gradients, and glass effects
+ * T-Test Analysis
+ * ===============
+ * The page sends the samples to the server and shows the answer: a statistic, an estimate and
+ * the ends of an interval with six significant digits, a p-value as Guardian's panel prints one.
  */
 
 import React, { useState } from 'react';
@@ -10,7 +10,7 @@ import {
   Paper, Typography, TextField, Button, Grid,
   Card, CardContent, Alert, CircularProgress, Box,
   FormControl, InputLabel, Select, MenuItem, Divider,
-  Chip, Fade, Zoom, Grow
+  Chip, Fade, Zoom
 } from '@mui/material';
 import {
   Calculate, Clear,
@@ -25,28 +25,17 @@ import GuardiansAnswer from '../components/Guardian/GuardiansAnswer';
 import TheTestDoesNotRun from '../components/Guardian/TheTestDoesNotRun';
 import { doesNotRun } from '../components/Guardian/theAnswer';
 import { RANK_TESTS_PAGE, handOverTo } from '../components/Guardian/whereATestRuns';
-import { isSignificant, formatPValue } from '../utils/formatStats';
+import { isSignificant, formatPValue, formatSixSignificant } from '../utils/formatStats';
 import { formatDegreesOfFreedom } from '../utils/degreesOfFreedom';
 import { pairedRows, leftOutSentence } from './pairedRows';
-
-/**
- * "N decimal places" for a 50-digit decimal STRING from the backend -- and an em dash when there
- * is no statistic. This used to be `results.t_statistic.split('.')[1]?.length || 0`, which throws
- * on null: a white screen the moment the backend honestly reported that t did not exist.
- */
-const decimalPlacesLabel = (value) => {
-  if (value === null || value === undefined) return 'no statistic';
-  const decimals = String(value).split('.')[1]?.length || 0;
-  return `${decimals} decimal places`;
-};
 
 /**
  * `null < 0.05` is TRUE in JavaScript, so a missing p-value used to render as "Significant".
  */
 const significanceLabel = (pValue) => {
-  const verdict = isSignificant(Number(pValue));
-  if (pValue === null || pValue === undefined || verdict === null) return 'No p-value';
-  return verdict ? 'Significant' : 'Not Significant';
+  const significant = isSignificant(Number(pValue));
+  if (pValue === null || pValue === undefined || significant === null) return 'No p-value';
+  return significant ? 'Significant' : 'Not Significant';
 };
 
 /**
@@ -95,7 +84,7 @@ const TTestRealBackend = () => {
       .filter(val => !isNaN(val));
   };
 
-  // Load example data (REAL data, not simulated)
+  // Load example data
   const loadExampleData = () => {
     // Medical study: Blood pressure control vs treatment
     setSample1('120, 125, 130, 128, 132, 127, 131, 129, 126, 133');
@@ -103,7 +92,7 @@ const TTestRealBackend = () => {
     setAnimationKey(prev => prev + 1); // Trigger re-animation
   };
 
-  // Perform REAL calculation using backend
+  // Send the samples to the server and read its answer
   const performRealCalculation = async () => {
     setLoading(true);
     setError(null);
@@ -130,7 +119,7 @@ const TTestRealBackend = () => {
       }
       setGuardianRequest(guardianRequestOfThePage(testType, data1, data2));
 
-      // Call REAL backend API with 50 decimal precision
+      // The request to the server
       const response = await service.performTTest({
         data1: data1,
         data2: data2,
@@ -142,14 +131,10 @@ const TTestRealBackend = () => {
         }
       });
 
-      // Extract high-precision results
       setResults(response.high_precision_result);
       // the answer names the test that ran: Welch's for two samples, unless it was asked otherwise
       setTestName(typeof response.test_name === 'string' ? response.test_name : null);
       setRowsNote(paired ? leftOutSentence(paired) : null);
-
-      // Show precision achieved
-      // High precision results achieved
 
     } catch (err) {
       setError(err.message || 'Calculation failed');
@@ -158,7 +143,7 @@ const TTestRealBackend = () => {
     }
   };
 
-  // Render results with 50 decimal precision
+  // The results, rounded by the rule of the result pages
   const renderResults = () => {
     if (!results || doesNotRun(guardianReport)) return null;
 
@@ -170,7 +155,7 @@ const TTestRealBackend = () => {
               <Box sx={{ display: 'flex', alignItems: 'center' }}>
                 <AssessmentIcon sx={{ mr: 1, color: 'primary.main' }} />
                 <Typography variant="h6">
-                  Results (50 Decimal Precision)
+                  Results
                 </Typography>
               </Box>
               {testName && (
@@ -194,17 +179,8 @@ const TTestRealBackend = () => {
                     color: 'primary.main',
                     fontWeight: 700
                   }}>
-                    {results.t_statistic ?? '\u2014'}
+                    {formatSixSignificant(results.t_statistic)}
                   </Typography>
-                  {/* `results.t_statistic.split(...)` threw a TypeError -- a white screen -- the
-                      moment the backend honestly reported a null statistic (identical constant
-                      groups: t = 0/0). */}
-                  <Chip
-                    label={decimalPlacesLabel(results.t_statistic)}
-                    color="success"
-                    size="small"
-                    sx={{ mt: 1 }}
-                  />
                 </Paper>
               </Zoom>
             </Grid>
@@ -239,7 +215,7 @@ const TTestRealBackend = () => {
                 Mean Difference
               </Typography>
               <Typography variant="body1">
-                {results.mean_difference || 'N/A'}
+                {formatSixSignificant(results.mean_difference)}
               </Typography>
             </Grid>
 
@@ -257,7 +233,7 @@ const TTestRealBackend = () => {
                 Confidence Interval (95%)
               </Typography>
               <Typography variant="body1">
-                [{results.ci_lower || 'N/A'}, {results.ci_upper || 'N/A'}]
+                [{formatSixSignificant(results.ci_lower)}, {formatSixSignificant(results.ci_upper)}]
               </Typography>
             </Grid>
 
@@ -266,20 +242,10 @@ const TTestRealBackend = () => {
                 Effect Size (Cohen's d)
               </Typography>
               <Typography variant="body1">
-                {results.effect_size || 'N/A'}
+                {formatSixSignificant(results.effect_size)}
               </Typography>
             </Grid>
           </Grid>
-
-          {/* Show comparison with standard precision */}
-          {results.comparison && (
-            <Alert severity="info" sx={{ mt: 2 }}>
-              <Typography variant="body2">
-                <strong>Precision Improvement:</strong> {results.comparison.decimal_places_gained} additional decimal places
-                compared to standard double precision
-              </Typography>
-            </Alert>
-          )}
         </CardContent>
       </Card>
     </Fade>
@@ -302,19 +268,13 @@ const TTestRealBackend = () => {
         }}>
           <TrendingUpIcon sx={{ mr: 2, fontSize: 40 }} />
           T-Test Analysis
-          <Chip
-            label="50-decimal precision"
-            color="success"
-            size="small"
-            sx={{ ml: 2 }}
-          />
         </Typography>
       }
       gradient="primary"
       enableGlassMorphism={true}
     >
       <Typography variant="body1" color="text.secondary" paragraph align="center">
-        Using actual backend calculations, NOT simulations
+        The server computes the test on the samples you enter.
       </Typography>
 
         <Grid container spacing={3}>
@@ -368,7 +328,7 @@ const TTestRealBackend = () => {
                 disabled={loading || !sample1}
                 size="large"
               >
-                Calculate (Real Backend)
+                Calculate
               </Button>
               <Button
                 variant="outlined"
@@ -408,7 +368,7 @@ const TTestRealBackend = () => {
           <Box sx={{ textAlign: 'center', mt: 3 }}>
             <CircularProgress />
             <Typography variant="body2" sx={{ mt: 2 }}>
-              Calculating with 50 decimal precision...
+              Calculating...
             </Typography>
           </Box>
         )}
@@ -442,18 +402,6 @@ const TTestRealBackend = () => {
 
         {/* Results display */}
         {renderResults()}
-
-        {/* Proof of real backend */}
-        {results && (
-          <Grow in timeout={1200}>
-            <Alert severity="success" sx={{ mt: 3 }}>
-              <Typography variant="body2">
-                ✅ This calculation used the REAL backend API with 50 decimal precision.
-                No Math.random() or simulations were used.
-              </Typography>
-            </Alert>
-          </Grow>
-        )}
     </ProfessionalContainer>
   );
 };

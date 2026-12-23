@@ -5,7 +5,7 @@ Created: 2026-06-01
 > **Update:** the site is no longer a closed beta. The release after v1.2.0 removed the password
 > gate; [`DEPLOY.md`](../DEPLOY.md) is the procedure for that release and for its rollback.
 
-> Scope: deploy StickForStats for a **closed / invite-only beta** on a **single Linux host** using Docker Compose and the pre-built GHCR images. This document is the concrete, current single-host procedure. For enterprise/Kubernetes/compliance reference material see [`docs/DEPLOYMENT_GUIDE.md`](./DEPLOYMENT_GUIDE.md) (largely aspirational / stale — do not treat as authoritative). For the go/no-go gate and beta-shape decisions see [`docs/BETA_DEPLOYMENT_CHECKLIST.md`](./BETA_DEPLOYMENT_CHECKLIST.md), which this runbook operationalizes.
+> Scope: deploy StickForStats for a **closed / invite-only beta** on a **single Linux host** using Docker Compose and the pre-built GHCR images. This document is the single-host procedure.
 
 ---
 
@@ -34,7 +34,7 @@ A plain `docker compose up` starts these **default** services (the beta set):
 
 - **`keycloak` and `kong`** — behind the `enterprise` compose profile; not started by default and **not part of the beta**. (Also note: per project notes Kong ships with no auth plugin attached and Keycloak is OIDC-only — do not rely on either for the beta.)
 - **mobile / desktop / SDK apps** — mark as *experimental / not in beta*.
-- **FDA-validated mode, SAML, multi-tenant schema-per-tenant, k8s** — scaffolded/aspirational; the beta does not depend on them.
+- **A mode for FDA validation, SAML, multi-tenant schema-per-tenant, k8s** — scaffolded/aspirational; the beta does not depend on them.
 
 ### Beta application scope (what you are shipping)
 
@@ -283,7 +283,7 @@ curl -fsS https://beta.example.com/health && echo                 # frontend hea
 
 ## 4. Beta-shape go-live
 
-Before inviting users, apply the four **§0 beta-shape** items from [`docs/BETA_DEPLOYMENT_CHECKLIST.md`](./BETA_DEPLOYMENT_CHECKLIST.md) (Go/No-Go, lines 159-163). These are product gates, not infra:
+Before inviting users, apply these four items. They are product gates, not infra:
 
 1. **Access model = invite-only.** Require login OR gate behind an invite token. The manuscript-report endpoints already use per-submission share tokens — extend that pattern to the rest of the beta surface. Do not leave the app open to the public internet. *(Superseded: the site was opened to everyone, deliberately, in the release after v1.2.0 — see [`DEPLOY.md`](../DEPLOY.md).)*
 2. **Beta banner.** Every page shows a persistent notice: *"Beta — results may change; please report issues."*
@@ -451,7 +451,7 @@ backup (see *Restore* above) — **migrations are not auto-reversed.**
 
 ---
 
-## 7. Verification checklist (mirrors `docs/BETA_DEPLOYMENT_CHECKLIST.md`)
+## 7. Verification checklist
 
 Infra / deploy gates:
 
@@ -466,7 +466,7 @@ Infra / deploy gates:
 - [ ] `FRONTEND_PORT` set off host 80 so `nginx` owns 80/443.
 - [ ] Real `nginx/ssl/cert.pem` + `key.pem` in place; `docker compose exec nginx nginx -t` passes.
 - [ ] `docker compose up -d --no-build` → postgres, redis, backend, frontend, celery, celery-beat healthy.
-- [ ] `python manage.py migrate` run; `collectstatic` verified; superuser created.
+- [ ] `python manage.py migrate` run; `collectstatic` checked; superuser created.
 - [ ] `BASE_URL=https://beta.example.com ./scripts/smoke_test.sh` → **7/7 PASS**.
 - [ ] First backup confirmed: `docker compose exec postgres-backup /backup.sh` then `ls -lh /backups`.
 
@@ -477,5 +477,3 @@ Beta-shape gates (§0):
 - [ ] Monitored feedback channel live.
 - [ ] Data/privacy + erasure notice published.
 - [ ] In-product scope set: autonomous analysis, Guardian, manuscript statistical review, core stats in beta; mobile/desktop/SDK marked experimental.
-
-Reference current ground-truth status (from the checklist): backend tests **831/831** green, frontend **654/654** green; released tag **v1.0.0-beta.1** (GitHub prerelease). Use these figures, not the older README badges (`38/38`) or stale guide metrics.

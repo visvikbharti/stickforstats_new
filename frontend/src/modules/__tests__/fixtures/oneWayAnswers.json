@@ -64,61 +64,44 @@
         "table_note": "The sums of squares and the mean squares are those of the classical one-way table. Welch's F is not their ratio: it weights each group by its size over its variance, and its second degrees of freedom are estimated from the data."
       },
       "assumptions": {
-        "normality_group_1": {
+        "normality": {
+          "procedure": "welch_anova",
+          "assumption": "normality",
+          "reported_as": "assumption",
+          "reason": "Small-sample F distribution of the statistic.",
+          "status": "satisfied",
           "is_met": true,
-          "p_value": 0.4011896588233118,
+          "severity": null,
+          "test_name": "Shapiro-Wilk",
           "test_statistic": 0.9163807024192627,
-          "confidence": null,
-          "warning_message": null,
+          "p_value": 0.4011896588233118,
+          "message": null,
+          "recommendation": null,
           "details": {
-            "results": {
-              "shapiro_wilk": {
-                "statistic": 0.9163807024192627,
+            "per_sample": {
+              "group 1": {
+                "status": "assessed",
+                "test": "Shapiro-Wilk",
                 "p_value": 0.4011896588233118,
-                "is_normal": true
-              }
-            },
-            "skewness": 0.3339688004437903,
-            "kurtosis": -1.3898375676801342,
-            "sample_size": 8
-          }
-        },
-        "normality_group_2": {
-          "is_met": true,
-          "p_value": 0.9507684610069141,
-          "test_statistic": 0.9777223920299518,
-          "confidence": null,
-          "warning_message": null,
-          "details": {
-            "results": {
-              "shapiro_wilk": {
-                "statistic": 0.9777223920299518,
+                "statistic": 0.9163807024192627,
+                "n": 8
+              },
+              "group 2": {
+                "status": "assessed",
+                "test": "Shapiro-Wilk",
                 "p_value": 0.9507684610069141,
-                "is_normal": true
-              }
-            },
-            "skewness": 0.1395343826936449,
-            "kurtosis": -1.101189506273424,
-            "sample_size": 8
-          }
-        },
-        "normality_group_3": {
-          "is_met": true,
-          "p_value": 0.7800091154388866,
-          "test_statistic": 0.9568899800654277,
-          "confidence": null,
-          "warning_message": null,
-          "details": {
-            "results": {
-              "shapiro_wilk": {
-                "statistic": 0.9568899800654277,
+                "statistic": 0.9777223920299518,
+                "n": 8
+              },
+              "group 3": {
+                "status": "assessed",
+                "test": "Shapiro-Wilk",
                 "p_value": 0.7800091154388866,
-                "is_normal": true
+                "statistic": 0.9568899800654277,
+                "n": 8
               }
             },
-            "skewness": 0.34797755078275316,
-            "kurtosis": -1.0839067555600088,
-            "sample_size": 8
+            "n_min": 8
           }
         },
         "homogeneity": {
@@ -300,61 +283,44 @@
         "observed_power_note": "Observed (post-hoc) power via the non-central F distribution; it is a monotone transform of the p-value and is not a substitute for an a-priori power analysis."
       },
       "assumptions": {
-        "normality_group_1": {
+        "normality": {
+          "procedure": "one_way_anova",
+          "assumption": "normality",
+          "reported_as": "assumption",
+          "reason": "Small-sample F distribution of the statistic.",
+          "status": "satisfied",
           "is_met": true,
-          "p_value": 0.4011896588233118,
+          "severity": null,
+          "test_name": "Shapiro-Wilk",
           "test_statistic": 0.9163807024192627,
-          "confidence": null,
-          "warning_message": null,
+          "p_value": 0.4011896588233118,
+          "message": null,
+          "recommendation": null,
           "details": {
-            "results": {
-              "shapiro_wilk": {
-                "statistic": 0.9163807024192627,
+            "per_sample": {
+              "group 1": {
+                "status": "assessed",
+                "test": "Shapiro-Wilk",
                 "p_value": 0.4011896588233118,
-                "is_normal": true
-              }
-            },
-            "skewness": 0.3339688004437903,
-            "kurtosis": -1.3898375676801342,
-            "sample_size": 8
-          }
-        },
-        "normality_group_2": {
-          "is_met": true,
-          "p_value": 0.9507684610069141,
-          "test_statistic": 0.9777223920299518,
-          "confidence": null,
-          "warning_message": null,
-          "details": {
-            "results": {
-              "shapiro_wilk": {
-                "statistic": 0.9777223920299518,
+                "statistic": 0.9163807024192627,
+                "n": 8
+              },
+              "group 2": {
+                "status": "assessed",
+                "test": "Shapiro-Wilk",
                 "p_value": 0.9507684610069141,
-                "is_normal": true
-              }
-            },
-            "skewness": 0.1395343826936449,
-            "kurtosis": -1.101189506273424,
-            "sample_size": 8
-          }
-        },
-        "normality_group_3": {
-          "is_met": true,
-          "p_value": 0.7800091154388866,
-          "test_statistic": 0.9568899800654277,
-          "confidence": null,
-          "warning_message": null,
-          "details": {
-            "results": {
-              "shapiro_wilk": {
-                "statistic": 0.9568899800654277,
+                "statistic": 0.9777223920299518,
+                "n": 8
+              },
+              "group 3": {
+                "status": "assessed",
+                "test": "Shapiro-Wilk",
                 "p_value": 0.7800091154388866,
-                "is_normal": true
+                "statistic": 0.9568899800654277,
+                "n": 8
               }
             },
-            "skewness": 0.34797755078275316,
-            "kurtosis": -1.0839067555600088,
-            "sample_size": 8
+            "n_min": 8
           }
         },
         "homogeneity": {
@@ -540,62 +506,20 @@
         "not_defined": "Welch's ANOVA does not run: group 2 has no variation, and Welch's ANOVA weights every group by the inverse of its variance."
       },
       "assumptions": {
-        "normality_group_1": {
-          "is_met": true,
-          "p_value": 0.4011896588233118,
-          "test_statistic": 0.9163807024192627,
-          "confidence": null,
-          "warning_message": null,
-          "details": {
-            "results": {
-              "shapiro_wilk": {
-                "statistic": 0.9163807024192627,
-                "p_value": 0.4011896588233118,
-                "is_normal": true
-              }
-            },
-            "skewness": 0.3339688004437903,
-            "kurtosis": -1.3898375676801342,
-            "sample_size": 8
-          }
-        },
-        "normality_group_2": {
-          "is_met": true,
-          "p_value": 1.0,
-          "test_statistic": 1.0,
-          "confidence": null,
-          "warning_message": null,
-          "details": {
-            "results": {
-              "shapiro_wilk": {
-                "statistic": 1.0,
-                "p_value": 1.0,
-                "is_normal": true
-              }
-            },
-            "skewness": null,
-            "kurtosis": null,
-            "sample_size": 8
-          }
-        },
-        "normality_group_3": {
-          "is_met": true,
-          "p_value": 0.7800091154388866,
-          "test_statistic": 0.9568899800654277,
-          "confidence": null,
-          "warning_message": null,
-          "details": {
-            "results": {
-              "shapiro_wilk": {
-                "statistic": 0.9568899800654277,
-                "p_value": 0.7800091154388866,
-                "is_normal": true
-              }
-            },
-            "skewness": 0.34797755078275316,
-            "kurtosis": -1.0839067555600088,
-            "sample_size": 8
-          }
+        "normality": {
+          "procedure": "welch_anova",
+          "assumption": "normality",
+          "reported_as": "assumption",
+          "reason": "Small-sample F distribution of the statistic.",
+          "status": "not_evaluated",
+          "is_met": null,
+          "severity": null,
+          "test_name": null,
+          "test_statistic": null,
+          "p_value": null,
+          "message": "The check was not made: Welch's ANOVA does not run: group 2 has no variation, and Welch's ANOVA weights every group by the inverse of its variance.",
+          "recommendation": null,
+          "details": null
         },
         "homogeneity": {
           "procedure": "welch_anova",

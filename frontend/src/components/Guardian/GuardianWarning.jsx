@@ -3,7 +3,7 @@ import {
   Alert, AlertTitle, Box, Button, Collapse, Typography,
   List, ListItem, ListItemIcon, ListItemText, Chip,
   Dialog, DialogTitle, DialogContent, DialogActions,
-  LinearProgress, IconButton, Tooltip, Paper,
+  IconButton, Tooltip, Paper,
   useTheme
 } from '@mui/material';
 import {
@@ -31,8 +31,10 @@ import { CHOOSING_AFTER_THE_CHECK, doesNotRun, notAssessed, testAssessed, testRe
 import { WHERE_A_TEST_RUNS } from './whereATestRuns';
 import { formatPClause, formatPValue } from '../../utils/formatStats';
 
-// Golden Ratio for confidence calculations
-const PHI = 1.618033988749;
+// The sentence of the article on the score.
+const WHAT_THE_SCORE_IS = 'It is a summary for display and no probability, and it decides nothing: no test is stopped by it and none is chosen by it.';
+// A critical finding is named before a warning, and a warning before a minor one.
+const ORDER_OF_SEVERITY = { critical: 0, warning: 1, minor: 2 };
 
 // The levels of an answer, and the colour of the panel for each.
 const LEVEL_COLOURS = { success: 'success', info: 'info', warning: 'warning', danger: 'error' };
@@ -150,14 +152,11 @@ const GuardianWarning = ({
     }
   };
 
-  // Format confidence score with golden ratio reference
-  const formatConfidence = (score) => {
-    const percentage = (score * 100).toFixed(1);
-    const phiRatio = (score / (1 / PHI)).toFixed(2);
-    return { percentage, phiRatio };
-  };
-
-  const confidence = hasScore ? formatConfidence(confidence_score) : null;
+  // Every finding is named with its severity without the panel being opened, the critical ones first. (Only the
+  // number of findings showed until the panel was opened, so a warning could stay unseen beside a result.)
+  const findingsInOrder = [...violations].sort(
+    (a, b) => (ORDER_OF_SEVERITY[a.severity] ?? 3) - (ORDER_OF_SEVERITY[b.severity] ?? 3)
+  );
 
   // The answer's own words: the status, the test that was assessed, what was not assessed, and the
   // tests that it names with the reason for each. A name leads to a request of this page where the
@@ -207,7 +206,7 @@ const GuardianWarning = ({
           <AlertTitle sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
             {getSeverityIcon()}
             <Typography variant="h6" component="span">
-              Guardian Statistical Protection System
+              Guardian: assumption checks
             </Typography>
             {guardianReport.status && (
               <Chip label={guardianReport.status} size="small" variant="outlined" data-testid="guardian-status" />
@@ -265,56 +264,33 @@ const GuardianWarning = ({
             </Typography>
           ))}
 
-          {/* Confidence Score Display */}
+          {/* The findings, named with their severity before the panel is opened */}
+          {findingsInOrder.length > 0 && (
+            <Box component="ul" sx={{ mt: 0, mb: 2, pl: 3 }} data-testid="findings-named">
+              {findingsInOrder.map((violation, index) => (
+                <li key={`${violation.assumption}-${index}`}>
+                  <Typography variant="body2">
+                    <strong>{violation.severity}</strong>: {String(violation.assumption).replace(/_/g, ' ')}
+                    {violation.test_name ? ` (${violation.test_name})` : ''}
+                  </Typography>
+                </li>
+              ))}
+            </Box>
+          )}
+
+          {/* The score: a number from 0 to 1, where the answer gives one */}
           {!hasScore && (
             <Typography variant="body2" sx={{ mb: 2 }} data-testid="no-confidence-score">
-              Confidence Score: none.{' '}
+              Score: none.{' '}
               {doesNotRun(guardianReport)
                 ? 'The test does not run.'
                 : 'A score is given only when every assumption of the test was assessed.'}
             </Typography>
           )}
           {hasScore && (
-          <Box sx={{ mb: 2 }}>
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-              <Typography variant="body2">
-                Confidence Score:
-              </Typography>
-              <Box sx={{ flexGrow: 1 }}>
-                <LinearProgress
-                  variant="determinate"
-                  value={confidence_score * 100}
-                  sx={{
-                    height: 10,
-                    borderRadius: 5,
-                    bgcolor: theme.palette.grey[isDarkMode ? 700 : 300],
-                    '& .MuiLinearProgress-bar': {
-                      borderRadius: 5,
-                      background: confidence_score > 0.618
-                        ? `linear-gradient(90deg, ${theme.palette.success.main}, ${theme.palette.success.light})`
-                        : confidence_score > 0.382
-                        ? `linear-gradient(90deg, ${theme.palette.warning.main}, ${theme.palette.warning.light})`
-                        : `linear-gradient(90deg, ${theme.palette.error.main}, ${theme.palette.warning.main})`
-                    }
-                  }}
-                />
-              </Box>
-              <Typography variant="body2" fontWeight="bold">
-                {confidence.percentage}%
-              </Typography>
-              <Tooltip title={`φ-ratio: ${confidence.phiRatio}`}>
-                <Chip
-                  label="φ"
-                  size="small"
-                  sx={{
-                    bgcolor: theme.palette.warning.main,
-                    color: theme.palette.warning.contrastText,
-                    fontWeight: 'bold'
-                  }}
-                />
-              </Tooltip>
-            </Box>
-          </Box>
+            <Typography variant="body2" sx={{ mb: 2 }} data-testid="confidence-score">
+              Score: <strong>{confidence_score.toFixed(2)}</strong> (from 0 to 1). {WHAT_THE_SCORE_IS}
+            </Typography>
           )}
 
           {/* Quick Action Buttons */}
