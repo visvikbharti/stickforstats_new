@@ -195,6 +195,47 @@ class TheChecksAreOnTheResidualsTest(SimpleTestCase):
         self.assertIs(router.DIAGNOSTICS["serial_independence"], router.diag_serial_independence)
 
 
+class TheTextsSayWhatWasRunTest(SimpleTestCase):
+    """The sentences of the manuscript and of the release notes that were written with the repair of 23 Dec 2026."""
+
+    def setUp(self):
+        self.manuscript = (REPO / "paper" / "bmc_bioinformatics" / "manuscript.md").read_text(encoding="utf-8")
+        self.notes = (REPO / "docs" / "RELEASE_NOTES_v1.3.0.md").read_text(encoding="utf-8")
+        self.mpg, self.wt = mtcars("mpg", "wt")
+
+    def test_the_manuscript_counts_the_checks_as_the_script_does(self):
+        self.assertIn("the 38 checks agree with R in statistic and p-value to the sixth significant digit, one further p-value differs by method",
+                      self.manuscript)
+        self.assertIn("on one small dataset for each of the 18 procedures", self.manuscript)
+
+    def test_the_correlation_of_the_third_scenario_is_the_same_in_both_orders_and_the_other_direction_is_as_printed(self):
+        spec = importlib.util.spec_from_file_location("guardian_validator_evidence", REPLICATION / "guardian_validator_evidence.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        payload, test_type, _described = module.scenario_linearity(module.SEED)
+        self.assertEqual(test_type, "pearson")
+
+        def linearity(first, second):
+            decision, _context, _note = GuardianCore().decide([first, second], "pearson", 0.05, declared_independent=True,
+                                                              outcome_type="continuous")
+            return next(outcome for outcome in decision.trace[-1].outcomes if outcome.assumption == "linearity")
+        one_way, other_way = linearity(payload["x"], payload["y"]), linearity(payload["y"], payload["x"])
+        self.assertEqual((one_way.statistic, one_way.p_value, one_way.severity), (other_way.statistic, other_way.p_value, other_way.severity))
+        self.assertIn(f"gave F = {one_way.statistic:.2f} on 1 and 47 degrees of freedom", self.manuscript)
+        weaker = one_way.details["variable 1 on variable 2"]["f"]
+        self.assertIn(f"and x fitted on y alone gave F = {weaker:.2f}.", self.manuscript)
+        self.assertLess(weaker, 1.0)
+
+    def test_the_release_notes_give_the_numbers_of_mtcars(self):
+        self.assertIn(f"it answered p = {printed_by_r('Shapiro-Wilk p, column mpg'):.4f}, which is the Shapiro-Wilk p-value of", self.notes)
+        self.assertIn(f"the residuals of the fit give {printed_by_r('Shapiro-Wilk p, residuals of mpg ~ wt'):.4f}.", self.notes)
+        self.assertIn(f"(slope {printed_by_r('slope, mpg ~ wt'):.4f}, intercept\n{printed_by_r('intercept, mpg ~ wt'):.4f})", self.notes)
+        # what version 1.2.0 answered: the fit of the second column on the first
+        from scipy import stats
+        old = stats.linregress(self.mpg, self.wt)
+        self.assertIn(f"(slope {old.slope:.4f}, intercept {old.intercept:.4f})", self.notes)
+
+
 class EveryComputedCheckStandsBesideRTest(SimpleTestCase):
     def setUp(self):
         self.script = beside_r()

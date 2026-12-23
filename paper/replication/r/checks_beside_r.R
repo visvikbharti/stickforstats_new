@@ -1,4 +1,4 @@
-# Every check that Guardian computes from the values, computed in base R (part 0.5 of the block of 23 Dec 2026).
+# Every check that Guardian computes from the values, computed in base R.
 #
 #   cd paper/replication && Rscript r/checks_beside_r.R > r/checks_beside_r.out.tsv
 #

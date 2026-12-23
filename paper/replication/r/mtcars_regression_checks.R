@@ -1,4 +1,4 @@
-# The checks of the regression mpg ~ wt of mtcars, in base R (part 0.1 of the block of 23 Dec 2026).
+# The checks of the regression mpg ~ wt of mtcars, in base R.
 #
 #   Rscript paper/replication/r/mtcars_regression_checks.R > paper/replication/r/mtcars_regression_checks.out.txt
 #

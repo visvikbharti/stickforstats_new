@@ -67,6 +67,12 @@ Each line is a number that version 1.2.0 gave wrongly for ordinary data, with on
 - Fixed: the p-value of the F test of a regression was 0 when it lay below about 1e-16. For x = 1,
   2, ..., 12 and y = 2.1, 3.9, 6.2, 7.8, 10.1, 12.2, 13.8, 16.1, 18.0, 20.2, 22.1, 23.9 the answer
   gave F = 23212.0 on 1 and 10 degrees of freedom with `f_p_value` 0. It gives 3.6e-18 now.
+- Fixed: Guardian's check of normality for a regression tested a column, not the residuals. For
+  `mpg ~ wt` of R's `mtcars` (32 rows) it answered p = 0.1229, which is the Shapiro-Wilk p-value of
+  the column `mpg`; the residuals of the fit give 0.1044. The check of constant variance took one
+  predictor only, and the lag-1 check of rows in sequence correlated each column with itself. The
+  three checks are made on the residuals of the fit, with any number of predictors, and agree with
+  R 4.4.1 (Additional file 1, S1.3).
 - Fixed: the manuscript check recomputed Student's t-test for a sentence that reports Welch's or a
   paired t-test with whole degrees of freedom. For two groups of 8 and 14 values, "Welch's t-test"
   and "t(16) = -6.71" were compared with t = -5.26 and called DISCREPANT; the verdict is VERIFIED.
@@ -160,6 +166,14 @@ declared `matched`, for one. A request that is stopped is answered, not refused:
 with `"status": "blocked"`, and the engine's route with `"result": null`; `notes` gives the reason.
 `matched` and `declared_independent` hold `true` or `false`, and anything else is answered 400.
 Identifiers are compared as written (`KNOWN_ISSUES.md`).
+
+### The columns of a regression
+
+A request for ordinary least squares to `POST /api/guardian/check/` and to
+`POST /api/v1/autonomous/cascade/` holds the outcome in its first column and the predictors in the
+others. Version 1.2.0 read the first of two columns as the predictor. For `mtcars` sent as
+`[mpg, wt]` the engine's route answers the fit of `mpg` on `wt` (slope -5.3445, intercept
+37.2851); version 1.2.0 answered the fit of `wt` on `mpg` (slope -0.1409, intercept 6.0473).
 
 ### Routes that ask Guardian before they compute
 

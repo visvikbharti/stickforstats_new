@@ -66,6 +66,8 @@ FIXED = {
     "in the analysis hub, a group coded 0 was counted with the rows whose group cell is empty.":
         "tests.test_the_hub_reads_a_zero_as_a_value:TheHubReadsAZeroAsAValueTest.test_the_two_examples_of_the_release_notes",
     "the p-value of the F test of a regression was 0 when it lay below about 1e-16.": "TheFTestOfARegressionTest.test_the_twelve_rows",
+    "Guardian's check of normality for a regression tested a column, not the residuals.":
+        "tests.test_the_checks_of_a_regression_beside_r:TheTextsSayWhatWasRunTest.test_the_release_notes_give_the_numbers_of_mtcars",
     "the manuscript check recomputed Student's t-test for a sentence that reports Welch's or a paired t-test with whole degrees of freedom.":
         "TheTTestOfASentenceSectionTest.test_the_sentence_that_names_welchs_t_test",
 }
@@ -112,7 +114,7 @@ class TheFormOfTheNotesTest(TestCase):
     def test_the_four_parts(self):
         self.assertEqual(re.findall(r"^## (.+)$", self.text, re.M), HEADINGS)
         self.assertEqual(re.findall(r"^### (.+)$", self.text, re.M),
-                         ["The tests that the profile of an upload suggests", "The unit of analysis",
+                         ["The tests that the profile of an upload suggests", "The unit of analysis", "The columns of a regression",
                           "Routes that ask Guardian before they compute", 'Answers that say "not assessed by Guardian"', "The Python client"])
 
     def test_every_line_of_the_first_part_is_a_number_that_was_wrong_and_a_test_computes_it(self):

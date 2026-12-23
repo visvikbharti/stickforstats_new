@@ -274,6 +274,29 @@ def run_scenarios() -> None:
     print(f"improvement (absolute)      = {r2_quad - r2_lin:.6f} "
           f"({100 * (r2_quad - r2_lin):.1f} percentage points)")
 
+    # ---- the linearity check of a correlation, with the columns in both orders ----
+    # Pearson's correlation is symmetric in its two variables, and the F test of a squared term is
+    # not: it depends on which variable is fitted on which. The check fits each on the other,
+    # reports the stronger finding with the level shared by the two tests (the smaller p-value,
+    # doubled), and names the direction. So the answer is the same in either order of the columns.
+    from core.guardian.guardian_core import GuardianCore as _Core
+
+    def _linearity(first, second):
+        decision, _ctx, _note = _Core().decide([first, second], "pearson", 0.05, declared_independent=True,
+                                               outcome_type="continuous")
+        return next(o for o in decision.trace[-1].outcomes if o.assumption == "linearity")
+    one_way, other_way = _linearity(x.tolist(), y.tolist()), _linearity(y.tolist(), x.tolist())
+    print("\n--- linearity: the check of a correlation, with the columns in both orders ---")
+    for fitted, found in sorted(one_way.details.items()):
+        f_text = "the curve fits exactly" if found["f"] is None else f"F = {found['f']:.4f}"
+        print(f"columns (x, y), {fitted}: {f_text} on {found['df'][0]} and {found['df'][1]} df, p = {found['p_value']:.6e}")
+    print(f"reported for (x, y): F = {one_way.statistic:.4f}, p = {one_way.p_value:.6e} ({one_way.severity})")
+    print(f"reported for (y, x): F = {other_way.statistic:.4f}, p = {other_way.p_value:.6e} ({other_way.severity})")
+    same = (one_way.statistic, one_way.p_value, one_way.severity) == (other_way.statistic, other_way.p_value, other_way.severity)
+    print(f"the answer is the same in both orders: {same}")
+    if not same:
+        raise SystemExit("the linearity check of a correlation depends on the order of its columns")
+
     # ---- the realised (sample) variance ratio for the Levene scenario -------
     # Guardian's severity label keys off the SAMPLE variance ratio, not the
     # population ratio the scenario was built with, so both are reported.
