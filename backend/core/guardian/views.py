@@ -434,7 +434,7 @@ class GuardianHealthCheckView(APIView):
             return Response(
                 {
                     "status": "operational",
-                    "message": "Guardian system is protecting your statistics",
+                    "message": "Guardian is running",
                     "golden_ratio": "1.618033988749895",
                     # The checks that at least one procedure has, by the names they have in reports.
                     # Until v1.3.0 this listed nine validators, two of which were run for no test.

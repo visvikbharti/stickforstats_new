@@ -648,15 +648,14 @@ const NormalityTests = ({ data }) => {
                   {normality.isNormal ? (
                     <Alert severity="success" sx={{ width: '100%' }}>
                       <Typography variant="body2">
-                        <strong>Consistent with a normal distribution.</strong> {normality.summary} You can
-                        proceed with parametric tests (t-tests, ANOVA).
+                        <strong>Consistent with a normal distribution.</strong> {normality.summary}
                       </Typography>
                     </Alert>
                   ) : (
                     <Alert severity="warning" sx={{ width: '100%' }}>
                       <Typography variant="body2">
-                        <strong>Not consistent with a normal distribution.</strong> {normality.summary} Consider
-                        non-parametric tests (Mann-Whitney U, Kruskal-Wallis) or a transformation.
+                        <strong>Not consistent with a normal distribution.</strong> {normality.summary} This
+                        page chooses no test from this result.
                       </Typography>
                     </Alert>
                   )}
@@ -816,7 +815,7 @@ const NormalityTests = ({ data }) => {
             <Alert severity="warning" sx={{ mt: 3 }}>
               <Typography variant="body2">
                 <strong>Small Sample Size (n = {columnData.length}):</strong> Normality tests have low power with small samples.
-                Results should be interpreted cautiously. Consider using non-parametric tests.
+                Results should be interpreted cautiously.
               </Typography>
             </Alert>
           )}

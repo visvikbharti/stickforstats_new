@@ -470,8 +470,8 @@ const TTestCompleteModule = () => {
               </AccordionSummary>
               <AccordionDetails>
                 <Typography variant="body2">
-                  For standard t-test, variances should be equal. If violated, use Welch's t-test
-                  which doesn't assume equal variances.
+                  Student's t-test assumes equal variances. Welch's t-test, which runs here unless the
+                  switch "Assume equal variances" is on, does not assume them.
                 </Typography>
               </AccordionDetails>
             </Accordion>

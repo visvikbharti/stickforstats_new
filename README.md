@@ -137,7 +137,8 @@ and `down -v`.
 
 ### A contact address for public archives (optional)
 
-Two of the manuscript tools download files from public archives (NCBI E-utilities and GEO).
+Some code of the repository can fetch from public archives (NCBI E-utilities and GEO): three modules of the manuscript
+checker, which no page and no route calls, and scripts under `paper/`.
 Those archives ask automated clients to give a contact address, so that they can reach whoever
 runs a client that misbehaves. Set it in the environment of the backend:
 
