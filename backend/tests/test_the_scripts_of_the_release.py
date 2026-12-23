@@ -46,7 +46,9 @@ class OnACopy(SimpleTestCase):
 
 class TheMarksTest(OnACopy):
     def test_the_check_fails_while_a_mark_is_left_and_passes_when_none_is(self):
-        marked = [name for name in FILES[:2] if "V.B." in (ROOT / name).read_text(encoding="utf-8")]
+        # a mark, not the initials of an author, which the article holds too
+        marked = [name for name in FILES[:2]
+                  if re.search(r"<!-- (DRAFT, to be read by V\.B\.|FOR V\.B\.)", (ROOT / name).read_text(encoding="utf-8"))]
         check = self.run_script("take_out_the_marks.py", "--check")
         self.assertEqual(check.returncode, 1 if marked else 0, check.stdout[-300:])
         (self.copy / FILES[0]).write_text("# A title\n\n<!-- DRAFT, to be read by V.B. (1 Jan 2027): a sentence. -->A sentence.\n", encoding="utf-8")

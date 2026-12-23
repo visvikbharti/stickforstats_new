@@ -45,8 +45,9 @@ class TheManuscriptCountsTheChecksOfTheRegistry(SimpleTestCase):
         # the note to the author on the list of the checks and the list's first sentence; the note to the author on Fig. 1 and its caption;
         # the caption of Table 1; what Additional file 1 holds in its section S1.1; a note to the author on the abstract of 14 Dec is gone
         # with the abstract, and the sentence on what the platform ships left with the narrowing of the article
-        # and, since the text was held to version 1.3.0, the sentence that says what Table 1 is
-        self.assertEqual(len(found), 8)
+        # and, since the text was held to version 1.3.0, the sentence that says what Table 1 is;
+        # the two notes to the author went out with the marks on 24 Dec 2026
+        self.assertEqual(len(found), 6)
 
     def test_every_number_of_assumptions_is_the_registrys(self):
         found = self.numbers_before(r"assumptions\b")

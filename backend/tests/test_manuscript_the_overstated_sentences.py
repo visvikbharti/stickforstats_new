@@ -393,15 +393,10 @@ class TheWordsThatWent(Texts):
             self.assertNotIn(left, self.manuscript)
 
     def test_every_changed_place_has_a_mark_that_names_the_decision(self):
-        marks = re.findall(MARK, self.raw, flags=re.S)
-        with_it = [mark for mark in marks if "D8)" in mark]
-        # 17 marks on 15 December; five of them left with their sentences on 17 December, and one sentence was marked that day;
-        # two more left on 18 December, with the Background's first paragraph and with the paragraph on the tests;
-        # one more left on 22 December, when the caption of Fig. 2 was written again from the new picture
-        self.assertEqual(len(with_it), 9)
-        self.assertEqual(len([mark for mark in re.findall(MARK, self.raw_supplement, flags=re.S) if "D8)" in mark]), 1)
-        self.assertEqual(sorted({day for mark in with_it for day in re.findall(r"1[57] Dec 2026", mark)}), ["15 Dec 2026", "17 Dec 2026"])
-        self.assertEqual(len([mark for mark in with_it if "17 Dec 2026, D8" in mark]), 1)
-        # a mark quotes the words that went, so the words are searched for in the text without its marks
-        self.assertIn("before every statistical test", self.raw)
+        # Every changed place carried a mark that named the decision (D8) while the authors read the text: 9 marks in the
+        # manuscript and 1 in Additional file 1 at the end. The marks went out on 24 Dec 2026, before the release; a mark
+        # quoted the words that went, so the words are now in neither form of the text.
+        self.assertEqual(re.findall(MARK, self.raw, flags=re.S), [])
+        self.assertEqual(re.findall(MARK, self.raw_supplement, flags=re.S), [])
+        self.assertNotIn("before every statistical test", self.raw)
         self.assertNotIn("before every statistical test", self.manuscript)

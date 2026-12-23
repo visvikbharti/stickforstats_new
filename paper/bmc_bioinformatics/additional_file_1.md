@@ -8,10 +8,8 @@ Vishal Bharti, Debojyoti Chakraborty
 
 ## Provenance and reproducibility
 
-<!-- DRAFT, to be read by V.B. (22 Dec 2026): the paragraphs on provenance are written again (part C5). They named the commit of version 1.2.0 as the source of every number and then, in two later paragraphs, the parts that were of version 1.3.0. Every part is of version 1.3.0 now, and the paragraphs say for each which script or which run made it. -->
 Every number in this document was produced by executing code of the repository
 <https://github.com/visvikbharti/stickforstats_new>, and none was copied from an earlier document. All of it is of one version, 1.3.0.
-<!-- DRAFT, to be read by V.B. (24 Dec 2026): the commit and the day are those of the last run. The paragraph named commit 2a0c40f and 22 December 2026; the code of the server changed on 23 and on 24 December (the checks of a regression, the checks in the answer of four routes, the field "precision"), and every script of the replication package was run once more on 24 December 2026 on the code of the commit named here. No number but the latencies of S1.5 changed by that run. A test of the backend holds the commit to the history of the repository. The lines of the list below give the day of each run. -->
 They hold for the code of the server (the directory `backend/` without its tests) as it stands at commit
 **`314da67fa69641b481760ec541ed3adfff822133`**, the last commit that changed it: the scripts named below were run on that code on
 24 December 2026, and so were the tests of the backend. They were run on macOS 26.7.2 (arm64) with **Python 3.11.11**, **NumPy 2.4.6**, **SciPy 1.17.1**, **pandas 2.3.3**,
@@ -50,7 +48,6 @@ number anywhere in this document, was edited by hand.
 
 ## S1.1 Guardian's registry in numbers
 
-<!-- DRAFT, to be read by V.B. (14 Dec 2026): section S1.1 up to its part S1.1.2. The table of nine validators and the mapping of 25 test types to them described version 1.2.0 and are gone; in their place stand the counts of the registry, written from it by a script, with Guardian's design check for count models beside them. With them went the table that set three of the validators against R and statsmodels; its values stand in section S1.3. The two parts that follow have a mark of their own (15 Dec 2026). -->
 *Written by: `paper/replication/s1_1_from_the_registry.py --write`*
 
 ### S1.1.1 The procedures, their assumptions and the kinds of check
@@ -106,7 +103,6 @@ What follows from a finding is fixed for each assumption in the registry (Table 
 **The design check for count models.** A count model for RNA-seq counts is not a procedure of the registry, and the numbers above do not count it. Before such a model is fitted Guardian makes its design check (`backend/core/guardian/design_check.py`): 5 checks, in this order. (1) The table holds raw counts, that is, whole numbers of zero or more. (2) Every condition has at least two samples. (3) The unit of analysis is declared, as the subject of every sample or as the statement that every sample is another subject. (4) Repeated subjects are in the design. (5) The design can be estimated. A check that is not passed stops the request, and the checks after it are not reached. The answer says two things: the design was checked by Guardian, with the outcome of each check; the assumptions of the count model itself are not assessed.
 <!-- Section S1.1 ends. -->
 
-<!-- DRAFT, to be read by V.B. (15 Dec 2026): parts S1.1.2 and S1.1.3 are written again from the code of version 1.3.0. Version 1.3.0 has both the score and the three rules that lower a severity. What is no longer so: a critical severity does not stop a test (the registry says what a violated assumption does), and the answer does not say that a severity was lowered. -->
 ### S1.1.2 Severity weights, the confidence score, and what it can take
 
 A finding of an assumption check carries a severity: minor, warning or critical. The severity
@@ -169,7 +165,6 @@ tests run: neither severity stops Welch's *t*-test.
 
 ### S1.1.4 The routes that ask Guardian
 
-<!-- DRAFT, to be read by V.B. (15 Dec 2026, D8): this part is new. The manuscript says that Guardian checks the assumptions of a test "on the routes that ask it (Additional file 1 lists them)", and this is the list. -->
 <!-- Section S1.1.4 begins. It is written by paper/replication/routes_that_ask_guardian.py from the lists of backend/tests/test_every_route_is_sorted.py, and a test compares the two: change the lists, not the section. -->
 A request for one of the 18 procedures of the registry is assessed by Guardian on the routes that put the request to it. **15 routes** of the server do so themselves:
 
@@ -226,7 +221,6 @@ ask the server. The transcript of part S1.2.5 was captured in the same way on 23
 
 ### S1.2.1 Installation
 
-<!-- DRAFT, to be read by V.B. (18 Dec 2026): the installation is that of the client of the repository, version 1.3.0, from a copy of the repository. It was that of the client of PyPI, version 0.4.0 (`pip install "stickforstats[cli]"`). The sentence that the client goes to PyPI with the release is new, and it is yours to confirm. -->
 The Python client and its `sfs` command-line entry point are in the repository (`sdk/python`), in
 version 1.3.0. It is installed from a copy of the repository, in the folder of that copy; it goes to
 PyPI with the release of version 1.3.0, and what is on PyPI until then is version 0.4.0 (part
@@ -262,7 +256,6 @@ The base URL must include the `/api/v1` prefix. Settings are written to
 
 ### S1.2.2 Guardian's answer over the API
 
-<!-- DRAFT, to be read by V.B. (18 Dec 2026): this part is written again, with the output of version 1.3.0. Under the heading "The Guardian cascade over the API" it showed the rerouting of version 1.2.0 (`final_test : mann_whitney`, `n_cascades : 1`, three violations and four alternatives) and said that the route returns the routing decision only (`"result": null`). The example prints five things more than it did: the status, the score, the notes, and the result of the test. -->
 Two exponential samples, the second with twice the scale of the first, are drawn under a stated seed
 and put to the route `autonomous/cascade/` as a *t*-test. The answer says which test ran, what
 Guardian's checks found, what they could not assess, and which test the answer names beside the
@@ -326,7 +319,7 @@ on normality is reported with the result of the test, and the Mann-Whitney test 
 and is not run. The request declares nothing about its units, so independence is reported as not
 assessed and the answer carries no score. With version 1.2.0 the same request was rerouted to the
 Mann-Whitney test; version 1.3.0 chooses no test by a preliminary test of its assumptions (main
-text, the paragraph "Which test runs"). <!-- DRAFT, to be read by V.B. (18 Dec 2026): the next sentence is new. It says why a route called "cascade" and fields called `n_cascades`, `cascade_path` and `rerouted` stand in an answer of a version that chooses no test. -->The route `autonomous/cascade/` and its fields
+text, the paragraph "Which test runs"). The route `autonomous/cascade/` and its fields
 `n_cascades`, `cascade_path` and `rerouted` keep the names that they had in version 1.2.0, so that
 existing callers go on working; in version 1.3.0 another computation takes the place of the
 requested test in one case only, Fisher's exact test for a table of two rows and two columns whose
@@ -334,7 +327,6 @@ expected counts are too small, and there `n_cascades` is 1 and `rerouted` is `Tr
 
 ### S1.2.3 A rank test, beside R's
 
-<!-- DRAFT, to be read by V.B. (18 Dec 2026): this part is written again, with the output of version 1.3.0. Its heading was "A nonparametric test, cross-checked against R", its p-value was `0.0644906721338357`, and it said "Agreement to R's printed precision". The p-value of version 1.3.0 is `0.06366220730468877`: it is the exact one given the ties, and it is not R's, which is an approximation. An independent count of the exact p-value from the tied ranks gave the same number to its last digit. -->
 ```python
 from stickforstats import StickForStats
 sfs = StickForStats(base_url="http://localhost:8000/api/v1")
@@ -372,7 +364,6 @@ with the warning "cannot compute exact p-value with ties". Version 1.2.0 of the 
 
 ### S1.2.4 The calls of the client, and the client that is on PyPI
 
-<!-- DRAFT, to be read by V.B. (18 Dec 2026): this part is written again for the client of the repository, version 1.3.0. Its heading was "Which server the published client serves", and its table showed ten calls as refused. Nine of them now send what the routes of version 1.3.0 read; the tenth, the call of a question in plain English, has left the client. The last paragraph says in one sentence what the client of PyPI does against a server of version 1.3.0: since version 1.3.0 the server sends the two fields that this client reads, so it no longer shows a passed check where something was found. -->
 The calls of the client were each tried once against a server of version 1.3.0, by
 `paper/replication/python_client/scope_of_the_client.py`, and the two subcommands of the command
 line that take a data file were run on a table of two columns:
@@ -416,7 +407,6 @@ has no score, which is the value that this client starts from: the score is read
 
 ### S1.2.5 The unit of analysis over the API: the request of Case Study 1
 
-<!-- DRAFT, to be read by V.B. (23 Dec 2026): this part is new. It prints the request of Case Study 1 in which the variant of every score is given as its unit, and what Guardian answers. The main text says that the unit was given through the API and that no page sends identifiers. -->
 In Case Study 1 the variant of every score was given to Guardian as its unit. No page of version 1.3.0
 sends identifiers: the pages take the statement that every row is another subject. The identifiers go
 through the API, in the field `unit_ids` of a request, one list for each column. The methods of the
@@ -475,8 +465,6 @@ run, and the unit is reported as not assessed.
 
 ## S1.3 Additional validation on standard R datasets
 
-<!-- DRAFT, to be read by V.B. (22 Dec 2026): this section is written again from what Guardian of version 1.3.0 answers for the three datasets (part C3), by a script, and a test holds it. What it said of version 1.2.0 left: the scores 0.444, 0.722 and 0.167, the runs test on the residuals of mtcars, the severity of the finding on ToothGrowth lowered for n = 30, the outliers that stopped the ANOVA of PlantGrowth with Kruskal-Wallis in its place, and the note on an older script. Version 1.3.0 stops none of the three: it gives a finding for mtcars (a squared term improves the fit) and for ToothGrowth (normality in one group, minor), assesses Welch's tests, gives no score because the unit of analysis was not declared, and has no finding for PlantGrowth. -->
-<!-- DRAFT, to be read by V.B. (23 Dec 2026): this section is written again by its script. The regression of mtcars is sent with the outcome in the first column, and its checks are those of the fit of mpg on wt: the section had printed, under "normality", the p-value of the column wt (0.0927; the residuals give 0.1044) and the squared term of wt on mpg (F = 6.4563; mpg on wt gives 10.6148), because the checks of a regression in the software took the columns in different ways. The software is repaired. Beside every check stands the value of base R 4.4.1, and S1.3.5 is new: every check that is computed from the values, for the 18 procedures, beside R. -->
 *Regenerated by: `paper/replication/s1_3_guardian_on_three_r_datasets.py`*
 
 <!-- Section S1.3 begins. It is written by paper/replication/s1_3_guardian_on_three_r_datasets.py from the answers of Guardian, and a test compares the two: change the code or the data, not the section. -->
@@ -634,7 +622,6 @@ without ties, which is also what R's `psmirnov` gives. The statistic is the same
 
 ## S1.4 Guardian's tests
 
-<!-- DRAFT, to be read by V.B. (18 Dec 2026): this section is written again, by a script. It gave the counts of version 1.2.0 for eight suites (160 tests of the backend and 55 of the web client, of 1,427 and 1,031), and two of the files that it named have left. It now counts Guardian's own tests in the backend as the main text does, and gives no count of the other parts. -->
 <!-- Section S1.4 begins. It is written by paper/replication/guardian_tests_counted.py from the test files of the backend, and a test compares the two: change the tests, not the section. -->
 Guardian's own tests are counted here as the manuscript counts them. A test file of the backend is counted when it imports Guardian's package (`core.guardian`): the registry of the procedures, the router, the scope, the design check for count models, or the check itself. In each file the test functions are counted: a function or a method whose name begins with `test_`, once where it is written. Nothing is run for the count, and a test runner reports a larger number where a class of tests inherits the tests of another. The tests of the other parts of the platform and the tests of the web client are not counted here.
 
@@ -734,9 +721,6 @@ Such a file is counted apart, whole, when it reads a document whose wording it h
 
 ## S1.5 Performance benchmarks
 
-<!-- DRAFT, to be read by V.B. (22 Dec 2026): this section is written again from a run of the benchmark of 22 Dec 2026 against a server of the candidate of version 1.3.0 (part C3). The table and the sentences that read it are written by a script from the file that the benchmark stores. What the section said of version 1.2.0 left: its table, the three sentences on it (an in-endpoint check of 1.0 to 2.4 ms, a pre-flight call of about 356 ms, a validation against R of 108 ms) and its environment. One row reads very differently now: the route of the Pearson correlation took a median of 2.2 ms in version 1.2.0 and takes about 220 ms in version 1.3.0, with or without Guardian. -->
-<!-- DRAFT, to be read by V.B. (24 Dec 2026): the benchmark was run once more on 24 Dec 2026 (23 Dec in UTC), with every other script of the replication package, on the code that the paragraph on provenance names. Every latency of the table and of the paragraph under it is of that run: the paired difference 0.07 to 4.13 ms (was -0.25 to 4.04), the call to Guardian 347.39 ms (was 349.04), the validation against R 125.31 ms (was 118.71), the regression 118.90 ms (was 118.06), the Pearson correlation 3.89 ms (was 3.76). -->
-<!-- DRAFT, to be read by V.B. (23 Dec 2026): the benchmark was run again on 23 Dec 2026, because two of its routes changed on that day (part B5). The route of the Pearson correlation takes a median of 3.76 ms where the run of 22 Dec measured 219.87 ms: before it computed, the route had Guardian make a whole report, which draws three pictures of the data, and used of it only whether the test is stopped; it asks the engine for its decision now. The paragraph on the condition "guardian" is new: it says what the four routes report under that option, in the words of section S1.1.4. Under that option the routes graded parts of the same data by rules of their own (the regression route answered "linearity": true for every request); they report the checks of the registry now. -->
 *Regenerated by: `paper/replication/benchmark_api.py`, which stores `paper/replication/benchmark_results.csv`; the table and its reading are written from that file by `paper/replication/s1_5_from_the_benchmark.py`.*
 
 The benchmark draws a fresh random data set for every request, so that no measured response is served from the response cache of the API. It interleaves the
@@ -776,12 +760,8 @@ What the table says. The paired difference between a request with the checks of 
 
 Environment: a server of version 1.3.0 started by `manage.py runserver 127.0.0.1:8000 --noreload` (one process), `DJANGO_DEBUG=True`, Django 4.2.30, SQLite, the cache in local memory (no Redis), Python 3.11.11, NumPy 2.4.6, macOS 26.7.2 on arm64.
 
-<!-- DRAFT, to be read by V.B. (18 Dec 2026): section S1.6, "Supplementary case study" (the correlation of the wine data, with Table S1), stood here and has left the article. The worked genomics example, which was section S1.7, is section S1.6, and its table of the two runs, which was Table S2, is Table S1. -->
 ## S1.6 A worked genomics example: from a GEO accession to the exported script
 
-<!-- DRAFT, to be read by V.B. (22 Dec 2026): three passages of this section follow the two walks of 22 Dec 2026 (part C2). (1) The paragraph after the output of step 6 is written again: the output is that of the run of 22 Dec 2026 through the composed stack of the release candidate, every line of it the line that the section showed since 18 Dec; the lines of the output of the first run left, and Table S1 says what the first run gave. (2) The walk through the genomics page was made again on 22 Dec 2026 against that stack, in a browser without an account, and its head says so; every sentence of its steps was read on the page that day. (3) Step 6 of the walk has the numbers of the run of the article, 107 genes called of 28,136 kept; it had 111 and 28,141, those of the first run. -->
-<!-- DRAFT, to be read by V.B. (18 Dec 2026): the output of steps 5 and 6 is that of a run of 18 Dec 2026 through the composed stack, whose backend image holds the packages of the article: 28,136 genes kept and 107 called, as analysis A of the run of the article. The first output (15 Dec 2026, the packages of the first run: 28,141 and 111) is kept under it. A note under the plan of the analyses was committed before the run. -->
-<!-- DRAFT, to be read by V.B. (14 Dec 2026): this section is new. It is the worked example of the RNA-seq study, step by step, with the output of the example script: the request is a form with the two files, and the analysis runs as a job. Its two last parts are the same example through the genomics page, step by step, as it was done in a browser on 15 December 2026, and the table of the workflow, which names the part of the application that does each step. The same text is in `docs/WORKED_EXAMPLE_RNA_SEQ.md`. -->
 
 This example takes one public RNA-seq study from its accession to the exported script of its analysis. It is the study of
 Case Study 2 of the article. Every step is carried out by `paper/replication/case_study_4/worked_example.py`, and the output shown
@@ -928,7 +908,6 @@ Chen et al. 2024 is reference 42 of the main text.
 
 ### The first run and the run of the article
 
-<!-- DRAFT, to be read by V.B. (15 Dec 2026): this part and its table are new. The table is written by paper/replication/table_of_the_two_runs.py from the two stored summaries. -->
 <!-- The table of the two runs begins. It is written by paper/replication/table_of_the_two_runs.py from the two stored summaries of the four analyses, and a test compares the two: change the summaries, not the table. -->
 **Table S1. The first run and the run of the article.** The four analyses of Case Study 2 were run twice, with the same samples, designs, filter and false discovery rate. The first run used R 4.4.1, edgeR 4.2.2, limma 3.60.6 and DESeq2 1.44.0. The conda channels hold no build of those versions of the three packages, so the analyses were run again with the builds that the channels hold: R 4.4.1, edgeR 4.4.0, limma 3.62.0 and DESeq2 1.46.0. That was decided and written under the plan before the second run was made. The numbers of the article are those of the second run; the results of both runs are in the replication package.
 

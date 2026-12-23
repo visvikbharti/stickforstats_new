@@ -266,11 +266,31 @@ class WhatFollowsFromAFindingAndTheScore(Narrowed):
 class TheConclusions(Narrowed):
 
     def test_each_sentence_names_in_its_note_the_result_that_carries_it(self):
+        # Until the marks for the authors' reading went out (24 Dec 2026), each sentence of the Conclusions stood behind a
+        # note that named the result that carries it. The notes are kept here: what carries the sentence, and how it begins.
+        carried_by = [
+            ("the registry of the 18 procedures, Table 1 and Table 2",
+             "Guardian checks the assumptions of a requested test before t"),
+            ("the four rules of the paragraph \"Which test runs\", and Table 2",
+             "No test is chosen by a preliminary test, and a finding stops"),
+            ("Case Study 1",
+             "What the values cannot show has to be declared: in the compa"),
+            ("Case Study 2, Table 5 and Table 6",
+             "For RNA-seq counts Guardian's design check comes first, and "),
+            ("rule (4) of \"Which test runs\", the answer of the design check, and the Limitations",
+             "Guardian does not verify an analysis: a check that could not"),
+            ("\"Availability and requirements\"",
+             "The software is MIT-licensed and openly available, so that t"),
+        ]
         start = self.raw.index("## Conclusions\n") + len("## Conclusions\n")
-        paragraph = self.raw[start:self.raw.index("## Availability and requirements\n")].strip()
-        pieces = re.findall(r"<!-- DRAFT, to be read by V\.B\. \(17 Dec 2026\): carried by (.*?)\. -->([^<]+)", paragraph)
+        paragraph = NOTE.sub("", self.raw[start:self.raw.index("## Availability and requirements\n")]).strip()
+        begins = [paragraph.index(beginning) for _carried, beginning in carried_by]
+        self.assertEqual(begins, sorted(begins))
+        self.assertEqual(begins[0], 0)                                    # nothing of it stands before the first of the six
+        ends = begins[1:] + [len(paragraph)]
+        pieces = [(carried, paragraph[a:b]) for (carried, _beginning), a, b in zip(carried_by, begins, ends)]
         self.assertEqual(len(pieces), 6)
-        self.assertEqual(NOTE.sub("", paragraph), "".join(sentence for _carried, sentence in pieces))   # nothing of it stands without its note
+        self.assertEqual(paragraph, "".join(sentence for _carried, sentence in pieces))
         for carried, sentence in pieces:
             self.assertEqual(len(re.findall(r"[.:] [A-Z]", sentence.strip())) <= 1, True, sentence[:60])   # one sentence, at most with a colon
         named = " | ".join(carried for carried, _sentence in pieces)
