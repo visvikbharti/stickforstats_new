@@ -20,6 +20,7 @@ License: MIT
 import math
 
 import numpy as np
+from core import precision_of_an_answer
 from decimal import getcontext
 from mpmath import mp, mpf, sqrt, exp, erf, erfinv, log
 from mpmath import power as mp_power
@@ -1911,7 +1912,7 @@ def create_api_interface():
         ],
         "documentation": {
             "description": "Power analysis for t-tests, ANOVA, correlation and chi-square tests",
-            "precision": "50 decimal places",
+            "precision": precision_of_an_answer.POWER_ROUTES,
             "methods": [
                 "calculate_power_t_test",
                 "calculate_sample_size_t_test",

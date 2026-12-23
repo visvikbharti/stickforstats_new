@@ -11,6 +11,7 @@ Version: 1.1.0
 
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
+from core import precision_of_an_answer
 from core.guardian import scope as guardian_scope
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
@@ -174,11 +175,11 @@ def mann_whitney_u_test(request):
                 "success": True,
                 "high_precision_result": result.to_dict(),
                 "results": result.to_dict(),
-                "precision": "50 decimal places",
+                "precision": precision_of_an_answer.RANK_TEST_OF_THE_ROUTER,
                 "method": "mann_whitney_u",
                 "procedure": asked.procedure,
                 "test_name": asked.test_name,
-                "metadata": {"precision": 50, "algorithm": "high_precision_decimal", "version": "1.0.0"},
+                "metadata": {"precision": precision_of_an_answer.RANK_TEST_OF_THE_ROUTER, "algorithm": "high_precision_decimal", "version": "1.0.0"},
                 "guardian": asked.report,
             },
             status=status.HTTP_200_OK,
@@ -301,11 +302,11 @@ def wilcoxon_signed_rank_test(request):
                 "success": True,
                 "high_precision_result": result.to_dict(),
                 "results": result.to_dict(),
-                "precision": "50 decimal places",
+                "precision": precision_of_an_answer.RANK_TEST_OF_THE_ROUTER,
                 "method": "wilcoxon_signed_rank",
                 "procedure": asked.procedure,
                 "test_name": asked.test_name,
-                "metadata": {"precision": 50, "algorithm": "high_precision_decimal", "version": "1.0.0"},
+                "metadata": {"precision": precision_of_an_answer.RANK_TEST_OF_THE_ROUTER, "algorithm": "high_precision_decimal", "version": "1.0.0"},
                 "guardian": asked.report,
             },
             status=status.HTTP_200_OK,
@@ -398,11 +399,11 @@ def kruskal_wallis_test(request):
                 "success": True,
                 "high_precision_result": result.to_dict(),
                 "results": result.to_dict(),
-                "precision": "50 decimal places",
+                "precision": precision_of_an_answer.STATISTIC_DECIMAL_P_DOUBLE,
                 "method": "kruskal_wallis",
                 "procedure": asked.procedure,
                 "test_name": asked.test_name,
-                "metadata": {"precision": 50, "algorithm": "high_precision_decimal", "version": "1.0.0"},
+                "metadata": {"precision": precision_of_an_answer.STATISTIC_DECIMAL_P_DOUBLE, "algorithm": "high_precision_decimal", "version": "1.0.0"},
                 "guardian": asked.report,
             },
             status=status.HTTP_200_OK,
@@ -514,7 +515,7 @@ def friedman_test(request):
     logger.info(f"Friedman test completed for user {request.user.id}")
     return Response(
         {
-            "success": True, "results": result.to_dict(), "precision": "50 decimal places", **named,
+            "success": True, "results": result.to_dict(), "precision": precision_of_an_answer.STATISTIC_DECIMAL_P_DOUBLE, **named,
             "read": {"field": field, "conditions": int(measurements.shape[1]), "subjects": int(measurements.shape[0])},
             "guardian": asked.report,
         },
@@ -581,7 +582,7 @@ def sign_test(request):
 
         return Response(
             {
-                "success": True, "results": result.to_dict(), "precision": "50 decimal places", "method": "sign_test",
+                "success": True, "results": result.to_dict(), "precision": precision_of_an_answer.DOUBLE, "method": "sign_test",
                 "procedure": asked.procedure, "test_name": asked.test_name, "guardian": asked.report,
             },
             status=status.HTTP_200_OK,
@@ -630,7 +631,7 @@ def moods_median_test(request):
         logger.info(f"Mood's median test completed for user {request.user.id}")
 
         return Response(
-            {"success": True, "results": result.to_dict(), "precision": "50 decimal places", "method": "moods_median"},
+            {"success": True, "results": result.to_dict(), "precision": precision_of_an_answer.DOUBLE, "method": "moods_median"},
             status=status.HTTP_200_OK,
         )
 
@@ -672,7 +673,7 @@ def jonckheere_terpstra_test(request):
             {
                 "success": True,
                 "results": result.to_dict(),
-                "precision": "50 decimal places",
+                "precision": precision_of_an_answer.STATISTIC_DECIMAL_P_DOUBLE,
                 "method": "jonckheere_terpstra",
             },
             status=status.HTTP_200_OK,
@@ -720,7 +721,7 @@ def pages_trend_test(request):
         logger.info(f"Page's trend test completed for user {request.user.id}")
 
         return Response(
-            {"success": True, "results": result.to_dict(), "precision": "50 decimal places", "method": "pages_trend"},
+            {"success": True, "results": result.to_dict(), "precision": precision_of_an_answer.STATISTIC_DECIMAL_P_DOUBLE, "method": "pages_trend"},
             status=status.HTTP_200_OK,
         )
 
@@ -777,7 +778,7 @@ def nonparametric_post_hoc(request):
             {
                 "success": True,
                 "results": result.to_dict(),
-                "precision": "50 decimal places",
+                "precision": precision_of_an_answer.DOUBLE,
                 "method": f"post_hoc_{test_type}",
             },
             status=status.HTTP_200_OK,
@@ -839,7 +840,7 @@ def nonparametric_effect_sizes(request):
             {
                 "success": True,
                 "results": result.to_dict(),
-                "precision": "50 decimal places",
+                "precision": precision_of_an_answer.FIFTY_DIGITS,
                 "method": f"effect_size_{test_type}",
             },
             status=status.HTTP_200_OK,

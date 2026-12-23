@@ -5,6 +5,7 @@ Analysis of Covariance implementation
 """
 
 from rest_framework.views import APIView
+from core import precision_of_an_answer
 from core.guardian import scope as guardian_scope
 from rest_framework.response import Response
 from rest_framework import status
@@ -149,7 +150,11 @@ class HighPrecisionANCOVAView(guardian_scope.NotAssessedByGuardianMixin, APIView
                 "post_hoc_results": None,
                 "effect_sizes": None,
                 "visualization_data": None,
-                "metadata": {"precision": 50, "algorithm": "high_precision_ancova", "version": "1.0.0"},
+                "metadata": {
+                    "precision": precision_of_an_answer.DOUBLE,
+                    "algorithm": "high_precision_ancova",
+                    "version": "1.0.0",
+                },
             }
 
             # Report sample sizes

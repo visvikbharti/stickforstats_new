@@ -1,35 +1,5 @@
 [
   {
-    "file": "backend/api/v1/categorical_views.py",
-    "kind": "3",
-    "words": "^50 decimal places$",
-    "reason": "The value of the field 'precision' of an answer: the statistic is computed by the decimal module with a context of 50 digits, and a caller may read the field."
-  },
-  {
-    "file": "backend/api/v1/nonparametric_views.py",
-    "kind": "3",
-    "words": "^50 decimal places$",
-    "reason": "The value of the field 'precision' of an answer: the statistic is computed by the decimal module with a context of 50 digits, and a caller may read the field."
-  },
-  {
-    "file": "backend/api/v1/power_views.py",
-    "kind": "3",
-    "words": "^50 decimal places$",
-    "reason": "The value of the field 'precision' of an answer: the power is computed by mpmath with 50 digits, and a caller may read the field."
-  },
-  {
-    "file": "backend/api/v1/descriptive_view.py",
-    "kind": "3",
-    "words": "^50 decimal places$",
-    "reason": "The value of the field 'precision' of an answer: the descriptive statistics are computed by mpmath with 50 digits, and a caller may read the field."
-  },
-  {
-    "file": "backend/core/hp_power_analysis_comprehensive.py",
-    "kind": "3",
-    "words": "^50 decimal places$",
-    "reason": "The value of the field 'precision' that describes the calculator, which computes power by mpmath with 50 digits."
-  },
-  {
     "file": "backend/api/v1/views.py",
     "kind": "3",
     "words": "p-values are computed via SciPy in float64",

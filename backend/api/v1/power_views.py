@@ -18,6 +18,7 @@ Version: 1.0.0
 
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
+from core import precision_of_an_answer
 from core.guardian import scope as guardian_scope
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
@@ -356,7 +357,7 @@ def calculate_power_t_test(request):
         logger.info(f"T-test power calculation completed for user {request.user.id}")
 
         return Response(
-            {"success": True, "results": result, "precision": "50 decimal places"}, status=status.HTTP_200_OK
+            {"success": True, "results": result, "precision": precision_of_an_answer.FIFTY_DIGITS}, status=status.HTTP_200_OK
         )
 
     except (InvalidPowerParameter, ValueError) as e:
@@ -405,7 +406,7 @@ def calculate_sample_size_t_test(request):
         logger.info(f"Sample size calculation completed for user {request.user.id}")
 
         return Response(
-            {"success": True, "results": result, "precision": "50 decimal places"}, status=status.HTTP_200_OK
+            {"success": True, "results": result, "precision": precision_of_an_answer.FIFTY_DIGITS}, status=status.HTTP_200_OK
         )
 
     except (InvalidPowerParameter, ValueError) as e:
@@ -454,7 +455,7 @@ def calculate_effect_size_t_test(request):
         logger.info(f"Effect size calculation completed for user {request.user.id}")
 
         return Response(
-            {"success": True, "results": result, "precision": "50 decimal places"}, status=status.HTTP_200_OK
+            {"success": True, "results": result, "precision": precision_of_an_answer.FIFTY_DIGITS}, status=status.HTTP_200_OK
         )
 
     except (InvalidPowerParameter, ValueError) as e:
@@ -488,7 +489,7 @@ def calculate_sample_size_chi_square(request):
             alpha=data.get("alpha", 0.05),
         )
         return Response(
-            {"success": True, "results": result, "precision": "50 decimal places"}, status=status.HTTP_200_OK
+            {"success": True, "results": result, "precision": precision_of_an_answer.FIFTY_DIGITS}, status=status.HTTP_200_OK
         )
 
     except (InvalidPowerParameter, ValueError) as e:
@@ -717,7 +718,7 @@ def calculate_sample_size_anova(request):
         logger.info(f"ANOVA sample size calculation completed for user {request.user.id}")
 
         return Response(
-            {"success": True, "results": result, "precision": "50 decimal places"}, status=status.HTTP_200_OK
+            {"success": True, "results": result, "precision": precision_of_an_answer.FIFTY_DIGITS}, status=status.HTTP_200_OK
         )
 
     except (InvalidPowerParameter, ValueError) as e:
@@ -759,7 +760,7 @@ def calculate_sample_size_correlation(request):
         logger.info(f"Correlation sample size calculation completed for user {request.user.id}")
 
         return Response(
-            {"success": True, "results": result, "precision": "50 decimal places"}, status=status.HTTP_200_OK
+            {"success": True, "results": result, "precision": precision_of_an_answer.FIFTY_DIGITS}, status=status.HTTP_200_OK
         )
 
     except (InvalidPowerParameter, ValueError) as e:
@@ -806,7 +807,7 @@ def calculate_power_anova(request):
         logger.info(f"ANOVA power calculation completed for user {request.user.id}")
 
         return Response(
-            {"success": True, "results": result, "precision": "50 decimal places"}, status=status.HTTP_200_OK
+            {"success": True, "results": result, "precision": precision_of_an_answer.FIFTY_DIGITS}, status=status.HTTP_200_OK
         )
 
     except (InvalidPowerParameter, ValueError) as e:
@@ -853,7 +854,7 @@ def calculate_power_correlation(request):
         logger.info(f"Correlation power calculation completed for user {request.user.id}")
 
         return Response(
-            {"success": True, "results": result, "precision": "50 decimal places"}, status=status.HTTP_200_OK
+            {"success": True, "results": result, "precision": precision_of_an_answer.FIFTY_DIGITS}, status=status.HTTP_200_OK
         )
 
     except (InvalidPowerParameter, ValueError) as e:
@@ -900,7 +901,7 @@ def calculate_power_chi_square(request):
         logger.info(f"Chi-square power calculation completed for user {request.user.id}")
 
         return Response(
-            {"success": True, "results": result, "precision": "50 decimal places"}, status=status.HTTP_200_OK
+            {"success": True, "results": result, "precision": precision_of_an_answer.FIFTY_DIGITS}, status=status.HTTP_200_OK
         )
 
     except (InvalidPowerParameter, ValueError) as e:
@@ -954,7 +955,7 @@ def create_power_curves(request):
                     "alpha": result["alpha"],
                     "description": result["description"],
                 },
-                "precision": "50 decimal places",
+                "precision": precision_of_an_answer.FIFTY_DIGITS_GIVEN_AS_DOUBLES,
             },
             status=status.HTTP_200_OK,
         )
@@ -1003,7 +1004,7 @@ def optimal_allocation(request):
         logger.info(f"Optimal allocation calculated for user {request.user.id}")
 
         return Response(
-            {"success": True, "results": result, "precision": "50 decimal places"}, status=status.HTTP_200_OK
+            {"success": True, "results": result, "precision": precision_of_an_answer.FIFTY_DIGITS_GIVEN_AS_DOUBLES}, status=status.HTTP_200_OK
         )
 
     except (InvalidPowerParameter, ValueError) as e:
@@ -1067,7 +1068,7 @@ def sensitivity_analysis(request):
                     "test_type": result["test_type"],
                     "base_parameters": result["base_parameters"],
                 },
-                "precision": "50 decimal places",
+                "precision": precision_of_an_answer.FIFTY_DIGITS_GIVEN_AS_DOUBLES,
             },
             status=status.HTTP_200_OK,
         )
@@ -1115,7 +1116,7 @@ def comprehensive_power_report(request):
         logger.info(f"Comprehensive power report generated for user {request.user.id}")
 
         return Response(
-            {"success": True, "report": result, "precision": "50 decimal places"}, status=status.HTTP_200_OK
+            {"success": True, "report": result, "precision": precision_of_an_answer.FIFTY_DIGITS}, status=status.HTTP_200_OK
         )
 
     except (InvalidPowerParameter, ValueError) as e:
@@ -1134,7 +1135,7 @@ def power_analysis_info(request):
     """
     info = {
         "description": "Power analysis for t-tests, ANOVA, correlation and chi-square tests",
-        "precision": "50 decimal places",
+        "precision": precision_of_an_answer.POWER_ROUTES,
         "available_tests": [
             {
                 "name": "t-test",

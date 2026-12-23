@@ -10,6 +10,7 @@ Version: 1.0.0
 
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
+from core import precision_of_an_answer
 from core.guardian import router
 from core.guardian import scope as guardian_scope
 from rest_framework.permissions import AllowAny
@@ -129,7 +130,7 @@ def chi_square_independence_test(request):
             {
                 "success": True,
                 "results": results,
-                "precision": "50 decimal places",
+                "precision": precision_of_an_answer.STATISTIC_DECIMAL_P_DOUBLE,
                 "method": "chi_square_independence",
             },
             status=status.HTTP_200_OK,
@@ -179,9 +180,9 @@ def chi_square_goodness_of_fit(request):
                 "success": True,
                 "high_precision_result": result.to_dict(),
                 "results": result.to_dict(),
-                "precision": "50 decimal places",
+                "precision": precision_of_an_answer.STATISTIC_DECIMAL_P_DOUBLE,
                 "method": "chi_square_goodness_of_fit",
-                "metadata": {"precision": 50, "algorithm": "high_precision_decimal", "version": "1.0.0"},
+                "metadata": {"precision": precision_of_an_answer.STATISTIC_DECIMAL_P_DOUBLE, "algorithm": "high_precision_decimal", "version": "1.0.0"},
             },
             status=status.HTTP_200_OK,
         )
@@ -268,11 +269,11 @@ def fishers_exact_test(request):
                 "success": True,
                 "high_precision_result": results,
                 "results": results,
-                "precision": "50 decimal places",
+                "precision": precision_of_an_answer.FIFTY_DIGITS,
                 "method": "fishers_exact",
                 "procedure": asked.procedure,
                 "test_name": asked.test_name,
-                "metadata": {"precision": 50, "algorithm": "high_precision_decimal", "version": "1.0.0"},
+                "metadata": {"precision": precision_of_an_answer.FIFTY_DIGITS, "algorithm": "high_precision_decimal", "version": "1.0.0"},
                 "guardian": asked.report,
             },
             status=status.HTTP_200_OK,
@@ -329,7 +330,7 @@ def mcnemar_test(request):
         logger.info(f"McNemar test completed for user {request.user.id}")
 
         return Response(
-            {"success": True, "results": result.to_dict(), "precision": "50 decimal places", "method": "mcnemar"},
+            {"success": True, "results": result.to_dict(), "precision": precision_of_an_answer.STATISTIC_DECIMAL_P_DOUBLE, "method": "mcnemar"},
             status=status.HTTP_200_OK,
         )
 
@@ -368,7 +369,7 @@ def cochrans_q_test(request):
         logger.info(f"Cochran's Q test completed for user {request.user.id}")
 
         return Response(
-            {"success": True, "results": result.to_dict(), "precision": "50 decimal places", "method": "cochrans_q"},
+            {"success": True, "results": result.to_dict(), "precision": precision_of_an_answer.STATISTIC_DECIMAL_P_DOUBLE, "method": "cochrans_q"},
             status=status.HTTP_200_OK,
         )
 
@@ -409,7 +410,7 @@ def g_test(request):
         logger.info(f"G-test completed for user {request.user.id}")
 
         return Response(
-            {"success": True, "results": result.to_dict(), "precision": "50 decimal places", "method": "g_test"},
+            {"success": True, "results": result.to_dict(), "precision": precision_of_an_answer.STATISTIC_DECIMAL_P_DOUBLE, "method": "g_test"},
             status=status.HTTP_200_OK,
         )
 
@@ -454,7 +455,7 @@ def binomial_test(request):
         logger.info(f"Binomial test completed for user {request.user.id}")
 
         return Response(
-            {"success": True, "results": result.to_dict(), "precision": "50 decimal places", "method": "binomial_test"},
+            {"success": True, "results": result.to_dict(), "precision": precision_of_an_answer.BINOMIAL, "method": "binomial_test"},
             status=status.HTTP_200_OK,
         )
 
@@ -501,7 +502,7 @@ def multinomial_test(request):
             {
                 "success": True,
                 "results": result.to_dict(),
-                "precision": "50 decimal places",
+                "precision": precision_of_an_answer.STATISTIC_DECIMAL_P_DOUBLE,
                 "method": "multinomial_test",
             },
             status=status.HTTP_200_OK,
@@ -550,7 +551,7 @@ def categorical_effect_sizes(request):
             {
                 "success": True,
                 "results": results_serialized,
-                "precision": "50 decimal places",
+                "precision": precision_of_an_answer.EFFECT_SIZES_OF_A_TABLE,
                 "method": "effect_sizes",
             },
             status=status.HTTP_200_OK,

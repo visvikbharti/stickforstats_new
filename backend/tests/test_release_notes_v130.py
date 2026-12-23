@@ -134,7 +134,7 @@ class TheFormOfTheNotesTest(TestCase):
         self.assertNotIn(chr(8212), self.text)                # no em dash
         for word in ("reviewer", "journal", "revision", "this branch", "audit"):
             self.assertNotIn(word, self.text.lower(), word)
-        self.assertLessEqual(len(self.text.splitlines()), 270)            # 260 until the part on the checks of four routes
+        self.assertLessEqual(len(self.text.splitlines()), 272)            # 260 until the part on the checks of four routes; 270 until the field "precision" and the receipt
 
 
 @local("rank-tests")

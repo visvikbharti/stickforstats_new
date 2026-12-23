@@ -9,6 +9,7 @@ from rest_framework.response import Response
 from rest_framework import status
 from rest_framework.permissions import AllowAny
 from mpmath import mp, mpf
+from core import precision_of_an_answer
 from typing import List, Dict, Union
 import logging
 
@@ -292,9 +293,13 @@ class DescriptiveStatisticsView(APIView):
             # Calculate all statistics
             results = {
                 "sample_size": len(data),
-                "precision": "50 decimal places",
+                "precision": precision_of_an_answer.DESCRIPTIVE,
                 "high_precision_result": {},  # Will store all high-precision calculations
-                "metadata": {"precision": 50, "algorithm": "mpmath_high_precision", "version": "1.0.0"},
+                "metadata": {
+                    "precision": precision_of_an_answer.DESCRIPTIVE,
+                    "algorithm": "mpmath_high_precision",
+                    "version": "1.0.0",
+                },
             }
 
             # Determine which statistics to calculate
