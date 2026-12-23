@@ -253,7 +253,10 @@ class TheCaptionOfFig2SaysWhatThePictureShowsTest(SimpleTestCase):
 
     def test_every_number_of_the_caption_is_on_the_page(self):
         numbers = re.findall(r"(?<![\w.])\d+\.\d+(?:e-\d+)?", self.caption.replace("version 1.3.0", ""))
-        self.assertEqual(numbers, ["0.5862", "3.06e-5", "0.7907", "0.7259"])
+        self.assertEqual(numbers, ["0.5862", "3.06e-5", "0.7907", "0.354476", "0.7259"])
+        self.assertEqual(self.page[self.page.index("T-Statistic\n") + 12:].split("\n")[0], "-0.354476")      # six significant digits
+        self.assertIn("(t = -0.354476, p = 0.7259), with the statistic shown to six significant digits", self.caption)
+        self.assertNotIn("50 decimal", self.page.lower())
         for number in numbers:
             self.assertIn(number, self.page)
         self.assertIn("Normality rejected in group 1 (W = 0.5862, p = 3.06e-5); smallest n = 14.", self.page)
@@ -262,7 +265,7 @@ class TheCaptionOfFig2SaysWhatThePictureShowsTest(SimpleTestCase):
         self.assertIn("samples of 14 values each", self.caption)
 
     def test_what_the_caption_says_of_the_panel_is_what_the_panel_says(self):
-        for said, on_the_page in (("Its status reads \"caveats\"", "Guardian Statistical Protection System\ncaveats\n"),
+        for said, on_the_page in (("Its status reads \"caveats\"", "Guardian: assumption checks\ncaveats\n"),
                                   ("the test assessed is Welch's t-test", "Test assessed: Welch's t-test"),
                                   ("it runs, with a critical finding on normality that is to be read with the result",
                                    "The test runs. A critical finding was reported for: normality. Read it with the result."),
@@ -270,8 +273,10 @@ class TheCaptionOfFig2SaysWhatThePictureShowsTest(SimpleTestCase):
                                   ("the type of the outcome", "Not assessed: outcome type."),
                                   ("a box for each that the user ticks", "Every row is another subject\nThe outcome is a continuous measurement"),
                                   ("it is not an assumption of Welch's test", "For information: variance homogeneity. Not an assumption of Welch's test."),
-                                  ("no confidence score, because not every assumption of the test was assessed",
-                                   "Confidence Score: none. A score is given only when every assumption of the test was assessed."),
+                                  ("It names its two findings with their severity (critical: normality; warning: outliers)",
+                                   "critical: normality (Shapiro-Wilk)\nwarning: outliers (Largest studentized residual (Grubbs' test))\n"),
+                                  ("gives no score, because not every assumption of the test was assessed",
+                                   "Score: none. A score is given only when every assumption of the test was assessed."),
                                   ("It names the Mann-Whitney U test", "Guardian names another test. None of them runs by itself:\nMann-Whitney U test."),
                                   ("no test is chosen for the user", "It is not chosen for you."),
                                   ("the result of Welch's t-test", "Test: Welch's t-test")):

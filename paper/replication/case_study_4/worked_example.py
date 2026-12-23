@@ -187,6 +187,17 @@ def main(server):
             mine = [{"gene": row["gene"], **{key: (None if row[key] == "" else float(row[key])) for key in row if key != "gene"}}
                     for row in csv.DictReader(handle)]
         print(f"   Rscript --vanilla {script_name}: {len(mine)} genes in results.csv")
+        # The R of this machine may hold other versions of the packages than the site. Then the script gives the results
+        # of those versions (Additional file 1, Table S1, sets two such runs side by side), and nothing is compared.
+        of_the_job = [line for line in answer["versions"].splitlines()[1:4] if line.split(" ")[0] in ("edgeR", "limma")]
+        asked = subprocess.run([rscript, "--vanilla", "-e", 'for (p in c("edgeR", "limma")) cat(p, as.character(packageVersion(p)), "\n")'],
+                               capture_output=True, text=True)
+        here = [line.strip() for line in asked.stdout.splitlines() if line.strip()]
+        if here != of_the_job:
+            print(f"   The R of this machine has {', '.join(here) or 'no edgeR and limma that it names'}; the job ran with {', '.join(of_the_job)}.")
+            print("   The results of the script are those of other versions of the packages and are not compared with the job's.")
+            print("DONE, without the comparison of step 6")
+            return 0
         if mine != answer["results"]:
             raise SystemExit("FAILED: the results of the script are not those of the job.")
         print("   The script gives the results of the job for every gene.")

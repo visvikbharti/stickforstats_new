@@ -94,13 +94,14 @@ const OUT = process.env.OUT_DIR || require('path').join(__dirname, '..', 'paper'
   console.log('REPORT_TEXT:', shown ? shown.slice(0, 600) : '(not found)');
 
   await page.screenshot({ path: OUT + '/_guardian_fullpage.png', fullPage: true });
-  // Clean clip: from the "T-Test Analysis" title down through the green real-backend confirmation,
-  // so the figure shows input data -> 50-decimal results -> assumption violations in one frame.
+  // Clean clip: from the "T-Test Analysis" title down through the last line of the result (the effect size),
+  // so the figure shows the request, Guardian's panel and the result of the test in one frame.
   try {
     const top = await page.getByText(/T-Test Analysis/i).first().boundingBox();
-    let bottomEl = page.getByText(/REAL backend API/i).first();
-    let bottom = await bottomEl.boundingBox().catch(() => null);
-    if (!bottom) bottom = await panel.boundingBox();
+    // The value of the effect size stands under its label: the clip ends one line below the label.
+    const lastLabel = await page.getByText(/Effect Size \(Cohen's d\)/).first().boundingBox().catch(() => null);
+    let bottom = lastLabel ? { ...lastLabel, height: lastLabel.height + 64 } : null;
+    if (!bottom) { console.log('THE RESULT WAS NOT FOUND: the clip ends at the panel'); bottom = await panel.boundingBox(); }
     const x = 36, width = 1208;
     const y = Math.max(0, top.y - 16);
     const height = (bottom.y + bottom.height + 18) - y;

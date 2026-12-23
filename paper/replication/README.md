@@ -60,7 +60,7 @@ Five scripts need a running server (`docker-compose.local.yml` starts one on thi
 | `python_client/scope_of_the_client.py` | part S1.2.4 of Additional file 1: which calls of the Python client run | the address of the server, and an environment with the client (`python_client/README.md`) |
 | `python_client/the_typed_summary.py` | part S1.2.4: what the typed call of the client shows of Guardian's answer | the same |
 | `python_client/the_unit_of_case_study_1.py` | part S1.2.5: the unit of analysis of Case Study 1, given through the API | the same |
-| `case_study_4/worked_example.py` | the worked example of the genomics route (part S1.6 of Additional file 1 and `docs/WORKED_EXAMPLE_RNA_SEQ.md`): from the two files of GSE271517 to the exported script | the address of a server whose worker runs count models |
+| `case_study_4/worked_example.py` | the worked example of the genomics route (part S1.6 of Additional file 1 and `docs/WORKED_EXAMPLE_RNA_SEQ.md`): from the two files of GSE271517 to the exported script | the address of a server whose worker runs count models; where `Rscript` is on the machine it runs the exported script too, and compares its results with the job's only if edgeR and limma have the versions of the job |
 
 ## Case Study 2: the RNA-seq study (GSE271517) by four count-model analyses
 
