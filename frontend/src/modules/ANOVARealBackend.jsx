@@ -24,7 +24,9 @@ import GuardiansAnswer from '../components/Guardian/GuardiansAnswer';
 import TheTestDoesNotRun from '../components/Guardian/TheTestDoesNotRun';
 import { doesNotRun } from '../components/Guardian/theAnswer';
 import { RANK_TESTS_PAGE, handOverTo } from '../components/Guardian/whereATestRuns';
-import { formatPValue, formatPClause, formatSixSignificant } from '../utils/formatStats';
+import {
+  formatPValue, formatPClause, formatSixSignificant, isSignificant, NO_P_VALUE_CAME,
+} from '../utils/formatStats';
 
 const ANOVARealBackend = () => {
   const navigate = useNavigate();
@@ -139,7 +141,8 @@ const ANOVARealBackend = () => {
     if (!results) return null;
 
     // The server sends the p-value as a string (e.g. "0.177978515625"); formatPValue reads it.
-    const pValue = Number(results.p_value);
+    // true, false, or null where no p-value came: Number(null) is 0, and 0 < 0.05
+    const significant = isSignificant(results.p_value);
     const pDisplay = formatPValue(results.p_value);
 
     return (
@@ -189,7 +192,7 @@ const ANOVARealBackend = () => {
                   <TableCell align="right">
                     <Typography
                       variant="body2"
-                      color={pValue < 0.05 ? 'error' : 'textPrimary'}
+                      color={significant === true ? 'error' : 'textPrimary'}
                     >
                       {pDisplay}
                     </Typography>
@@ -224,10 +227,10 @@ const ANOVARealBackend = () => {
           </TableContainer>
 
           {/* Interpretation */}
-          <Alert severity={pValue < 0.05 ? "success" : "info"} sx={{ mt: 2 }}>
+          <Alert severity={significant === true ? "success" : "info"} sx={{ mt: 2 }}>
             <Typography variant="body2">
               <strong>Interpretation:</strong> {
-                pValue < 0.05
+                significant === null ? NO_P_VALUE_CAME : significant
                   ? `There is a significant difference between groups (${formatPClause(results.p_value)})`
                   : `There is no significant difference between groups (${formatPClause(results.p_value)})`
               }

@@ -213,6 +213,17 @@ describe('a line that is no number stops the request', () => {
     expect(screen.getByText('Test Results: Mann-Whitney U Test')).toBeInTheDocument();
   });
 
+  test.each([[null], ['nan']])('an answer with a p-value of %p is called neither significant nor not', async (pValue) => {
+    mockAnswer.value = { statistic: '2.5', p_value: pValue, precision: 50 };
+    await open('mann-whitney');
+    paste('Control', '1\n2\n3');
+    paste('Treatment', '4\n5\n6');
+    await run();
+    expect(screen.getByText('Test Results: Mann-Whitney U Test')).toBeInTheDocument();
+    expect(screen.getByText('No p-value came with this answer, so the result is called neither significant nor not significant.')).toBeInTheDocument();
+    expect(screen.queryByText(/Result is (not )?statistically significant/)).toBeNull();
+  });
+
   test('the Descriptives tab describes the columns the result was computed from', async () => {
     mockAnswer.value = { statistic: '2.5', p_value: 0.03, precision: 50 };
     await open('wilcoxon');

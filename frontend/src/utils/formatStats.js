@@ -57,11 +57,11 @@ function exponentialFromDecimalString(text) {
 export function formatPValue(p) {
   if (typeof p === 'string') {
     const value = Number(p);
-    if (p.trim() === '' || Number.isNaN(value)) return MISSING;
+    if (p.trim() === '' || !Number.isFinite(value)) return MISSING;
     if (value === 0) return exponentialFromDecimalString(p) || BELOW_EPSILON;
     return formatPValue(value);
   }
-  if (isMissing(p)) return MISSING;
+  if (isMissing(p) || !Number.isFinite(p)) return MISSING;
   if (p === 0) return BELOW_EPSILON;
   return p < 0.001 ? p.toExponential(2) : p.toFixed(4);
 }
@@ -166,9 +166,24 @@ export function compareWithMissingLast(a, b, dir = 'asc') {
  * is exactly what an honest backend sends.
  */
 export function isSignificant(pValue, alpha = 0.05) {
-  if (isMissing(pValue)) return null;
-  return pValue < alpha;
+  const p = aFinitePValue(pValue);
+  return p === null ? null : p < alpha;
 }
+
+/**
+ * The p-value as a finite number, or null where none came: null, undefined, NaN, an infinite
+ * value, an empty text, a text that is no number. The server sends some p-values as text.
+ */
+export function aFinitePValue(pValue) {
+  if (isMissing(pValue) || (typeof pValue === 'string' && pValue.trim() === '')) return null;
+  if (typeof pValue !== 'number' && typeof pValue !== 'string') return null;
+  const p = Number(pValue);
+  return Number.isFinite(p) ? p : null;
+}
+
+/** What a result page says where no p-value came. */
+export const NO_P_VALUE_CAME =
+  'No p-value came with this answer, so the result is called neither significant nor not significant.';
 
 /**
  * Significance stars, or an em dash when there is no p-value to star.

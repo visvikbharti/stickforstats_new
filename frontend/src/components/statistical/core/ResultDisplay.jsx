@@ -30,7 +30,9 @@ import {
   Check as CheckIcon,
   Close as CloseIcon
 } from '@mui/icons-material';
-import { formatPValue, formatPClause, formatSixSignificant } from '../../../utils/formatStats';
+import {
+  formatPValue, formatPClause, formatSixSignificant, isSignificant, NO_P_VALUE_CAME,
+} from '../../../utils/formatStats';
 
 const ResultDisplay = ({
   results = null,
@@ -70,6 +72,7 @@ const ResultDisplay = ({
   const exportValue = (value) => (value === null || value === undefined ? 'N/A' : String(value));
 
   const getSignificanceLevel = (pValue) => {
+    if (isSignificant(pValue) === null) return '—';
     if (pValue < 0.001) return '***';
     if (pValue < 0.01) return '**';
     if (pValue < 0.05) return '*';
@@ -77,6 +80,7 @@ const ResultDisplay = ({
   };
 
   const getSignificanceLabel = (pValue) => {
+    if (isSignificant(pValue) === null) return 'No p-value';
     if (pValue < 0.001) return 'Highly Significant';
     if (pValue < 0.01) return 'Very Significant';
     if (pValue < 0.05) return 'Significant';
@@ -168,22 +172,24 @@ const ResultDisplay = ({
     return rows.map(row => row.join(',')).join('\n');
   };
 
+  // true, false, or null where no p-value came (null < 0.05 is true in JavaScript)
+  const significant = isSignificant(results.p_value);
+
   const MainResults = () => (
     <Grid container spacing={3}>
       <Grid item xs={12} md={6}>
         <Card sx={{
-          background: results.p_value < 0.05
-            ? 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)'
-            : 'linear-gradient(135deg, #f093fb 0%, #f5576c 100%)',
+          background: significant === null
+            ? 'linear-gradient(135deg, #757575 0%, #9e9e9e 100%)'
+            : significant
+              ? 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)'
+              : 'linear-gradient(135deg, #f093fb 0%, #f5576c 100%)',
           color: 'white'
         }}>
           <CardContent>
             <Box sx={{ display: 'flex', alignItems: 'center', mb: 2 }}>
-              {results.p_value < 0.05 ? (
-                <CheckIcon sx={{ fontSize: 32, mr: 1 }} />
-              ) : (
-                <CloseIcon sx={{ fontSize: 32, mr: 1 }} />
-              )}
+              {significant === true && <CheckIcon sx={{ fontSize: 32, mr: 1 }} />}
+              {significant === false && <CloseIcon sx={{ fontSize: 32, mr: 1 }} />}
               <Typography variant="h5">
                 {getSignificanceLabel(results.p_value)}
               </Typography>
@@ -192,9 +198,9 @@ const ResultDisplay = ({
               {formatPClause(results.p_value)}
             </Typography>
             <Typography variant="body2" sx={{ mt: 1, opacity: 0.9 }}>
-              {results.p_value < 0.05
-                ? 'Reject the null hypothesis'
-                : 'Fail to reject the null hypothesis'}
+              {significant === null && NO_P_VALUE_CAME}
+              {significant === true && 'Reject the null hypothesis'}
+              {significant === false && 'Fail to reject the null hypothesis'}
             </Typography>
           </CardContent>
         </Card>
@@ -334,10 +340,10 @@ const ResultDisplay = ({
 
   const Interpretation = () => (
     <Box>
-      <Alert severity={results.p_value < 0.05 ? 'success' : 'info'}>
+      <Alert severity={significant === true ? 'success' : 'info'}>
         <AlertTitle>Statistical Interpretation</AlertTitle>
         <Typography variant="body2" paragraph>
-          {results.p_value < 0.05
+          {significant === null ? NO_P_VALUE_CAME : significant
             ? `The test is statistically significant (${formatPClause(results.p_value)} < 0.05).
                There is strong evidence against the null hypothesis.`
             : `The test is not statistically significant (${formatPClause(results.p_value)} ≥ 0.05).

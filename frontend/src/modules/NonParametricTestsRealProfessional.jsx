@@ -67,7 +67,7 @@ import { NonParametricTestsService } from '../services/NonParametricTestsService
 // Import real datasets
 import { REAL_EXAMPLE_DATASETS } from '../data/RealExampleDatasets';
 
-import { isSignificant, formatPValue, formatSixSignificant } from '../utils/formatStats';
+import { isSignificant, formatPValue, formatSixSignificant, NO_P_VALUE_CAME } from '../utils/formatStats';
 import { NEAR_THE_FIELDS, SAME_SUBJECT, readFields, textOfColumn } from './nonParametricFields';
 
 const NonParametricTestsRealProfessional = () => {
@@ -619,9 +619,9 @@ const NonParametricTestsRealProfessional = () => {
                         severity={isSignificant(results.p_value) ? 'success' : 'info'}
                         sx={{ mt: 2 }}
                       >
-                        {results.p_value < 0.05
-                          ? 'Result is statistically significant (p < 0.05)'
-                          : 'Result is not statistically significant (p ≥ 0.05)'}
+                        {isSignificant(results.p_value) === null && NO_P_VALUE_CAME}
+                        {isSignificant(results.p_value) === true && 'Result is statistically significant (p < 0.05)'}
+                        {isSignificant(results.p_value) === false && 'Result is not statistically significant (p ≥ 0.05)'}
                       </Alert>
                     </Paper>
                   </Zoom>
