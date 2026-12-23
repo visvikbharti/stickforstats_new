@@ -57,8 +57,9 @@ def render(rows=None):
               'The condition "guardian" is a request with the option `check_assumptions`, and no request to Guardian. The 13 routes that compute a '
               "procedure of the registry and do not ask Guardian themselves are listed in section S1.1.4. " + IN_THEIR_OWN_ANSWER,
               "",
-              f"What the table says. The check of the assumptions inside a route costs {number(inside[0])} to {number(inside[-1])} ms over the "
-              f"{len(inside)} routes (the median of the paired differences of each). The call to Guardian by itself, `/api/guardian/check/`, takes a median of "
+              f"What the table says. The paired difference between a request with the checks of the assumptions and one without is "
+              f"{number(inside[0])} to {number(inside[-1])} ms over the {len(inside)} routes (the median of each; where its interval holds 0, "
+              f"no difference was measured). The call to Guardian by itself, `/api/guardian/check/`, takes a median of "
               f"{number(alone['median_ms'])} ms, which a user who clicks through the interface will feel. The validation of a result against R, where a request "
               f"asks for it, adds {number(against_r['median_paired_delta_vs_standard_ms'])} ms to the t-test, because it starts R; it is not asked for by "
               f"default. The slowest of the four routes without any check is the one of the {slowest['endpoint'].split(' (')[0]}, with a median of "
