@@ -104,8 +104,8 @@ HTTP boundary: `api/v1/verify_views.py: VerifyBundleView` (`POST /api/v1/verify/
 - **Bundle ingestion** (`core/manuscript/bundle_ingest.py` + `VerifyBundleView`): the
   `POST /api/v1/verify/bundle/` endpoint accepts many files, classifies+parses+OCRs+loads
   them, builds a multi-table linker, verifies, and returns an `ingestion` report per file.
-- **Pinned-requirements fix**: `pdfplumber`/`PyPDF2` were missing from
-  `requirements-pinned.txt` (a pinned deploy silently lost ALL PDF support); added, plus the
+- **Pinned-requirements fix**: `pdfplumber`/`PyPDF2` were missing from the pinned requirements
+  of that time (a pinned deploy silently lost ALL PDF support); added, plus the
   optional OCR libs.
 - **Tests**: `core/tests/test_ingestion_bundle.py` (13 tests; DOCX/PDF tables, JATS,
   OCR graceful-degrade + recovery, bundle service, and the end-to-end bundle API). Full
@@ -201,8 +201,7 @@ Nothing in this part exists. Each item names the limit of Part 1, section 8, tha
 
 - **Cross-reference resolution**, beyond what Part 1 describes: mapping every pointer of the author
   ("Supplementary Table S3", "Fig 2", "Additional File 1") to the right artifact and data file across the
-  bundle has its own design and work plan in `docs/manuscript_verifier/` (`XREF_RESOLUTION_DESIGN.md`,
-  `XREF_RESOLUTION_WORKPLAN.md`, `DECISIONS.md`).
+  bundle has a design and a work plan of its own, which are not part of this repository.
 - **A wider match of claims to columns**: fuzzy/data-dictionary matching, units, and coded factors
   (`1=control`).
 - **Ambiguous-link review** (plan A3): when a match is not certain, show the candidate columns for an

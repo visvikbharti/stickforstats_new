@@ -4,6 +4,9 @@ Archival release accompanying the StickForStats manuscript (Bharti & Chakraborty
 citable, DOI-archived snapshot of the platform; it supersedes v1.0.0 (2026-04) with the correctness,
 calibration, and robustness work completed since.
 
+The files that these notes name are those of the tag `v1.1.0`. Some of them, the replication scripts
+of that version among them, are not in the tree of version 1.3.0.
+
 ## Highlights since v1.0.0
 
 **Guardian & statistics**

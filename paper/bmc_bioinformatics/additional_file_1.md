@@ -697,7 +697,7 @@ Such a file is counted apart, whole, when it reads a document whose wording it h
 | `backend/tests/test_expert_mode_is_retired.py` | the article; the API documentation | 13 |
 | `backend/tests/test_fishers_route_asks_guardian_first.py` | the README; the API documentation | 36 |
 | `backend/tests/test_genomics_count_model_jobs.py` | the article | 45 |
-| `backend/tests/test_known_issues_file.py` | the README; the list of known issues; the API documentation; the landing page | 56 |
+| `backend/tests/test_known_issues_file.py` | the README; the list of known issues; the API documentation; the landing page | 57 |
 | `backend/tests/test_manuscript_case_study_2.py` | the article; Additional file 1 | 22 |
 | `backend/tests/test_manuscript_counts_of_checks.py` | the article | 7 |
 | `backend/tests/test_manuscript_guardians_design_check.py` | the article; Additional file 1 | 12 |
@@ -723,7 +723,7 @@ Such a file is counted apart, whole, when it reads a document whose wording it h
 | `backend/tests/test_the_routes_report_the_checks_of_the_registry.py` | Additional file 1; the list of known issues; the API documentation | 11 |
 | `backend/tests/test_the_t_test_route_computes_welchs_test_by_default.py` | the API documentation | 14 |
 | `backend/tests/test_values_as_on_paper_whole_numbers_and_linearity.py` | the list of known issues; the release notes | 25 |
-| **All 37 files** | | **695** |
+| **All 37 files** | | **696** |
 <!-- Section S1.4 ends. -->
 
 ---
