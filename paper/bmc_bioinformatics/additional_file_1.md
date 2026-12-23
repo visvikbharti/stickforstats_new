@@ -11,9 +11,10 @@ Vishal Bharti, Debojyoti Chakraborty
 <!-- DRAFT, to be read by V.B. (22 Dec 2026): the paragraphs on provenance are written again (part C5). They named the commit of version 1.2.0 as the source of every number and then, in two later paragraphs, the parts that were of version 1.3.0. Every part is of version 1.3.0 now, and the paragraphs say for each which script or which run made it. -->
 Every number in this document was produced by executing code of the repository
 <https://github.com/visvikbharti/stickforstats_new>, and none was copied from an earlier document. All of it is of one version, 1.3.0.
+<!-- DRAFT, to be read by V.B. (24 Dec 2026): the commit and the day are those of the last run. The paragraph named commit 2a0c40f and 22 December 2026; the code of the server changed on 23 and on 24 December (the checks of a regression, the checks in the answer of four routes, the field "precision"), and every script of the replication package was run once more on 24 December 2026 on the code of the commit named here. No number but the latencies of S1.5 changed by that run. A test of the backend holds the commit to the history of the repository. The lines of the list below give the day of each run. -->
 They hold for the code of the server (the directory `backend/` without its tests) as it stands at commit
-**`2a0c40f29988ba97142bdb6ed7e777856f6d9e84`**, the last commit that changed it: the scripts and the tests named below were run on that code on
-22 December 2026. They were run on macOS 26.7.2 (arm64) with **Python 3.11.11**, **NumPy 2.4.6**, **SciPy 1.17.1**, **pandas 2.3.3**,
+**`314da67fa69641b481760ec541ed3adfff822133`**, the last commit that changed it: the scripts named below were run on that code on
+24 December 2026, and so were the tests of the backend. They were run on macOS 26.7.2 (arm64) with **Python 3.11.11**, **NumPy 2.4.6**, **SciPy 1.17.1**, **pandas 2.3.3**,
 **scikit-learn 1.9.0** and **statsmodels 0.14.6**, the versions of the lock file of the server, and with **R 4.4.1 (2024-06-14)** for the three datasets
 of S1.3 and for the comparison of S1.2.3. The git tag and the version DOI of version 1.3.0 are entered here when it is released.
 
@@ -23,14 +24,17 @@ What was run for each part:
   `paper/replication/routes_that_ask_guardian.py`. The tables of S1.1.2 and S1.1.3 are computed again by a test of the backend
   (`backend/tests/test_additional_file_1_severity_and_score.py`).
 - S1.2 is a set of transcripts of a shell and of Python: the commands are quoted in that section, they were run against a local server of version 1.3.0, and the
-  example that draws random numbers states its seed, 20260804.
+  example that draws random numbers states its seed, 20260804. The transcripts were captured on 18 December 2026, that of S1.2.5 on 23 December 2026. On
+  24 December 2026 the scripts behind S1.2.4 and S1.2.5 printed the same lines, and a test of the backend executes the examples of S1.2.2 and S1.2.3.
 - S1.3 is written by `paper/replication/s1_3_guardian_on_three_r_datasets.py`, which puts three files written by R to Guardian in the script's own process.
   Nothing random is drawn.
 - S1.4 is written by `paper/replication/guardian_tests_counted.py`, which counts the test functions in the files of the backend.
 - S1.5 is measured by `paper/replication/benchmark_api.py` against a local server of one process and written from the file it stores by
-  `paper/replication/s1_5_from_the_benchmark.py`. Its latencies are those of one machine on one day; its data are drawn with the seed 20260804.
+  `paper/replication/s1_5_from_the_benchmark.py`. Its latencies are those of one machine on one day, 24 December 2026 (the run is stamped in UTC, where it
+  was still 23 December); its data are drawn with the seed 20260804.
 - S1.6 is the output of `paper/replication/case_study_4/worked_example.py` against a local server with the worker that holds R, edgeR, DESeq2 and limma, started
-  from the Docker images of the server.
+  from the Docker images of the server. The output shown is that of 22 December 2026. Run again on 24 December 2026, the script printed the same lines for
+  steps 1 to 5; at step 6 it ran the exported script with the R of the machine, which holds the packages of the first run, and compared nothing, as it says then.
 
 Where a value can be checked against an independent implementation (R, SciPy), that check is shown beside it. Tests of the backend compare the parts that
 scripts write with what the scripts write, so that a part cannot be changed by hand without a failing test.
@@ -731,6 +735,7 @@ Such a file is counted apart, whole, when it reads a document whose wording it h
 ## S1.5 Performance benchmarks
 
 <!-- DRAFT, to be read by V.B. (22 Dec 2026): this section is written again from a run of the benchmark of 22 Dec 2026 against a server of the candidate of version 1.3.0 (part C3). The table and the sentences that read it are written by a script from the file that the benchmark stores. What the section said of version 1.2.0 left: its table, the three sentences on it (an in-endpoint check of 1.0 to 2.4 ms, a pre-flight call of about 356 ms, a validation against R of 108 ms) and its environment. One row reads very differently now: the route of the Pearson correlation took a median of 2.2 ms in version 1.2.0 and takes about 220 ms in version 1.3.0, with or without Guardian. -->
+<!-- DRAFT, to be read by V.B. (24 Dec 2026): the benchmark was run once more on 24 Dec 2026 (23 Dec in UTC), with every other script of the replication package, on the code that the paragraph on provenance names. Every latency of the table and of the paragraph under it is of that run: the paired difference 0.07 to 4.13 ms (was -0.25 to 4.04), the call to Guardian 347.39 ms (was 349.04), the validation against R 125.31 ms (was 118.71), the regression 118.90 ms (was 118.06), the Pearson correlation 3.89 ms (was 3.76). -->
 <!-- DRAFT, to be read by V.B. (23 Dec 2026): the benchmark was run again on 23 Dec 2026, because two of its routes changed on that day (part B5). The route of the Pearson correlation takes a median of 3.76 ms where the run of 22 Dec measured 219.87 ms: before it computed, the route had Guardian make a whole report, which draws three pictures of the data, and used of it only whether the test is stopped; it asks the engine for its decision now. The paragraph on the condition "guardian" is new: it says what the four routes report under that option, in the words of section S1.1.4. Under that option the routes graded parts of the same data by rules of their own (the regression route answered "linearity": true for every request); they report the checks of the registry now. -->
 *Regenerated by: `paper/replication/benchmark_api.py`, which stores `paper/replication/benchmark_results.csv`; the table and its reading are written from that file by `paper/replication/s1_5_from_the_benchmark.py`.*
 
@@ -744,29 +749,29 @@ Across the run below, of 2026-12-23 (UTC), cache hits were **0 of 1,700 measured
 
 | Endpoint | Condition | n | median (ms) | p95 | p99 | paired difference from standard (ms) | 95% CI |
 |---|---|---|---|---|---|---|---|
-| t-test (independent) | standard | 100 | 22.75 | 25.54 | 27.54 | - | - |
-| t-test (independent) | guardian | 100 | 26.11 | 29.20 | 32.87 | 3.29 | [3.03, 3.55] |
-| t-test (independent) | validate | 100 | 141.19 | 149.99 | 160.54 | 118.71 | [117.94, 119.19] |
-| t-test (independent) | both | 100 | 144.97 | 157.04 | 168.15 | 121.94 | [121.44, 122.68] |
-| ANOVA (one-way) | standard | 100 | 20.59 | 22.75 | 23.46 | - | - |
-| ANOVA (one-way) | guardian | 100 | 24.67 | 26.66 | 27.90 | 4.04 | [3.94, 4.13] |
-| ANOVA (one-way) | validate | 100 | 20.79 | 22.86 | 23.70 | 0.04 | [-0.07, 0.14] |
-| ANOVA (one-way) | both | 100 | 24.61 | 26.07 | 28.24 | 3.98 | [3.89, 4.12] |
-| Pearson correlation | standard | 100 | 3.76 | 4.10 | 4.29 | - | - |
-| Pearson correlation | guardian | 100 | 4.86 | 5.37 | 5.79 | 1.10 | [1.02, 1.15] |
-| Pearson correlation | validate | 100 | 3.76 | 4.57 | 5.15 | 0.00 | [-0.04, 0.04] |
-| Pearson correlation | both | 100 | 4.88 | 5.28 | 5.41 | 1.11 | [1.05, 1.14] |
-| Multiple linear regression | standard | 100 | 118.06 | 124.74 | 128.52 | - | - |
-| Multiple linear regression | guardian | 100 | 117.86 | 121.09 | 124.38 | -0.25 | [-0.73, 0.02] |
-| Multiple linear regression | validate | 100 | 117.90 | 126.34 | 209.38 | -0.15 | [-0.58, 0.27] |
-| Multiple linear regression | both | 100 | 118.26 | 125.34 | 127.17 | -0.04 | [-0.41, 0.31] |
-| Guardian pre-flight (/api/guardian/check/) | preflight | 100 | 349.04 | 444.59 | 471.13 | - | - |
+| t-test (independent) | standard | 100 | 25.58 | 27.21 | 27.91 | - | - |
+| t-test (independent) | guardian | 100 | 29.25 | 31.00 | 33.83 | 3.53 | [3.01, 3.90] |
+| t-test (independent) | validate | 100 | 150.98 | 157.30 | 160.71 | 125.31 | [124.24, 125.93] |
+| t-test (independent) | both | 100 | 153.72 | 159.19 | 166.90 | 127.87 | [126.97, 128.60] |
+| ANOVA (one-way) | standard | 100 | 23.76 | 24.86 | 25.47 | - | - |
+| ANOVA (one-way) | guardian | 100 | 27.86 | 29.62 | 30.20 | 4.13 | [3.98, 4.30] |
+| ANOVA (one-way) | validate | 100 | 23.65 | 24.65 | 25.51 | -0.06 | [-0.21, 0.10] |
+| ANOVA (one-way) | both | 100 | 27.83 | 29.73 | 30.66 | 4.23 | [3.99, 4.44] |
+| Pearson correlation | standard | 100 | 3.89 | 4.45 | 4.84 | - | - |
+| Pearson correlation | guardian | 100 | 4.98 | 5.58 | 6.95 | 1.08 | [1.00, 1.15] |
+| Pearson correlation | validate | 100 | 3.94 | 4.41 | 4.67 | 0.01 | [-0.07, 0.06] |
+| Pearson correlation | both | 100 | 4.99 | 5.84 | 6.29 | 1.09 | [1.03, 1.12] |
+| Multiple linear regression | standard | 100 | 118.90 | 124.99 | 126.96 | - | - |
+| Multiple linear regression | guardian | 100 | 119.06 | 126.05 | 133.80 | 0.07 | [-0.25, 0.32] |
+| Multiple linear regression | validate | 100 | 119.02 | 128.36 | 190.82 | 0.01 | [-0.27, 0.46] |
+| Multiple linear regression | both | 100 | 118.72 | 125.61 | 159.50 | 0.02 | [-0.50, 0.36] |
+| Guardian pre-flight (/api/guardian/check/) | preflight | 100 | 347.39 | 459.51 | 474.93 | - | - |
 
 Read the paired differences, not the absolute medians: the absolute latency of a development server of one process drifts between runs and with the position in the run, whereas the conditions are compared on identical data within one iteration.
 
 The condition "guardian" is a request with the option `check_assumptions`, and no request to Guardian. The 13 routes that compute a procedure of the registry and do not ask Guardian themselves are listed in section S1.1.4. Four of these routes report checks of the assumptions in their own answer: under the option `check_assumptions` the routes of the t-test, of the one-way ANOVA and of the correlation, and at every request the route of the regression by least squares, report for the test that runs each check of the registry as Guardian's engine decides it, with its severity. They stop no test, read no declaration of the unit of analysis and make no report of Guardian.
 
-What the table says. The paired difference between a request with the checks of the assumptions and one without is -0.25 to 4.04 ms over the 4 routes (the median of each; where its interval holds 0, no difference was measured). The call to Guardian by itself, `/api/guardian/check/`, takes a median of 349.04 ms, which a user who clicks through the interface will feel. The validation of a result against R, where a request asks for it, adds 118.71 ms to the t-test, because it starts R; it is not asked for by default. The slowest of the four routes without any check is the one of the Multiple linear regression, with a median of 118.06 ms.
+What the table says. The paired difference between a request with the checks of the assumptions and one without is 0.07 to 4.13 ms over the 4 routes (the median of each; where its interval holds 0, no difference was measured). The call to Guardian by itself, `/api/guardian/check/`, takes a median of 347.39 ms, which a user who clicks through the interface will feel. The validation of a result against R, where a request asks for it, adds 125.31 ms to the t-test, because it starts R; it is not asked for by default. The slowest of the four routes without any check is the one of the Multiple linear regression, with a median of 118.90 ms.
 <!-- The table of the benchmark and its reading end. -->
 
 Environment: a server of version 1.3.0 started by `manage.py runserver 127.0.0.1:8000 --noreload` (one process), `DJANGO_DEBUG=True`, Django 4.2.30, SQLite, the cache in local memory (no Redis), Python 3.11.11, NumPy 2.4.6, macOS 26.7.2 on arm64.

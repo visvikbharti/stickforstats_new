@@ -6,7 +6,7 @@ section prints it; with `--write` it writes it into the text, and a test of the 
 
 ## What each script makes, what it needs, and how long it took
 
-The times are those of one run of each script on 23 December 2026 (macOS on arm64; the R scripts in the Docker image of the worker that
+The times are those of one run of each script on 24 December 2026 (macOS on arm64; the R scripts in the Docker image of the worker that
 runs count models, under emulation). "Server environment" is the Python environment of the backend (`backend/requirements.txt`), here
 `.venv-django`, with these variables set, and no running server:
 
@@ -14,7 +14,7 @@ runs count models, under emulation). "Server environment" is the Python environm
 
 | Script | What it makes | Run with | Time |
 |---|---|---|---|
-| `table_1_from_the_registry.py` | Table 1 of the article | `.venv-django/bin/python`, server environment | 1 s |
+| `table_1_from_the_registry.py` | Table 1 of the article | `.venv-django/bin/python`, server environment | 3 s |
 | `table_2_from_the_registry.py` | Table 2 of the article | `.venv-django/bin/python`, server environment | 1 s |
 | `methods_of_the_checks_from_the_registry.py` | the list of the 12 kinds of check with their methods, in the article, in the README of the repository and on the landing page | `.venv-django/bin/python`, server environment | 1 s |
 | `s1_1_from_the_registry.py` | section S1.1 of Additional file 1: the procedures, their checks and the 21 diagnostics | `.venv-django/bin/python`, server environment | 1 s |
@@ -22,7 +22,7 @@ runs count models, under emulation). "Server environment" is the Python environm
 | `s1_3_guardian_on_three_r_datasets.py` | section S1.3 of Additional file 1: Guardian's answers for `mtcars`, `ToothGrowth` and `PlantGrowth` (`data/r_datasets/`) | `.venv-django/bin/python`, server environment | 3 s |
 | `checks_beside_r.py` | the comparison of every check that Guardian computes from the values with base R (the two sentences under "Validation methodology"); it reads `r/checks_beside_r.out.tsv` and stores `checks_beside_r_guardian.tsv` | `.venv-django/bin/python`, server environment | 2 s |
 | `reference_agreement.py` | Table 3 of the article: the agreement of eleven statistics with SciPy and statsmodels, in significant digits; `--store` writes this system into `reference_agreement_measured.json` | `.venv-django/bin/python`, server environment | 8 s |
-| `guardian_validator_evidence.py` | the paragraph "Guardian evaluation" of the article: the three constructed scenarios, ten seeds, the inputs that are refused, the time for 10^6 values, and the check of similar shapes in small samples | `.venv-django/bin/python`, server environment | 35 s |
+| `guardian_validator_evidence.py` | the paragraph "Guardian evaluation" of the article: the three constructed scenarios, ten seeds, the inputs that are refused, the time for 10^6 values, and the check of similar shapes in small samples | `.venv-django/bin/python`, server environment | 36 s |
 | `guardian_tests_counted.py` | the count of Guardian's tests in the article and in section S1.4 of Additional file 1 | `.venv-django/bin/python`, server environment | under 1 s |
 | `case_study_1_crispr.py` | Case Study 1: the scores of `data/crispr_topsis_scores.json` put to Guardian with and without the unit of analysis | `.venv-django/bin/python`, server environment | 5 s |
 | `case_study_4_genomics.py` | Case Study 2: every number of the RNA-seq study, held to the stored results (see below for `--run`) | `python3` | 1 s |
@@ -39,12 +39,12 @@ The R scripts need R 4.4.1; the last of them also needs edgeR, DESeq2 and limma,
 
 | Script | What it makes | Time |
 |---|---|---|
-| `r/checks_beside_r.R` | the values of base R for the comparison of the checks; its output is stored as `r/checks_beside_r.out.tsv` | 3 s |
+| `r/checks_beside_r.R` | the values of base R for the comparison of the checks; its output is stored as `r/checks_beside_r.out.tsv` | 2 s |
 | `r/mtcars_regression_checks.R` | the checks of the regression of `mpg` on `wt` in R; its output is stored as `r/mtcars_regression_checks.out.txt` | 1 s |
 | `other_software/t_test_default.R` | what R's `t.test` runs when nothing is said of the variances | 1 s |
-| `other_software/wilcox_test_with_ties.R` | what R's `wilcox.test` gives for two samples with ties | 1 s |
-| `other_software/chi_square_of_a_2_by_2_table.R` | what R's `chisq.test` gives for one 2 x 2 table | under 1 s |
-| `other_software/a_design_that_cannot_be_estimated.R` | what edgeR, DESeq2 and limma answer to a design that cannot be estimated (needs the three packages) | 8 s |
+| `other_software/wilcox_test_with_ties.R` | what R's `wilcox.test` gives for two samples with ties | under 1 s |
+| `other_software/chi_square_of_a_2_by_2_table.R` | what R's `chisq.test` gives for one 2 x 2 table | 1 s |
+| `other_software/a_design_that_cannot_be_estimated.R` | what edgeR, DESeq2 and limma answer to a design that cannot be estimated (needs the three packages) | 9 s |
 
     Rscript paper/replication/r/mtcars_regression_checks.R
     cd paper/replication && Rscript r/checks_beside_r.R > r/checks_beside_r.out.tsv
