@@ -976,6 +976,7 @@ ENTRIES_OF_THE_PAGES = [
     'Every calculator of confidence intervals asks for a project, and none can be made',
     'Analysing a causal graph replaces the page with the error screen',
     'The AI advisor answers from fixed templates',
+    'The test runner of a development build puts generated values to Guardian',
 ]
 ENTRIES_OF_THE_ROUTES = [
     'Routes that compute a procedure of the registry and do not ask Guardian themselves',
@@ -1253,6 +1254,18 @@ class TheEntriesOnThePagesTest(SimpleTestCase):
         request = service[service.index("const requestData = {"):service.index("const response = await api.post('/regression/', requestData);")]
         self.assertNotRegex(request, r"\btype\b")
         self.assertIn("const result = await GuardianService.checkAssumptions(\n          formattedData,\n          'regression',", module)
+
+    def test_the_test_runner_puts_generated_values_to_guardian_and_only_a_development_build_has_it(self):
+        runner = read(SRC / "components/MasterTestRunner.jsx")
+        check = runner.split("const runGuardianCheck = async (test) => {")[1].split("const generateSampleData = (n) => {")[0]
+        self.assertIn("group1: generateSampleData(30),\n          group2: generateSampleData(30)", check)
+        self.assertIn("data.push(Math.random() * 100);", runner)
+        routes = read(SRC / "routes/routeConfig.js")
+        development_only = routes.split("if (process.env.NODE_ENV !== 'production') {")[1].split("\n}\n")[0]
+        self.assertIn("path: '/test-runner',\n      component: lazy(() => import('../components/MasterTestRunner')),", development_only)
+        self.assertEqual(routes.count("MasterTestRunner"), 1)
+        text = one_line(read(FILE))
+        self.assertIn("the page puts two groups of 30 generated values to Guardian, not a visitor's data.", text)
 
     def test_the_advisor_panel_answers_from_templates_and_the_model_that_the_server_names(self):
         panel = one_line(read(ADVISOR_PANEL))

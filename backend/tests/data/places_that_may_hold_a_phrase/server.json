@@ -1,5 +1,10 @@
 [
   {
+    "file": "backend/core/precision_of_an_answer.py",
+    "kind": "3",
+    "reason": "The texts of the field 'precision' of an answer. Each says which numbers of that answer are computed with 50 digits and which in double precision, and a test holds every route to its text by a request."
+  },
+  {
     "file": "backend/api/v1/views.py",
     "kind": "3",
     "words": "p-values are computed via SciPy in float64",

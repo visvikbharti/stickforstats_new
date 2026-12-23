@@ -206,6 +206,15 @@ the question and is not an answer to it. The tab "Methods Writer" writes its tex
 its own. **Instead:** read a text of the panel as a general note. It was not written for your
 question or for your data.
 
+### The test runner of a development build puts generated values to Guardian
+
+**Where:** `/test-runner`, a page that only a development build of the client has (`npm start`);
+the built client and the site do not have it, and no menu leads to it. **What happens:** at its step
+"Guardian's Assumption Checks" the page puts two groups of 30 generated values to Guardian, not a
+visitor's data. What Guardian's panel says at that step is said of the generated values.
+**Instead:** use the page of the test (`/modules/t-test`, or the analysis hub), where Guardian is
+asked about the data that were entered.
+
 ## Routes and clients
 
 ### Routes that compute a procedure of the registry and do not ask Guardian themselves
