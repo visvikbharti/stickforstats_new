@@ -71,9 +71,19 @@ def kind_of_place(path):
     return None
 
 
+#: Folders that an install or a run makes inside a copy of the tree; they hold no file of the repository.
+MADE_BY_AN_INSTALL = {".git", "node_modules", "venv", ".venv", ".venv-django", "build", "dist", "coverage", "__pycache__", "staticfiles", "media",
+                      ".pytest_cache", "test-results", "playwright-report"}
+
+
 def tracked():
-    listed = subprocess.run(["git", "ls-files"], cwd=REPO, capture_output=True, text=True, check=True).stdout.splitlines()
-    return [path for path in listed if (REPO / path).is_file()]
+    """The files of the repository: those that git tracks, or, in an extracted archive (where there is no repository), every
+    file of the folder outside what an install or a run makes."""
+    listed = subprocess.run(["git", "ls-files"], cwd=REPO, capture_output=True, text=True)
+    if listed.returncode == 0 and listed.stdout.strip():
+        return [path for path in listed.stdout.splitlines() if (REPO / path).is_file()]
+    return sorted(path.relative_to(REPO).as_posix() for path in REPO.rglob("*")
+                  if path.is_file() and not MADE_BY_AN_INSTALL.intersection(path.relative_to(REPO).parts[:-1]))
 
 
 def strings_of_python(text):

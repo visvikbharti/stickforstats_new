@@ -153,12 +153,12 @@ cd desktop && cargo tauri dev
 ### Running Tests
 
 ```bash
-# Backend tests
+# Backend tests (the whole suite; DJANGO_DEBUG=True lets it run without the settings of a site)
 cd backend
-pytest
+DJANGO_DEBUG=True python manage.py test
 
-# Guardian tests (38 tests)
-cd backend && python manage.py test core.guardian.tests
+# The tests of Guardian's own folder
+cd backend && DJANGO_DEBUG=True python manage.py test core.guardian.tests
 
 # Frontend tests
 cd frontend
