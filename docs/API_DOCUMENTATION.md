@@ -297,20 +297,34 @@ Welch's ANOVA is not defined when a group has no variation. The answer then hold
 
 #### Example: Multiple Regression
 
+The outcome goes into `y`, and `X` holds one row of predictors for each value of `y` (here age, dosage and weight).
+A request with few rows for its predictors is answered with status 500; `KNOWN_ISSUES.md` gives the sizes.
+
 **Request**:
 ```json
 POST /api/v1/regression/multiple/
 {
-  "regression_type": "multiple",
-  "dependent_variable": "outcome",
-  "independent_variables": ["age", "dosage", "weight"],
-  "data": [
-    {"outcome": 45.2, "age": 30, "dosage": 100, "weight": 70},
-    {"outcome": 52.1, "age": 45, "dosage": 150, "weight": 85}
+  "type": "multiple_linear",
+  "X": [
+    [30, 100, 70],
+    [45, 150, 85],
+    [52, 120, 77],
+    [38, 180, 92],
+    [61, 90, 68],
+    [27, 160, 81],
+    [49, 140, 74],
+    [33, 110, 88],
+    [57, 170, 79],
+    [41, 130, 83],
+    [36, 95, 72],
+    [64, 155, 90]
   ],
-  "confidence_level": 0.95
+  "y": [45.2, 52.1, 47.9, 58.3, 41, 55.6, 50.2, 48.8, 56.9, 51.3, 44.1, 57.7]
 }
 ```
+
+The answer holds the coefficients (`X1`, `X2`, `X3`) with their standard errors, p-values and intervals, the F test,
+`diagnostics`, and under `assumptions` the checks of Guardian's registry for least squares, each with its statistic and p-value.
 
 ### Categorical Analysis
 

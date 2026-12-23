@@ -352,8 +352,8 @@ const StatisticalAnalysisHub = () => {
             <Typography variant="body2">
               <strong>Getting Started:</strong> Begin with Module 1 (Data Profiling) to understand your dataset,
               then proceed through preprocessing, visualization, and statistical tests. Each module builds upon
-              the previous ones to provide a complete analysis workflow. The Guardian system will automatically
-              check assumptions and guide you toward appropriate statistical methods.
+              the previous ones. On the tabs of the statistical tests Guardian checks the assumptions of the test
+              that you choose and shows what it found beside the result; it chooses no test.
             </Typography>
           </Alert>
 

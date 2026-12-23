@@ -253,8 +253,11 @@ ordinary least squares; and the tab "Regression" of `/modules/correlation-regres
 happens:** an exact line with one predictor, a response that does not vary and a request of two rows
 are answered with status 500 and an empty message. When the response is an exact function of two or
 more predictors, the answer has an R squared of 1 and no F test, or status 500, as the arithmetic
-rounds. **Instead:** look at the data for an exact fit, a response that does not vary or two rows
-only before sending the request again.
+rounds. Status 500, with an empty message or one of the arithmetic, also answers a regression that
+has few rows for its predictors: up to 4 rows with one or two predictors, and up to 9 rows with three (the route fits the
+model again on parts of the rows, and a part can have as many rows as coefficients). **Instead:**
+look at the data for an exact fit, a response that does not vary or few rows before sending the
+request again.
 
 ### Nine routes outside Guardian's procedures answer with status 500
 

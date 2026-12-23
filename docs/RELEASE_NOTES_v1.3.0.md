@@ -245,7 +245,8 @@ with `status`, `is_met`, `severity`, `test_name`, `test_statistic`, `p_value` an
   correlations; `x_normality`, `y_normality`, `x_outliers` and `y_outliers` (a rule of 1.5 interquartile ranges) are gone.
 - Regression by least squares: `assumptions` is new, and `assumptions_met` holds `independence`, `linearity`,
   `homoscedasticity`, `residual_normality` and `serial_independence`, each true, false or null. It held `"linearity": true` for
-  every request, which nothing computed, and graded the others by rules of the route; those quantities stay under `diagnostics`.
+  every request, which nothing computed, and graded the others by rules of the route: those numbers stay under `diagnostics`,
+  and its flags for heteroscedasticity, autocorrelation and normality are `null`, with their three warnings gone.
 - The correlation route answers faster: it made Guardian's report with its pictures at every request and used only its stop.
 
 ### Texts of answers that were written again

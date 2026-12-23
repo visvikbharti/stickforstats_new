@@ -9,6 +9,7 @@ Date: October 2025
 """
 
 from reportlab.lib.pagesizes import letter
+from stickforstats.version import VERSION as SOFTWARE_VERSION
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib.units import inch
 from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, PageBreak, Image
@@ -200,7 +201,7 @@ class GuardianReportGenerator:
         # Subtitle with timestamp
         timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         subtitle = Paragraph(
-            f"<font size=10>Generated: {timestamp}</font><br/>" f"<font size=10>StickForStats Platform v1.0</font>",
+            f"<font size=10>Generated: {timestamp}</font><br/>" f"<font size=10>StickForStats version {SOFTWARE_VERSION}</font>",
             self.styles["GuardianBodyText"],
         )
         elements.append(subtitle)
@@ -770,11 +771,10 @@ class GuardianReportGenerator:
 
         <b>Report ID:</b> {report_id}<br/>
         <b>Generated:</b> {timestamp}<br/>
-        <b>Platform Version:</b> StickForStats v1.0<br/>
-        <b>Guardian Version:</b> 1.0.0
+        <b>Version:</b> StickForStats {software_version}
         </font>
         """.format(
-            report_id=self._generate_report_id(), timestamp=datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            software_version=SOFTWARE_VERSION, report_id=self._generate_report_id(), timestamp=datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         )
 
         elements.append(Paragraph(footer_text, self.styles["GuardianBodyText"]))
@@ -805,8 +805,8 @@ class GuardianReportGenerator:
             "report_metadata": {
                 "report_id": self._generate_report_id(),
                 "generated_at": datetime.now().isoformat(),
-                "generator": "Guardian Validation System v1.0.0",
-                "platform": "StickForStats v1.0",
+                "generator": "Guardian",
+                "platform": f"StickForStats {SOFTWARE_VERSION}",
             },
             "test_information": {
                 "test_type": report.test_type,

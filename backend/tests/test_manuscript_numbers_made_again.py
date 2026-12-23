@@ -345,8 +345,9 @@ class NumbersThatHaveAFileAndHadNoTestTest(SimpleTestCase):
         self.assertRegex(MANUSCRIPT, rf"The backend is implemented in Python {re.escape(python)} with Django {re.escape(django)}\.\d+ and Django REST Framework")
         self.assertIn(f"deployed via Docker Compose with PostgreSQL {postgres} for relational storage", MANUSCRIPT)
         self.assertIn(f"with Redis {redis} for long-running", MANUSCRIPT)
-        self.assertIn(f"Python {python}, Django {django}, PostgreSQL {postgres}, Redis {redis}; the Python libraries in the versions of the lock file", MANUSCRIPT)
-        self.assertIn(f"the backend requires Python {python}, Django {django}, PostgreSQL {postgres} and Redis {redis}, with the Python libraries", MANUSCRIPT)
+        self.assertIn(f"Python {python} and Django {django}; for a site, PostgreSQL {postgres} and Redis {redis} (a trial on one machine by the manual way of "
+                      "the README runs with SQLite and a cache in memory); the Python libraries in the versions of the lock file", MANUSCRIPT)
+        self.assertIn(f"the backend requires Python {python} and Django {django}, and for a site PostgreSQL {postgres} and Redis {redis}, with the Python libraries", MANUSCRIPT)
 
     def test_the_ceiling_of_a_double_and_the_requests_of_the_benchmark(self):
         self.assertIn(f"IEEE-754 binary64, which carries at most {53 * math.log10(2):.2f} significant decimal digits", MANUSCRIPT)

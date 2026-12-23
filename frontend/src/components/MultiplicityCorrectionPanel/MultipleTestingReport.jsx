@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import './MultipleTestingReport.scss';
 import { formatNumber, isSignificant } from '../../utils/formatStats';
+import { VERSION } from '../../version';
 
 const MultipleTestingReport = ({ 
   hypotheses = [],
@@ -245,7 +246,7 @@ const MultipleTestingReport = ({
         {
           heading: 'Software',
           citations: [
-            'StickForStats v1.0 (2025). Enterprise Statistical Analysis Platform. https://stickforstats.com'
+            `StickForStats ${VERSION}. https://stickforstats.com`
           ]
         }
       ]

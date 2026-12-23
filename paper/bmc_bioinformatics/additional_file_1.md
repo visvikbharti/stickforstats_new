@@ -720,10 +720,10 @@ Such a file is counted apart, whole, when it reads a document whose wording it h
 | `backend/tests/test_the_mann_whitney_route_asks_guardian_first.py` | the API documentation | 15 |
 | `backend/tests/test_the_question_path_does_not_choose_by_a_normality_test.py` | the release notes; the API documentation | 20 |
 | `backend/tests/test_the_readme_names_the_checks_of_the_registry.py` | the README; the API documentation | 10 |
-| `backend/tests/test_the_routes_report_the_checks_of_the_registry.py` | Additional file 1; the list of known issues | 9 |
+| `backend/tests/test_the_routes_report_the_checks_of_the_registry.py` | Additional file 1; the list of known issues; the API documentation | 11 |
 | `backend/tests/test_the_t_test_route_computes_welchs_test_by_default.py` | the API documentation | 14 |
 | `backend/tests/test_values_as_on_paper_whole_numbers_and_linearity.py` | the list of known issues; the release notes | 25 |
-| **All 37 files** | | **693** |
+| **All 37 files** | | **695** |
 <!-- Section S1.4 ends. -->
 
 ---

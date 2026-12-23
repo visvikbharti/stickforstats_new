@@ -138,6 +138,17 @@ class TheRoutesReportTheChecksOfTheRegistryTest(TestCase):
                                                      "residual_normality": True, "serial_independence": None})
         for old in ("normality", "no_multicollinearity", "no_influential_outliers"):
             self.assertNotIn(old, answer["assumptions_met"])
+        # the flags and the warnings that the route set by rules of its own are gone for least squares; the numbers stay.
+        # (For these 32 rows, which nobody declared to be in order, it answered "Autocorrelation detected in residuals", from a
+        # Durbin-Watson statistic of 1.25, beside the registry's "the lag-1 check does not apply".)
+        diagnostics = answer["diagnostics"]
+        self.assertIsNone(diagnostics["autocorrelation"]["detected"])
+        self.assertIsNone(diagnostics["heteroscedasticity"]["detected"])
+        self.assertIsNone(diagnostics["normality"]["violated"])
+        self.assertAlmostEqual(float(diagnostics["autocorrelation"]["durbin_watson"]), 1.2517, delta=5e-4)
+        said = json.dumps(answer.get("interpretation") or {})
+        for gone in ("Autocorrelation detected", "Heteroscedasticity detected", "may not be normally"):
+            self.assertNotIn(gone, said)
         # two predictors: the outcome on both
         two = self.post("/api/v1/regression/", type="multiple_linear", X=[[w, h] for w, h in zip(wt, hp)], y=mpg)
         report = of_the_report([mpg, wt, hp], "linear_regression")
@@ -162,6 +173,39 @@ class TheRoutesReportTheChecksOfTheRegistryTest(TestCase):
         ridge = self.post("/api/v1/regression/", type="ridge", X=[[w, h] for w, h in zip(wt, hp)], y=mpg)
         self.assertNotIn("assumptions", ridge)
         self.assertIsNot((ridge.get("assumptions_met") or {}).get("linearity"), True)
+
+    def test_a_regression_of_few_rows_is_answered_500_as_the_list_of_known_issues_says(self):
+        """Not repaired: the route fits the model again on parts of the rows. The entry of KNOWN_ISSUES.md gives the sizes."""
+        import numpy as np
+
+        known = " ".join((ROOT / "KNOWN_ISSUES.md").read_text(encoding="utf-8").split())
+        self.assertIn("Status 500, with an empty message or one of the arithmetic, also answers a regression that has few rows for its "
+                      "predictors: up to 4 rows with one or two predictors, and up to 9 rows with three", known)
+        rng = np.random.default_rng(5)
+        for predictors, rows, expected in ((1, 4, 500), (1, 5, 200), (2, 4, 500), (2, 5, 200), (3, 9, 500), (3, 10, 200)):
+            x = rng.normal(size=(rows, predictors)).round(3)
+            y = (x.sum(axis=1) + rng.normal(size=rows)).round(3)
+            body = {"type": "simple_linear" if predictors == 1 else "multiple_linear",
+                    "X": x[:, 0].tolist() if predictors == 1 else x.tolist(), "y": y.tolist()}
+            cache.clear()
+            response = self.client.post("/api/v1/regression/", json.dumps(body), content_type="application/json")
+            self.assertEqual(response.status_code, expected, (predictors, rows))
+            if expected == 500:
+                self.assertEqual(list(response.json()), ["error"])
+
+    def test_the_example_of_the_api_document_for_a_multiple_regression_is_answered(self):
+        """The example was a request that the route answered 400 (three fields it does not read, and two rows)."""
+        import re
+
+        document = (ROOT / "docs" / "API_DOCUMENTATION.md").read_text(encoding="utf-8")
+        example = document[document.index("#### Example: Multiple Regression"):]
+        body = json.loads(re.search(r"POST /api/v1/regression/multiple/\n(\{.*?\n\})\n" + chr(96) * 3, example, re.S).group(1))
+        self.assertEqual(sorted(body), ["X", "type", "y"])
+        answer = self.post("/api/v1/regression/multiple/", **body)
+        self.assertEqual(sorted(answer["coefficients"]), ["X1", "X2", "X3"])
+        self.assertEqual(sorted(answer["assumptions"]), ["homoscedasticity", "independence", "linearity", "residual_normality", "serial_independence"])
+        for name in ("linearity", "homoscedasticity", "residual_normality"):
+            self.assertIsNotNone(answer["assumptions"][name]["p_value"], name)
 
     def test_the_two_sections_of_the_additional_file_say_it_in_the_same_words(self):
         import importlib.util

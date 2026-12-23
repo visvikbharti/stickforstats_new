@@ -117,11 +117,10 @@ class NoAddressInTheSourceTest(SimpleTestCase):
 
 
 class TheScriptsUnderPaperTest(SimpleTestCase):
-    """Three scripts that fetch from public archives for the paper's analyses carried the same address,
-    one of them in the query string of every request. They read the same setting."""
+    """Scripts that fetch from public archives for the paper's analyses carried the same address, one of them in the query
+    string of every request. They read one setting. Of the scripts, the one that looks up gene identifiers is still in the tree."""
 
     ROOT = Path(settings.BASE_DIR).parent
-    HARVEST = "paper/retraction_backtest/code/harvest.py"
     GENES = "paper/replication/case_study_4/code/lookup_gene_ids.py"
     WRITTEN_IN = re.compile(
         r"mailto:[A-Za-z0-9._%+-]+@|User-Agent[^\n]*[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+\.|[&?\"']email=[A-Za-z0-9._%+-]+@|"
@@ -136,15 +135,6 @@ class TheScriptsUnderPaperTest(SimpleTestCase):
         with _environment(value):
             spec.loader.exec_module(module)
         return module
-
-    def _constants_of_the_harvest_script(self, value):
-        """Its block of constants, run by itself: the script imports packages the backend does not need."""
-        source = (self.ROOT / self.HARVEST).read_text(encoding="utf-8")
-        block = source[source.index('TOOL_NAME = "'):source.index("\n", source.index("USER_AGENT = "))]
-        names = {"os": os, "re": re}
-        with _environment(value):
-            exec(block, names)   # noqa: S102  (the repository's own constants)
-        return names
 
     def test_no_script_under_paper_has_an_address_written_into_a_request(self):
         found = []
@@ -170,14 +160,5 @@ class TheScriptsUnderPaperTest(SimpleTestCase):
 
     # (Two more scripts read the same setting, the data-availability pilot and the corpus fetcher of the evaluation of the
     # manuscript tools. Both left the replication package on 23 Dec 2026 with that evaluation, and their two tests with them.)
-
-    def test_the_retraction_harvest_script(self):
-        without = self._constants_of_the_harvest_script(None)
-        self.assertEqual((without["CONTACT_EMAIL"], without["USER_AGENT"]), ("", "stickforstats_retraction_backtest/0.1"))
-        with_one = self._constants_of_the_harvest_script("lab@example.org")
-        self.assertEqual(with_one["USER_AGENT"], "stickforstats_retraction_backtest/0.1 (+mailto:lab@example.org)")
-        self.assertEqual(self._constants_of_the_harvest_script("a@example.org, b@example.org")["CONTACT_EMAIL"], "")
-        # the two requests to NCBI carry the address as a parameter only when there is one
-        source = (self.ROOT / self.HARVEST).read_text(encoding="utf-8")
-        self.assertNotIn('"email": CONTACT_EMAIL,', source)
-        self.assertEqual(source.count('**({"email": CONTACT_EMAIL} if CONTACT_EMAIL else {}),'), 2)
+    # (A third script read the same setting, the harvest script of another study under paper/. That study's folder left the
+    # tree on 23 Dec 2026, and its test with it.)

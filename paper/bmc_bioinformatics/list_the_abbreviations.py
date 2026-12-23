@@ -51,7 +51,7 @@ ABBREVIATIONS = {
 # written like an abbreviation, and a name: genes, editors, programs, an accession, a standard, an institute, a licence,
 # a style, two files, the Roman numeral of "Type II", and the unit of "50 MB"
 NAMES = {"CFTR", "COL7A1", "DMD", "HBB", "LMNA", "NF1", "PAH", "PCSK9", "SCN1A", "TP53", "ABE8e", "PE3", "CRISPRArchitect", "DESeq2",
-         "GSE271517", "IEEE-754", "Material-UI", "CSIR", "MIT", "APA", "KNOWN", "ISSUES", "README", "II", "MB", "macOS"}
+         "GSE271517", "IEEE-754", "Material-UI", "CSIR", "MIT", "APA", "KNOWN", "ISSUES", "README", "II", "MB", "macOS", "SQLite"}
 WORD = re.compile(r"[A-Za-z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)*")
 LOOKS_LIKE_ONE = re.compile(r"^[a-z]{0,3}[A-Z]{2,}[A-Za-z0-9]*$")
 

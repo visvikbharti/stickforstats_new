@@ -345,14 +345,8 @@ function SummaryCard({ report, theme }) {
             hint="claims we could attempt"
           />
         </Grid>
-        <Grid item xs={6} sm={3}>
-          <StatTile
-            label="Coverage"
-            value={formatPercent(report.coverage)}
-            hint={report.low_coverage ? 'low: read with care' : 'of the p-values in the text, the share read as a claim'}
-            accent={report.low_coverage ? theme.palette.warning.main : undefined}
-          />
-        </Grid>
+        {/* A tile "Coverage" stood here: the share of the p-values that a pattern finds in the text which were read as a claim.
+            It is no share of the results of the manuscript, which the Verifier cannot count, and a reader took it for one. */}
         <Grid item xs={6} sm={3}>
           <StatTile label="Recomputable" value={report.n_checkable || 0} hint="internal-consistency denominator" />
         </Grid>

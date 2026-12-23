@@ -257,7 +257,7 @@ ${variables ? JSON.stringify(variables, null, 2) : 'Not specified'}
 **Statistical Tests Used:**
 ${tests ? tests.map(t => `- ${t.name}: ${t.purpose}`).join('\n') : 'Not specified'}
 
-**Software:** ${software || 'StickForStats v1.0'}
+**Software:** ${software || 'StickForStats'}
 
 **Key Results:**
 ${results ? JSON.stringify(results, null, 2) : 'Not provided'}

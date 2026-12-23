@@ -171,7 +171,7 @@ verification of a manuscript. Some pages and routes of these parts do not work a
 ## The Python client
 
 The Python client and its `sfs` command are in `sdk/python`, in version 1.3.0, and are installed from a copy of
-the repository (`pip install "./sdk/python[cli]"`). The client needs a running server. This example puts two
+the repository (`pip install "./sdk/python[cli]" numpy`; the example below uses NumPy, which the client does not bring). The client needs a running server. This example puts two
 samples to the route `autonomous/cascade/`; Additional file 1 of the article (S1.2.2) prints what it answers:
 
 ```python

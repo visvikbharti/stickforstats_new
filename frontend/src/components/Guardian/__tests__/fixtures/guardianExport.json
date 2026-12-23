@@ -163,8 +163,8 @@
     "report_metadata": {
      "report_id": "74138AE2F8F9",
      "generated_at": "2026-12-05T16:42:35.312814",
-     "generator": "Guardian Validation System v1.0.0",
-     "platform": "StickForStats v1.0"
+     "generator": "Guardian",
+     "platform": "StickForStats 1.3.0"
     },
     "test_information": {
      "test_type": "t_test",
@@ -449,8 +449,8 @@
     "report_metadata": {
      "report_id": "64AB297634AE",
      "generated_at": "2026-12-05T16:42:36.149340",
-     "generator": "Guardian Validation System v1.0.0",
-     "platform": "StickForStats v1.0"
+     "generator": "Guardian",
+     "platform": "StickForStats 1.3.0"
     },
     "test_information": {
      "test_type": "student_t",
@@ -678,8 +678,8 @@
     "report_metadata": {
      "report_id": "64B11B4D0571",
      "generated_at": "2026-12-05T16:42:36.633602",
-     "generator": "Guardian Validation System v1.0.0",
-     "platform": "StickForStats v1.0"
+     "generator": "Guardian",
+     "platform": "StickForStats 1.3.0"
     },
     "test_information": {
      "test_type": "t_test",
@@ -841,8 +841,8 @@
     "report_metadata": {
      "report_id": "5C198A1301CF",
      "generated_at": "2026-12-05T16:42:36.638446",
-     "generator": "Guardian Validation System v1.0.0",
-     "platform": "StickForStats v1.0"
+     "generator": "Guardian",
+     "platform": "StickForStats 1.3.0"
     },
     "test_information": {
      "test_type": "chi_square",
@@ -1083,8 +1083,8 @@
     "report_metadata": {
      "report_id": "5746763787BD",
      "generated_at": "2026-12-05T16:42:37.156799",
-     "generator": "Guardian Validation System v1.0.0",
-     "platform": "StickForStats v1.0"
+     "generator": "Guardian",
+     "platform": "StickForStats 1.3.0"
     },
     "test_information": {
      "test_type": "paired_t",
@@ -1375,8 +1375,8 @@
     "report_metadata": {
      "report_id": "1D5789D19F5E",
      "generated_at": "2026-12-05T16:42:37.953849",
-     "generator": "Guardian Validation System v1.0.0",
-     "platform": "StickForStats v1.0"
+     "generator": "Guardian",
+     "platform": "StickForStats 1.3.0"
     },
     "test_information": {
      "test_type": "t_test",

@@ -211,7 +211,10 @@ describe('VerificationReport rendering', () => {
     wrap(<VerificationReport report={makeReport()} />);
     const summary = screen.getByTestId('verification-summary');
     expect(summary).toHaveTextContent('66.7%'); // verifiability rate
-    expect(summary).toHaveTextContent('85.0%'); // coverage
+    // The share that the server calls "coverage" (0.85 in this answer) is not shown: it is no share of the results of a manuscript.
+    expect(summary).not.toHaveTextContent('85.0%');
+    expect(summary).not.toHaveTextContent(/coverage/i);
+    expect(within(summary).getByTestId('claims-read')).toHaveTextContent('It cannot know how many it missed.');
     expect(within(summary).getByTestId('conflict-badge')).toHaveTextContent('Citation–content conflicts: 1');
   });
 
@@ -272,7 +275,7 @@ describe('VerificationReport rendering', () => {
       ingestion: null,
     });
     wrap(<VerificationReport report={report} />);
-    expect(screen.getByTestId('verification-summary')).toHaveTextContent('N/A'); // coverage null
+    expect(screen.getByTestId('verification-summary')).not.toHaveTextContent(/coverage/i);
     expect(screen.getByText(/No statistical claim was found in the text/)).toBeInTheDocument();
   });
 });

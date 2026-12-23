@@ -292,6 +292,9 @@ class HighPrecisionRegressionView(guardian_scope.MarksItsOtherAnalysesMixin, API
             if hasattr(result, "feature_importance") and result.feature_importance:
                 response_data["feature_importance"] = {k: _s(v) for k, v in result.feature_importance.items()}
 
+            # Ordinary least squares is the procedure of Guardian's registry; its assumptions are graded by the registry's checks.
+            of_the_registry = regression_type in ("simple_linear", "multiple_linear")
+
             # Add diagnostics if requested
             if options.get("include_diagnostics", True):
                 diagnostics = result.diagnostics
@@ -300,16 +303,19 @@ class HighPrecisionRegressionView(guardian_scope.MarksItsOtherAnalysesMixin, API
                         "detected": diagnostics.multicollinearity_detected,
                         "vif": {k: str(v) for k, v in diagnostics.vif.items()} if diagnostics.vif else {},
                     },
+                    # (for ordinary least squares the three flags that this route set by rules of its own are null: the
+                    # equal spread, the serial independence and the normality of the residuals are graded by the checks
+                    # of the registry, under "assumptions"; the numbers stay)
                     "heteroscedasticity": {
-                        "detected": diagnostics.heteroscedasticity_detected,
+                        "detected": None if of_the_registry else diagnostics.heteroscedasticity_detected,
                         "breusch_pagan": {k: str(v) for k, v in diagnostics.breusch_pagan.items()},
                     },
                     "autocorrelation": {
-                        "detected": diagnostics.autocorrelation_detected,
+                        "detected": None if of_the_registry else diagnostics.autocorrelation_detected,
                         "durbin_watson": str(diagnostics.durbin_watson),
                     },
                     "normality": {
-                        "violated": diagnostics.normality_violated,
+                        "violated": None if of_the_registry else diagnostics.normality_violated,
                         "jarque_bera": {k: str(v) for k, v in diagnostics.jarque_bera.items()},
                     },
                     "outliers": diagnostics.outliers,
@@ -326,7 +332,16 @@ class HighPrecisionRegressionView(guardian_scope.MarksItsOtherAnalysesMixin, API
 
             # Add interpretation
             if hasattr(result, "interpretation") and result.interpretation:
-                response_data["interpretation"] = result.interpretation
+                interpretation = dict(result.interpretation)
+                if of_the_registry and interpretation.get("warnings"):
+                    # the three warnings that rest on rules of this route leave with its flags
+                    kept = [warning for warning in str(interpretation["warnings"]).split("; ")
+                            if not warning.startswith(("Heteroscedasticity detected", "Autocorrelation detected", "Residuals may not be normally"))]
+                    if kept:
+                        interpretation["warnings"] = "; ".join(kept)
+                    else:
+                        del interpretation["warnings"]
+                response_data["interpretation"] = interpretation
 
             # The assumptions. For ordinary least squares, which is the procedure of the registry, they
             # are the checks of the registry as the engine's decision reports them, on the fit that the
@@ -338,7 +353,7 @@ class HighPrecisionRegressionView(guardian_scope.MarksItsOtherAnalysesMixin, API
             # below 0.05, a variance inflation factor above 10 and Cook's distance above 4/n. Those
             # quantities stay under "diagnostics", as numbers.) The other kinds of regression are no
             # procedure of the registry and keep the flags of this route, without one for linearity.
-            if regression_type in ("simple_linear", "multiple_linear"):
+            if of_the_registry:
                 columns = [[float(value) for value in y]] + [[float(value) for value in X[:, j]] for j in range(X.shape[1])]
                 decided = the_decision_of_the_engine("linear_regression", columns, 0.05)
                 checks = {}
