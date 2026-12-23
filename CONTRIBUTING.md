@@ -288,11 +288,13 @@ def shapiro_wilk_test(data: np.ndarray) -> Tuple[float, float]:
 ```python
 # test_guardian_normality.py
 
-import pytest
 import numpy as np
+from django.test import SimpleTestCase
+
 from core.guardian.guardian_core import NormalityValidator
 
-class TestNormalityValidator:
+
+class TestNormalityValidator(SimpleTestCase):
     """Tests for the normality validator."""
 
     def test_normal_data_passes(self):

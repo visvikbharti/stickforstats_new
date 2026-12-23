@@ -68,6 +68,10 @@ each procedure (`paper/replication/checks_beside_r.py` and `paper/replication/r/
 The two ways below start the server and the web client without Guardian's count models for RNA-seq
 counts, which need R: the Docker trial below says what the genomics page then does.
 
+A reader who has the archive of a release unpacks it and changes into its folder in the place of
+`git clone`: the commands are the same from the second on, with the name of that folder for
+`stickforstats_new`. The manual way needs `python3.11` and `node` (version 22) on the PATH.
+
 ### Backend
 
 ```bash
