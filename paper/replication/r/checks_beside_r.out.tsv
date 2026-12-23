@@ -1,0 +1,41 @@
+procedure	check	statistic	p	how
+welch_t	normality	0.9178433794	0.023587729	shapiro.test, the group with the smaller p
+welch_t	equal_variance	1.213572066	0.2751764616	anova(lm(|x - median| ~ group))
+welch_t	outliers	1.886794057	1	from the definition
+independent_t	normality	0.9178433794	0.023587729	shapiro.test, the group with the smaller p
+independent_t	equal_variance	1.213572066	0.2751764616	anova(lm(|x - median| ~ group))
+independent_t	outliers	1.886794057	1	from the definition
+mann_whitney_u	rank_resolution	1.691123389e-17	-	2 / choose(n1 + n2, n1)
+mann_whitney_u	similar_shapes	0.2666666667	0.2390730025	the Kolmogorov-Smirnov statistic of the median-centred samples; the p-value from the exact distribution of the statistic for samples without ties (psmirnov)
+mann_whitney_u	similar_shapes [a difference of method]	0.2666666667	0.2266755533	ks.test of R 4.4.1, whose exact p-value counts the ties among the centred values; Guardian's does not
+paired_t	normality_of_differences	0.8298713319	0.03334160863	shapiro.test on the differences
+paired_t	outliers_of_differences	2.455293569	0.01312874064	from the definition
+wilcoxon_signed_rank	rank_resolution	0.00390625	-	2 / 2^(number of differences that are not zero)
+sign_test	rank_resolution	0.00390625	-	2 / 2^(number of differences that are not zero)
+one_sample_t	normality	0.9475647265	0.1228813585	shapiro.test
+one_sample_t	outliers	2.291271616	0.5520114509	from the definition
+welch_anova	normality	0.9304106935	0.4519439603	shapiro.test, the group with the smallest p
+welch_anova	equal_variance	1.119185695	0.3412266241	anova(lm(|x - median| ~ group))
+welch_anova	outliers	1.848766831	1	from the definition
+one_way_anova	normality	0.9304106935	0.4519439603	shapiro.test, the group with the smallest p
+one_way_anova	equal_variance	1.119185695	0.3412266241	anova(lm(|x - median| ~ group))
+one_way_anova	outliers	1.848766831	1	from the definition
+kruskal_wallis	similar_shapes	0.4	0.4175236528	the Kolmogorov-Smirnov statistic of the median-centred samples, the pair with the largest statistic; the p-value from the exact distribution of the statistic for samples without ties (psmirnov)
+repeated_measures_anova	normality_of_residuals	0.9538958305	0.1032983418	shapiro.test(resid(lm(score ~ variant + modality)))
+repeated_measures_anova	outliers_of_residuals	1.611746565	1	rstudent of the residual farthest from zero, times the number of residuals
+pearson	normality	0.9432577191	0.09265498889	shapiro.test, the variable with the smaller p
+pearson	linearity	10.61480483	0.005719790251	anova of the fit with and without a squared term, each variable on the other; the smaller p, doubled
+pearson	outliers	2.291271616	1	from the definition
+pearson (columns in the other order)	normality	0.9432577191	0.09265498889	shapiro.test, the variable with the smaller p
+pearson (columns in the other order)	linearity	10.61480483	0.005719790251	anova of the fit with and without a squared term, each variable on the other; the smaller p, doubled
+pearson (columns in the other order)	outliers	2.291271616	1	from the definition
+chi_square_independence	expected_frequencies	5.886792453	-	the smallest expected count of chisq.test
+linear_regression	linearity	10.61480483	0.002859895125	anova of the fit with and without the squared predictors
+linear_regression	homoscedasticity	0.04043839552	0.8406258537	from the definition (Koenker's form)
+linear_regression	residual_normality	0.9450767712	0.1043878354	shapiro.test(resid(lm(...)))
+linear_regression	serial_independence	0.3668821258	0.04233791503	cor.test of each residual with the one before it
+linear_regression (two predictors)	linearity	7.899767881	0.001990597841	anova of the fit with and without the squared predictors
+linear_regression (two predictors)	homoscedasticity	0.8807224702	0.6438038145	from the definition (Koenker's form)
+linear_regression (two predictors)	residual_normality	0.9279164761	0.03427476061	shapiro.test(resid(lm(...)))
+linear_regression (two predictors)	serial_independence	0.3020468447	0.09864748627	cor.test of each residual with the one before it
+# R version 4.4.1 (2024-06-14)

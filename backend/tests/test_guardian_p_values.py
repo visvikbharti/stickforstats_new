@@ -82,9 +82,10 @@ class GuardianMessageTest(SimpleTestCase):
     def test_homoscedasticity_message_writes_p_with_significant_figures(self):
         x = np.linspace(1, 100, 200)
         y = 2 * x + np.random.default_rng(13).normal(0, 1, 200) * x  # the spread grows with x
-        v = self.violation(GuardianCore().check([x.tolist(), y.tolist()], "regression"), "homoscedasticity")
+        # the outcome is the first column
+        v = self.violation(GuardianCore().check([y.tolist(), x.tolist()], "regression"), "homoscedasticity")
         self.assertLess(v.p_value, 0.001)
-        self.assertIn(f"BP test {p_clause(v.p_value)},", v.message)
+        self.assertIn(f"degree of freedom, {p_clause(v.p_value)};", v.message)
 
     def test_independence_message_writes_p_with_significant_figures(self):
         # The lag-1 check is an assumption of linear regression only (serial_independence); until

@@ -49,10 +49,9 @@ from core.utils.normality_statistic import (
 )
 
 from .guardian_core import (
+    MIN_N_HOMOSCEDASTICITY,
+    MIN_N_LAG1,
     GuardianInputError,
-    HomoscedasticityValidator,
-    IndependenceValidator,
-    NormalityValidator,
     SimilarShapesValidator,
 )
 from .outcomes import SEVERITIES, SEVERITY_CODE, CheckOutcome, Reason, Status, outcome_from_legacy
@@ -1469,6 +1468,189 @@ def diag_linearity_of_regression(ctx: CheckContext) -> CheckOutcome:
         "an approximation.", {"f": f if math.isfinite(f) else None, "df": [added, left], "p_value": p}, ctx)
 
 
+BREUSCH_PAGAN_CHECK = "Breusch-Pagan Test"
+
+
+def _fit_named(ctx: CheckContext) -> str:
+    """The least-squares fit on which the checks of a regression are made, for a sentence: the first
+    column of the request is the outcome and the others are the predictors."""
+    predictors = len(ctx.groups) - 1
+    return "column 1 (the outcome) on " + ("column 2" if predictors == 1 else f"columns 2 to {predictors + 1}")
+
+
+def regression_residuals(outcome: Any, predictors: Sequence[Any]
+                         ) -> Optional[Tuple[np.ndarray, np.ndarray, np.ndarray, int]]:
+    """Ordinary least squares of `outcome` on the predictors, with an intercept: the residuals, the
+    fitted values less their mean, the design (a column of ones and the predictors that vary), and
+    the degrees of freedom that are left for the error.
+
+    None where no degree of freedom is left, or where nothing is left of the outcome but rounding
+    (it is a line of the predictors). Every predictor is centred and divided by its range first and
+    the outcome by a power of two, so the unit of measurement decides nothing; the residuals are in
+    the unit of the outcome divided by that power of two, and every check that is made on them (the
+    Shapiro-Wilk test, the Breusch-Pagan test, a ratio of two variances) has no unit."""
+    y = _one_column(outcome, "the outcome")
+    n = int(y.size)
+    listed = _items(predictors)
+    if not listed:
+        raise GuardianInputError("the predictors must be a list with one column of numbers for each predictor")
+    columns = []
+    for x in listed:
+        x = _one_column(x, "each predictor")
+        if x.size != n:
+            raise GuardianInputError("the outcome and every predictor must hold one value per row each")
+        x = _within_one(x)
+        if _flat(x):                                   # no variation beyond rounding: it explains nothing
+            continue
+        columns.append((x - float(np.mean(x))) / float(np.ptp(x)))
+    design = np.column_stack([np.ones(n)] + columns)
+    left = n - int(np.linalg.matrix_rank(design))
+    if left < 1:
+        return None
+    y = _within_one(y)
+    centred = y - float(np.mean(y))
+    fitted = design @ np.linalg.lstsq(design, centred, rcond=None)[0]
+    residuals = centred - fitted
+    if float(residuals @ residuals) <= RELATIVE_TOLERANCE ** 2 * float(centred @ centred):
+        return None
+    return residuals, fitted, design, left
+
+
+def _no_fit(assumption: str, diagnostic: str, ctx: CheckContext, what: str) -> CheckOutcome:
+    """The answer of a check on the residuals of a regression that has no residuals to look at."""
+    n, in_design = int(ctx.groups[0].size), len(ctx.groups)
+    if n <= in_design:
+        return _not_evaluable(assumption, diagnostic, Reason.TOO_FEW_OBSERVATIONS,
+                              f"{what} was not assessed: {n} rows leave no degree of freedom for the residuals "
+                              f"of the fit of {_fit_named(ctx)}.")
+    return _not_evaluable(assumption, diagnostic, Reason.ZERO_VARIANCE,
+                          f"{what} was not assessed: the fit of {_fit_named(ctx)} leaves no residual variation.")
+
+
+def diag_normality_of_regression_residuals(ctx: CheckContext) -> CheckOutcome:
+    """Ordinary least squares: normality is an assumption about the errors, so it is assessed on the
+    residuals of the fit of the first column (the outcome) on the others (the predictors), and not
+    on a column. The distribution of the outcome or of a predictor is no assumption of the model."""
+    assumption = "residual_normality"
+    fit = regression_residuals(ctx.groups[0], ctx.groups[1:])
+    if fit is None:
+        return _no_fit(assumption, _normality_test_for(int(ctx.groups[0].size))[0], ctx, "Normality of the residuals")
+    named = _fit_named(ctx)
+    outcome = _normality_outcome(assumption, [fit[0]], [f"the residuals of the least-squares fit of {named}"], ctx)
+    return replace(outcome, details=dict(outcome.details, fit=named, residual_df=fit[3]),
+                   message=outcome.message or f"Assessed on the residuals of the least-squares fit of {named}.")
+
+
+def diag_homoscedasticity_of_regression(ctx: CheckContext) -> CheckOutcome:
+    """Ordinary least squares: the Breusch-Pagan test in Koenker's form, on the fit of the first
+    column (the outcome) on the others (the predictors). The squared residuals are regressed on the
+    predictors; the number of rows times the R-squared of that fit is compared with the chi-square
+    distribution with one degree of freedom for each predictor.
+
+    A finding is graded by the ratio of the variance of the residuals in the upper half of the
+    fitted values to that in the lower half: critical beyond 4 or below 1/4, a warning beyond 2 or
+    below 1/2, minor otherwise; and a critical finding whose p-value is above the borderline of the
+    policy is a warning, as for every check."""
+    assumption = "homoscedasticity"
+    n = int(ctx.groups[0].size)
+    if n < MIN_N_HOMOSCEDASTICITY:
+        return _not_evaluable(assumption, BREUSCH_PAGAN_CHECK, Reason.TOO_FEW_OBSERVATIONS,
+                              f"Constant variance of the residuals was not assessed: n = {n} is below "
+                              f"{MIN_N_HOMOSCEDASTICITY}.")
+    fit = regression_residuals(ctx.groups[0], ctx.groups[1:])
+    if fit is None:
+        return _no_fit(assumption, BREUSCH_PAGAN_CHECK, ctx, "Constant variance of the residuals")
+    residuals, fitted, design, _left = fit
+    named = _fit_named(ctx)
+    df = int(np.linalg.matrix_rank(design)) - 1
+    if df < 1:
+        return _not_evaluable(assumption, BREUSCH_PAGAN_CHECK, Reason.ZERO_VARIANCE,
+                              "Constant variance of the residuals was not assessed: no predictor varies.")
+    squared = residuals * residuals
+    about_mean = squared - float(np.mean(squared))
+    total = float(about_mean @ about_mean)
+    if total <= RELATIVE_TOLERANCE ** 2 * float(squared @ squared):
+        statistic = 0.0                                # every residual has the same size
+    else:
+        rest = about_mean - design @ np.linalg.lstsq(design, about_mean, rcond=None)[0]
+        statistic = n * min(1.0, max(0.0, 1.0 - float(rest @ rest) / total))
+    p = min(1.0, max(0.0, float(stats.chi2.sf(statistic, df))))
+    details: Dict[str, Any] = {"fit": named, "df": df, "n": n}
+    if p >= ctx.alpha:
+        return CheckOutcome(assumption, BREUSCH_PAGAN_CHECK, Status.SATISFIED, p_value=p, statistic=statistic,
+                            details=details,
+                            message=f"Assessed on the residuals of the least-squares fit of {named}.")
+    order = np.argsort(fitted, kind="stable")
+    lower, upper = residuals[order[: n // 2]], residuals[order[n // 2:]]
+    var_lower, var_upper = float(np.var(lower, ddof=1)), float(np.var(upper, ddof=1))
+    ratio = var_upper / var_lower if var_lower > 0.0 else None
+    details["variance_ratio"] = ratio
+    if ratio is None:
+        # One half of the fitted range has no residual variance. The test has rejected constant
+        # variance; the ratio that grades the finding cannot be formed, so it is not graded critical.
+        severity, shown = "warning", "the ratio of the two variances is not formed: the lower half of the fitted values has no residual variance"
+    else:
+        severity = ("critical" if ratio > 4.0 or ratio < 0.25 else "warning" if ratio > 2.0 or ratio < 0.5 else "minor")
+        shown = (f"the variance of the residuals in the upper half of the fitted values is {ratio:.2f} times that "
+                 "in the lower half")
+    if severity == "critical" and p > ctx.policy.borderline_p:
+        severity = "warning"
+    return CheckOutcome(
+        assumption, BREUSCH_PAGAN_CHECK, Status.VIOLATED, severity=severity, p_value=p, statistic=statistic,
+        details=details, recommendation="Consider weighted least squares, robust regression, or transformation",
+        message=(f"The variance of the residuals of the least-squares fit of {named} is not constant "
+                 f"(Breusch-Pagan statistic = {statistic:.2f} on {df} degree{'s' if df != 1 else ''} of freedom, "
+                 f"{_p_text(p)}; {shown})."))
+
+
+LAG_1_CHECK = "Lag-1 Autocorrelation (Pearson)"
+
+
+def diag_serial_independence(ctx: CheckContext) -> CheckOutcome:
+    """Ordinary least squares, and only for rows declared to be in time or sequence order: the
+    correlation of each residual with the residual of the row before it, on the fit of the first
+    column (the outcome) on the others (the predictors), tested against zero by the t distribution of
+    a correlation. It is made on the residuals and not on a column: an outcome or a predictor that
+    rises with time is no dependence of the errors.
+
+    A finding needs a p-value below the level and a correlation beyond 0.3 (a warning) or beyond 0.5
+    (critical); a critical finding whose p-value is above the borderline of the policy is a warning."""
+    assumption = "serial_independence"
+    if not ctx.sequential:
+        return CheckOutcome(assumption, LAG_1_CHECK, Status.NOT_APPLICABLE,
+                            message="The row order was not declared sequential, so the lag-1 check does not apply.")
+    n = int(ctx.groups[0].size)
+    if n < MIN_N_LAG1:
+        return _not_evaluable(assumption, LAG_1_CHECK, Reason.TOO_FEW_OBSERVATIONS,
+                              f"The lag-1 check was not made: it needs at least {MIN_N_LAG1} observations in sequence.")
+    fit = regression_residuals(ctx.groups[0], ctx.groups[1:])
+    if fit is None:
+        return _no_fit(assumption, LAG_1_CHECK, ctx, "Serial independence of the residuals")
+    residuals, named = fit[0], _fit_named(ctx)
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            r, p = (float(value) for value in stats.pearsonr(residuals[:-1], residuals[1:]))
+    except Exception as exc:  # a diagnostic that raises has not passed
+        return _not_evaluable(assumption, LAG_1_CHECK, Reason.DIAGNOSTIC_ERROR, f"{type(exc).__name__}: {exc}")
+    if not (math.isfinite(r) and math.isfinite(p)):
+        return _not_evaluable(assumption, LAG_1_CHECK, Reason.NON_FINITE_RESULT,
+                              f"The lag-1 check was not made: the correlation of the residuals of the fit of {named} "
+                              "with the residuals of the row before is not a finite number.")
+    p = min(1.0, max(0.0, p))
+    details: Dict[str, Any] = {"fit": named, "n": n}
+    if p < ctx.alpha and abs(r) > 0.3:
+        severity = "critical" if abs(r) > 0.5 and p <= ctx.policy.borderline_p else "warning"
+        return CheckOutcome(
+            assumption, LAG_1_CHECK, Status.VIOLATED, severity=severity, p_value=p, statistic=r, details=details,
+            recommendation="Model the dependence between successive rows (a time-series model or generalised least "
+                           "squares), or report it as a limit of the analysis.",
+            message=(f"The residuals of the least-squares fit of {named} are correlated with the residuals of the row "
+                     f"before (lag-1 r = {r:.3f}, {_p_text(p)}). The rows were declared to be in time or sequence order."))
+    return CheckOutcome(assumption, LAG_1_CHECK, Status.SATISFIED, p_value=p, statistic=r, details=details,
+                        message=f"Assessed on the residuals of the least-squares fit of {named}.")
+
+
 def diag_equal_variance(ctx: CheckContext) -> CheckOutcome:
     assumption, diagnostic = "equal_variance", "Brown-Forsythe (median-centred Levene)"
     groups, sizes = ctx.groups, ctx.sizes
@@ -1884,16 +2066,19 @@ DIAGNOSTICS: Dict[str, Callable[[CheckContext], CheckOutcome]] = {
     "outliers_of_residuals": diag_far_value_of_block_residuals,
     "linearity": diag_linearity_of_two_variables,
     "linearity_of_regression": diag_linearity_of_regression,
+    "homoscedasticity": diag_homoscedasticity_of_regression,
+    "residual_normality": diag_normality_of_regression_residuals,
+    "serial_independence": diag_serial_independence,
 }
 
 # Checks that already exist as validators in guardian_core.py. The registry
-# names them; bind them at start-up with bridge_legacy_validator. The three outlier checks and
-# the check of linearity were among them, and are the router's own now.
+# names them; bind them at start-up with bridge_legacy_validator. The three outlier checks, the
+# check of linearity and the three checks on the residuals of a regression (constant variance,
+# normality and the lag-1 correlation) were among them, and are the router's own now: the validators
+# took the columns of a regression the other way round than the check of linearity, and tested the
+# normality and the lag-1 correlation of each column and not of the residuals.
 EXTERNAL_DIAGNOSTICS: Dict[str, str] = {
     "similar_shapes": "SimilarShapesValidator",
-    "homoscedasticity": "HomoscedasticityValidator",
-    "residual_normality": "NormalityValidator on the model residuals (today it runs on raw x and y)",
-    "serial_independence": "IndependenceValidator (lag-1, sequential data only)",
 }
 
 
@@ -3344,41 +3529,21 @@ def _bound(assumption: str, validator: Any, **where) -> Callable[[CheckContext],
     return lambda ctx: _graded_like_the_engine(run(ctx), ctx.policy)
 
 
-def diag_serial_independence(ctx: CheckContext) -> CheckOutcome:
-    """Lag-1 autocorrelation, for rows declared to be in time or sequence order only."""
-    assumption, diagnostic = "serial_independence", "Lag-1 Autocorrelation (Pearson)"
-    if not ctx.sequential:
-        return CheckOutcome(assumption, diagnostic, Status.NOT_APPLICABLE,
-                            message="The row order was not declared sequential, so the lag-1 check does not apply.")
-    try:
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            result = IndependenceValidator().validate(list(ctx.groups), ctx.alpha, sequential_order=True)
-    except Exception as exc:  # a diagnostic that raises has not passed
-        return _not_evaluable(assumption, diagnostic, Reason.DIAGNOSTIC_ERROR, f"{type(exc).__name__}: {exc}")
-    if result.get("not_evaluable"):
-        return _not_evaluable(assumption, diagnostic, Reason(result["reason"]), str(result.get("message") or ""))
-    return _graded_like_the_engine(outcome_from_legacy(assumption, result), ctx.policy)
-
-
 def _guarded(run: Callable[[CheckContext], CheckOutcome]) -> Callable[[CheckContext], CheckOutcome]:
     """A validator that guards its own input says "not_evaluable" in its result. The bridge reads
     the legacy keys only, so that answer is translated here."""
     return run
 
 
-# Bound once, at import. residual_normality still runs on the raw variables, as in v1.2.0, and not
-# yet on the residuals of the fitted line.
-# The check for one value that lies far from the others and the check of linearity are the router's
-# own (above); no validator is bound for them.
+# Bound once, at import.
+# The check for one value that lies far from the others, the check of linearity and the checks on the
+# residuals of a regression are the router's own (above); no validator is bound for them.
 DIAGNOSTICS.update({
     "similar_shapes": _bound("similar_shapes", SimilarShapesValidator()),
-    "homoscedasticity": _bound("homoscedasticity", HomoscedasticityValidator()),
-    "residual_normality": _bound("residual_normality", NormalityValidator()),
-    "serial_independence": diag_serial_independence,
 })
-assert set(EXTERNAL_DIAGNOSTICS) == {"similar_shapes", "homoscedasticity", "residual_normality", "serial_independence"}
+assert set(EXTERNAL_DIAGNOSTICS) == {"similar_shapes"}
 assert set(DIAGNOSTICS) == set(EXTERNAL_DIAGNOSTICS) | {
+    "homoscedasticity", "residual_normality", "serial_independence",
     "unit_independence", "row_independence", "matching_complete", "outcome_type", "normality_per_group",
     "normality_of_differences", "normality_of_block_residuals", "equal_variance", "rank_resolution_two_sample",
     "rank_resolution_paired", "expected_frequencies", "table_is_2x2", "outliers", "outliers_of_differences",

@@ -21,7 +21,7 @@ from scipy import stats
 
 from core.guardian import procedures as P
 from core.guardian import router as R
-from core.guardian.guardian_core import GuardianCore, GuardianInputError, HomoscedasticityValidator, SimilarShapesValidator
+from core.guardian.guardian_core import GuardianCore, GuardianInputError, SimilarShapesValidator
 from core.guardian.outcomes import CheckOutcome, Status
 
 DECLARED = {a.diagnostic for s in P.REGISTRY.values() for a in s.assumptions if a.kind == "declared"}
@@ -327,11 +327,12 @@ class NothingUnassessedIsCalledClearTest(SimpleTestCase):
 
     def test_a_sequential_declaration_is_used_by_regression_only_and_every_other_test_says_so(self):
         x = np.arange(40.0)
-        y = 0.5 * x + np.sin(x / 3.0) + np.random.default_rng(1).normal(0, 1, 40)
-        regression = R.route("linear_regression", R.make_context([x, y], declared_independent=True, sequential=True))
+        # the outcome first; its errors are a random walk: each follows the one before it
+        y = 0.5 * x + np.cumsum(np.random.default_rng(1).normal(0, 1, 40))
+        regression = R.route("linear_regression", R.make_context([y, x], declared_independent=True, sequential=True))
         self.assertIn("serial_independence", regression.violated)
         self.assertFalse(any("declaration was not used" in note for note in regression.notes))
-        quiet = R.route("linear_regression", R.make_context([x, y], declared_independent=True))
+        quiet = R.route("linear_regression", R.make_context([y, x], declared_independent=True))
         self.assertNotIn("serial_independence", quiet.violated + quiet.not_checked)
         other = R.route("pearson", R.make_context([x, y], declared_independent=True, sequential=True))
         self.assertTrue(any("declaration was not used" in note for note in other.notes))
@@ -485,27 +486,30 @@ class BoundValidatorsTest(SimpleTestCase):
             decision = R.route("welch_t", _independent([_scores(20), _scores(20, 0.3, 5)]))
         self.assertEqual((decision.status, decision.not_checked, decision.confidence_score), ("unverified", ("outliers",), None))
 
-    def test_a_regression_handed_three_arrays_reports_the_checks_it_cannot_make(self):
+    def test_a_regression_handed_three_arrays_is_assessed_by_every_check(self):
         x = np.arange(1.0, 21.0)
         ctx = R.make_context([x, 2 * x + _scores(20), _scores(20, roll=3)], declared_independent=True)
         decision = R.route("linear_regression", ctx)
         self.assertEqual(decision.selected, "linear_regression")
-        # linearity is the router's own check and takes any number of predictors; the bound
-        # validator for the spread of the residuals takes one predictor, and says so
+        # the checks of a regression are the router's own and take any number of predictors (the
+        # validator that was bound for the spread of the residuals took one, and said so)
         self.assertNotIn("linearity", decision.not_checked)
-        self.assertIn("homoscedasticity", decision.not_checked)
+        self.assertNotIn("homoscedasticity", decision.not_checked)
+        self.assertNotIn("residual_normality", decision.not_checked)
 
-    def test_a_borderline_critical_finding_of_a_bound_validator_is_a_warning_as_in_the_engine(self):
-        critical = {"violated": True, "test_name": "Breusch-Pagan", "severity": "critical", "p_value": 0.03,
-                    "statistic": 4.0, "message": "the spread of the residuals changes", "recommendation": ""}
-        x = np.arange(1.0, 21.0)
-        line = _independent([x, 2 * x + _scores(20)])
-        with mock.patch.object(HomoscedasticityValidator, "validate", return_value=critical):
-            borderline = R.route("linear_regression", line)
-        with mock.patch.object(HomoscedasticityValidator, "validate", return_value=dict(critical, p_value=0.001)):
-            clear_cut = R.route("linear_regression", line)
-        self.assertEqual(borderline.critical_findings, ())
-        self.assertEqual(clear_cut.critical_findings, ("homoscedasticity",))
+    def test_a_borderline_critical_finding_of_the_spread_of_the_residuals_is_a_warning_as_in_the_engine(self):
+        """The variance of the residuals differs more than fourfold between the halves in both: the one
+        whose p-value is above the borderline of the policy is a warning, the other is critical."""
+        def spread(n, seed):
+            x = np.linspace(1.0, 10.0, n)
+            decision = R.route("linear_regression", _independent([2.0 * x + np.random.default_rng(seed).normal(size=n) * x, x]))
+            return decision, next(o for o in decision.trace[-1].outcomes if o.assumption == "homoscedasticity")
+        borderline, found = spread(24, 6)
+        self.assertTrue(R.DEFAULT_POLICY.borderline_p < found.p_value < 0.05 and found.details["variance_ratio"] > 4.0)
+        self.assertEqual((found.severity, "homoscedasticity" in borderline.critical_findings), ("warning", False))
+        clear_cut, found = spread(120, 11)
+        self.assertTrue(found.p_value < R.DEFAULT_POLICY.borderline_p and found.details["variance_ratio"] > 4.0)
+        self.assertEqual((found.severity, "homoscedasticity" in clear_cut.critical_findings), ("critical", True))
 
     def test_normality_above_five_thousand_observations_uses_anderson_darling_as_the_engine_does(self):
         big = _scores(5001)

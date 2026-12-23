@@ -41,17 +41,37 @@ def four(value):
     return f"{value:.4f}" if abs(value) >= 0.0001 else f"{value:.2e}"
 
 
+def of_r():
+    """What base R 4.4.1 printed for each check that is computed from the values (r/checks_beside_r.out.tsv)."""
+    with (HERE / "r" / "checks_beside_r.out.tsv").open(newline="", encoding="utf-8") as handle:
+        return {(row["procedure"], row["check"]): (row["statistic"], row["p"])
+                for row in csv.DictReader(handle, delimiter="\t") if not row["procedure"].startswith("#")}
+
+
+def as_r_printed(value):
+    return "-" if value in (None, "-") else four(value)
+
+
 def answered(guardian, title, heading, described, reference, data, test_type):
     report = guardian.check(data=data, test_type=test_type)
-    statistic = {v.assumption: v.statistic for v in report.violations}
-    statistic.update({entry["assumption"]: entry.get("statistic") for entry in report.information})
+    # The same request once more, for the outcome of each check as the router holds it: its statistic also
+    # where the check passed, and its name in the registry, by which the output of R is found.
+    decision, _context, _note = guardian.decide(data, test_type, 0.05)
+    outcomes = decision.trace[-1].outcomes
+    assert len(outcomes) == len(report.audit_trail), "one line of the record for each check of the decision"
+    r_printed = of_r()
     lines = [f"### {heading}", "", described, reference, "",
              f"`GuardianCore.check(data=..., test_type=\"{test_type}\")`, with nothing declared, answers:", "",
-             "| Assumption | Outcome | Check | Statistic | *p* |", "|---|---|---|---|---|"]
-    for entry in report.audit_trail:
+             "| Assumption | Outcome | Check | Statistic | *p* | R 4.4.1: statistic | R 4.4.1: *p* |", "|---|---|---|---|---|---|---|"]
+    for entry, outcome in zip(report.audit_trail, outcomes):
+        assert entry.p_value == outcome.p_value, (entry.assumption, outcome.assumption)
+        # A check that was not made (nothing declared sequential) has no line of R beside it.
+        r_statistic, r_p = (r_printed.get((report.procedure, outcome.assumption), ("-", "-"))
+                            if outcome.statistic is not None or outcome.p_value is not None else ("-", "-"))
         lines.append(f"| `{entry.assumption}` | {str(entry.result).replace('_', ' ')}"
                      + (f" ({entry.severity})" if str(entry.severity) not in ("none", "None") else "")
-                     + f" | {entry.test_performed} | {four(statistic.get(entry.assumption))} | {four(entry.p_value)} |")
+                     + f" | {entry.test_performed} | {four(outcome.statistic)} | {four(entry.p_value)} "
+                     + f"| {as_r_printed(r_statistic)} | {as_r_printed(r_p)} |")
     score = "none is given" if report.confidence_score is None else f"{report.confidence_score:.3f}"
     lines += ["",
               f"* The result reads **{report.status}**; the test assessed is `{report.procedure}`; the requested test "
@@ -67,6 +87,39 @@ def answered(guardian, title, heading, described, reference, data, test_type):
     summary = (title, test_type, report.status, ", ".join(f"{v.assumption} ({v.severity})" for v in report.violations) or "none",
                ", ".join(entry["assumption"] for entry in report.not_evaluable) or "nothing", "yes" if report.can_proceed else "no")
     return lines, summary
+
+
+def beside_r():
+    """The table of paper/replication/checks_beside_r.py, as that script prints it with --compare."""
+    import contextlib
+    import importlib.util
+    import io
+
+    spec = importlib.util.spec_from_file_location("checks_beside_r", HERE / "checks_beside_r.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    printed = io.StringIO()
+    with contextlib.redirect_stdout(printed):
+        differ = module.compare(module.guardian_side())
+    assert differ == 0, printed.getvalue()
+    table = printed.getvalue().strip().splitlines()
+    counted = table.pop()                      # the last line counts the checks
+    said = [
+        "For each of the 18 procedures of the registry one request is put to Guardian with the unit of analysis declared, so that the checks on the",
+        "values are made, and the statistic and the *p*-value of each such check are set beside what base R 4.4.1 computes for the same quantity",
+        "(`paper/replication/checks_beside_r.py` and `paper/replication/r/checks_beside_r.R`; the output of R is stored in",
+        "`paper/replication/r/checks_beside_r.out.tsv`). The data are R's own datasets (`ToothGrowth`, `sleep`, `mtcars`, `PlantGrowth`), the 40 scores of",
+        "Case Study 1 for the blocked tests, and one typed table of counts. The two regressions are sent with the rows declared sequential, so that the",
+        "lag-1 check is made. \"Agree\" means that the two numbers agree to the sixth significant digit. The Friedman test and Fisher's exact test have no",
+        "check that is computed from the values, and Guardian has no check for the symmetry of the differences (the Wilcoxon signed-rank test) or for a",
+        "monotonic relation (the rank correlations): it names them as not assessed. The Anderson-Darling statistic, which Guardian computes in place of",
+        "Shapiro-Wilk above 5,000 values, is left out: no dataset here is that large.",
+        "",
+    ]
+    closing = ["", counted.strip() + " The difference of method: where values are tied after the samples are centred on their medians, `ks.test` of R 4.4.1",
+               "computes an exact *p*-value that counts the ties, and Guardian (SciPy's `ks_2samp`) computes the exact *p*-value of the statistic for samples",
+               "without ties, which is also what R's `psmirnov` gives. The statistic is the same."]
+    return said + [line.rstrip() for line in table if line.strip()] + closing
 
 
 def render():
@@ -88,7 +141,13 @@ def render():
         lines.append(f"| `{name}` | {len(rows[name])} | `{hashlib.sha256(raw).hexdigest()}` | {len(raw)} |")
     lines += ["",
               "Nothing is declared of the unit of analysis in any of the three requests. Guardian therefore does not assess it, names it among what was not assessed,",
-              "and gives no score: the unit is declared, not tested (Implementation, \"What the user declares\").", ""]
+              "and gives no score: the unit is declared, not tested (Implementation, \"What the user declares\").",
+              "",
+              "Beside each check that is computed from the values stand the statistic and the *p*-value that base R 4.4.1 gives for the same quantity",
+              "(`paper/replication/r/checks_beside_r.R`; a check that base R has no function for is computed there from its definition). A request for a",
+              "regression holds the outcome in its first column and the predictors in the others, and every check of a regression is made on that fit:",
+              "linearity, the constant variance of the residuals and the normality of the residuals. Section S1.3.5 sets every computed check of the 18",
+              "procedures beside R in the same way.", ""]
     summaries = []
 
     wt = np.array([float(row["wt"]) for row in rows["mtcars"]])
@@ -98,7 +157,7 @@ def render():
                              f"*n* = {len(wt)}. `wt`: mean {wt.mean():.6f}, SD {wt.std(ddof=1):.6f}. `mpg`: mean {mpg.mean():.6f}, SD {mpg.std(ddof=1):.6f}.",
                              f"Reference fit (SciPy `linregress`): slope {fit.slope:.10f}, intercept {fit.intercept:.10f}, *R*^2^ = {fit.rvalue ** 2:.10f}, "
                              f"*p* = {fit.pvalue:.6e}.",
-                             {"wt": wt.tolist(), "mpg": mpg.tolist()}, "regression")
+                             {"mpg": mpg.tolist(), "wt": wt.tolist()}, "regression")
     lines += part
     summaries.append(summary)
 
@@ -126,6 +185,8 @@ def render():
     lines += ["### S1.3.4 Summary", "",
               "| Dataset | Request | The result reads | Findings | Not assessed | The requested test runs |", "|---|---|---|---|---|---|"]
     lines += [f"| {title} | `{request}` | {status} | {findings} | {missing} | {runs} |" for title, request, status, findings, missing, runs in summaries]
+    lines += ["", "### S1.3.5 Every check that is computed from the values, beside base R", ""]
+    lines += beside_r()
     lines += ["", ENDS]
     return "\n".join(lines)
 

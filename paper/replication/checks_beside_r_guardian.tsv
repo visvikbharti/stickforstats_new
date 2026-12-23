@@ -1,0 +1,44 @@
+procedure	data	check	computed by	outcome	statistic	p
+welch_t	ToothGrowth: len, OJ and VC	normality	Shapiro-Wilk	violated	0.9178433795	0.02358772922
+welch_t	ToothGrowth: len, OJ and VC	equal_variance	Brown-Forsythe (median-centred Levene)	satisfied	1.213572066	0.2751764616
+welch_t	ToothGrowth: len, OJ and VC	outliers	Largest studentized residual (Grubbs' test)	satisfied	1.886794057	1
+independent_t	ToothGrowth: len, OJ and VC	normality	Shapiro-Wilk	violated	0.9178433795	0.02358772922
+independent_t	ToothGrowth: len, OJ and VC	equal_variance	Brown-Forsythe (median-centred Levene)	satisfied	1.213572066	0.2751764616
+independent_t	ToothGrowth: len, OJ and VC	outliers	Largest studentized residual (Grubbs' test)	satisfied	1.886794057	1
+mann_whitney_u	ToothGrowth: len, OJ and VC	rank_resolution	Smallest attainable exact p-value	satisfied	1.691123389e-17	-
+mann_whitney_u	ToothGrowth: len, OJ and VC	similar_shapes	Kolmogorov-Smirnov (median-centred)	satisfied	0.2666666667	0.2390730025
+paired_t	sleep: extra, group 1 and group 2	normality_of_differences	Shapiro-Wilk	violated	0.8298713321	0.03334160879
+paired_t	sleep: extra, group 1 and group 2	outliers_of_differences	Largest studentized residual (Grubbs' test)	violated	2.455293569	0.01312874064
+wilcoxon_signed_rank	sleep: extra, group 1 and group 2	rank_resolution	Smallest attainable exact p-value	satisfied	0.00390625	-
+wilcoxon_signed_rank	sleep: extra, group 1 and group 2	symmetry_of_differences	none	not_evaluable	-	-
+sign_test	sleep: extra, group 1 and group 2	rank_resolution	Smallest attainable exact p-value	satisfied	0.00390625	-
+one_sample_t	mtcars: mpg	normality	Shapiro-Wilk	satisfied	0.9475647266	0.1228813595
+one_sample_t	mtcars: mpg	outliers	Largest studentized residual (Grubbs' test)	satisfied	2.291271616	0.5520114509
+welch_anova	PlantGrowth: weight by group	normality	Shapiro-Wilk	satisfied	0.9304106933	0.4519439581
+welch_anova	PlantGrowth: weight by group	equal_variance	Brown-Forsythe (median-centred Levene)	satisfied	1.119185695	0.3412266241
+welch_anova	PlantGrowth: weight by group	outliers	Largest studentized residual (Grubbs' test)	satisfied	1.848766831	1
+one_way_anova	PlantGrowth: weight by group	normality	Shapiro-Wilk	satisfied	0.9304106933	0.4519439581
+one_way_anova	PlantGrowth: weight by group	equal_variance	Brown-Forsythe (median-centred Levene)	satisfied	1.119185695	0.3412266241
+one_way_anova	PlantGrowth: weight by group	outliers	Largest studentized residual (Grubbs' test)	satisfied	1.848766831	1
+kruskal_wallis	PlantGrowth: weight by group	similar_shapes	Kolmogorov-Smirnov (median-centred)	satisfied	0.4	0.4175236528
+friedman	Case Study 1: 10 variants, 4 modalities	(no check is computed from the values)	-	-	-	-
+repeated_measures_anova	Case Study 1: 10 variants, 4 modalities	normality_of_residuals	Shapiro-Wilk	satisfied	0.9538958306	0.1032983419
+repeated_measures_anova	Case Study 1: 10 variants, 4 modalities	outliers_of_residuals	Largest studentized residual (Grubbs' test)	satisfied	1.611746565	1
+pearson	mtcars: mpg and wt	normality	Shapiro-Wilk	satisfied	0.9432577192	0.09265498967
+pearson	mtcars: mpg and wt	linearity	F test of a squared term	violated	10.61480483	0.005719790251
+pearson	mtcars: mpg and wt	outliers	Largest studentized residual (Grubbs' test)	satisfied	2.291271616	1
+pearson (columns in the other order)	mtcars: wt and mpg	normality	Shapiro-Wilk	satisfied	0.9432577192	0.09265498967
+pearson (columns in the other order)	mtcars: wt and mpg	linearity	F test of a squared term	violated	10.61480483	0.005719790251
+pearson (columns in the other order)	mtcars: wt and mpg	outliers	Largest studentized residual (Grubbs' test)	satisfied	2.291271616	1
+spearman	mtcars: mpg and wt	monotonic_relationship	none	not_evaluable	-	-
+kendall	mtcars: mpg and wt	monotonic_relationship	none	not_evaluable	-	-
+chi_square_independence	a typed table of counts, 2 x 3	expected_frequencies	Cochran's expected-frequency rule	satisfied	5.886792453	-
+fisher_exact	a typed table of counts, 2 x 2	(no check is computed from the values)	-	-	-	-
+linear_regression	mtcars: mpg ~ wt, rows declared sequential	linearity	F test of a squared term	violated	10.61480483	0.002859895125
+linear_regression	mtcars: mpg ~ wt, rows declared sequential	homoscedasticity	Breusch-Pagan Test	satisfied	0.04043839552	0.8406258537
+linear_regression	mtcars: mpg ~ wt, rows declared sequential	residual_normality	Shapiro-Wilk	satisfied	0.9450767713	0.1043878364
+linear_regression	mtcars: mpg ~ wt, rows declared sequential	serial_independence	Lag-1 Autocorrelation (Pearson)	violated	0.3668821258	0.04233791503
+linear_regression (two predictors)	mtcars: mpg ~ wt + hp, rows declared sequential	linearity	F test of a squared term	violated	7.899767881	0.001990597841
+linear_regression (two predictors)	mtcars: mpg ~ wt + hp, rows declared sequential	homoscedasticity	Breusch-Pagan Test	satisfied	0.8807224702	0.6438038145
+linear_regression (two predictors)	mtcars: mpg ~ wt + hp, rows declared sequential	residual_normality	Shapiro-Wilk	violated	0.9279164762	0.03427476081
+linear_regression (two predictors)	mtcars: mpg ~ wt + hp, rows declared sequential	serial_independence	Lag-1 Autocorrelation (Pearson)	satisfied	0.3020468447	0.09864748627

@@ -201,7 +201,7 @@ class TheEngineHasTheCheckItselfTest(TestCase):
         self.assertGreaterEqual(CACHE_SCHEMA_VERSION, 10)
 
     def test_no_validator_is_bound_for_a_far_value_or_for_linearity(self):
-        self.assertEqual(set(router.EXTERNAL_DIAGNOSTICS), {"similar_shapes", "homoscedasticity", "residual_normality", "serial_independence"})
+        self.assertEqual(set(router.EXTERNAL_DIAGNOSTICS), {"similar_shapes"})
         self.assertIs(router.DIAGNOSTICS["outliers"], router.diag_far_value_per_group)
         self.assertIs(router.DIAGNOSTICS["outliers_of_differences"], router.diag_far_value_of_differences)
         self.assertIs(router.DIAGNOSTICS["outliers_of_residuals"], router.diag_far_value_of_block_residuals)

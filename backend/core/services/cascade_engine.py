@@ -794,7 +794,10 @@ class AutonomousCascadeEngine:
         )
 
     def _exec_linear_regression(self, arrays: List[np.ndarray], alpha: float) -> TestResult:
-        x, y = arrays[0], arrays[1]
+        # The first column is the outcome and the second the predictor, as Guardian's checks of a
+        # regression read the request. (The fit was that of the second column on the first, so the
+        # slope and the intercept were those of the predictor regressed on the outcome.)
+        y, x = arrays[0], arrays[1]
         slope, intercept, r_value, p_value, std_err = stats.linregress(x, y)
         return TestResult(
             test_name="Simple Linear Regression",

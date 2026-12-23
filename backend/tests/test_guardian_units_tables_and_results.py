@@ -114,7 +114,7 @@ class TheUnitOfMeasurementTest(SimpleTestCase):
                 self.assertEqual(found.get("normality"), "critical", (unit, found))
 
     def test_the_older_validator_is_the_same_in_every_unit(self):
-        # It is run for the regression's check of normality and for the test types outside the registry.
+        # It is run for the test types outside the registry.
         at_one = NormalityValidator().validate([SKEWED])
         self.assertEqual((at_one["violated"], at_one["severity"], at_one["test_name"]), (True, "critical", "Shapiro-Wilk"))
         for unit in UNITS:
@@ -123,8 +123,10 @@ class TheUnitOfMeasurementTest(SimpleTestCase):
                 self.assertEqual((got["violated"], got["severity"]), (True, "critical"))
                 self.assertLess(abs(got["statistic"] - at_one["statistic"]), 1e-6)
         x = np.arange(1.0, 13.0)
+        # The regression's check of normality is made on the residuals, in every unit: the errors are the skewed values.
         for unit in (1.0, 1e-25):
-            d, _ = decide("linear_regression", [x * unit, SKEWED * unit])
+            errors = np.random.default_rng(2).permutation(SKEWED)       # in an order that is no trend
+            d, _ = decide("linear_regression", [(2.0 * x + errors) * unit, x * unit])
             self.assertEqual((outcome(d, "residual_normality").status, outcome(d, "residual_normality").severity),
                              (Status.VIOLATED, "critical"), unit)
 

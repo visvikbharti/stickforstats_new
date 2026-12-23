@@ -26,8 +26,6 @@ from core.guardian import router as R
 from core.guardian.guardian_core import (
     GuardianCore,
     GuardianInputError,
-    HomoscedasticityValidator,
-    NormalityValidator,
     SimilarShapesValidator,
     read_groups,
     read_table,
@@ -281,10 +279,10 @@ class AValidatorThatCouldNotAssessIsBelievedTest(SimpleTestCase):
     def test_every_bound_validator(self):
         answer = {"violated": False, "not_evaluable": True, "reason": "too_few_observations", "test_name": "the check",
                   "message": "could not be assessed"}
-        bound = {"similar_shapes": SimilarShapesValidator, "homoscedasticity": HomoscedasticityValidator,
-                 "residual_normality": NormalityValidator}
-        # these, and the lag-1 check of rows in sequence, are the checks that are still validators
-        self.assertEqual(set(bound) | {"serial_independence"}, set(R.EXTERNAL_DIAGNOSTICS))
+        bound = {"similar_shapes": SimilarShapesValidator}
+        # the one check that is still a validator (the three checks on the residuals of a regression
+        # are the router's own since 23 Dec 2026)
+        self.assertEqual(set(bound), set(R.EXTERNAL_DIAGNOSTICS))
         ctx = R.make_context([self.x, self.y], declared_independent=True)
         for diagnostic, validator in bound.items():
             with self.subTest(diagnostic=diagnostic):

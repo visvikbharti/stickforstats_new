@@ -85,7 +85,10 @@ class UnitRuleComputesNothingTest(SimpleTestCase):
 class SerialIndependenceIsRegressionsTest(SimpleTestCase):
     def setUp(self):
         self.guardian = GuardianCore()
-        self.data = [T, DRIFT + NOISE]
+        # The outcome first, then the predictor. The errors of the outcome are a random walk: each follows
+        # the one before it. (Until 23 Dec 2026 the lag-1 correlation was that of each column, so a
+        # column that rises with time was reported, whatever its errors did.)
+        self.data = [0.5 * T + np.cumsum(np.random.default_rng(1).normal(size=len(T))), T]
 
     def test_only_linear_regression_lists_it(self):
         listing = [key for key in P.REGISTRY if "serial_independence" in P.requirements(key)]
