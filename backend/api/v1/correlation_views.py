@@ -10,6 +10,7 @@ from rest_framework import status
 from rest_framework.permissions import AllowAny
 import logging
 
+from core import precision_of_an_answer
 from core.guardian.guardian_core import GuardianCore, GuardianInputError
 
 from .guardian_first import ask as ask_guardian
@@ -116,7 +117,13 @@ class HighPrecisionCorrelationView(APIView):
             response_data = {
                 "method": method,
                 "high_precision_result": {},  # Will store high-precision correlation results
-                "metadata": {"precision": 50, "algorithm": "high_precision_decimal", "version": "1.0.0"},
+                # Pearson's r and its p-value are computed with 50 digits; a rank correlation takes its
+                # coefficient and its p-value from Guardian's router, in double precision.
+                "metadata": {
+                    "precision": 50 if method == "pearson" else precision_of_an_answer.RANK_CORRELATION,
+                    "algorithm": "high_precision_decimal",
+                    "version": "1.0.0",
+                },
             }
 
             if options.get("auto_select"):

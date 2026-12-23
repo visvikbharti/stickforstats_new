@@ -133,6 +133,23 @@ class EveryRouteHasItsTextTest(SimpleTestCase):
                              format="json", secure=True).json()
         self.assertEqual(ancova["metadata"]["precision"], texts.DOUBLE)
 
+    def test_the_correlation_route_says_it_of_a_rank_correlation(self):
+        # Pearson's r and its p-value are computed with 50 digits, and the field keeps its number; Spearman's and
+        # Kendall's coefficient and p-value come from Guardian's router, in double precision
+        client = APIClient()
+        seen = {}
+        for method in ("pearson", "spearman", "kendall"):
+            answer = client.post("/api/v1/stats/correlation/", {"x": G1, "y": G2, "method": method},
+                                 format="json", secure=True).json()
+            result = answer["high_precision_result"]
+            seen[method] = (answer["metadata"]["precision"], significant_digits(str(result["p_value"])) > 17,
+                            significant_digits(str(result["correlation_coefficient"])) > 17)
+        self.assertEqual(seen, {
+            "pearson": (50, True, True),
+            "spearman": (texts.RANK_CORRELATION, False, False),
+            "kendall": (texts.RANK_CORRELATION, False, False),
+        })
+
     def test_the_texts_of_most_routes_are_the_three(self):
         other = sorted(route for route, (_b, text) in ROUTES.items() if text not in texts.THE_THREE)
         self.assertEqual(other, [

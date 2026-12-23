@@ -20,6 +20,11 @@ RANK_TEST_OF_THE_ROUTER = (
     "statistic and p-value in double precision; z-score in decimal arithmetic of 50 digits"
 )
 
+# Spearman's and Kendall's correlation: Guardian's router computes the coefficient and its p-value.
+RANK_CORRELATION = (
+    "coefficient and p-value in double precision; interval in decimal arithmetic of 50 digits from them"
+)
+
 # The binomial test: the probabilities are summed in decimal arithmetic; the interval is Wald's.
 BINOMIAL = (
     "p-value in decimal arithmetic of 50 digits; "

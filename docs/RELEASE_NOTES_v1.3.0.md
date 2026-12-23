@@ -256,7 +256,7 @@ in the schema of the API (they no longer name a precision or a language model as
 of a reproducibility bundle, which named "StickForStats v1.5.0" and name the version that runs; the details of a bundle's check
 ("hash matches", "reproduces", "Checked k of n"); the plan of the question path, which names Grubbs' test for outliers; the
 caption of a LaTeX table; the label "Name a Test That Fits" of one action; the head "Outcomes of the claims" of the client's table.
-The field `precision` held one text in every answer of the categorical, non-parametric, power and descriptive routes (a number in the ANCOVA route); it now says which numbers of that answer are computed in decimal arithmetic and which in double precision (`backend/core/precision_of_an_answer.py`).
+The field `precision` held one text in every answer of the categorical, non-parametric, power and descriptive routes (a number in the ANCOVA route and for the two rank correlations); it now says which numbers of that answer are computed in decimal arithmetic and which in double precision (`backend/core/precision_of_an_answer.py`).
 
 ### The Python client
 
