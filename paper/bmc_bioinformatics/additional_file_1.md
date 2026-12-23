@@ -11,7 +11,7 @@ Vishal Bharti, Debojyoti Chakraborty
 Every number in this document was produced by executing code of the repository
 <https://github.com/visvikbharti/stickforstats_new>, and none was copied from an earlier document. All of it is of one version, 1.3.0.
 They hold for the code of the server (the directory `backend/` without its tests) as it stands at commit
-**`314da67fa69641b481760ec541ed3adfff822133`**, the last commit that changed it: the scripts named below were run on that code on
+**`8efa4fa5c966b0096acf3e70032b08c8c150520f`**, the last commit that changed it: the scripts named below were run on that code on
 24 December 2026, and so were the tests of the backend. They were run on macOS 26.7.2 (arm64) with **Python 3.11.11**, **NumPy 2.4.6**, **SciPy 1.17.1**, **pandas 2.3.3**,
 **scikit-learn 1.9.0** and **statsmodels 0.14.6**, the versions of the lock file of the server, and with **R 4.4.1 (2024-06-14)** for the three datasets
 of S1.3 and for the comparison of S1.2.3. The git tag and the version DOI of version 1.3.0 are entered here when it is released.
@@ -733,29 +733,29 @@ Across the run below, of 2026-12-23 (UTC), cache hits were **0 of 1,700 measured
 
 | Endpoint | Condition | n | median (ms) | p95 | p99 | paired difference from standard (ms) | 95% CI |
 |---|---|---|---|---|---|---|---|
-| t-test (independent) | standard | 100 | 25.58 | 27.21 | 27.91 | - | - |
-| t-test (independent) | guardian | 100 | 29.25 | 31.00 | 33.83 | 3.53 | [3.01, 3.90] |
-| t-test (independent) | validate | 100 | 150.98 | 157.30 | 160.71 | 125.31 | [124.24, 125.93] |
-| t-test (independent) | both | 100 | 153.72 | 159.19 | 166.90 | 127.87 | [126.97, 128.60] |
-| ANOVA (one-way) | standard | 100 | 23.76 | 24.86 | 25.47 | - | - |
-| ANOVA (one-way) | guardian | 100 | 27.86 | 29.62 | 30.20 | 4.13 | [3.98, 4.30] |
-| ANOVA (one-way) | validate | 100 | 23.65 | 24.65 | 25.51 | -0.06 | [-0.21, 0.10] |
-| ANOVA (one-way) | both | 100 | 27.83 | 29.73 | 30.66 | 4.23 | [3.99, 4.44] |
-| Pearson correlation | standard | 100 | 3.89 | 4.45 | 4.84 | - | - |
-| Pearson correlation | guardian | 100 | 4.98 | 5.58 | 6.95 | 1.08 | [1.00, 1.15] |
-| Pearson correlation | validate | 100 | 3.94 | 4.41 | 4.67 | 0.01 | [-0.07, 0.06] |
-| Pearson correlation | both | 100 | 4.99 | 5.84 | 6.29 | 1.09 | [1.03, 1.12] |
-| Multiple linear regression | standard | 100 | 118.90 | 124.99 | 126.96 | - | - |
-| Multiple linear regression | guardian | 100 | 119.06 | 126.05 | 133.80 | 0.07 | [-0.25, 0.32] |
-| Multiple linear regression | validate | 100 | 119.02 | 128.36 | 190.82 | 0.01 | [-0.27, 0.46] |
-| Multiple linear regression | both | 100 | 118.72 | 125.61 | 159.50 | 0.02 | [-0.50, 0.36] |
-| Guardian pre-flight (/api/guardian/check/) | preflight | 100 | 347.39 | 459.51 | 474.93 | - | - |
+| t-test (independent) | standard | 100 | 22.52 | 24.14 | 24.96 | - | - |
+| t-test (independent) | guardian | 100 | 25.86 | 27.94 | 28.70 | 3.38 | [3.21, 3.67] |
+| t-test (independent) | validate | 100 | 136.00 | 146.95 | 148.73 | 113.26 | [112.63, 113.91] |
+| t-test (independent) | both | 100 | 139.28 | 145.43 | 152.71 | 116.61 | [116.11, 117.30] |
+| ANOVA (one-way) | standard | 100 | 20.84 | 22.81 | 23.97 | - | - |
+| ANOVA (one-way) | guardian | 100 | 24.74 | 27.11 | 27.86 | 3.97 | [3.83, 4.06] |
+| ANOVA (one-way) | validate | 100 | 20.79 | 22.86 | 23.86 | -0.09 | [-0.17, 0.09] |
+| ANOVA (one-way) | both | 100 | 24.72 | 27.74 | 28.49 | 4.02 | [3.83, 4.13] |
+| Pearson correlation | standard | 100 | 3.15 | 4.14 | 4.49 | - | - |
+| Pearson correlation | guardian | 100 | 4.18 | 4.80 | 5.11 | 0.99 | [0.95, 1.02] |
+| Pearson correlation | validate | 100 | 3.17 | 3.75 | 4.29 | 0.01 | [-0.03, 0.06] |
+| Pearson correlation | both | 100 | 4.18 | 4.90 | 5.71 | 1.00 | [0.97, 1.06] |
+| Multiple linear regression | standard | 100 | 117.24 | 119.91 | 124.61 | - | - |
+| Multiple linear regression | guardian | 100 | 117.32 | 123.53 | 125.76 | 0.33 | [-0.13, 0.58] |
+| Multiple linear regression | validate | 100 | 117.00 | 123.56 | 190.78 | 0.03 | [-0.17, 0.25] |
+| Multiple linear regression | both | 100 | 117.20 | 124.87 | 127.44 | 0.11 | [-0.10, 0.60] |
+| Guardian pre-flight (/api/guardian/check/) | preflight | 100 | 343.86 | 442.08 | 452.71 | - | - |
 
 Read the paired differences, not the absolute medians: the absolute latency of a development server of one process drifts between runs and with the position in the run, whereas the conditions are compared on identical data within one iteration.
 
 The condition "guardian" is a request with the option `check_assumptions`, and no request to Guardian. The 13 routes that compute a procedure of the registry and do not ask Guardian themselves are listed in section S1.1.4. Four of these routes report checks of the assumptions in their own answer: under the option `check_assumptions` the routes of the t-test, of the one-way ANOVA and of the correlation, and at every request the route of the regression by least squares, report for the test that runs each check of the registry as Guardian's engine decides it, with its severity. They stop no test, read no declaration of the unit of analysis and make no report of Guardian.
 
-What the table says. The paired difference between a request with the checks of the assumptions and one without is 0.07 to 4.13 ms over the 4 routes (the median of each; where its interval holds 0, no difference was measured). The call to Guardian by itself, `/api/guardian/check/`, takes a median of 347.39 ms, which a user who clicks through the interface will feel. The validation of a result against R, where a request asks for it, adds 125.31 ms to the t-test, because it starts R; it is not asked for by default. The slowest of the four routes without any check is the one of the Multiple linear regression, with a median of 118.90 ms.
+What the table says. The paired difference between a request with the checks of the assumptions and one without is 0.33 to 3.97 ms over the 4 routes (the median of each; where its interval holds 0, no difference was measured). The call to Guardian by itself, `/api/guardian/check/`, takes a median of 343.86 ms, which a user who clicks through the interface will feel. The validation of a result against R, where a request asks for it, adds 113.26 ms to the t-test, because it starts R; it is not asked for by default. The slowest of the four routes without any check is the one of the Multiple linear regression, with a median of 117.24 ms.
 <!-- The table of the benchmark and its reading end. -->
 
 Environment: a server of version 1.3.0 started by `manage.py runserver 127.0.0.1:8000 --noreload` (one process), `DJANGO_DEBUG=True`, Django 4.2.30, SQLite, the cache in local memory (no Redis), Python 3.11.11, NumPy 2.4.6, macOS 26.7.2 on arm64.
