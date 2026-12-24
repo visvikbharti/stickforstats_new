@@ -377,7 +377,9 @@ class TheVersionsTest(Texts):
             versions[name] = re.search(rf"/{re.escape(package)}-(\d[\d.]*)-", lock).group(1)
         said = f"R {versions['R']} with edgeR {versions['edgeR']}, DESeq2 {versions['DESeq2']} and limma {versions['limma']}"
         self.assertEqual(self.body.count(said), 2, said)
-        self.assertIn("This article describes version 1.3.0; its git tag and its version DOI are entered here when it is released.", self.body)
+        # the tag and the version DOI of the release, entered by scripts/enter_the_release.py on its day
+        self.assertIn("This article describes version 1.3.0 (git tag \x60v1.3.0\x60, version DOI 10.5281/zenodo.25597240, released on 24 December 2026)", self.body)
+        self.assertNotIn("entered here when it is released", self.body)
 
 
 class TheTestsAndTheRoutesTest(Texts):

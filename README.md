@@ -264,6 +264,7 @@ all its versions and resolves to the latest archived one.
   author = {Bharti, Vishal and Chakraborty, Debojyoti},
   year   = {2026},
   url    = {https://github.com/visvikbharti/stickforstats_new},
+  doi    = {10.5281/zenodo.25597240},
   note   = {Software, version 1.3.0}
 }
 ```

@@ -14,7 +14,7 @@ They hold for the code of the server (the directory `backend/` without its tests
 **`8efa4fa5c966b0096acf3e70032b08c8c150520f`**, the last commit that changed it: the scripts named below were run on that code on
 24 December 2026, and so were the tests of the backend. They were run on macOS 26.7.2 (arm64) with **Python 3.11.11**, **NumPy 2.4.6**, **SciPy 1.17.1**, **pandas 2.3.3**,
 **scikit-learn 1.9.0** and **statsmodels 0.14.6**, the versions of the lock file of the server, and with **R 4.4.1 (2024-06-14)** for the three datasets
-of S1.3 and for the comparison of S1.2.3. The git tag and the version DOI of version 1.3.0 are entered here when it is released.
+of S1.3 and for the comparison of S1.2.3. Version 1.3.0 is the git tag `v1.3.0`, archived on Zenodo as 10.5281/zenodo.25597240 (released on 24 December 2026).
 
 What was run for each part:
 
