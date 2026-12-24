@@ -9,9 +9,9 @@ Two scripts behind part S1.2.4 of Additional file 1, and what they printed (`wha
 
 Each takes the address of a running server, with the prefix `/api/v1`, and is run once in an
 environment with the client of PyPI (version 0.4.0) and once with the client of the repository
-(version 1.3.0, which is not published):
+(version 1.3.0, which went to PyPI on 24 December 2026, after the scripts were run):
 
-    python -m venv published && ./published/bin/pip install "stickforstats[cli]" numpy
+    python -m venv published && ./published/bin/pip install "stickforstats[cli]==0.4.0" numpy
     python -m venv ours && ./ours/bin/pip install "./sdk/python[cli]" numpy
     ./published/bin/python paper/replication/python_client/scope_of_the_client.py http://localhost:8000/api/v1
     ./ours/bin/python paper/replication/python_client/scope_of_the_client.py http://localhost:8000/api/v1

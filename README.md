@@ -174,8 +174,8 @@ verification of a manuscript. Some pages and routes of these parts do not work a
 
 ## The Python client
 
-The Python client and its `sfs` command are in `sdk/python`, in version 1.3.0, and are installed from a copy of
-the repository (`pip install "./sdk/python[cli]" numpy`; the example below uses NumPy, which the client does not bring). The client needs a running server. This example puts two
+The Python client and its `sfs` command are in `sdk/python`, in version 1.3.0, and on PyPI in the same
+version (`pip install "stickforstats[cli]" numpy`; the example below uses NumPy, which the client does not bring). The client needs a running server. This example puts two
 samples to the route `autonomous/cascade/`; Additional file 1 of the article (S1.2.2) prints what it answers:
 
 ```python
@@ -264,6 +264,7 @@ all its versions and resolves to the latest archived one.
   author = {Bharti, Vishal and Chakraborty, Debojyoti},
   year   = {2026},
   url    = {https://github.com/visvikbharti/stickforstats_new},
+  doi    = {10.5281/zenodo.25597240},
   note   = {Software, version 1.3.0}
 }
 ```

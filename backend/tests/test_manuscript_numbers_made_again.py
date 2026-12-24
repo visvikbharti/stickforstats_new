@@ -239,7 +239,9 @@ class SectionsS13AndS15AreWhatTheirScriptsWriteTest(SimpleTestCase):
                        "benchmark_api.py", "s1_5_from_the_benchmark.py", "case_study_4/worked_example.py"):
             self.assertIn(script, provenance)
             self.assertTrue((REPLICATION / script).is_file(), script)
-        self.assertIn("The git tag and the version DOI of version 1.3.0 are entered here when it is released.", provenance)   # scripts/enter_the_release.py replaces it
+        # scripts/enter_the_release.py wrote this sentence on the day of the release, in the place of one that said it was still to come
+        self.assertIn("Version 1.3.0 is the git tag \x60v1.3.0\x60, archived on Zenodo as 10.5281/zenodo.25597240 (released on 24 December 2026).", provenance)
+        self.assertNotIn("entered here when it is released", provenance)
 
 
 class TheCaptionOfFig2SaysWhatThePictureShowsTest(SimpleTestCase):

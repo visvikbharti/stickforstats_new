@@ -274,7 +274,7 @@ class TheCallsOfTheClientTest(SimpleTestCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
-        cls.part = without_notes(the_part("### S1.2.4 The calls of the client, and the client that is on PyPI\n", "### S1.2.5 "))
+        cls.part = without_notes(the_part("### S1.2.4 The calls of the client, and the earlier client of PyPI\n", "### S1.2.5 "))
         cls.flat = " ".join(cls.part.split())
         cls.printed = (ROOT / "paper" / "replication" / "python_client" / "what_they_printed.txt").read_text(encoding="utf-8")
 
@@ -332,8 +332,12 @@ class TheCallsOfTheClientTest(SimpleTestCase):
         self.assertIn('$ python -m venv venv && ./venv/bin/pip install "./sdk/python[cli]"\n'
                       '$ ./venv/bin/python -c "import stickforstats; print(stickforstats.__version__)"\n1.3.0\n'
                       "$ ./venv/bin/sfs --version\nsfs, version 1.3.0\n", installation)
-        self.assertIn("it goes to PyPI with the release of version 1.3.0, and what is on PyPI until then is version 0.4.0",
-                      " ".join(installation.split()))
+        flat = " ".join(installation.split())
+        self.assertIn("in version 1.3.0, and that version is on PyPI since 24 December 2026 (`pip install \"stickforstats[cli]\"`). "
+                      "The transcript below installed it from a copy of the repository, in the folder of that copy; the earlier client "
+                      "of PyPI, version 0.4.0, is the subject of part S1.2.4:", flat)
+        for gone in ("it goes to PyPI", "until then"):
+            self.assertNotIn(gone, flat)
 
     def test_the_one_sentence_on_the_client_of_pypi(self):
         published = self.runs(2)
@@ -343,7 +347,7 @@ class TheCallsOfTheClientTest(SimpleTestCase):
                          ["autonomous.cascade", "autonomous.profile", "categorical.fishers_exact", "nonparametric.mann_whitney",
                           "nonparametric.wilcoxon"])
         self.assertIn('with the client of PyPI it printed "Error: Invalid input" and ended # with status 1', " ".join(self.printed.split()))
-        sentence = ("The client that is on PyPI, version 0.4.0, was written for version 1.2.0 of the server: against a server of version "
+        sentence = ("The earlier client of PyPI, version 0.4.0, was written for version 1.2.0 of the server: against a server of version "
                     "1.3.0 eight of the thirteen calls of the table, and `sfs analyze`, are refused, because it sends what the routes do "
                     "not read, and its typed summary of Guardian's answer shows `passed = False` wherever a check found something or an "
                     "assumption was not assessed, and a confidence of 1.0 where the answer has no score, which is the value that this "
@@ -355,14 +359,15 @@ class TheCallsOfTheClientTest(SimpleTestCase):
 
     def test_the_main_text_speaks_of_the_client_of_the_repository_and_says_what_the_published_one_does(self):
         text = re.sub(r"<!--.*?-->", "", MANUSCRIPT.read_text(encoding="utf-8"), flags=re.S)
-        self.assertIn("A Python client is in the repository (`sdk/python`, version 1.3.0); it connects to a StickForStats "
-                      "backend (a local Docker deployment or a hosted instance) through its REST API, and it goes to PyPI when version "
-                      "1.3.0 is released (Additional file 1, part S1.2). The client that is on PyPI until then, version 0.4.0 (`pip install "
-                      "stickforstats`), was written for version 1.2.0 of the server: against a server of version 1.3.0 eight of the "
+        self.assertIn("A Python client is in the repository (`sdk/python`, version 1.3.0) and on PyPI in the same version (`pip install "
+                      "stickforstats`); it connects to a StickForStats backend (a local Docker deployment or a hosted instance) through "
+                      "its REST API (Additional file 1, part S1.2). The earlier client of PyPI, version 0.4.0, was written for version "
+                      "1.2.0 of the server: against a server of version 1.3.0 eight of the "
                       "thirteen calls that were tried are refused, and its typed summary of Guardian's answer shows a check as passed only "
                       "where nothing was found and every assumption was assessed, with a confidence of 1.0 where the answer has no score "
                       "(Additional file 1, part S1.2.4).", text)
-        for gone in ("its typed summary of Guardian's answer is not to be read", "A Python client SDK is available on PyPI"):
+        for gone in ("its typed summary of Guardian's answer is not to be read", "A Python client SDK is available on PyPI",
+                     "it goes to PyPI", "until then"):
             self.assertNotIn(gone, text)
 
     def test_the_two_scripts_are_in_the_repository(self):

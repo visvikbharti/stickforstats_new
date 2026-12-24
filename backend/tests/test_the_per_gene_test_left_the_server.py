@@ -147,7 +147,8 @@ class TheFourScriptsOfVersion120(SimpleTestCase):
         release = (ROOT / "scripts" / "enter_the_release.py").read_text(encoding="utf-8")
         self.assertIn(f'"{DOI}": "1.2.0"', release)                       # the script of the release keeps it as the DOI of that version
         manuscript = (ROOT / "paper" / "bmc_bioinformatics" / "manuscript.md").read_text(encoding="utf-8")
-        self.assertIn(f"git tag `{TAG}`, version DOI {DOI}", manuscript)
+        # since version 1.3.0 is released, the article names the tag and the DOI of 1.3.0 under its availability; it names the archive of 1.2.0 where it speaks of that analysis
+        self.assertIn(f"The per-gene analysis of version 1.2.0 of the platform (archived, DOI {DOI})", manuscript)
         # the README of the study says the same of the script that made the calls
         study = " ".join((REPLICATION / "case_study_4" / "README.md").read_text(encoding="utf-8").split())
         self.assertIn(f"(`code/phase_d_guardian_analysis.py`): it needs the per-gene service of version 1.2.0 and is in the archive of that "

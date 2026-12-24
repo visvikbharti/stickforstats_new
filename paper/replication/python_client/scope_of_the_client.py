@@ -3,7 +3,7 @@
     python scope_of_the_client.py http://localhost:8000/api/v1
 
 For each call: RUNS and the beginning of what the client returns, or FAILS and the error. Run it once in an environment
-with the client of PyPI (pip install "stickforstats[cli]" numpy) and once with the client of the repository
+with version 0.4.0 of the client (pip install "stickforstats[cli]==0.4.0" numpy) and once with the client of the repository
 (pip install "./sdk/python[cli]" numpy). What both printed against a server of version 1.3.0 is in what_they_printed.txt."""
 import json
 import sys

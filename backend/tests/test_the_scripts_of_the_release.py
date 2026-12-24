@@ -4,6 +4,8 @@ scripts/take_out_the_marks.py lists and removes the marks for the authors' readi
 scripts/enter_the_release.py enters the day, the tag and the version DOI of a release into five files. Neither is run
 on the repository by these tests: they copy the files into a folder of their own.
 """
+import datetime
+import importlib.util
 import json
 import re
 import shutil
@@ -23,6 +25,8 @@ FILES = ("paper/bmc_bioinformatics/manuscript.md", "paper/bmc_bioinformatics/add
          "backend/stickforstats/version.py")
 COMMENT = re.compile(r"<!--.*?-->", re.S)
 DOI = "10.5281/zenodo.99999999"
+# The day and the version DOI of the release of version 1.3.0, as the tree holds them since that day.
+ENTERED_DAY, ENTERED_DOI = "2026-12-24", "10.5281/zenodo.25597240"
 
 
 class OnACopy(SimpleTestCase):
@@ -87,6 +91,30 @@ class TheMarksTest(OnACopy):
 
 
 class TheReleaseIsEnteredTest(OnACopy):
+    def setUp(self):
+        """The tree holds the release since it was made. The script is tried on a copy as it stood before: what was entered is taken out of the copy."""
+        super().setUp()
+        spec = importlib.util.spec_from_file_location("enter_the_release", ROOT / "scripts" / "enter_the_release.py")
+        script = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(script)
+        released = datetime.date.fromisoformat(ENTERED_DAY)
+        for name, before, after in script.places(VERSION, f"{released.day} {released.strftime('%B %Y')}", ENTERED_DOI):
+            after = after.replace("{date}", ENTERED_DAY)
+            text = self.text(name)
+            self.assertEqual(text.count(after), 1, (name, after[:70]))                              # the tree holds what the script enters
+            (self.copy / name).write_text(text.replace(after, before, 1), encoding="utf-8")
+        zenodo = json.loads(self.text(".zenodo.json"))
+        self.assertEqual(zenodo.pop("publication_date"), ENTERED_DAY)
+        (self.copy / ".zenodo.json").write_text(json.dumps(zenodo, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+    def test_the_tree_holds_the_release_of_this_version(self):
+        for name in FILES[:3] + ("README.md",):
+            self.assertIn(ENTERED_DOI, (ROOT / name).read_text(encoding="utf-8"), name)
+            self.assertNotIn(ENTERED_DOI, self.text(name), name)                                    # and the copy of these tests does not
+        cff = yaml.safe_load((ROOT / "CITATION.cff").read_text(encoding="utf-8"))
+        self.assertEqual((str(cff["date-released"]), cff["identifiers"][0]["value"]), (ENTERED_DAY, ENTERED_DOI))
+        self.assertEqual(json.loads((ROOT / ".zenodo.json").read_text(encoding="utf-8"))["publication_date"], ENTERED_DAY)
+
     def test_the_day_the_tag_and_the_doi_stand_in_the_five_files(self):
         ran = self.run_script("enter_the_release.py", VERSION, "2027-01-15", DOI)
         self.assertEqual(ran.returncode, 0, ran.stderr[-600:])
@@ -104,7 +132,8 @@ class TheReleaseIsEnteredTest(OnACopy):
         jsonschema.validate(cff, schema, cls=jsonschema.Draft7Validator, format_checker=jsonschema.FormatChecker())
         zenodo = json.loads(self.text(".zenodo.json"))
         self.assertEqual((zenodo["publication_date"], zenodo["version"]), ("2027-01-15", VERSION))
-        self.assertEqual(json.loads((ROOT / ".zenodo.json").read_text(encoding="utf-8")), {k: v for k, v in zenodo.items() if k != "publication_date"})
+        without_the_day = lambda entries: {k: v for k, v in entries.items() if k != "publication_date"}     # noqa: E731
+        self.assertEqual(without_the_day(json.loads((ROOT / ".zenodo.json").read_text(encoding="utf-8"))), without_the_day(zenodo))
         self.assertIn("  doi    = {" + DOI + "},\n  note   = {Software, version " + VERSION + "}\n", self.text("README.md"))
 
     def test_a_second_run_writes_nothing(self):

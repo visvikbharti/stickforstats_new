@@ -4,6 +4,7 @@
   "access_right": "open",
   "license": "MIT",
   "version": "1.3.0",
+  "publication_date": "2026-12-24",
   "description": "<p>StickForStats is an open-source statistical analysis platform. Its Guardian system checks the assumptions of a statistical test before the test is run, for the procedures of its registry, on the routes that ask it, and reports what it found with the result; an analysis outside the registry is said to be not assessed. A check of normality or of equal variances is shown beside the result and does not choose the test.</p><p>For count models of RNA-seq counts (edgeR, DESeq2, limma-voom), Guardian's design check lets no model be fitted until the unit of analysis is declared.</p><p>Guardian does not verify an analysis: what it could not check it reports as not assessed. What is known not to work is listed in KNOWN_ISSUES.md, and what changed since version 1.2.0 in docs/RELEASE_NOTES_v1.3.0.md.</p>",
   "creators": [
     {
