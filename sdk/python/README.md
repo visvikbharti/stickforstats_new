@@ -1,8 +1,8 @@
 # StickForStats Python SDK
 
-Python client for the **StickForStats** statistical analysis platform -- featuring
-the Guardian Statistical Protection System, Autonomous Intelligence Layer, and
-Manuscript Review Engine.
+Python client for the **StickForStats** statistical analysis platform: the
+statistical tests with Guardian's checks of their assumptions, the analysis from
+a question, and the review of a manuscript.
 
 This is a **thin client**: it talks to a running StickForStats backend over its
 REST API; it does not perform the statistics locally.
@@ -15,15 +15,21 @@ REST API; it does not perform the statistics locally.
 
 ## Installation
 
+This is version 1.3.0 of the client, for a server of version 1.3.0. It is not on PyPI; install
+it from a copy of the repository, from the root of that copy:
+
 ```bash
-pip install stickforstats
+pip install ./sdk/python
 ```
 
 With CLI support (adds the `sfs` command):
 
 ```bash
-pip install stickforstats[cli]
+pip install "./sdk/python[cli]"
 ```
+
+Version 0.4.0 is on PyPI (`pip install stickforstats`). It was written for an earlier version of
+the server.
 
 ## Configuration
 
@@ -55,8 +61,9 @@ result = client.stats.ttest(
     alpha=0.05,
 )
 print(f"t = {result.t_statistic}, p = {result.p_value}")
-if result.guardian and not result.guardian.passed:
-    print("Guardian violations:", result.guardian.violations)
+if result.guardian and result.guardian.passed is not True:
+    # False: an assumption is violated. None: one could not be assessed, so nothing has "passed".
+    print("Guardian:", result.guardian.status, result.guardian.violations)
 ```
 
 Use as a context manager to ensure connections are cleaned up:
@@ -174,21 +181,12 @@ profile = client.autonomous.profile(
 )
 print(profile.recommendations)
 
-# Natural-language query
-# This version does not read the question: the route answers that it cannot. See KNOWN_ISSUES.md.
-answer = client.autonomous.query(
-    question="Is there a significant difference between groups?",
-    data={"group1": [1, 2, 3], "group2": [4, 5, 6]},
-)
-print(answer.narrative)
-
-# Guardian cascade (auto-fallback to nonparametric if assumptions violated)
+# The engine: the requested test runs with Guardian's report, or it is stopped and none runs
 cascade = client.autonomous.cascade(
     data={"control": [1, 1, 2], "treatment": [10, 50, 100]},
     test="ttest",
 )
-if cascade.fallback_used:
-    print(f"Guardian redirected to: {cascade.executed_test}")
+print(cascade.executed_test)  # the requested test, or None when the request is stopped
 ```
 
 ## Manuscript Review
@@ -215,7 +213,7 @@ if not consistency.consistent:
 ## Manuscript Verifier (raw-data re-analysis)
 
 `client.verify` is the *raw-data* surface: it re-runs the authors' reported tests
-on their own data and returns per-claim verdicts, citation–content conflicts, and a
+on their own data and returns an outcome for each claim, citation–content conflicts, and a
 per-file ingestion report. (This is distinct from `client.manuscript`, which does an
 internal-consistency review of the reported numbers without re-running anything.)
 Without attached data, checkable claims resolve to `INSUFFICIENT_DATA` — the honest default.
@@ -282,10 +280,6 @@ sfs analyze --file data.csv --test regression --dependent y --predictors "x1,x2"
 
 # Smart profiling
 sfs profile --file data.csv
-
-# Natural-language query
-# This version does not read the question: the route answers that it cannot. See KNOWN_ISSUES.md.
-sfs query "compare groups" --file data.csv
 
 # Manuscript review (internal-consistency, no data needed)
 sfs manuscript --file paper.pdf --field psychology

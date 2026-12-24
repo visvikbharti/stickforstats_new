@@ -426,21 +426,14 @@ const ValidationDashboard = () => {
   const ComplianceTab = () => (
     <Grid container spacing={3}>
       {/* Compliance Status Cards */}
-      <Grid item xs={12} md={4}>
-        <ComplianceCard
-          standard="FDA 21 CFR Part 11"
-          status={complianceMetrics?.fda21CFR11}
-          lastAudit={complianceMetrics?.lastFDAaudit}
-        />
-      </Grid>
-      <Grid item xs={12} md={4}>
+      <Grid item xs={12} md={6}>
         <ComplianceCard
           standard="GxP"
           status={complianceMetrics?.gxp}
           lastAudit={complianceMetrics?.lastGxPaudit}
         />
       </Grid>
-      <Grid item xs={12} md={4}>
+      <Grid item xs={12} md={6}>
         <ComplianceCard
           standard="ISO 9001:2015"
           status={complianceMetrics?.iso9001}

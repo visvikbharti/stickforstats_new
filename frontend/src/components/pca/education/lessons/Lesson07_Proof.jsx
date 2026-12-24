@@ -609,7 +609,7 @@ const Lesson07_Proof = ({ onComplete }) => {
               </Typography>
 
               <Typography paragraph>
-                You now understand the rigorous mathematical proof that PCA finds the optimal directions.
+                You now understand the mathematical proof that PCA finds the optimal directions.
               </Typography>
 
               <Paper sx={{ p: 3, bgcolor: isDarkMode ? theme.palette.primary.dark + '20' : theme.palette.primary.light + '30', mb: 2 }}>

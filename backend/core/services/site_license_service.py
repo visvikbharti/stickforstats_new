@@ -252,7 +252,7 @@ class SiteLicenseService:
         elif method == "manual":
             return {"eligible": True, "method": "manual", "note": "Manual verification required"}
         elif method == "saml_sso":
-            return {"eligible": True, "method": "saml_sso", "note": "Verified via SSO"}
+            return {"eligible": True, "method": "saml_sso", "note": "Confirmed by single sign-on"}
         elif method == "ip_range":
             return {
                 "eligible": False,

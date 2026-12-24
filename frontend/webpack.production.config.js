@@ -252,7 +252,7 @@ module.exports = {
     new webpack.DefinePlugin({
       'process.env': {
         NODE_ENV: JSON.stringify('production'),
-        REACT_APP_VERSION: JSON.stringify(process.env.REACT_APP_VERSION || '1.0.0'),
+        REACT_APP_VERSION: JSON.stringify(process.env.REACT_APP_VERSION || '1.3.0'),
         REACT_APP_API_URL: JSON.stringify(process.env.REACT_APP_API_URL),
         REACT_APP_WS_URL: JSON.stringify(process.env.REACT_APP_WS_URL),
         REACT_APP_ENVIRONMENT: JSON.stringify('production')

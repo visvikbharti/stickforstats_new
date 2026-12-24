@@ -14,7 +14,7 @@ Author: StickForStats Development Team
 Date: 2025-01-26
 """
 
-from typing import Dict, Any, List, Callable
+from typing import Dict, Any, List, Callable, Optional
 from functools import wraps
 from dataclasses import dataclass
 
@@ -34,10 +34,9 @@ class GuardianEnrichedResult:
     guardian_report: Dict[str, Any]
     assumptions_checked: List[str]
     violations: List[Dict[str, Any]]
-    confidence_score: float
+    confidence_score: Optional[float]  # None when a check could not be evaluated
     can_proceed: bool
     alternative_tests: List[str]
-    expert_mode_override: bool = False
 
     def to_dict(self) -> Dict[str, Any]:
         """Convert to dictionary for JSON serialization."""
@@ -49,7 +48,6 @@ class GuardianEnrichedResult:
             "confidence_score": self.confidence_score,
             "can_proceed": self.can_proceed,
             "alternative_tests": self.alternative_tests,
-            "expert_mode_override": self.expert_mode_override,
             # Metadata for frontend
             "_guardian_context": True,  # Flag indicating Guardian was invoked
             "_contract_compliant": True,  # Flag for design contract compliance
@@ -66,7 +64,6 @@ class GuardianServiceWrapper:
             test_type='t_test',
             data=my_data,
             compute_function=lambda d: my_service.run_test(d),
-            expert_mode=False
         )
     """
 
@@ -74,43 +71,50 @@ class GuardianServiceWrapper:
         self.guardian = GuardianCore()
 
     def execute_with_guardian(
-        self, test_type: str, data: Any, compute_function: Callable, alpha: float = 0.05, expert_mode: bool = False
+        self, test_type: str, data: Any, compute_function: Callable, alpha: float = 0.05, **declared: Any,
     ) -> GuardianEnrichedResult:
         """
-        Execute a statistical computation with Guardian pre-check.
+        Execute a statistical computation after the Guardian check.
 
         Args:
-            test_type: Type of statistical test (must be in Guardian's test_requirements)
+            test_type: a name of one of Guardian's procedures. An analysis outside the registry does
+                not come through here: GuardianCore.check raises NotAssessedByGuardian for it, and
+                this method lets that pass. Its caller computes the result and marks it with
+                core.guardian.scope.not_assessed.
             data: Data to analyze (array-like, dict, or DataFrame)
             compute_function: Function that computes the statistical result
             alpha: Significance level for assumption tests
-            expert_mode: If True, allows proceeding despite critical violations
+            declared: what is declared about the design, passed to GuardianCore.check
+                (design, unit_ids, matched, declared_independent, outcome_type, mu0)
 
         Returns:
-            GuardianEnrichedResult with both statistical results and Guardian context
-
-        Raises:
-            GuardianBlockError: If can_proceed is False and expert_mode is False
+            GuardianEnrichedResult with both statistical results and Guardian context. For a
+            procedure of the registry the computation runs unless the router stopped the request:
+            a finding of a distributional check is reported with the result and never stops it,
+            and nothing runs a stopped request.
         """
         # Step 1: Run Guardian check BEFORE statistical computation
-        guardian_report = self.guardian.check(data, test_type, alpha)
+        guardian_report = self.guardian.check(data, test_type, alpha, **declared)
 
         # Step 2: Check if we can proceed
-        if not guardian_report.can_proceed and not expert_mode:
-            # Return result with failed Guardian check but no statistical results
+        if not guardian_report.can_proceed:
+            # No statistical result. The reason is the router's own: the test does not fit the
+            # design that was declared, its statistic is not defined on these data, or another test
+            # runs in its place.
+            named = ", ".join(guardian_report.alternative_tests)
+            blocked = {
+                "blocked": True,
+                "reason": guardian_report.notes[0] if guardian_report.notes else "The requested test does not run on this request.",
+                "message": f"Request {named}." if named else "The request has to change before this test can run.",
+            }
             return GuardianEnrichedResult(
-                statistical_results={
-                    "blocked": True,
-                    "reason": "Critical assumption violations detected",
-                    "message": "Enable Expert Mode to proceed despite violations",
-                },
+                statistical_results=blocked,
                 guardian_report=self._report_to_dict(guardian_report),
                 assumptions_checked=guardian_report.assumptions_checked,
                 violations=[self._violation_to_dict(v) for v in guardian_report.violations],
                 confidence_score=guardian_report.confidence_score,
                 can_proceed=False,
                 alternative_tests=guardian_report.alternative_tests,
-                expert_mode_override=False,
             )
 
         # Step 3: Execute statistical computation
@@ -125,7 +129,6 @@ class GuardianServiceWrapper:
             confidence_score=guardian_report.confidence_score,
             can_proceed=guardian_report.can_proceed,
             alternative_tests=guardian_report.alternative_tests,
-            expert_mode_override=expert_mode and not guardian_report.can_proceed,
         )
 
     def _report_to_dict(self, report: GuardianReport) -> Dict[str, Any]:
@@ -140,6 +143,21 @@ class GuardianServiceWrapper:
             "confidence_score": report.confidence_score,
             "visual_evidence": report.visual_evidence,
             "effect_size_report": report.effect_size_report,
+            # Without these a score of None arrives with no word on which check could not be made.
+            "not_evaluable": report.not_evaluable,
+            "information": report.information,
+            "procedure": report.procedure,
+            # What the router decided.
+            "status": report.status,
+            "requested": report.requested,
+            "selected": report.selected,
+            "rerouted": report.rerouted,
+            "assumptions_satisfied": report.assumptions_satisfied,
+            "critical_findings": report.critical_findings,
+            "recommendations": report.recommendations,
+            "notes": report.notes,
+            "design": report.design,
+            "ruleset": report.ruleset,
         }
 
     def _violation_to_dict(self, violation: AssumptionViolation) -> Dict[str, Any]:
@@ -170,12 +188,13 @@ def guardian_protected(test_type: str):
     The decorated method will:
     1. Run Guardian check before computation
     2. Return GuardianEnrichedResult instead of raw results
-    3. Block on critical violations unless expert_mode=True
+    3. Hold back the result of a request that the router stopped, with the reason. A finding of a
+       check stops nothing: it is reported with the result
     """
 
     def decorator(func: Callable) -> Callable:
         @wraps(func)
-        def wrapper(self, data, *args, expert_mode: bool = False, alpha: float = 0.05, **kwargs):
+        def wrapper(self, data, *args, alpha: float = 0.05, **kwargs):
             # Get or create Guardian instance
             if not hasattr(self, "_guardian_wrapper"):
                 self._guardian_wrapper = GuardianServiceWrapper()
@@ -186,7 +205,7 @@ def guardian_protected(test_type: str):
 
             # Execute with Guardian
             return self._guardian_wrapper.execute_with_guardian(
-                test_type=test_type, data=data, compute_function=compute, alpha=alpha, expert_mode=expert_mode
+                test_type=test_type, data=data, compute_function=compute, alpha=alpha
             )
 
         return wrapper
@@ -210,7 +229,7 @@ class GuardianIntegratedService:
                     # Your statistical computation here
                     return {'t_statistic': t, 'p_value': p, ...}
 
-                return self.execute_with_guardian('t_test', data, compute, **kwargs)
+                return self.execute_with_guardian('student_t', data, compute, declared_independent=True)
     """
 
     def __init__(self):
@@ -218,7 +237,7 @@ class GuardianIntegratedService:
         self._wrapper = GuardianServiceWrapper()
 
     def execute_with_guardian(
-        self, test_type: str, data: Any, compute_function: Callable, alpha: float = 0.05, expert_mode: bool = False
+        self, test_type: str, data: Any, compute_function: Callable, alpha: float = 0.05, **declared: Any,
     ) -> GuardianEnrichedResult:
         """
         Execute computation with Guardian protection.
@@ -226,51 +245,35 @@ class GuardianIntegratedService:
         See GuardianServiceWrapper.execute_with_guardian for details.
         """
         return self._wrapper.execute_with_guardian(
-            test_type=test_type, data=data, compute_function=compute_function, alpha=alpha, expert_mode=expert_mode
+            test_type=test_type, data=data, compute_function=compute_function, alpha=alpha, **declared,
         )
 
     def check_assumptions_only(self, test_type: str, data: Any, alpha: float = 0.05) -> Dict[str, Any]:
         """
         Check assumptions without running computation.
 
-        Useful for pre-validation before expensive computations.
+        Useful for pre-validation before expensive computations. Raises NotAssessedByGuardian for
+        an analysis outside the registry, as GuardianCore.check does.
         """
         report = self.guardian.check(data, test_type, alpha)
         return self._wrapper._report_to_dict(report)
 
 
-# Test type mapping for common statistical tests
-# Maps user-friendly names to Guardian test_requirements keys
+# The one name this layer accepts that the engine does not. Every other name is resolved by the
+# engine itself, against the registry (procedures.py); until v1.3.0 a second table here sent
+# "welch_t", "paired_t" and "one_sample_t" to one shared t-test list, "spearman_correlation" to
+# Pearson's and "wilcoxon_signed_rank" to Mann-Whitney's.
+#
+# Known limit, unchanged from v1.2.0: a logistic regression is checked against the list of the
+# linear regression, which does not describe it.
 TEST_TYPE_ALIASES = {
-    # T-tests
-    "one_sample_t": "t_test",
-    "independent_t": "t_test",
-    "paired_t": "t_test",
-    "welch_t": "t_test",
-    # ANOVA
-    "one_way_anova": "anova",
-    "two_way_anova": "anova",
-    "repeated_measures_anova": "anova",
-    # Correlation
-    "pearson_correlation": "pearson",
-    "spearman_correlation": "pearson",  # Uses similar assumptions but less strict
-    # Regression
-    "linear_regression": "regression",
-    "multiple_regression": "regression",
     "logistic_regression": "regression",
-    # Non-parametric
-    "mann_whitney_u": "mann_whitney",
-    "wilcoxon_signed_rank": "mann_whitney",
-    "kruskal_wallis_h": "kruskal_wallis",
-    # Chi-square
-    "chi_square_independence": "chi_square",
-    "chi_square_goodness_of_fit": "chi_square",
 }
 
 
 def resolve_test_type(test_type: str) -> str:
     """
-    Resolve user-friendly test type to Guardian test_requirements key.
+    Normalise a test type for Guardian. The engine resolves the name.
 
     Args:
         test_type: User-provided test type name

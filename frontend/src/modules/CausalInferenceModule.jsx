@@ -60,9 +60,7 @@ import EventStudyPlot from '../components/causal/EventStudyPlot';
 import BalancePlot from '../components/causal/BalancePlot';
 import causalInferenceService from '../services/CausalInferenceService';
 
-// Guardian Design Contract compliance
-import useGuardianReport from '../hooks/useGuardianReport';
-import { GuardianReportDisplay, GuardianBadge } from '../components/Guardian';
+import NotAssessedByGuardian from '../components/Guardian/NotAssessedByGuardian';
 import { isSignificant, formatPValue } from '../utils/formatStats';
 
 // Styled components
@@ -140,12 +138,6 @@ const CausalInferenceModule = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [activeStep, setActiveStep] = useState(0);
-
-  // Guardian context for Design Contract compliance
-  // "No statistical result may exist without an explicit, traceable assumption context."
-  const treatmentGuardian = useGuardianReport(treatmentEffects);
-  const mediationGuardian = useGuardianReport(mediationResults);
-  const didGuardian = useGuardianReport(didResults);
 
   // Parse input data
   const handleParseData = () => {
@@ -688,23 +680,14 @@ const CausalInferenceModule = () => {
             {/* Treatment Effects Results */}
             {treatmentEffects && (
               <Box>
-                {/* Guardian Report - Design Contract Compliance */}
-                {treatmentGuardian.hasGuardianContext && (
-                  <GuardianReportDisplay {...treatmentGuardian.guardianProps} />
-                )}
+                {/* The server's statement that Guardian did not assess this analysis */}
+                <NotAssessedByGuardian answer={treatmentEffects} analysis="A treatment-effect estimate" />
 
                 <ResultCard>
                   <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2 }}>
                     <Typography variant="h6">
                       Treatment Effect Estimates
                     </Typography>
-                    {treatmentGuardian.hasGuardianContext && (
-                      <GuardianBadge
-                        confidenceScore={treatmentGuardian.confidenceScore}
-                        violations={treatmentGuardian.violations}
-                        canProceed={treatmentGuardian.canProceed}
-                      />
-                    )}
                   </Box>
 
                 <Grid container spacing={2}>
@@ -849,20 +832,8 @@ const CausalInferenceModule = () => {
           <Grid item xs={12} md={8}>
             {mediationResults ? (
               <Box>
-                {/* Guardian Report - Design Contract Compliance */}
-                {mediationGuardian.hasGuardianContext && (
-                  <GuardianReportDisplay {...mediationGuardian.guardianProps} />
-                )}
-
-                <Box sx={{ display: 'flex', justifyContent: 'flex-end', mb: 1 }}>
-                  {mediationGuardian.hasGuardianContext && (
-                    <GuardianBadge
-                      confidenceScore={mediationGuardian.confidenceScore}
-                      violations={mediationGuardian.violations}
-                      canProceed={mediationGuardian.canProceed}
-                    />
-                  )}
-                </Box>
+                {/* The server's statement that Guardian did not assess this analysis */}
+                <NotAssessedByGuardian answer={mediationResults} analysis="A mediation analysis" />
 
                 <MediationPathDiagram
                   treatment={treatmentVar}
@@ -991,23 +962,14 @@ const CausalInferenceModule = () => {
             {/* DiD Results */}
             {didResults && (
               <Box sx={{ mb: 2 }}>
-                {/* Guardian Report - Design Contract Compliance */}
-                {didGuardian.hasGuardianContext && (
-                  <GuardianReportDisplay {...didGuardian.guardianProps} />
-                )}
+                {/* The server's statement that Guardian did not assess this analysis */}
+                <NotAssessedByGuardian answer={didResults} analysis="A difference-in-differences estimate" />
 
                 <ResultCard>
                   <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2 }}>
                     <Typography variant="h6">
                       DiD Estimate
                     </Typography>
-                    {didGuardian.hasGuardianContext && (
-                      <GuardianBadge
-                        confidenceScore={didGuardian.confidenceScore}
-                        violations={didGuardian.violations}
-                        canProceed={didGuardian.canProceed}
-                      />
-                    )}
                   </Box>
 
                 <Grid container spacing={2}>

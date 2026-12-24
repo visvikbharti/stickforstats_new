@@ -168,7 +168,7 @@ export const AuditTrailSummary = ({ logs }) => {
           {stats.integrityVerified && (
             <Chip
               icon={<Shield />}
-              label="Integrity Verified"
+              label="All entries signed"
               color="success"
               size="small"
             />
@@ -254,12 +254,6 @@ export const AuditTrailSummary = ({ logs }) => {
           </ListItem>
         ))}
       </List>
-
-      <Alert severity="info" sx={{ mt: 2 }}>
-        <Typography variant="caption">
-          Audit trail maintained per FDA 21 CFR Part 11 with blockchain-style integrity verification
-        </Typography>
-      </Alert>
     </Paper>
   );
 };
@@ -395,42 +389,6 @@ export const DataIntegrityMetrics = ({ metrics }) => {
           </Typography>
         </Box>
       )}
-
-      <List dense sx={{ mt: 2 }}>
-        <ListItem disableGutters>
-          <ListItemIcon sx={{ minWidth: 32 }}>
-            <CheckCircle color="success" />
-          </ListItemIcon>
-          <ListItemText
-            primary="Hash Verification"
-            secondary="All data hashes verified"
-            primaryTypographyProps={{ variant: 'body2' }}
-            secondaryTypographyProps={{ variant: 'caption' }}
-          />
-        </ListItem>
-        <ListItem disableGutters>
-          <ListItemIcon sx={{ minWidth: 32 }}>
-            <CheckCircle color="success" />
-          </ListItemIcon>
-          <ListItemText
-            primary="Digital Signatures"
-            secondary="All signatures valid"
-            primaryTypographyProps={{ variant: 'body2' }}
-            secondaryTypographyProps={{ variant: 'caption' }}
-          />
-        </ListItem>
-        <ListItem disableGutters>
-          <ListItemIcon sx={{ minWidth: 32 }}>
-            <CheckCircle color="success" />
-          </ListItemIcon>
-          <ListItemText
-            primary="Chain Integrity"
-            secondary="Audit chain unbroken"
-            primaryTypographyProps={{ variant: 'body2' }}
-            secondaryTypographyProps={{ variant: 'caption' }}
-          />
-        </ListItem>
-      </List>
     </Paper>
   );
 };

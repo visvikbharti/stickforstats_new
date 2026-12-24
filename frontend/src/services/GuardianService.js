@@ -2,17 +2,21 @@
  * Guardian Service
  * ================
  * Frontend service layer for the Statistical Guardian system.
- * Validates statistical assumptions before tests are performed.
+ * Sends a test's name, its data and what is declared about the design, and returns the server's answer.
  *
- * The Guardian protects users from statistical malpractice by:
- * 1. Auto-detecting data distribution type (normal, non-parametric, multimodal, etc.)
- * 2. Checking all assumptions for the chosen test
- * 3. Blocking inappropriate tests
- * 4. Recommending alternative tests
- * 5. Providing detailed educational guidance
+ * The answer says which assumptions were checked and what was found, which tests are named beside the
+ * one that was asked for and why, and whether the test runs. A finding stops no test: a test does not
+ * run when the request does not fit it, and the answer then gives the reason.
  */
 
 const API_BASE_URL = (process.env.REACT_APP_API_URL || 'http://localhost:8000/api') + '/guardian';
+
+// The body that was sent for each check, by the number the check's report carries (`client_request`).
+// An export re-sends exactly that body, so what is exported is the decision that is on the screen.
+// The exports used to build a request of their own from whatever column the page handed them.
+const sentRequests = new Map();
+const REQUESTS_KEPT = 40;
+let lastRequest = 0;
 
 class GuardianService {
   /**
@@ -21,27 +25,22 @@ class GuardianService {
    * @param {Array|Object} data - The data to validate
    * @param {string} testType - The statistical test to be performed
    * @param {number} alpha - Significance level for assumption tests (default: 0.05)
-   * @param {Object} [options] - Optional { design, observationOrder }. `design`
-   *   distinguishes one_sample / paired / independent (t-test) and between /
-   *   repeated (ANOVA) so recommendations and the normality check are
-   *   design-correct.
-   * @returns {Promise<Object>} Guardian report with violations and recommendations
+   * @param {Object} [options] - Optional { design, observationOrder } and what is declared
+   *   about the design: { matched, declaredIndependent, unitIds, outcomeType }, and { mu0 }, the
+   *   null value of a test on one column. `design` picks the paired / one-sample / repeated
+   *   form of a t-test or ANOVA name. A test is asked for by the name of the test that is
+   *   computed: "t_test" is Welch's t-test, "student_t" the pooled-variance one.
+   * @returns {Promise<Object>} Guardian report: status, violations, notes, recommendations
    */
   async checkAssumptions(data, testType, alpha = 0.05, options = {}) {
     try {
-      const { design, observationOrder } = options;
+      const body = this.requestBody(data, testType, alpha, options);
       const response = await fetch(`${API_BASE_URL}/check/`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({
-          data,
-          test_type: testType,
-          alpha,
-          ...(design ? { design } : {}),
-          ...(observationOrder ? { observation_order: observationOrder } : {})
-        })
+        body: JSON.stringify(body)
       });
 
       if (!response.ok) {
@@ -49,11 +48,47 @@ class GuardianService {
       }
 
       const report = await response.json();
+      if (report && typeof report === 'object') {
+        lastRequest += 1;
+        report.client_request = lastRequest;
+        sentRequests.set(lastRequest, body);
+        if (sentRequests.size > REQUESTS_KEPT) {
+          sentRequests.delete(sentRequests.keys().next().value);
+        }
+      }
       return report;
     } catch (error) {
       console.error('Guardian check failed:', error);
       throw error;
     }
+  }
+
+  /**
+   * The body of a check request. Only what was given is sent: a yes/no field that was not
+   * given is left out, not sent as false.
+   */
+  requestBody(data, testType, alpha = 0.05, options = {}) {
+    const { design, observationOrder, matched, declaredIndependent, unitIds, outcomeType, mu0 } = options;
+    return {
+      data,
+      test_type: testType,
+      alpha,
+      ...(design ? { design } : {}),
+      ...(observationOrder ? { observation_order: observationOrder } : {}),
+      ...(typeof matched === 'boolean' ? { matched } : {}),
+      ...(typeof declaredIndependent === 'boolean' ? { declared_independent: declaredIndependent } : {}),
+      ...(unitIds ? { unit_ids: unitIds } : {}),
+      ...(outcomeType ? { outcome_type: outcomeType } : {}),
+      ...(typeof mu0 === 'number' && Number.isFinite(mu0) ? { mu0 } : {})
+    };
+  }
+
+  /**
+   * The body that was sent for the check that returned `report`, or undefined when the report
+   * did not come from a check of this session (or is no longer kept).
+   */
+  requestFor(report) {
+    return report && typeof report === 'object' ? sentRequests.get(report.client_request) : undefined;
   }
 
   /**
@@ -184,61 +219,6 @@ class GuardianService {
   }
 
   /**
-   * Auto-detect appropriate statistical tests based on data characteristics
-   *
-   * This is a higher-level function that:
-   * 1. Analyzes data distribution (normal, non-normal, multimodal, etc.)
-   * 2. Detects outliers
-   * 3. Determines appropriate test categories (parametric vs non-parametric)
-   * 4. Recommends specific tests
-   *
-   * @param {Array|Object} data - The data to analyze
-   * @returns {Promise<Object>} Recommendations object
-   */
-  async autoDetectTests(data) {
-    try {
-      // Check normality first
-      const dataArray = Array.isArray(data) ? data : Object.values(data)[0];
-      const normalityResult = await this.checkNormality(dataArray);
-
-      // Detect outliers
-      const outlierResult = await this.detectOutliers(dataArray);
-
-      // Determine recommendations
-      const recommendations = {
-        is_normal: normalityResult.is_normal,
-        has_outliers: outlierResult.has_outliers,
-        suggested_category: normalityResult.is_normal ? 'parametric' : 'non_parametric',
-        suggested_tests: [],
-        warnings: [],
-        details: {
-          normality: normalityResult.details,
-          outliers: outlierResult.details
-        }
-      };
-
-      // Add specific test recommendations
-      if (normalityResult.is_normal && !outlierResult.has_outliers) {
-        recommendations.suggested_tests = ['t_test', 'anova', 'pearson'];
-        recommendations.warnings.push('Data appears suitable for parametric tests');
-      } else if (!normalityResult.is_normal) {
-        recommendations.suggested_tests = ['mann_whitney', 'kruskal_wallis', 'spearman'];
-        recommendations.warnings.push('Non-normal distribution detected - use non-parametric tests');
-      }
-
-      if (outlierResult.has_outliers) {
-        recommendations.suggested_tests.push('robust_regression');
-        recommendations.warnings.push(`${outlierResult.details.outlier_count || 'Multiple'} outliers detected - consider robust methods`);
-      }
-
-      return recommendations;
-    } catch (error) {
-      console.error('Auto-detection failed:', error);
-      throw error;
-    }
-  }
-
-  /**
    * Map frontend test names to backend test types
    *
    * @param {string} frontendTestName - Test name used in frontend
@@ -271,25 +251,23 @@ class GuardianService {
   }
 
   /**
-   * Export validation report as PDF
+   * Export the decision of a check as PDF: the request of that check is sent again, unchanged.
    *
-   * @param {Array|Object} data - The data to validate
-   * @param {string} testType - The statistical test type
-   * @param {number} alpha - Significance level (default: 0.05)
+   * @param {Object} report - a report returned by checkAssumptions in this session
    * @returns {Promise<Blob>} PDF file as blob
    */
-  async exportPDF(data, testType, alpha = 0.05) {
+  async exportPDF(report) {
     try {
+      const body = this.requestFor(report);
+      if (!body) {
+        throw new Error('This check is no longer in memory. Run it again, then export it.');
+      }
       const response = await fetch(`${API_BASE_URL}/export/pdf/`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({
-          data,
-          test_type: testType,
-          alpha
-        })
+        body: JSON.stringify(body)
       });
 
       if (!response.ok) {
@@ -306,25 +284,23 @@ class GuardianService {
   }
 
   /**
-   * Export validation report as JSON
+   * Export the decision of a check as JSON: the request of that check is sent again, unchanged.
    *
-   * @param {Array|Object} data - The data to validate
-   * @param {string} testType - The statistical test type
-   * @param {number} alpha - Significance level (default: 0.05)
+   * @param {Object} report - a report returned by checkAssumptions in this session
    * @returns {Promise<Object>} Complete JSON validation report
    */
-  async exportJSON(data, testType, alpha = 0.05) {
+  async exportJSON(report) {
     try {
+      const body = this.requestFor(report);
+      if (!body) {
+        throw new Error('This check is no longer in memory. Run it again, then export it.');
+      }
       const response = await fetch(`${API_BASE_URL}/export/json/`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({
-          data,
-          test_type: testType,
-          alpha
-        })
+        body: JSON.stringify(body)
       });
 
       if (!response.ok) {

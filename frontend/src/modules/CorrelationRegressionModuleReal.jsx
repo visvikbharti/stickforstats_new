@@ -84,6 +84,11 @@ import {
 import ProfessionalContainer from '../components/common/ProfessionalContainer';
 import { NumericTableInput } from '../components/statistical';
 import service from '../services/HighPrecisionStatisticalService';
+import { formatPValue, formatSixSignificant } from '../utils/formatStats';
+import GuardiansAnswer from '../components/Guardian/GuardiansAnswer';
+import NotAssessedByGuardian, { PairsOfTheMatrixNotAsked } from '../components/Guardian/NotAssessedByGuardian';
+import TheTestDoesNotRun from '../components/Guardian/TheTestDoesNotRun';
+import { doesNotRun } from '../components/Guardian/theAnswer';
 
 // A real, coherent table where the rows genuinely correspond to one another: 24 monthly
 // observations of one shop. Offered as an EXAMPLE, and labelled as one.
@@ -126,18 +131,14 @@ const MODEL_TYPES = [
   { value: 'quantile', label: 'Quantile (median)', multi: true },
 ];
 
-const num = (value, digits = 4) => {
-  const parsed = typeof value === 'number' ? value : parseFloat(value);
-  return Number.isFinite(parsed) ? parsed.toFixed(digits) : '—';
-};
+// The two of them that are ordinary least squares, the one regression that Guardian has rules for.
+const LEAST_SQUARES = ['simple_linear', 'multiple_linear'];
 
-const pValue = (value, digits = 4) => {
-  const parsed = typeof value === 'number' ? value : parseFloat(value);
-  if (!Number.isFinite(parsed)) return '—';
-  const smallest = 10 ** -digits;
-  if (parsed > 0 && parsed < smallest) return `< ${smallest.toFixed(digits)}`;
-  return parsed.toFixed(digits);
-};
+// A statistic, an estimate and the ends of an interval: six significant digits.
+const num = (value) => formatSixSignificant(value);
+
+// A p-value prints as Guardian's panel prints one.
+const pValue = (value) => formatPValue(value);
 
 const strength = (r) => {
   const magnitude = Math.abs(r);
@@ -157,6 +158,9 @@ const CorrelationTab = ({ table }) => {
   const [confidenceLevel, setConfidenceLevel] = useState(0.95);
   const [result, setResult] = useState(null);
   const [fit, setFit] = useState(null);
+  // What Guardian is asked: the coefficient that is computed, on the two columns. And its answer.
+  const [guardianRequest, setGuardianRequest] = useState(null);
+  const [guardianReport, setGuardianReport] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
 
@@ -164,12 +168,13 @@ const CorrelationTab = ({ table }) => {
   const x = columns.find((c) => c.name === xName);
   const y = columns.find((c) => c.name === yName);
 
-  const run = useCallback(async () => {
+  const run = useCallback(async (coefficient) => {
     if (!x || !y) return;
     setLoading(true);
     setError(null);
     setResult(null);
     setFit(null);
+    setGuardianRequest({ data: { [x.name]: x.values, [y.name]: y.values }, testType: coefficient, alpha: 0.05 });
 
     try {
       // confidence_level is sent BOTH flat and nested. The backend now accepts the flat form
@@ -178,7 +183,7 @@ const CorrelationTab = ({ table }) => {
       const correlation = await service.performCorrelation({
         x: x.values,
         y: y.values,
-        method,
+        method: coefficient,
         confidence_level: confidenceLevel,
         parameters: { confidence_level: confidenceLevel },
       });
@@ -199,7 +204,7 @@ const CorrelationTab = ({ table }) => {
       // trend line on `high_precision_result.regression` -- a key the correlation endpoint has
       // never returned -- so the "Scatter Plot with Regression Line" never drew a line, while
       // its legend went on advertising one.
-      if (method === 'pearson') {
+      if (coefficient === 'pearson') {
         const regression = await service.performRegression({
           type: 'simple_linear',
           X: x.values,
@@ -218,7 +223,7 @@ const CorrelationTab = ({ table }) => {
     } finally {
       setLoading(false);
     }
-  }, [x, y, method, confidenceLevel]);
+  }, [x, y, confidenceLevel]);
 
   const chartData = useMemo(() => {
     if (!x || !y) return [];
@@ -293,7 +298,7 @@ const CorrelationTab = ({ table }) => {
             fullWidth
             variant="contained"
             startIcon={<Analytics />}
-            onClick={run}
+            onClick={() => run(method)}
             disabled={loading || !x || !y || xName === yName}
             sx={{ mt: 2 }}
           >
@@ -307,7 +312,7 @@ const CorrelationTab = ({ table }) => {
           )}
         </Paper>
 
-        {result && (
+        {result && !doesNotRun(guardianReport) && (
           <Paper sx={{ p: 2, mt: 2 }}>
             <Typography variant="subtitle1" gutterBottom>
               Result
@@ -319,7 +324,7 @@ const CorrelationTab = ({ table }) => {
                     <strong>{method === 'kendall' ? 'τ' : 'r'}</strong>
                   </TableCell>
                   <TableCell align="right">
-                    <strong>{num(result.r, 6)}</strong>
+                    <strong>{num(result.r)}</strong>
                   </TableCell>
                 </TableRow>
                 <TableRow>
@@ -329,7 +334,7 @@ const CorrelationTab = ({ table }) => {
                 <TableRow>
                   <TableCell>{Math.round(confidenceLevel * 100)}% CI</TableCell>
                   <TableCell align="right">
-                    [{num(result.ciLower, 4)}, {num(result.ciUpper, 4)}]
+                    [{num(result.ciLower)}, {num(result.ciUpper)}]
                   </TableCell>
                 </TableRow>
                 <TableRow>
@@ -347,7 +352,17 @@ const CorrelationTab = ({ table }) => {
       </Grid>
 
       <Grid item xs={12} md={8}>
-        <Paper sx={{ p: 2, height: '100%' }}>
+        {/* Guardian's answer about the coefficient that this tab computes. It may name Spearman's, which runs here. */}
+        {guardianRequest && (
+          <GuardiansAnswer
+            request={guardianRequest}
+            onAnswer={setGuardianReport}
+            onSelectAlternative={(test) => { setMethod(test); run(test); }}
+            runsHere={(test) => test === 'spearman'}
+          />
+        )}
+        <TheTestDoesNotRun report={guardianReport} />
+        <Paper sx={{ p: 2 }}>
           <Typography variant="subtitle1" gutterBottom>
             {fit ? 'Scatter plot with fitted least-squares line' : 'Scatter plot'}
           </Typography>
@@ -408,6 +423,10 @@ const RegressionTab = ({ table }) => {
   const [predictorNames, setPredictorNames] = useState([]);
   const [degree, setDegree] = useState(2);
   const [result, setResult] = useState(null);
+  // What Guardian is asked: ordinary least squares, one of its procedures, with the response first
+  // and the predictors after it. The other fits are not procedures of its registry. And its answer.
+  const [guardianRequest, setGuardianRequest] = useState(null);
+  const [guardianReport, setGuardianReport] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
 
@@ -429,6 +448,13 @@ const RegressionTab = ({ table }) => {
     setLoading(true);
     setError(null);
     setResult(null);
+    setGuardianRequest(LEAST_SQUARES.includes(modelType)
+      ? {
+          data: [response.values, ...predictors.map((p) => p.values)],
+          testType: 'linear_regression',
+          alpha: 0.05,
+        }
+      : null);
 
     try {
       // A single predictor goes as a flat list; several go as rows. The model type is
@@ -451,6 +477,8 @@ const RegressionTab = ({ table }) => {
 
       setResult({
         type: modelType,
+        // the server's statement, for a fit that is not one of Guardian's procedures
+        guardian: regression?.guardian ? { guardian: regression.guardian } : null,
         intercept: parseFloat(regression?.intercept),
         coefficients: Object.entries(coefficients).map(([key, value], index) => ({
           key,
@@ -508,6 +536,7 @@ const RegressionTab = ({ table }) => {
               onChange={(e) => {
                 setModelType(e.target.value);
                 setResult(null);
+                setGuardianRequest(null);
               }}
             >
               {MODEL_TYPES.map((m) => (
@@ -597,7 +626,13 @@ const RegressionTab = ({ table }) => {
           </Paper>
         )}
 
-        {result && !loading && (
+        {guardianRequest && <GuardiansAnswer request={guardianRequest} onAnswer={setGuardianReport} />}
+        {guardianRequest && <TheTestDoesNotRun report={guardianReport} />}
+        {result?.guardian && (
+          <NotAssessedByGuardian answer={result.guardian} analysis={`The fit "${MODEL_TYPES.find((m) => m.value === result.type)?.label}"`} />
+        )}
+
+        {result && !loading && !(guardianRequest && doesNotRun(guardianReport)) && (
           <>
             {result.warnings.map((warning) => (
               <Alert severity="warning" sx={{ mb: 2 }} key={warning}>
@@ -622,15 +657,15 @@ const RegressionTab = ({ table }) => {
                   <TableBody>
                     <TableRow>
                       <TableCell>Intercept</TableCell>
-                      <TableCell align="right">{num(result.intercept, 5)}</TableCell>
+                      <TableCell align="right">{num(result.intercept)}</TableCell>
                       <TableCell align="right">—</TableCell>
                       <TableCell align="right">—</TableCell>
                     </TableRow>
                     {result.coefficients.map((coefficient) => (
                       <TableRow key={coefficient.key}>
                         <TableCell>{coefficient.label}</TableCell>
-                        <TableCell align="right">{num(coefficient.value, 5)}</TableCell>
-                        <TableCell align="right">{num(coefficient.se, 5)}</TableCell>
+                        <TableCell align="right">{num(coefficient.value)}</TableCell>
+                        <TableCell align="right">{num(coefficient.se)}</TableCell>
                         <TableCell align="right">{pValue(coefficient.p)}</TableCell>
                       </TableRow>
                     ))}
@@ -645,12 +680,12 @@ const RegressionTab = ({ table }) => {
               </Typography>
               <Grid container spacing={2}>
                 {[
-                  ['R²', num(result.rSquared, 4)],
-                  ['Adjusted R²', num(result.adjRSquared, 4)],
-                  ['RMSE', num(result.rmse, 4)],
-                  ['MAE', num(result.mae, 4)],
-                  ['AIC', num(result.aic, 2)],
-                  ['BIC', num(result.bic, 2)],
+                  ['R²', num(result.rSquared)],
+                  ['Adjusted R²', num(result.adjRSquared)],
+                  ['RMSE', num(result.rmse)],
+                  ['MAE', num(result.mae)],
+                  ['AIC', num(result.aic)],
+                  ['BIC', num(result.bic)],
                 ].map(([label, value]) => (
                   <Grid item xs={6} sm={4} key={label}>
                     <Typography variant="caption" color="text.secondary">
@@ -802,7 +837,7 @@ const MatrixTab = ({ table }) => {
                             >
                               {cell ? (
                                 <>
-                                  {num(cell.r, 3)}
+                                  {num(cell.r)}
                                   {i !== j && cell.p < 0.05 && (
                                     <Typography component="span" variant="caption">
                                       {cell.p < 0.001 ? ' ***' : cell.p < 0.01 ? ' **' : ' *'}
@@ -825,6 +860,7 @@ const MatrixTab = ({ table }) => {
                 computed by the backend from your {table.n} rows — the significance marks use the
                 real n, not an assumed one.
               </Typography>
+              <PairsOfTheMatrixNotAsked />
             </>
           )}
 

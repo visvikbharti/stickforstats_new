@@ -6,8 +6,9 @@ Validates assumptions before analysis and provides actionable recommendations.
 """
 
 import numpy as np
+import pandas as pd
 from scipy import stats
-from typing import Dict, List, Optional, Any
+from typing import Dict, List, Optional, Any, Sequence, Tuple
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from decimal import getcontext
@@ -15,11 +16,40 @@ import warnings
 
 # Import visualization and effect size modules
 from .visualization_generator import VisualizationGenerator
+from .outcomes import Reason, Status
+from . import procedures
 from .p_values import p_clause
 from .effect_size_calculator import EffectSizeCalculator
 
 # Set precision for high-accuracy calculations
 getcontext().prec = 50
+
+# Input guards for the assumption checks. The guard is on the INPUT, not on what SciPy returns
+# for degenerate data: `shapiro` on a constant sample gives (1.0, 1.0) on SciPy 1.17 and
+# (nan, nan) on 1.18, and W = 0.75 with p = 0 for a triplicate that contains one tie.
+MIN_N_NORMALITY = 3          # Shapiro-Wilk is undefined below 3
+MIN_DISTINCT_NORMALITY = 3   # below this, W reflects the tie pattern and not the shape
+MIN_N_VARIANCE = 3           # the median-centred Levene test is degenerate at n = 2
+MIN_N_LINEARITY = 3          # a line fits two points exactly
+MIN_N_HOMOSCEDASTICITY = 10  # the Breusch-Pagan test is not run below this
+MIN_N_LAG1 = 10              # the lag-1 autocorrelation is not computed on a shorter series
+
+
+def _normality_guard(values) -> Optional[Tuple[Reason, str]]:
+    """Why normality cannot be assessed on this sample, or None when it can."""
+    x = np.asarray(values, dtype=float).ravel()
+    if x.size < MIN_N_NORMALITY:
+        return Reason.TOO_FEW_OBSERVATIONS, f"n = {x.size} is below {MIN_N_NORMALITY}"
+    # One rule for "no variation" and for "how many different values": a tolerance, never an exact
+    # comparison. 0.1 + 0.2 and 0.3 are one value.
+    from .router import _distinct, _flat
+
+    if _flat(x):
+        return Reason.ZERO_VARIANCE, "all values are identical"
+    distinct = _distinct(x)
+    if distinct < MIN_DISTINCT_NORMALITY:
+        return Reason.HEAVILY_TIED, f"only {distinct} distinct values"
+    return None
 
 
 class GuardianInputError(ValueError):
@@ -53,6 +83,24 @@ class UnknownTestTypeError(ValueError):
 
     Subclasses ValueError so existing handlers keep working.
     """
+
+
+class NotAssessedByGuardian(Exception):
+    """
+    The request names an analysis that Guardian has no rules for.
+
+    Raised by GuardianCore.check in place of a report. A report carries `can_proceed`, a list
+    of checks and a score, and every consumer reads them as an assessment. For an analysis outside
+    the registry there is none to give, so there is no report: the caller answers with the marker
+    of core.guardian.scope and nothing else.
+
+    Not a ValueError: the request is readable, and a handler written for a request that cannot be
+    read must not answer this one with a 400.
+    """
+
+    def __init__(self, analysis: str):
+        super().__init__(f"{analysis!r} is not a procedure of the Guardian registry")
+        self.analysis = analysis
 
 
 # Severity-based penalty weights for confidence scoring
@@ -171,7 +219,9 @@ class GuardianAuditEntry:
     timestamp: str  # ISO 8601 format
     assumption: str
     test_performed: str
-    result: str  # "pass", "violation", "skipped"
+    # "pass", "violation", "not_evaluable" (the check applies but could not be computed on these
+    # data), "not_applicable", "skipped" (no validator), "not_performed"
+    result: str
     severity: str  # "critical", "warning", "minor", "none"
     p_value: Optional[float] = None
     context_adjustment: Optional[str] = None
@@ -202,13 +252,74 @@ class GuardianReport:
     violations: List[AssumptionViolation]
     can_proceed: bool
     alternative_tests: List[str]
-    confidence_score: float
+    # None when a check that applies could not be evaluated: a score over part of the checks would
+    # be unearned. `not_evaluable` lists those checks.
+    confidence_score: Optional[float]
     visual_evidence: Dict[str, Any]
     effect_size_report: Optional[Dict[str, Any]] = None
     audit_trail: List[GuardianAuditEntry] = field(default_factory=list)
     context_adjustments_applied: bool = False
     # Checks reported for information only, never as violations (Welch's variance check).
     information: List[Dict[str, Any]] = field(default_factory=list)
+    # Checks that apply to this analysis but could not be computed on these data (a non-finite
+    # p-value or statistic). Never counted as satisfied, never as a violation.
+    not_evaluable: List[Dict[str, Any]] = field(default_factory=list)
+    # The procedure whose assumptions were checked: a key of core/guardian/procedures.py.
+    procedure: Optional[str] = None
+    # What the router decided.
+    # status: "clear", "caveats", "unverified" (the test runs) or "blocked" (it does not).
+    status: Optional[str] = None
+    requested: Optional[str] = None
+    selected: Optional[str] = None
+    rerouted: bool = False
+    # True only when the test runs, every assumption was assessed and none was violated.
+    assumptions_satisfied: Optional[bool] = None
+    # Assumptions with a critical finding. The test runs; the finding is shown with the result.
+    critical_findings: List[str] = field(default_factory=list)
+    # The tests the decision names, each with the reason: [{"test": ..., "because": ...}].
+    recommendations: List[Dict[str, str]] = field(default_factory=list)
+    # Everything that is shown next to the result, and for a stopped request the reason.
+    notes: List[str] = field(default_factory=list)
+    # What was declared about the design and where each declaration came from:
+    # [{"assumption", "status", "basis", "message"}].
+    design: List[Dict[str, Any]] = field(default_factory=list)
+    check_assumptions: bool = True
+    ruleset: Optional[str] = None
+
+    def verdict(self) -> Dict[str, str]:
+        """One sentence on the decision, with a level for the display (success, info, warning,
+        danger). The check endpoint and the exports print this sentence, so they cannot say
+        different things about the same decision."""
+        def not_assessed() -> str:
+            n = len(self.not_evaluable)
+            return (f"{n} assumption{'s' if n != 1 else ''} could not be assessed, so the assumptions are not "
+                    "verified. No violation was found in the checks that ran.")
+
+        if self.status is None:
+            # Every report comes from a decision of the router. One without a decision has nothing
+            # to say, and must not fall through to "every assumption was assessed".
+            raise ValueError("a report without a decision of the router has no sentence to give")
+
+        def note_that_says(marker: str, otherwise: str) -> str:
+            """The note that states the decision. What was removed for missing values is noted
+            before it, and that is not why a test stops."""
+            return next((note for note in self.notes if marker in note), self.notes[0] if self.notes else otherwise)
+
+        if self.status == "blocked":
+            return {"level": "danger",
+                    "message": note_that_says(" does not run: ", "The requested test does not run on this request.")}
+        if self.rerouted:
+            return {"level": "warning",
+                    "message": note_that_says(" was not used: ", "Another test runs in place of the requested one.")}
+        if self.critical_findings:
+            return {"level": "danger",
+                    "message": ("The test runs. A critical finding was reported for: "
+                                + ", ".join(self.critical_findings) + ". Read it with the result.")}
+        if self.violations:
+            return {"level": "warning", "message": "The test runs. Findings were reported by the assumption checks."}
+        if self.status == "unverified":
+            return {"level": "info", "message": not_assessed()}
+        return {"level": "success", "message": "Every assumption was assessed and none was violated."}
 
 
 class ContextualSeverityAdjuster:
@@ -378,6 +489,84 @@ class ContextualSeverityAdjuster:
         return adjusted, descriptions
 
 
+def groups_as_sent(data: Any) -> List[Any]:
+    """The groups of a request, each as it was supplied: before anything is read as a number."""
+    if isinstance(data, dict):
+        return list(data.values())
+    if isinstance(data, pd.DataFrame):
+        # Missing values are removed by the router, which removes the whole row where columns
+        # share rows. Dropping them here, column by column, would misalign the rows.
+        return [column for _, column in data.items()]
+    if isinstance(data, (list, tuple)) and all(isinstance(x, (list, tuple, np.ndarray, pd.Series)) for x in data):
+        return list(data)
+    return [data]
+
+
+def read_groups(data: Any) -> List[np.ndarray]:
+    """One array per group. What a number is, is said in one place, the gate of the router
+    (router._as_numbers): a number written as text, a word, True and False, a date and a complex
+    number are refused, each with the gate's sentence, and None is a missing value. Nothing is
+    turned into a number here before the gate has seen it. router.make_context checks that each
+    group is one column.
+
+    Two different whole numbers that one double holds (2**53 and 2**53 + 1) are refused by the
+    gate inside one group. Groups may be ranked together, so the same is asked across them, and it
+    is asked here: only the groups as they were sent can still tell the two numbers apart."""
+    from . import router      # the router binds this module's validators
+
+    groups = groups_as_sent(data)
+    read = [router._as_numbers(group) for group in groups]
+    if len(read) > 1 and any(router._reaches_two_to_the_53(column) for column in read):
+        router._refuse_whole_numbers_read_as_one(*groups)
+    return read
+
+
+def read_yes_or_no_fields(payload: Any, names: Sequence[str]) -> Dict[str, bool]:
+    """The yes/no fields of a request body, as they were sent: {name: True or False} for the
+    fields of `names` that the body holds.
+
+    A field that is present holds JSON's true or false. Anything else is the caller's error: null,
+    a text ("true", "no"), a number, a list. Nothing here turns a text or a number into a yes or a
+    no. A field that is absent is left out, so that the default of the engine stands for it.
+    """
+    declared = {}
+    for name in names:
+        if name not in payload:
+            continue
+        value = payload[name]
+        if not isinstance(value, bool):
+            raise GuardianInputError(f'"{name}" must be true or false.')
+        declared[name] = value
+    return declared
+
+
+def read_table(data: Any) -> Tuple[np.ndarray, Optional[int]]:
+    """The table of counts of a contingency test, and how it was obtained.
+
+    Returns (table, None) for a table that was sent as one: {"observed": [[...], ...]}, a
+    two-dimensional array, or a list that holds one table. Such a table is returned as it was
+    sent: router.make_context reads it, by the rules of its gate, and says what is wrong with it.
+    Returns (table, n) for a table built from two columns of n category labels. Anything else is
+    refused.
+    """
+    sent = data
+    if isinstance(data, (list, tuple)) and len(data) == 1 and np.ndim(data[0]) == 2:
+        sent = {"observed": data[0]}          # a list that holds one table
+    elif isinstance(data, np.ndarray) and data.ndim == 2:
+        sent = {"observed": data}
+    declared = GuardianCore._extract_contingency(sent)
+    if declared is not None:
+        return declared, None
+    columns = list(data.values()) if isinstance(data, dict) else list(data) if isinstance(data, (list, tuple)) else []
+    if len(columns) == 2 and all(np.ndim(c) == 1 for c in columns) and len(columns[0]) == len(columns[1]):
+        table = pd.crosstab(pd.Series(list(columns[0])), pd.Series(list(columns[1]))).values.astype(float)
+        return table, int(len(columns[0]))
+    raise GuardianInputError(
+        "A chi-square or Fisher's exact test needs a table of counts, or two columns of category "
+        "labels of equal length."
+    )
+
+
 class GuardianCore:
     """
     The Statistical Guardian - Protector of Scientific Integrity
@@ -393,69 +582,16 @@ class GuardianCore:
             "variance_homogeneity": VarianceHomogeneityValidator(),
             "independence": IndependenceValidator(),
             "outliers": OutlierDetector(),
-            "sample_size": SampleSizeValidator(),
-            "modality": ModalityDetector(),
             "linearity": LinearityValidator(),
             "homoscedasticity": HomoscedasticityValidator(),
             "similar_shapes": SimilarShapesValidator(),
         }
 
-        # Test requirements mapping
-        # Each test type maps to its required assumptions for Guardian validation
-        self.test_requirements = {
-            # Parametric tests
-            "t_test": ["normality", "variance_homogeneity", "independence", "outliers"],
-            # ANOVA's F-test is at least as outlier-sensitive as the t-test (a
-            # single extreme value inflates a group mean and the between-group
-            # sum of squares), so it checks outliers on the same footing.
-            "anova": ["normality", "variance_homogeneity", "independence", "outliers"],
-            "pearson": ["normality", "linearity", "outliers"],
-            "regression": ["normality", "independence", "homoscedasticity", "linearity"],
-            # Non-parametric tests
-            "chi_square": ["expected_frequencies", "independence"],
-            "mann_whitney": ["independence", "similar_shapes"],
-            "kruskal_wallis": ["independence", "similar_shapes"],
-            # Mixed Models (NEW)
-            # Reference: Snijders & Bosker (2012), Hox (2010)
-            "mixed_model": ["normality", "independence", "homoscedasticity"],
-            "lmm": ["normality", "independence", "homoscedasticity"],  # Linear Mixed Model
-            "hlm": ["normality", "independence", "homoscedasticity"],  # Hierarchical Linear Model
-            "multilevel": ["normality", "independence", "homoscedasticity"],
-            # Causal Inference (NEW)
-            # Reference: Angrist & Pischke (2009), Imbens & Rubin (2015)
-            "difference_in_differences": ["independence"],  # Parallel trends checked separately
-            "did": ["independence"],  # Alias
-            "propensity_score": ["independence"],  # Overlap checked in matching
-            "psm": ["independence"],  # Alias for propensity score matching
-            "mediation": ["normality", "independence", "linearity"],
-            "iv": ["independence"],  # Instrumental variables
-            # Bayesian tests
-            "bayesian_t_test": ["normality", "independence"],
-            "bayesian_anova": ["normality", "independence"],
-            "bayesian_correlation": ["independence"],
-            # Survival analysis
-            "survival": ["independence"],
-            "cox_regression": ["independence"],
-            # Factor analysis
-            "factor_analysis": ["normality", "sample_size"],
-            "pca": ["sample_size"],
-            # MANOVA is listed with the UNIVARIATE assumptions only, and that
-            # limit is deliberate and must be stated wherever the report is
-            # shown. Guardian evaluates normality, equality of variance,
-            # independence and outliers on the response values it is given. It
-            # does NOT evaluate the two assumptions specific to the
-            # multivariate case -- multivariate normality of the response
-            # vector, and equality of the group covariance matrices (Box's M) --
-            # because no validator implements either.
-            #
-            # This entry exists because the alternative was worse, not because
-            # the coverage is complete: before it, 'manova' was absent from this
-            # table, so the MANOVA screen received a report with zero checks and
-            # confidence 1.0 and rendered a green all-clear having verified
-            # nothing whatsoever. A genuine partial check that says what it
-            # covered beats a total absence of checking that looks complete.
-            "manova": ["normality", "variance_homogeneity", "independence", "outliers"],
-        }
+        # Which checks run for which procedure. Read from the registry (procedures.py), where
+        # each procedure owns its assumptions; until v1.3.0 this was a table written here by
+        # hand, and three other tables had to agree with it. It holds the procedures of the
+        # registry and nothing else: no analysis outside it has a list of checks.
+        self.test_requirements = {key: procedures.requirements(key) for key in procedures.REGISTRY}
 
         # Initialize visualization and effect size calculators
         self.viz_generator = VisualizationGenerator()
@@ -466,47 +602,46 @@ class GuardianCore:
 
         self._assert_every_requirement_is_implemented()
 
-    # Requirements that are legitimately absent from ``self.validators``
-    # because a dedicated code path evaluates them instead of the generic
-    # validator loop. ``expected_frequencies`` is computed inside
-    # ``_check_contingency``, which builds its own report from the observed
-    # table rather than from ``analysis_arrays``.
-    _SPECIALLY_DISPATCHED_REQUIREMENTS = frozenset({"expected_frequencies"})
+    # A check that is reported under one name and evaluated by the validator registered under
+    # another. The lag-1 autocorrelation check is serial_independence, an assumption of linear
+    # regression only; it is the same validator object as "independence", so the validator
+    # table (whose length is the number of validators) does not list it twice.
+    _REQUIREMENT_VALIDATOR = {"serial_independence": "independence"}
+
+    # Reported under `information` when the row order was declared sequential for a test that has
+    # no check for serial dependence.
+    _SEQUENTIAL_NOT_USED = {
+        "assumption": "serial_independence",
+        "test_name": None,
+        "p_value": None,
+        "statistic": None,
+        "message": (
+            "The row order was declared sequential. This test has no check for serial dependence, "
+            "so that declaration was not used."
+        ),
+    }
 
     def _assert_every_requirement_is_implemented(self) -> None:
-        """Fail at construction if a declared assumption has no implementation.
+        """Fail at construction if a listed assumption has nothing that evaluates it.
 
-        The validator loop in ``check()`` reads ``if req in self.validators``,
-        so a requirement with no registered validator is skipped in silence --
-        while ``assumptions_checked`` is populated from the *requirements* list
-        and therefore still names it. The result is a report that claims an
-        assumption was checked, finds no violation because nothing ran, and
-        returns full confidence.
+        A check that is listed and never evaluated is reported as checked, finds no violation
+        because nothing ran, and earns a score. ``similar_shapes`` once sat in the lists of the
+        Mann-Whitney and Kruskal-Wallis tests with no validator behind it: normal against
+        exponential data, a hundredfold difference in spread and strong bimodality all came back
+        with no violation and full confidence.
 
-        That is not hypothetical. ``similar_shapes`` sat in ``mann_whitney`` and
-        ``kruskal_wallis`` with no validator behind it: normal-versus-exponential
-        data, a 100x spread difference and strong bimodality all returned zero
-        violations and confidence 1.0, with "similar_shapes" listed as checked.
-        The check now exists, and this assertion is what stops the next
-        requirement added to the table above from repeating the same silence.
+        The procedures of the registry are decided by the router: every diagnostic one of them
+        names must be in router.DIAGNOSTICS. Nothing else is checked: an analysis outside the
+        registry has no list of checks.
         """
-        declared = {
-            req
-            for requirements in self.test_requirements.values()
-            for req in requirements
-        }
-        missing = sorted(
-            declared - set(self.validators) - self._SPECIALLY_DISPATCHED_REQUIREMENTS
-        )
-        if missing:
+        from . import router
+
+        unbound = sorted(set(procedures.active_diagnostics()) - set(router.DIAGNOSTICS))
+        if unbound:
             raise RuntimeError(
-                f"Guardian is misconfigured: test_requirements declares "
-                f"{missing}, which no registered validator implements and no "
-                f"dedicated code path handles. Guardian would report these as "
-                f"checked assumptions while never evaluating them, yielding "
-                f"reports with unearned confidence. Either implement a "
-                f"validator and register it in self.validators, or remove the "
-                f"requirement from test_requirements."
+                "Guardian is misconfigured. Diagnostics of the registry that the router does not "
+                f"evaluate: {unbound}. Guardian would report these as checked assumptions while "
+                "never evaluating them."
             )
 
     # Values of ``observation_order`` that mean "rows are in genuine
@@ -520,172 +655,99 @@ class GuardianCore:
     # ------------------------------------------------------------------
     # test_type canonicalisation
     # ------------------------------------------------------------------
-    # Synonyms for the canonical keys of ``test_requirements`` (and of
-    # ``_CONTINGENCY_TESTS``). These are pure ROUTING entries: every alias maps
-    # to a test whose assumption set is the same one a statistician would apply
-    # to the alias. No alias invents a new requirement list.
+    # Names callers use that the registry (procedures.py) does not list itself. Each resolves
+    # to a procedure of the registry or to the name of an analysis outside it. No name borrows
+    # another procedure's assumptions: until v1.3.0 "welch_t" resolved to the list of Student's
+    # t-test, "spearman" and "kendall" to Pearson's, "fisher_exact" to the chi-square
+    # approximation's, and "wilcoxon_signed_rank" to Mann-Whitney's.
     #
-    # Deliberately absent: strings with no defensible canonical equivalent in
-    # ``test_requirements`` (e.g. "variance_test", "logistic_regression"). They
-    # raise UnknownTestTypeError rather than being silently routed to a
-    # requirement list that does not describe them.
+    # Deliberately absent: strings with no defensible equivalent (e.g. "variance_test",
+    # "logistic_regression"). They raise UnknownTestTypeError rather than being routed to a
+    # list that does not describe them.
     #
-    # "manova" is NOT in that category and must not be listed here: it is a
-    # canonical key of ``test_requirements`` in its own right (see the entry and
-    # its caveat block above), so it resolves rather than raising. An earlier
-    # version of this comment claimed the opposite, which was a false statement
-    # about assumption coverage sitting in the archived source. The concern that
-    # comment raised is real and is handled at the entry itself: MANOVA's
-    # multivariate assumptions -- multivariate normality and Box's M -- are not
-    # implemented, so the entry declares only the univariate checks and every
-    # surface that renders the report says so explicitly.
+    # "wilcoxon" alone is read as the rank-sum test, as in v1.2.0.
     _TEST_TYPE_ALIASES = {
-        # --- t-tests (all reduce to the same assumption set; `design`
-        #     distinguishes one-sample / paired / independent downstream) ---
+        # --- t-tests. "t_test" is Welch's t-test and "student_t" Student's (the registry's aliases) ---
         "t": "t_test",
         "ttest": "t_test",
         "t_tests": "t_test",
-        "students_t": "t_test",
-        "student_t": "t_test",
-        "student_t_test": "t_test",
-        "students_t_test": "t_test",
-        "one_sample": "t_test",
-        "one_sample_t": "t_test",
-        "one_sample_t_test": "t_test",
-        "one_sample_ttest": "t_test",
-        "paired": "t_test",
-        "paired_t": "t_test",
-        "paired_t_test": "t_test",
-        "paired_ttest": "t_test",
-        "paired_samples_t_test": "t_test",
-        "two_sample": "t_test",
-        "two_sample_t": "t_test",
-        "two_sample_t_test": "t_test",
-        "independent": "t_test",
-        "independent_t": "t_test",
-        "independent_t_test": "t_test",
-        "independent_samples_t_test": "t_test",
-        # Welch's t-test is a t-test: the frontend and the cascade engine both
-        # send "welch_t", and it previously matched nothing at all.
-        "welch": "t_test",
-        "welch_t": "t_test",
-        "welch_t_test": "t_test",
-        "welchs_t_test": "t_test",
+        "students_t": "student_t",
+        "students_t_test": "student_t",
+        "one_sample": "one_sample_t",
+        "one_sample_t_test": "one_sample_t",
+        "one_sample_ttest": "one_sample_t",
+        "paired": "paired_t",
+        "paired_t_test": "paired_t",
+        "paired_ttest": "paired_t",
+        "paired_samples_t_test": "paired_t",
+        "two_sample": "two_sample_t",
+        "two_sample_t_test": "two_sample_t",
+        "independent": "independent_t",
+        "independent_t_test": "independent_t",
+        "independent_samples_t_test": "independent_t",
+        "welchs_t_test": "welch_t",
         # --- ANOVA ---
-        "one_way": "anova",
-        "one_way_anova": "anova",
-        "oneway_anova": "anova",
-        "anova_one_way": "anova",
-        "two_way": "anova",
-        "two_way_anova": "anova",
-        "twoway_anova": "anova",
-        "factorial_anova": "anova",
-        "repeated_measures": "anova",
-        "repeated_measures_anova": "anova",
-        "rm_anova": "anova",
+        "one_way": "one_way_anova",
+        "oneway_anova": "one_way_anova",
+        "anova_one_way": "one_way_anova",
+        "two_way": "two_way_anova",
+        "twoway_anova": "two_way_anova",
+        "factorial_anova": "two_way_anova",
+        "repeated_measures": "repeated_measures_anova",
         # --- correlation ---
-        # "pearson" is the canonical key; these are the names callers actually
-        # use, including the two the audit found returning confidence 1.0.
         "correlation": "pearson",
         "pearson_r": "pearson",
         "pearson_correlation": "pearson",
         "correlation_pearson": "pearson",
-        # Spearman / Kendall are rank correlations: they do not need normality,
-        # but they DO need a monotone (Spearman) association and are outlier
-        # sensitive through the ranks, so the same checked set is reported and
-        # the normality result is what tells a user Spearman is preferable.
-        # This mirrors the routing already used by the cascade engine.
-        "spearman": "pearson",
-        "spearman_correlation": "pearson",
-        "spearman_rho": "pearson",
-        "kendall": "pearson",
-        "kendall_tau": "pearson",
-        "kendall_correlation": "pearson",
+        "spearman_correlation": "spearman",
+        "spearman_rho": "spearman",
+        "kendall_tau": "kendall",
+        "kendall_correlation": "kendall",
         # --- regression ---
-        "linear_regression": "regression",
-        "multiple_regression": "regression",
-        "multiple_linear_regression": "regression",
-        "ols": "regression",
-        "ols_regression": "regression",
-        "simple_linear_regression": "regression",
+        "multiple_regression": "linear_regression",
+        "multiple_linear_regression": "linear_regression",
+        "ols": "linear_regression",
+        "ols_regression": "linear_regression",
+        "simple_linear_regression": "linear_regression",
+        "regression": "linear_regression",
         # --- rank-based group comparisons ---
-        "mann_whitney_u": "mann_whitney",
-        "mannwhitney": "mann_whitney",
-        "mann_whitney_wilcoxon": "mann_whitney",
-        "wilcoxon": "mann_whitney",
-        "wilcoxon_rank_sum": "mann_whitney",
-        "wilcoxon_signed_rank": "mann_whitney",
+        "mannwhitney": "mann_whitney_u",
+        "mann_whitney_wilcoxon": "mann_whitney_u",
+        "wilcoxon": "mann_whitney_u",
         "kruskal": "kruskal_wallis",
         "kruskalwallis": "kruskal_wallis",
         "kruskal_wallis_h": "kruskal_wallis",
-        # --- contingency-table tests (handled by _check_contingency) ---
-        # All of these canonicalise to "chi_square", which IS a member of
-        # _CONTINGENCY_TESTS, so a declared table still routes to
-        # _check_contingency. Routing them here rather than leaving them as
-        # bare _CONTINGENCY_TESTS members also closes a second silent hole: a
-        # payload with no declared table (e.g. two raw 0/1 vectors sent as
-        # "chi_square_independence") fell through to the numeric path with an
-        # EMPTY requirement list and confidence 1.0.
-        "chi_squared": "chi_square",
-        "chisquare": "chi_square",
-        "chi_square_independence": "chi_square",
-        "chi_square_goodness_of_fit": "chi_square",
-        "chi2": "chi_square",
-        "chi2_contingency": "chi_square",
-        "fisher_exact": "chi_square",
-        "fishers_exact": "chi_square",
-        "fisher_exact_test": "chi_square",
-    }
-
-    # When an alias names the DESIGN as well as the test (e.g. "paired_t",
-    # "repeated_measures"), carry that design through so the collapsed
-    # canonical test_type does not lose it. Only used when the caller did not
-    # pass `design` explicitly -- an explicit argument always wins.
-    _TEST_TYPE_IMPLIED_DESIGN = {
-        "one_sample": "one_sample",
-        "one_sample_t": "one_sample",
-        "one_sample_t_test": "one_sample",
-        "one_sample_ttest": "one_sample",
-        "paired": "paired",
-        "paired_t": "paired",
-        "paired_t_test": "paired",
-        "paired_ttest": "paired",
-        "paired_samples_t_test": "paired",
-        "two_sample": "independent",
-        "two_sample_t": "independent",
-        "two_sample_t_test": "independent",
-        "independent": "independent",
-        "independent_t": "independent",
-        "independent_t_test": "independent",
-        "independent_samples_t_test": "independent",
-        "welch": "independent",
-        "welch_t": "independent",
-        "welch_t_test": "independent",
-        "welchs_t_test": "independent",
-        "one_way": "between",
-        "one_way_anova": "between",
-        "oneway_anova": "between",
-        "anova_one_way": "between",
-        "two_way": "between",
-        "two_way_anova": "between",
-        "twoway_anova": "between",
-        "factorial_anova": "between",
-        "repeated_measures": "repeated",
-        "repeated_measures_anova": "repeated",
-        "rm_anova": "repeated",
+        # --- contingency tables. The goodness-of-fit test is another test, of one row of counts: its
+        # name is not an alias of the test of independence (procedures.UNREGISTERED has it) ---
+        "chi_squared": "chi_square_independence",
+        "chisquare": "chi_square_independence",
+        "chi2": "chi_square_independence",
+        "chi2_contingency": "chi_square_independence",
+        "fishers_exact": "fisher_exact",
+        "fisher_exact_test": "fisher_exact",
     }
 
     def known_test_types(self) -> List[str]:
-        """Every test_type string ``check()`` accepts, sorted."""
-        return sorted(
-            set(self.test_requirements)
-            | set(self._CONTINGENCY_TESTS)
+        """Every test_type string that names a procedure of the registry, sorted. These are the
+        names ``check()`` assesses."""
+        return sorted(name for name in self._every_name() if self._canonical_test_type(name) in procedures.REGISTRY)
+
+    def names_not_assessed(self) -> List[str]:
+        """Every test_type string that ``check()`` recognises as an analysis outside the registry,
+        sorted. A request for one of them is answered "not assessed by Guardian"."""
+        return sorted(name for name in self._every_name() if self._canonical_test_type(name) in procedures.UNREGISTERED)
+
+    def _every_name(self) -> set:
+        return (
+            set(procedures.REGISTRY)
+            | {alias for spec in procedures.REGISTRY.values() for alias in spec.aliases}
+            | set(procedures.UNREGISTERED)
             | set(self._TEST_TYPE_ALIASES)
         )
 
     def _canonical_test_type(self, test_type: Any) -> str:
         """
-        Resolve a caller's test_type to a canonical key, or raise.
+        Resolve a caller's test_type to the name of what is checked, or raise.
 
         An unrecognised test_type must NEVER fall through to an empty
         requirement list: that produced a report with zero checks and
@@ -694,86 +756,130 @@ class GuardianCore:
         """
         if test_type is None or not str(test_type).strip():
             raise UnknownTestTypeError(
-                "Guardian requires a test_type; none was given. "
-                "Valid values: " + ", ".join(self.known_test_types())
+                "Guardian requires a test_type; none was given. " + self._names_sentence()
             )
 
         key = (
             str(test_type).strip().lower().replace(" ", "_").replace("-", "_")
         )
-        # Aliases are consulted FIRST. Several contingency synonyms
-        # ("chi_square_independence", "fisher_exact") are members of
-        # _CONTINGENCY_TESTS but have no entry in test_requirements, so an
-        # identity-first lookup returned them unchanged and they kept falling
-        # through to an EMPTY requirement list. No alias key collides with a
-        # test_requirements key (asserted in
-        # backend/tests/test_guardian_fails_loudly.py).
-        if key in self._TEST_TYPE_ALIASES:
-            return self._TEST_TYPE_ALIASES[key]
-        if key in self.test_requirements or key in self._CONTINGENCY_TESTS:
+        # The result is a procedure of the registry or the name of an analysis outside it.
+        key = self._TEST_TYPE_ALIASES.get(key, key)
+        if key in procedures.UNREGISTERED:
             return key
+        try:
+            return procedures.resolve(key)
+        except KeyError:
+            pass
 
         raise UnknownTestTypeError(
             f"Guardian does not recognise test_type {test_type!r}, so it "
             "cannot validate any assumption for it. Refusing to return a "
-            "report: an unchecked test must not be reported as a passed one. "
-            "Valid values: " + ", ".join(self.known_test_types())
+            "report: an unchecked test must not be reported as a passed one. " + self._names_sentence()
         )
 
-    # ------------------------------------------------------------------
-    # data checkability
-    # ------------------------------------------------------------------
-    # Two observations is the smallest sample on which the dispersion
-    # statistics every validator depends on are defined at all: ddof=1 variance
-    # (Levene), the IQR (outliers) and the z-score (outliers) are undefined or
-    # 0/0 at n=1, and np.percentile raises IndexError at n=0. At n=2 they are
-    # defined, and the normality check itself reports n=2 as a critical
-    # violation, so the platform still fails loudly there without refusing to
-    # answer.
-    _MIN_OBSERVATIONS = 2
+    def _names_sentence(self) -> str:
+        return (
+            "Valid values: " + ", ".join(self.known_test_types())
+            + ". Recognised and not assessed by Guardian: " + ", ".join(self.names_not_assessed())
+        )
 
-    def _require_checkable_data(
-        self, data_arrays: List[np.ndarray], what: str = "data"
-    ) -> None:
-        """
-        Refuse to build a report on data no validator can actually check.
+    # The severity policy of this entry point; None is the router's scoped policy. Not every caller
+    # can declare the unit of analysis yet, so an undeclared unit is reported as not assessed and
+    # does not stop the request, here as in the engine that runs the tests. A matched test still does
+    # not run on pairs nobody declared. tests/test_cascade_router.py holds the test, marked as an
+    # expected failure, which says that both should be the strict policy.
+    policy = None
 
-        Raises GuardianInputError for: no groups at all, or any group with
-        fewer than ``_MIN_OBSERVATIONS`` finite numeric values.
+    def decide(
+        self,
+        data: Any,
+        test_type: str,
+        alpha: float = 0.05,
+        *,
+        design: Optional[str] = None,
+        welch: bool = False,
+        unit_ids: Any = None,
+        matched: bool = False,
+        declared_independent: bool = False,
+        outcome_type: Optional[str] = None,
+        sequential: bool = False,
+        mu0: float = 0.0,
+        check_assumptions: bool = True,
+        matched_source: Optional[str] = None,
+        policy: Any = None,
+    ):
         """
-        if not data_arrays or len(data_arrays) == 0:
-            raise GuardianInputError(
-                f"Guardian received no {what} to validate (zero groups). "
-                "No assumption can be checked, so no report is produced."
+        Read a request and ask the router whether the requested test runs.
+
+        The one place where a request becomes a procedure and a context. The check
+        (`check`) and the engine that runs the tests (AutonomousCascadeEngine) both call it,
+        so the two cannot read the same request differently.
+
+        Returns (decision, context, note). `note` is None, or says how a table of counts was
+        obtained when it was not sent as one.
+
+        Raises UnknownTestTypeError for a name that is not a procedure of the registry (the engine
+        that runs the tests asks about procedures only) and GuardianInputError for a request that
+        cannot be read.
+        """
+        from . import router      # the router binds this module's validators
+
+        # A yes or a no is asked first, by the router's own reader and with its sentence: True or
+        # False, and nothing else. To Python "no", 2 and [False] are true, and 0, "" and None are
+        # false: `matched or chosen` below would read each of them as a declaration nobody made.
+        matched = router._yes_or_no(matched, "matched")
+        declared_independent = router._yes_or_no(declared_independent, "declared_independent")
+        sequential = router._yes_or_no(sequential, "sequential")
+        check_assumptions = router._yes_or_no(check_assumptions, "check_assumptions")
+        welch = router._yes_or_no(welch, "welch")
+        target = self._canonical_test_type(test_type)
+        if target not in procedures.REGISTRY:
+            raise UnknownTestTypeError(
+                f"{test_type!r} is not a test the router decides. It decides: " + ", ".join(sorted(procedures.REGISTRY))
             )
+        try:
+            design = procedures.normalise_design(design)
+        except ValueError as error:
+            raise GuardianInputError(str(error)) from None
+        key = procedures.procedure_for(target, design, welch=welch)
 
-        for i, arr in enumerate(data_arrays):
-            a = np.asarray(arr)
-            try:
-                as_float = np.asarray(a, dtype=float).ravel()
-                n_usable = int(np.count_nonzero(np.isfinite(as_float)))
-                kind = "finite numeric value"
-            except (TypeError, ValueError):
-                # Non-numeric payload (e.g. string category labels): fall back
-                # to the raw element count. _summarize_data already degrades
-                # gracefully for these, so only the empty case is refused here.
-                n_usable = int(a.size)
-                kind = "value"
-
-            if n_usable < self._MIN_OBSERVATIONS:
-                label = (
-                    f"group_{i + 1}" if len(data_arrays) > 1 else what
+        note, table, groups, labels_differ = None, None, [], False
+        if procedures.REGISTRY[key].family == "contingency":
+            table, from_labels = read_table(data)
+            if from_labels is not None:
+                # Two columns can also be a table sent without its key. Say how the input was read.
+                note = (
+                    f"The table of counts ({table.shape[0]} x {table.shape[1]}) was built from two columns of "
+                    f'{from_labels} category labels. A table of counts is sent as {{"observed": [[...], ...]}}.'
                 )
-                raise GuardianInputError(
-                    f"Guardian cannot validate {what}: {label} has "
-                    f"{n_usable} {kind}(s), but at least "
-                    f"{self._MIN_OBSERVATIONS} are required. With fewer than "
-                    f"{self._MIN_OBSERVATIONS} observations the sample "
-                    "variance, the IQR and the z-score are all undefined, so "
-                    "every assumption check would either raise or record an "
-                    "uncomputable result as 'satisfied'. No report is "
-                    "produced: refusing to answer is the only honest outcome."
-                )
+        else:
+            groups = read_groups(data)
+            # Columns of pandas carry row labels, and pandas pairs two columns by them. Here rows
+            # are paired by position: labels that differ are found before the columns become arrays.
+            labels_differ = router._labels_differ(groups_as_sent(data))
+        if isinstance(unit_ids, dict):
+            # Identifiers given by group name: the names must be the names of the data.
+            if not isinstance(data, dict) or set(unit_ids) != set(data):
+                raise GuardianInputError("unit_ids given by name must name exactly the groups of the data")
+            unit_ids = [unit_ids[name] for name in data]
+        # A paired or repeated design sent with the request is read as the statement that the rows
+        # are matched, and the outcome says that it was read from the requested test. Identifiers,
+        # where they are supplied, settle the question themselves.
+        chosen = design in procedures.MATCHED_DESIGNS and unit_ids is None and not matched
+        if labels_differ and (matched or chosen):
+            # Declared matched: position i is the same unit in every column. Labels that say
+            # otherwise are a second statement about the rows, and the two disagree.
+            raise GuardianInputError(router.ROW_LABELS_DIFFER)
+        ctx = router.make_context(
+            groups, alpha=alpha, unit_ids=unit_ids, matched=matched or chosen,
+            declared_independent=declared_independent, outcome_type=outcome_type, sequential=sequential,
+            table=table, check_assumptions=check_assumptions, mu0=mu0,
+            matched_source=matched_source or ("requested_test" if chosen else "declared"),
+            policy=policy or self.policy or router.SCOPED_POLICY,
+        )
+        if labels_differ:
+            ctx = replace(ctx, row_labels_differ=True)
+        return router.route(key, ctx), ctx, note
 
     def check(
         self,
@@ -783,428 +889,257 @@ class GuardianCore:
         observation_order: Optional[str] = None,
         design: Optional[str] = None,
         welch: bool = False,
+        *,
+        unit_ids: Any = None,
+        matched: bool = False,
+        declared_independent: bool = False,
+        outcome_type: Optional[str] = None,
+        mu0: float = 0.0,
+        check_assumptions: bool = True,
+        matched_source: Optional[str] = None,
     ) -> GuardianReport:
         """
-        Main Guardian check - validates all assumptions for a given test
+        Decide whether the requested test runs on these data, and say what was found.
+
+        The answer comes from the router (router.route), the same one the engine that runs the
+        tests asks. A test is stopped for a reason of design (the unit of analysis, the outcome
+        type, the shape of the request) or because its statistic is not defined on the data. A
+        finding of a distributional check never stops it: the finding is reported with its
+        severity, and `can_proceed` stays True.
 
         Parameters:
         -----------
         data : array-like or dict
-            The data to validate
+            One column per group. For a contingency test: {"observed": [[...], ...]}, or two
+            columns of category labels.
         test_type : str
-            The statistical test to be performed
+            The test requested. A name is one procedure: "t_test" is Welch's t-test whatever the
+            number of columns, and a one-column request under a two-sample name is stopped, with
+            the one-sample test named.
         alpha : float
-            Significance level for assumption tests
+            Significance level of the assumption checks
         observation_order : str, optional
-            Declares what the row order of the data means, which gates the
-            independence (lag-1 autocorrelation) check. Pass ``"sequential"``
-            (or ``"temporal"``/``"time_series"``/etc.) when the rows are a
-            genuine time series or repeated-measures sequence so that the
-            lag-1 check is run. For any other value -- including the default
-            ``None`` -- the order is treated as non-sequential (e.g.
-            cross-sectional or omics data) and independence is referred to
-            study design rather than tested by lag-1 autocorrelation, since
-            that statistic is otherwise an artifact of sample arrangement.
+            "sequential" (or "temporal", "time_series", ...) declares that the rows are in time
+            or sequence order. Linear regression then runs the lag-1 autocorrelation check;
+            every other test reports that the declaration was not used.
+        design : str, optional
+            one_sample, paired or independent with a t-test name; between or repeated with an
+            ANOVA name. It picks the procedure, as it always has. "paired" and "repeated" are
+            also read as the statement that the rows are matched, and the report says that this
+            was read from the requested test and not declared.
         welch : bool
-            Check a t-test that is run as Welch's: equal variances is not an
-            assumption, so the variance check goes to ``information`` and is
-            never a violation. Off by default, so callers that name "welch_t"
-            for other purposes (the cascade engine) are unchanged.
+            Check Student's t-test as Welch's.
+        unit_ids, matched, declared_independent, outcome_type :
+            What is declared about the design: which unit each observation comes from, that row i
+            is the same unit in every column, that every row is a different unit, and the type of
+            the outcome ("continuous", "ordinal", "count", "binary").
+        mu0 : float
+            The null value of a test on one column.
+        check_assumptions : bool
+            False skips the distributional checks only.
 
         Returns:
         --------
-        GuardianReport : Complete assessment with recommendations
+        GuardianReport. `status` is "clear", "caveats", "unverified" or "blocked"; `notes` holds
+        what is shown next to the result and, for a stopped request, the reason.
+
+        Raises:
+        -------
+        NotAssessedByGuardian for a name that Guardian recognises as an analysis outside the
+        registry (a mixed model, a Bayesian test, ...). There is no report for it: the caller
+        answers with the marker of core.guardian.scope. UnknownTestTypeError for a name it does
+        not recognise, GuardianInputError for a request that cannot be read.
         """
-
-        # Resolve the test_type FIRST. An unrecognised string must never reach
-        # the requirement lookup, where `.get(test_type, [])` turned it into a
-        # zero-check report with confidence 1.0.
-        canonical_test_type = self._canonical_test_type(test_type)
-        if design is None:
-            key = (
-                str(test_type).strip().lower()
-                .replace(" ", "_").replace("-", "_")
-            )
-            design = self._TEST_TYPE_IMPLIED_DESIGN.get(key)
-
-        # A categorical test hands us a contingency TABLE plus string category
-        # labels -- not numeric group arrays. Normality, variance homogeneity and
-        # skewness are meaningless on that payload, and _prepare_data would build
-        # a 2-D array and two string arrays that took _summarize_data down with
-        # "only 0-dimensional arrays can be converted to Python scalars" -- a 500
-        # that made the Guardian silently unavailable on every chi-square. Route
-        # it instead to the assumption that actually governs a chi-square test:
-        # the expected cell frequencies (Cochran's rule).
-        contingency_without_table = False
-        if canonical_test_type in self._CONTINGENCY_TESTS:
-            observed = self._extract_contingency(data)
-            if observed is not None:
-                return self._check_contingency(observed, test_type)
-            # No DECLARED table, so Cochran's rule cannot be evaluated. The
-            # numeric path below is still the right destination -- the cascade
-            # engine legitimately passes two raw 1-D code vectors here, and
-            # sniffing them as a table would misread 2x100 observations as a
-            # 2x100 contingency table (see _extract_contingency).
-            #
-            # But `expected_frequencies` must then NOT be reported as checked.
-            # It used to be: the dispatch loop skipped it (no registered
-            # validator), while assumptions_checked -- built from the
-            # requirements list -- still named it. Executed, a table passed as
-            # [[[1, 2], [3, 4]]] returned assumptions_checked
-            # ['expected_frequencies', 'independence'], zero violations,
-            # confidence 1.000 and can_proceed True, with the audit trail
-            # recording expected_frequencies as "skipped". The SAME table
-            # declared as {"observed": ...} is a critical violation with
-            # confidence 0.167. So the more careless the caller, the cleaner the
-            # report -- and this is reachable from the manuscript verifier,
-            # which certified a grossly Cochran-violating chi-square as
-            # assumption-clean.
-            contingency_without_table = True
-
-        # Prepare data
-        data_arrays = self._prepare_data(data)
-
-        # Refuse to certify data that cannot be validated at all (empty or
-        # single-observation groups). Must happen BEFORE any validator runs:
-        # np.percentile raised an uncaught IndexError at n=0, and at n=1 Levene
-        # and the z-score return NaN, which `if p < alpha` records as a passed
-        # assumption -- a confident report on unvalidatable data.
-        self._require_checkable_data(data_arrays)
-
-        # Resolve the design (one_sample / paired / independent for t_test;
-        # between / repeated for anova) so downstream checks and recommendations
-        # are design-correct rather than keyed on the collapsed test_type.
-        design = self._normalize_design(canonical_test_type, design, data_arrays)
-
-        # Get requirements for this test
-        requirements = list(
-            self.test_requirements.get(canonical_test_type, [])
-        )
-
-        # A paired or one-sample t-test is a one-sample test (on the paired
-        # differences, or on the single column). Homogeneity of variance between
-        # two independent groups does not apply, so drop it rather than record a
-        # meaningless "Satisfied" for a test that never ran.
-        if design in ("one_sample", "paired") and "variance_homogeneity" in requirements:
-            requirements.remove("variance_homogeneity")
-
-        # Welch's t-test does not assume equal variances: that is what it is for. A Welch
-        # check keeps the independent t-test's other checks (normality within each group,
-        # outliers); the variance check runs below as information, never as a violation.
-        welch = welch and canonical_test_type == "t_test"
-        if welch and "variance_homogeneity" in requirements:
-            requirements.remove("variance_homogeneity")
-
-        # The same reasoning applies to shape similarity, and for the same
-        # reason it must be dropped rather than left to no-op. A paired design
-        # collapses analysis_arrays to the single array of differences below, so
-        # there is no second distribution to compare shapes against -- yet
-        # "similar_shapes" would stay in assumptions_checked, telling the user an
-        # assumption was examined when the validator had nothing to examine.
-        #
-        # This is a genuine gap, not a solved problem: the assumption the paired
-        # rank test (Wilcoxon signed-rank) actually needs is SYMMETRY of the
-        # differences about zero, and no validator implements that. Dropping the
-        # requirement makes the report honest about what it checked; it does not
-        # make the test's assumptions verified.
-        if design in ("one_sample", "paired") and "similar_shapes" in requirements:
-            requirements.remove("similar_shapes")
-
-        # See the contingency branch above: without a declared table the
-        # expected-frequency rule is unevaluated, so it must leave
-        # assumptions_checked rather than sit there looking verified.
-        if contingency_without_table and "expected_frequencies" in requirements:
-            requirements.remove("expected_frequencies")
-
-        # For a paired design the t-test operates on the differences, so
-        # normality and outliers must be assessed on the differences — not on
-        # the raw columns. Build the analysis arrays accordingly; independent
-        # and one-sample designs analyse the arrays as given.
-        analysis_arrays = data_arrays
-        pairs_left_out = None
-        if design == "paired" and len(data_arrays) >= 2:
-            # Position i of one column is the same unit as position i of the other. Columns of
-            # different length were cut to the shorter one and subtracted, which pairs different
-            # units without a word; they are refused. A pair with a missing value is left out as a pair.
-            first = np.asarray(data_arrays[0], dtype=float).ravel()
-            second = np.asarray(data_arrays[1], dtype=float).ravel()
-            if first.size != second.size:
-                raise GuardianInputError(
-                    "A paired design needs two columns of the same length: position i of one column is the same "
-                    f"unit as position i of the other. The columns hold {first.size} and {second.size} values."
-                )
-            complete = np.isfinite(first) & np.isfinite(second)
-            if int(complete.sum()) < self._MIN_OBSERVATIONS:
-                raise GuardianInputError(
-                    f"A paired design needs at least {self._MIN_OBSERVATIONS} complete pairs; "
-                    f"{int(complete.sum())} of the {first.size} pairs have a value in both columns."
-                )
-            pairs_left_out = (int((~complete).sum()), int(first.size))
-            analysis_arrays = [first[complete] - second[complete]]
-
-        information = []
-        if pairs_left_out is not None and pairs_left_out[0]:
-            information.append({
-                "assumption": "paired_design",
-                "test_name": "Complete pairs",
-                "p_value": None,
-                "statistic": None,
-                "message": (f"{pairs_left_out[0]} of {pairs_left_out[1]} pairs have a missing value and were left out "
-                            "as pairs; the checks were run on the differences of the complete pairs."),
-            })
-        if welch and len(analysis_arrays) >= 2:
-            variance = self.validators["variance_homogeneity"].validate(analysis_arrays, alpha)
-
-            def finite(value):
-                # Levene's p is NaN when a group is constant; JSON has no NaN.
-                return float(value) if value is not None and np.isfinite(value) else None
-
-            information.append({
-                "assumption": "variance_homogeneity",
-                "test_name": variance.get("test_name", "Levene's Test"),
-                "p_value": finite(variance.get("p_value")),
-                "statistic": finite(variance.get("statistic")),
-                "message": "Welch's test does not assume equal variances",
-            })
-
-        # Gate for the independence validator: only run the lag-1
-        # autocorrelation test when the caller declares the row order is
-        # temporal/sequential; otherwise refer independence to study design.
-        sequential_order = (
+        # An unrecognised string must never reach a requirement lookup, where it once became a
+        # report with no checks and full confidence.
+        target = self._canonical_test_type(test_type)
+        if target in procedures.UNREGISTERED:
+            # The name decides, before the data are read: nothing in them is assessed.
+            raise NotAssessedByGuardian(target)
+        sequential = (
             observation_order is not None
-            and str(observation_order).strip().lower()
-            in self._SEQUENTIAL_ORDER_VALUES
+            and str(observation_order).strip().lower() in self._SEQUENTIAL_ORDER_VALUES
         )
+        return self.report_and_context(
+            data, test_type, alpha, design=design, welch=welch, unit_ids=unit_ids, matched=matched,
+            declared_independent=declared_independent, outcome_type=outcome_type, sequential=sequential,
+            mu0=mu0, check_assumptions=check_assumptions, matched_source=matched_source,
+        )[0]
 
-        violations = []
-        visual_evidence = {}
-        audit_trail = []
+    def report_and_context(self, data: Any, test_type: str, alpha: float = 0.05, **declared):
+        """The report of `check`, and the data as the selected procedure analyses them.
 
-        # Check each assumption
+        For a caller that goes on to compute the test itself: it computes on what the engine would
+        run the test on. That is the router's view of the data for the procedure: the groups as
+        they were read (`groups`), for a matched design without the units that have a missing
+        value and with the rows lined up by identifier where identifiers were sent; or the table of
+        counts (`table`). When the decision selects no procedure, it is the request as it was read.
+        `declared` is what `decide` takes after the level: design, welch, unit_ids, matched,
+        declared_independent, outcome_type, sequential, mu0, check_assumptions, matched_source.
+
+        Raises what `check` raises.
+        """
+        from . import router
+
+        target = self._canonical_test_type(test_type)
+        if target in procedures.UNREGISTERED:
+            raise NotAssessedByGuardian(target)
+        decision, ctx, note = self.decide(data, test_type, alpha, **declared)
+        report = self._report_from_decision(decision, ctx, test_type, note)
+        if decision.selected is None:
+            return report, ctx
+        return report, router._prepare(procedures.REGISTRY[decision.selected], ctx)
+
+    def _report_from_decision(self, decision: Any, ctx: Any, test_type: str, note: Optional[str]) -> GuardianReport:
+        """The router's decision as the report this class has always returned."""
+        from . import router
+
+        last = decision.trace[-1]
+        spec = procedures.REGISTRY[last.procedure]
+        kind = {a.name: a.kind for a in spec.assumptions}
+        why = {a.name: a.why for a in spec.assumptions}
+        # Reported for information only: decided by the registry, not by what the check found. A
+        # variance check under Welch that finds nothing is no more an assumption of Welch's test
+        # than one that finds a difference.
+        for_information = {a.name for a in spec.assumptions if a.on_violation == "inform"}
+        named = {a.name: (procedures.BOUND.get(a.diagnostic, a.name) if a.diagnostic else a.name)
+                 for a in spec.assumptions}
         now_iso = datetime.now(timezone.utc).isoformat()
-        for req in requirements:
-            if req in self.validators:
-                validator = self.validators[req]
-                if req == "independence":
-                    result = validator.validate(
-                        analysis_arrays, alpha,
-                        sequential_order=sequential_order,
-                    )
-                else:
-                    result = validator.validate(analysis_arrays, alpha)
-
-                if result["violated"]:
-                    violations.append(
-                        AssumptionViolation(
-                            assumption=req,
-                            test_name=result["test_name"],
-                            severity=result["severity"],
-                            p_value=result.get("p_value"),
-                            statistic=result.get("statistic"),
-                            message=result["message"],
-                            recommendation=result["recommendation"],
-                            visual_evidence=result.get("visual_data"),
-                        )
-                    )
-                    # Audit: record violation
-                    audit_trail.append(
-                        GuardianAuditEntry(
-                            timestamp=now_iso,
-                            assumption=req,
-                            test_performed=result["test_name"],
-                            result="violation",
-                            severity=result["severity"],
-                            p_value=result.get("p_value"),
-                            citation=self._get_citation_for_assumption(req),
-                        )
-                    )
-                else:
-                    # Audit: record pass, or "not_applicable" when a
-                    # validator (e.g. independence on non-sequential data)
-                    # declined to test rather than passing.
-                    audit_trail.append(
-                        GuardianAuditEntry(
-                            timestamp=now_iso,
-                            assumption=req,
-                            test_performed=result.get(
-                                "test_name", req
-                            ),
-                            result=(
-                                "not_applicable"
-                                if result.get("not_applicable")
-                                else "pass"
-                            ),
-                            severity="none",
-                            p_value=result.get("p_value"),
-                            citation=self._get_citation_for_assumption(req),
-                        )
-                    )
-
-                if result.get("visual_data"):
-                    visual_evidence[req] = result["visual_data"]
+        violations: List[AssumptionViolation] = []
+        information: List[Dict[str, Any]] = []
+        not_evaluable: List[Dict[str, Any]] = []
+        checked: List[str] = []
+        design: List[Dict[str, Any]] = []
+        audit_trail: List[GuardianAuditEntry] = []
+        for outcome, action in zip(last.outcomes, last.actions):
+            name = named.get(outcome.assumption, outcome.assumption)
+            if kind.get(outcome.assumption) == "declared":
+                design.append({
+                    "assumption": outcome.assumption,
+                    "status": outcome.status.value,
+                    "basis": outcome.details.get("basis"),
+                    "message": outcome.message,
+                })
+            entry = {
+                "assumption": name,
+                "test_name": outcome.diagnostic,
+                "p_value": outcome.p_value,
+                "statistic": outcome.statistic,
+                "message": outcome.message,
+            }
+            if outcome.assumption in for_information:
+                # Reported for information, never as a violation (equal variances under Welch),
+                # with the reason why it is not an assumption of this test.
+                said = " ".join(part for part in (why.get(outcome.assumption), outcome.message) if part)
+                information.append(dict(entry, message=said, status=outcome.status.value))
+                result, severity = "information", "none"
             else:
-                # Validator not available for this requirement
-                audit_trail.append(
-                    GuardianAuditEntry(
-                        timestamp=now_iso,
-                        assumption=req,
-                        test_performed="N/A",
-                        result="skipped",
-                        severity="none",
-                    )
-                )
+                # "Checked" means assessed. An assumption that could not be assessed is listed
+                # under not_evaluable and nowhere else.
+                if outcome.status in (Status.SATISFIED, Status.VIOLATED) and name not in checked:
+                    checked.append(name)
+                if outcome.status is Status.VIOLATED:
+                    violations.append(AssumptionViolation(
+                        assumption=name,
+                        test_name=outcome.diagnostic,
+                        severity=outcome.severity,
+                        p_value=outcome.p_value,
+                        statistic=outcome.statistic,
+                        message=outcome.message,
+                        recommendation=outcome.recommendation,
+                        visual_evidence=outcome.details.get("visual_data"),
+                    ))
+                    result, severity = "violation", outcome.severity
+                elif outcome.status is Status.NOT_EVALUABLE:
+                    # Applies and was not assessed. Not a pass, not a violation.
+                    not_evaluable.append({
+                        "assumption": name,
+                        "test_name": outcome.diagnostic,
+                        "reason": outcome.reason.value,
+                        "message": outcome.message,
+                    })
+                    result, severity = "not_evaluable", "none"
+                else:
+                    result = "not_applicable" if outcome.status is Status.NOT_APPLICABLE else "pass"
+                    severity = "none"
+            audit_trail.append(GuardianAuditEntry(
+                timestamp=now_iso,
+                assumption=name,
+                test_performed=outcome.diagnostic,
+                result=result,
+                severity=severity,
+                p_value=outcome.p_value,
+                citation=self._get_citation_for_assumption(name),
+            ))
 
-        # Apply context-aware severity adjustments (Guardian v2). Use the
-        # analysis arrays (differences for a paired design) so the CLT-based
-        # downgrade keys off the effective sample the test actually uses.
-        sample_sizes = [len(arr) for arr in analysis_arrays]
-        group_sizes = (
-            sample_sizes if len(analysis_arrays) > 1 else []
-        )
-        context_adjusted = False
+        # A declaration that is not used is said to be not used, here as in the notes: the lag-1
+        # check is an assumption of linear regression only.
+        if ctx.sequential and decision.selected is not None and "serial_independence" not in named:
+            information.append(dict(self._SEQUENTIAL_NOT_USED))
 
-        if violations:
-            adjusted_violations, adj_descriptions = (
-                self.severity_adjuster.adjust_all(
-                    violations, sample_sizes,
-                    group_sizes, canonical_test_type,
-                )
-            )
-
-            # Update audit trail with context adjustments
-            violation_idx = 0
-            for entry in audit_trail:
-                if entry.result == "violation":
-                    if (
-                        violation_idx < len(adj_descriptions)
-                        and adj_descriptions[violation_idx]
-                    ):
-                        entry.context_adjustment = (
-                            adj_descriptions[violation_idx]
-                        )
-                        context_adjusted = True
-                    # Update severity in audit if it changed
-                    if violation_idx < len(adjusted_violations):
-                        entry.severity = (
-                            adjusted_violations[violation_idx]
-                            .severity
-                        )
-                    violation_idx += 1
-
-            violations = adjusted_violations
-
-        # A chi-square reached here without a declared table, so Cochran's rule
-        # was never applied. Dropping it from `requirements` above stops the
-        # report claiming it was checked; this says so out loud, because
-        # otherwise the response is an empty violation list with confidence
-        # 1.000 -- indistinguishable from a table that genuinely passed. Warning,
-        # not critical: the caller may legitimately be passing raw code vectors,
-        # and blocking them would be wrong. It is added AFTER the contextual
-        # severity adjustment so that pass cannot silently downgrade it.
-        if contingency_without_table:
-            violations.append(
-                AssumptionViolation(
-                    assumption="expected_frequencies",
-                    test_name="Cochran's expected-frequency rule (not performed)",
-                    severity="warning",
-                    p_value=None,
-                    statistic=None,
-                    message=(
-                        "The expected-frequency rule was NOT evaluated: no "
-                        "contingency table was declared in the request, so the "
-                        "expected cell counts could not be computed. This is an "
-                        "unchecked assumption, not a satisfied one."
-                    ),
-                    recommendation=(
-                        "Send the counts under an explicit key -- "
-                        '{"observed": [[a, b], [c, d]]} -- to have Cochran\'s '
-                        "rule applied. Without it, a table with small expected "
-                        "counts cannot be distinguished from one without."
-                    ),
-                    visual_evidence=None,
-                )
-            )
-            audit_trail.append(
-                GuardianAuditEntry(
-                    timestamp=now_iso,
-                    assumption="expected_frequencies",
-                    test_performed="Cochran's expected-frequency rule (not performed)",
-                    result="not_performed",
-                    severity="warning",
-                    p_value=None,
-                    citation=self._get_citation_for_assumption("expected_frequencies"),
-                )
-            )
-
-        # Determine if we can proceed
-        critical_violations = [
-            v for v in violations if v.severity == "critical"
-        ]
-        can_proceed = len(critical_violations) == 0
-
-        # Get alternative tests if needed (design-aware)
-        alternatives = self._get_alternatives(
-            canonical_test_type, violations, design
-        )
-
-        # Calculate confidence score (severity-weighted; see _calculate_confidence)
-        confidence = self._calculate_confidence(violations)
-
-        # Generate publication-ready visualizations
-        try:
-            # Prepare data for visualization (flatten if needed). Uses the
-            # analysis arrays so a paired design plots the differences that the
-            # normality check actually assessed.
-            viz_data = analysis_arrays[0] if len(analysis_arrays) == 1 else analysis_arrays
-
-            # Convert violations to dict format for visualization generator
-            violation_dicts = [
-                {"assumption": v.assumption, "severity": v.severity, "test_name": v.test_name} for v in violations
-            ]
-
-            # Downstream helpers key on the CANONICAL name ("t_test", "anova",
-            # "pearson", "regression"); an alias such as "welch_t" used to match
-            # none of their branches and silently produced no diagnostics.
-            visual_plots = self.viz_generator.generate_all_diagnostics(
-                viz_data, violation_dicts, canonical_test_type
-            )
-            visual_evidence.update(visual_plots)
-        except Exception as e:
-            warnings.warn(f"Failed to generate visualizations: {str(e)}")
-            visual_evidence["error"] = str(e)
-
-        # Calculate effect sizes
+        family = procedures.engine_family(last.procedure)
+        visual_evidence: Dict[str, Any] = {}
         effect_size_report = None
-        try:
-            effect_size_report = self.effect_calculator.generate_effect_size_report(
-                canonical_test_type, data_arrays
-            )
-        except Exception as e:
-            warnings.warn(f"Failed to calculate effect sizes: {str(e)}")
+        if spec.family == "contingency":
+            data_summary = self._summarize_table(ctx.table)
+        else:
+            # The rows the procedure analyses: complete rows for columns that share rows.
+            run = router._prepare(spec, ctx)
+            groups = [np.asarray(g, dtype=float) for g in run.groups]
+            data_summary = self._summarize_data(groups)
+            # A matched test works on the differences, so that is what the plots show.
+            shown = [run.differences()] if spec.family == "matched" and len(groups) == 2 else groups
+            try:
+                visual_evidence.update(self.viz_generator.generate_all_diagnostics(
+                    shown[0] if len(shown) == 1 else shown,
+                    [{"assumption": v.assumption, "severity": v.severity, "test_name": v.test_name} for v in violations],
+                    family,
+                ))
+            except Exception as e:
+                warnings.warn(f"Failed to generate visualizations: {str(e)}")
+                visual_evidence["error"] = str(e)
+            if decision.selected is not None:
+                # No effect size for a test that does not run.
+                try:
+                    effect_size_report = self.effect_calculator.generate_effect_size_report(family, groups)
+                except Exception as e:
+                    warnings.warn(f"Failed to calculate effect sizes: {str(e)}")
 
+        notes = list(decision.notes)
+        if note:
+            notes.append(note)
+        # The tests the decision names. When another test runs in place of the requested one (the
+        # exact test for a chi-square request on a sparse 2 x 2 table), that test comes first.
+        alternatives = [procedures.api_name(k) for k, _why in decision.recommendations]
+        if decision.rerouted:
+            alternatives.insert(0, procedures.api_name(decision.selected))
         return GuardianReport(
             test_type=test_type,
-            data_summary=self._summarize_data(data_arrays),
-            assumptions_checked=requirements,
+            data_summary=data_summary,
+            assumptions_checked=checked,
             violations=violations,
-            can_proceed=can_proceed,
-            alternative_tests=alternatives,
-            confidence_score=confidence,
+            can_proceed=decision.can_proceed,
+            alternative_tests=list(dict.fromkeys(alternatives)),
+            confidence_score=decision.confidence_score,
             visual_evidence=visual_evidence,
             effect_size_report=effect_size_report,
             audit_trail=audit_trail,
-            context_adjustments_applied=context_adjusted,
+            context_adjustments_applied=False,
             information=information,
+            not_evaluable=not_evaluable,
+            procedure=decision.selected or decision.requested,
+            status=decision.status,
+            requested=decision.requested,
+            selected=decision.selected,
+            rerouted=decision.rerouted,
+            assumptions_satisfied=decision.assumptions_satisfied,
+            critical_findings=[named.get(name, name) for name in decision.critical_findings],
+            recommendations=[{"test": procedures.api_name(k), "because": why} for k, why in decision.recommendations],
+            notes=notes,
+            design=design,
+            check_assumptions=decision.check_assumptions,
+            ruleset=decision.ruleset,
         )
-
-    def _prepare_data(self, data) -> List[np.ndarray]:
-        """Convert various data formats to numpy arrays"""
-        if isinstance(data, dict):
-            return [np.array(v) for v in data.values()]
-        elif isinstance(data, list) and all(isinstance(x, (list, np.ndarray)) for x in data):
-            return [np.array(x) for x in data]
-        else:
-            return [np.array(data)]
 
     def _summarize_data(self, data_arrays: List[np.ndarray]) -> Dict[str, Any]:
         """
@@ -1250,18 +1185,15 @@ class GuardianCore:
         return summary
 
     # Tests whose payload is a contingency table rather than numeric samples.
-    _CONTINGENCY_TESTS = {
-        "chi_square",
-        "chi_squared",
-        "chisquare",
-        "chi_square_independence",
-        "fisher_exact",
-    }
+    # The procedures that are computed on a contingency table.
+    _CONTINGENCY_TESTS = frozenset(
+        key for key, spec in procedures.REGISTRY.items() if spec.family == "contingency"
+    )
 
     @staticmethod
-    def _extract_contingency(data) -> Optional[np.ndarray]:
+    def _extract_contingency(data) -> Optional[Any]:
         """
-        Pull a 2-D numeric contingency table out of a categorical payload.
+        Pull a two-dimensional contingency table out of a categorical payload, as it was sent.
 
         The frontend sends {observed: [[a, b], [c, d]], categories1: [...],
         categories2: [...]} where the category arrays are strings.
@@ -1273,6 +1205,10 @@ class GuardianCore:
         2-D array -- so sniffing shape alone would silently misread 2x100 raw
         observations as a 2x100 contingency table. Returns None when there is no
         declared table, so the caller falls back to the numeric path.
+
+        Only the shape is looked at here. Whether the cells are counts (numbers, finite, not
+        negative, whole) is the router's to say, with its sentences: a table of texts or of True
+        and False would be read as numbers by numpy.
         """
         table = None
         if isinstance(data, dict):
@@ -1284,241 +1220,27 @@ class GuardianCore:
         if table is None:
             return None
         try:
-            arr = np.asarray(table, dtype=float)
-        except (TypeError, ValueError):
+            rectangle = np.ndim(table) == 2 and np.size(table) > 0
+        except (TypeError, ValueError):     # rows of unequal length
             return None
-        if arr.ndim != 2 or arr.size == 0:
-            return None
-        if not np.all(np.isfinite(arr)) or np.any(arr < 0):
-            return None
-        return arr
+        return table if rectangle else None
 
-    def _check_contingency(self, observed: np.ndarray, test_type: str) -> GuardianReport:
-        """
-        Guardian check for a chi-square test of independence.
-
-        The assumption that actually governs the chi-square approximation is the
-        expected cell frequency, not normality. Cochran's rule: no expected count
-        may fall below 1, and at most 20% of cells may fall below 5 (for a 2x2,
-        every cell must reach 5). Violating it is exactly when Fisher's exact test
-        should be used instead.
-
-        Reference: Cochran, W.G. (1954). "Some methods for strengthening the
-        common chi-square tests." Biometrics 10(4): 417-451.
-        """
-        now_iso = datetime.now(timezone.utc).isoformat()
-        citation = "Cochran (1954), Biometrics 10(4):417-451"
-        violations: List[AssumptionViolation] = []
-        audit_trail: List[GuardianAuditEntry] = []
-
+    @staticmethod
+    def _summarize_table(observed: np.ndarray) -> Dict[str, Any]:
+        """What a report says about a table of counts. The expected counts are those of the
+        hypothesis of independence, which Cochran's rule is about."""
         n = float(observed.sum())
         if n > 0:
-            row_totals = observed.sum(axis=1, keepdims=True)
-            col_totals = observed.sum(axis=0, keepdims=True)
-            expected = (row_totals @ col_totals) / n
+            expected = (observed.sum(axis=1, keepdims=True) @ observed.sum(axis=0, keepdims=True)) / n
         else:
             expected = np.zeros_like(observed)
-
-        n_cells = int(expected.size)
-        min_expected = float(expected.min()) if n_cells else 0.0
-        cells_below_5 = int(np.sum(expected < 5))
-        pct_below_5 = (cells_below_5 / n_cells) if n_cells else 0.0
-        is_2x2 = observed.shape == (2, 2)
-
-        if min_expected < 1 or (is_2x2 and min_expected < 5):
-            severity = "critical"
-        elif pct_below_5 > 0.20:
-            severity = "warning"
-        else:
-            severity = None
-
-        if severity:
-            recommendation = (
-                "Use Fisher's exact test instead."
-                if is_2x2
-                else "Collapse sparse categories, or use an exact / Monte-Carlo chi-square test."
-            )
-            violations.append(
-                AssumptionViolation(
-                    assumption="expected_frequencies",
-                    test_name="Cochran's expected-frequency rule",
-                    severity=severity,
-                    p_value=None,
-                    statistic=round(min_expected, 4),
-                    message=(
-                        f"{cells_below_5} of {n_cells} cells have an expected frequency "
-                        f"below 5 (smallest expected = {min_expected:.2f}). The chi-square "
-                        f"approximation is unreliable for this table."
-                    ),
-                    recommendation=recommendation,
-                )
-            )
-
-        audit_trail.append(
-            GuardianAuditEntry(
-                timestamp=now_iso,
-                assumption="expected_frequencies",
-                test_performed="Cochran's expected-frequency rule",
-                result="violation" if severity else "pass",
-                severity=severity or "none",
-                citation=citation,
-            )
-        )
-
-        # Independence of observations cannot be recovered from a collapsed
-        # contingency table -- it is a property of how the data were collected.
-        # Say so, rather than certifying an untested assumption as "satisfied".
-        audit_trail.append(
-            GuardianAuditEntry(
-                timestamp=now_iso,
-                assumption="independence",
-                test_performed="N/A - determined by study design",
-                result="not_applicable",
-                severity="none",
-            )
-        )
-
-        alternatives: List[str] = []
-        if violations:
-            alternatives = (
-                ["fisher_exact"] if is_2x2 else ["fisher_exact", "monte_carlo_chi_square"]
-            )
-
-        return GuardianReport(
-            test_type=test_type,
-            data_summary={
-                "table_shape": [int(d) for d in observed.shape],
-                "n": int(n),
-                "n_cells": n_cells,
-                "min_expected_frequency": round(min_expected, 4),
-                "cells_below_5": cells_below_5,
-            },
-            assumptions_checked=["expected_frequencies", "independence"],
-            violations=violations,
-            can_proceed=not any(v.severity == "critical" for v in violations),
-            alternative_tests=alternatives,
-            confidence_score=self._calculate_confidence(violations),
-            visual_evidence={},
-            effect_size_report=None,
-            audit_trail=audit_trail,
-            context_adjustments_applied=False,
-        )
-
-    def _normalize_design(
-        self,
-        test_type: str,
-        design: Optional[str],
-        data_arrays: List[np.ndarray],
-    ) -> Optional[str]:
-        """
-        Resolve the design sub-type for a collapsed test_type.
-
-        Returns one of {one_sample, paired, independent} for t_test and
-        {between, repeated} for anova. Honours an explicit `design` (normalizing
-        common aliases); when none is given, infers a safe default from the data
-        shape (a single array is one-sample; multiple arrays are
-        independent/between).
-        """
-        if design:
-            d = str(design).strip().lower().replace("-", "_").replace(" ", "_")
-            aliases = {
-                "onesample": "one_sample", "single": "one_sample", "one": "one_sample",
-                "paired_samples": "paired", "dependent": "paired", "matched": "paired",
-                "repeated_measures": "repeated", "within": "repeated",
-                "within_subjects": "repeated",
-                "independent_samples": "independent", "two_sample": "independent",
-                "twosample": "independent", "unpaired": "independent",
-                "between_subjects": "between", "one_way": "between",
-            }
-            d = aliases.get(d, d)
-            if test_type == "t_test":
-                if d in ("one_sample", "paired", "independent"):
-                    return d
-                if d == "between":
-                    return "independent"
-                if d == "repeated":
-                    return "paired"
-            elif test_type == "anova":
-                if d in ("between", "repeated"):
-                    return d
-                if d == "independent":
-                    return "between"
-                if d == "paired":
-                    return "repeated"
-
-        # Infer a safe default from the data shape.
-        if test_type == "t_test":
-            return "one_sample" if len(data_arrays) == 1 else "independent"
-        if test_type == "anova":
-            return "between"
-        return None
-
-    def _get_alternatives(
-        self,
-        test_type: str,
-        violations: List[AssumptionViolation],
-        design: Optional[str] = None,
-    ) -> List[str]:
-        """
-        Recommend alternative tests based on violations, respecting the DESIGN.
-
-        The frontend collapses one-sample / paired / independent t-tests to
-        "t_test" and between- / repeated-measures ANOVA to "anova". Recommending
-        by test_type alone therefore offered design-inappropriate tests — e.g.
-        Mann-Whitney (a two-independent-sample test) for a paired or one-sample
-        design, or Friedman (repeated-measures) for a between-subjects ANOVA.
-        When `design` is known we map to the correct non-parametric analogue;
-        otherwise we fall back to the design-agnostic list (independent /
-        between-subjects), which is the safest default for the collapsed types.
-        """
-        alternatives: List[str] = []
-
-        # Design-specific maps take priority when the design is declared.
-        design_map = {
-            ("t_test", "one_sample"): ["wilcoxon_signed_rank", "sign_test", "bootstrap"],
-            ("t_test", "paired"): ["wilcoxon_signed_rank", "permutation_test", "bootstrap"],
-            ("t_test", "independent"): ["mann_whitney", "permutation_test", "bootstrap"],
-            ("anova", "between"): ["kruskal_wallis", "permutation_anova"],
-            ("anova", "repeated"): ["friedman", "permutation_anova"],
+        return {
+            "table_shape": [int(d) for d in observed.shape],
+            "n": int(n),
+            "n_cells": int(expected.size),
+            "min_expected_frequency": round(float(expected.min()) if expected.size else 0.0, 4),
+            "cells_below_5": int(np.sum(expected < 5)),
         }
-        # Design-agnostic fallback (assumes the between-subjects / independent
-        # design that the collapsed test_type most commonly denotes). Friedman is
-        # deliberately absent from the ANOVA fallback because it is only valid
-        # for repeated-measures data, which is never the default here.
-        default_map = {
-            "t_test": ["mann_whitney", "permutation_test", "bootstrap"],
-            "anova": ["kruskal_wallis", "permutation_anova"],
-            "pearson": ["spearman", "kendall", "distance_correlation"],
-            "regression": ["robust_regression", "quantile_regression", "gam"],
-        }
-
-        base = design_map.get((test_type, design)) if design else None
-        if base is None:
-            base = default_map.get(test_type)
-
-        if base is not None:
-            violated_assumptions = {v.assumption for v in violations}
-
-            if "normality" in violated_assumptions:
-                alternatives.extend(base)
-
-            # Welch's t-test only makes sense for a two-independent-sample
-            # comparison with unequal variances.
-            if (
-                "variance_homogeneity" in violated_assumptions
-                and test_type == "t_test"
-                and design in (None, "independent")
-            ):
-                alternatives.append("welch_t_test")
-
-        # De-duplicate while preserving order (list(set()) was nondeterministic).
-        seen = set()
-        ordered = []
-        for a in alternatives:
-            if a not in seen:
-                seen.add(a)
-                ordered.append(a)
-        return ordered
 
     def _calculate_confidence(self, violations: List[AssumptionViolation]) -> float:
         """
@@ -1570,14 +1292,15 @@ class GuardianCore:
             "levene": "levene_test",
             "homoscedasticity": "levene_test",
             "independence": "boneau_ttest_robust",
+            "serial_independence": "boneau_ttest_robust",
             "outliers": "bootstrap_ci",
-            "sample_size": "normality_robust_large_n",
             "linearity": "boneau_ttest_robust",
-            "modality": "kruskal_alternative",
         }
         key = _assumption_citation_map.get(assumption)
         if key and key in GUARDIAN_CITATIONS:
             return GUARDIAN_CITATIONS[key]["text"]
+        if assumption == "expected_frequencies":
+            return "Cochran (1954), Biometrics 10(4):417-451"
         return None
 
 
@@ -1585,44 +1308,54 @@ class NormalityValidator:
     """Validates normality assumption using multiple tests"""
 
     def validate(self, data_arrays: List[np.ndarray], alpha: float = 0.05) -> Dict:
-        """Check normality using Shapiro-Wilk and Anderson-Darling tests"""
+        """Check normality using Shapiro-Wilk and Anderson-Darling tests.
+
+        The input is guarded before SciPy is called (`_normality_guard`): a group that is too
+        small, constant or heavily tied is "not evaluable", whatever SciPy would return for it.
+        Across groups the order of precedence is: a critical violation, then "not evaluable",
+        then a lesser violation, then satisfied.
+        """
         results = []
+        not_assessed = []  # (reason, why, group number)
 
-        for arr in data_arrays:
-            if len(arr) < 3:
-                return {
-                    "violated": True,
-                    "test_name": "Sample Size Check",
-                    "severity": "critical",
-                    "message": "Sample size too small for normality testing",
-                    "recommendation": "Collect more data (n ≥ 30) or use non-parametric tests",
-                }
+        for index, arr in enumerate(data_arrays, start=1):
+            guard = _normality_guard(arr)
+            if guard is not None:
+                not_assessed.append((guard[0], guard[1], index))
+                continue
 
-            # Shapiro-Wilk test (best for small samples)
-            if len(arr) <= 5000:
-                stat, p_value = stats.shapiro(arr)
-                test_name = "Shapiro-Wilk"
-            else:
-                # Anderson-Darling for large samples. scipy.stats.anderson
-                # only returns critical values at 5 fixed significance
-                # levels; convert to a continuous p-value via the
-                # D'Agostino-Stephens 1986 closed-form approximation so
-                # downstream severity logic that compares against
-                # non-table thresholds (e.g., alpha/10) still works.
-                # See backend/core/utils/anderson_darling.py and
-                # docs/CRITICAL_REVIEW_2026-05-06.md §P1-8.
-                from core.utils.anderson_darling import (
-                    anderson_pvalue_continuous,
-                )
-                ad_result = stats.anderson(arr, dist="norm")
-                stat = float(ad_result.statistic)
-                p_value = anderson_pvalue_continuous(stat, len(arr))
-                test_name = "Anderson-Darling"
+            # Shapiro-Wilk, and above 5,000 observations the Anderson-Darling statistic with a
+            # continuous p-value (scipy.stats.anderson gives critical values at five fixed levels
+            # only; see backend/core/utils/anderson_darling.py). The router's one function computes
+            # both, on the values after centring and scaling to a range of 1: neither statistic
+            # depends on the unit of measurement, but SciPy's Shapiro-Wilk code does, and returned
+            # W = 1, p = 1 for a skewed sample whose range was below 1e-19.
+            from .router import _normality_p_text, _normality_test_for, _shapiro
 
+            values = np.asarray(arr, dtype=float).ravel()
+            stat, p_value = _shapiro(values)
+            test_name = _normality_test_for(int(values.size))[0]
+
+            if not (np.isfinite(stat) and np.isfinite(p_value)):
+                not_assessed.append((Reason.NON_FINITE_RESULT, f"{test_name} returned a non-finite value", index))
+                continue
             results.append({"p_value": p_value, "statistic": stat, "test_name": test_name})
 
         # Check if any group violates normality
         violations = [r for r in results if r["p_value"] < alpha]
+
+        critical = any(r["p_value"] < alpha / 10 for r in violations)
+        if not_assessed and not critical:
+            reason, why, index = not_assessed[0]
+            label = f"group {index}" if len(data_arrays) > 1 else "the sample"
+            return {
+                "violated": False,
+                "not_evaluable": True,
+                "reason": reason.value,
+                "test_name": results[0]["test_name"] if results else "Shapiro-Wilk",
+                "message": f"Normality was not assessed for {label}: {why}.",
+                "recommendation": "",
+            }
 
         if violations:
             # Severity keys off the VIOLATING groups, not every group. Using
@@ -1630,26 +1363,32 @@ class NormalityValidator:
             # non-normal group to a mere 'warning' whenever any co-group was
             # normal, letting can_proceed stay True on grossly non-normal data.
             severity = "critical" if any(r["p_value"] < alpha / 10 for r in violations) else "warning"
-            # The message cites the reported p-value, the smallest; it used to cite the first
-            # violating group's, which could differ from the p_value field beside it.
-            min_p = min(r["p_value"] for r in violations)
+            # The name of the test, its statistic, its p-value and the message all describe one
+            # group: the one with the smallest p-value. The name and the statistic were those of
+            # the first violating group, next to the p-value of another.
+            worst = min(violations, key=lambda r: r["p_value"])
+            min_p = worst["p_value"]
             return {
                 "violated": True,
-                "test_name": violations[0]["test_name"],
+                "test_name": worst["test_name"],
                 "severity": severity,
                 "p_value": min_p,
-                "statistic": violations[0]["statistic"],
-                "message": f"Normality assumption violated ({p_clause(min_p)})",
+                "statistic": worst["statistic"],
+                "message": f"Normality assumption violated ({_normality_p_text(worst['test_name'], min_p)})",
                 "recommendation": "Consider transformation (log, sqrt) or use non-parametric tests",
                 "visual_data": self._generate_visual_data(data_arrays),
             }
 
-        # Return test statistics even when assumption is satisfied
+        # Satisfied: the group that came closest to a violation is reported, name, statistic and
+        # p-value together. (The largest p-value was reported next to the first group's statistic.)
+        if not results:
+            return {"violated": False, "test_name": "Shapiro-Wilk", "p_value": None, "statistic": None}
+        closest = min(results, key=lambda r: r["p_value"])
         return {
             "violated": False,
-            "test_name": results[0]["test_name"] if results else "Shapiro-Wilk",
-            "p_value": max(r["p_value"] for r in results) if results else None,
-            "statistic": results[0]["statistic"] if results else None,
+            "test_name": closest["test_name"],
+            "p_value": closest["p_value"],
+            "statistic": closest["statistic"],
         }
 
     def _generate_visual_data(self, data_arrays: List[np.ndarray]) -> Dict:
@@ -1677,15 +1416,59 @@ class VarianceHomogeneityValidator:
         """Check variance homogeneity using Levene's test"""
 
         if len(data_arrays) < 2:
-            return {"violated": False}  # Cannot check with single group
+            # One group: equality of variances between groups does not apply. (This used to be a
+            # bare {"violated": False}, which the audit trail recorded as a passed check.)
+            return {
+                "violated": False,
+                "not_applicable": True,
+                "test_name": "Levene's Test",
+                "message": "Fewer than two groups.",
+            }
+
+        smallest = min(len(arr) for arr in data_arrays)
+        if smallest < MIN_N_VARIANCE:
+            # At n = 2 the absolute deviations from the median are equal within a group, so the
+            # statistic is infinite and p = 0 whenever the two spreads differ at all.
+            return {
+                "violated": False,
+                "not_evaluable": True,
+                "reason": Reason.TOO_FEW_OBSERVATIONS.value,
+                "test_name": "Levene's Test",
+                "message": f"Equality of variances was not assessed: the smallest group has n = {smallest}.",
+                "recommendation": "",
+            }
+
+        # A group without variation has variance zero and goes to the test as constants. np.var does
+        # not say so: six values 0.1 have a computed variance of 2.3e-34, and that noise was
+        # compared with the other variances.
+        from .router import _flat
+
+        flat = [_flat(arr) for arr in data_arrays]
+        tested = [np.full(len(arr), float(np.median(arr))) if is_flat else arr for arr, is_flat in zip(data_arrays, flat)]
 
         # Levene's test (robust to non-normality)
-        stat, p_value = stats.levene(*data_arrays, center="median")
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            stat, p_value = stats.levene(*tested, center="median")
+
+        if not (np.isfinite(stat) and np.isfinite(p_value)):
+            # The absolute deviations from the median do not vary inside any group ([1, 1, 3, 3]
+            # against [10, 10, 12, 12]): the statistic is 0/0 or x/0. That is not a pass and not a
+            # finding. (A statistic that is not a number was returned as "violated: False".)
+            return {
+                "violated": False,
+                "not_evaluable": True,
+                "reason": Reason.NON_FINITE_RESULT.value,
+                "test_name": "Levene's Test",
+                "message": "Equality of variances was not assessed: the variance test returned a non-finite value.",
+                "recommendation": "",
+            }
 
         if p_value < alpha:
             # Calculate variance ratio
-            variances = [np.var(arr, ddof=1) for arr in data_arrays]
-            ratio = max(variances) / min(variances)
+            variances = [0.0 if is_flat else float(np.var(arr, ddof=1)) for arr, is_flat in zip(data_arrays, flat)]
+            ratio = float("inf") if min(variances) == 0 else max(variances) / min(variances)
+            shown = "infinite (one group is constant)" if ratio == float("inf") else f"{ratio:.2f}"
 
             # Severity based on variance ratio using evidence-based thresholds
             # Reference: Box (1954) suggests ANOVA is robust when variance ratio < 4
@@ -1703,7 +1486,7 @@ class VarianceHomogeneityValidator:
                 "severity": severity,
                 "p_value": p_value,
                 "statistic": stat,
-                "message": f"Variance homogeneity violated (ratio={ratio:.2f}, {p_clause(p_value)})",
+                "message": f"Variance homogeneity violated (ratio={shown}, {p_clause(p_value)})",
                 "recommendation": "Use Welch's t-test or non-parametric alternatives",
                 "visual_data": self._generate_visual_data(data_arrays),
             }
@@ -2046,8 +1829,10 @@ class IndependenceValidator:
 
         max_autocorr = 0.0
         max_p = 1.0
+        tested = 0
+        failed = None
         for arr in data_arrays:
-            if len(arr) < 10:
+            if len(arr) < MIN_N_LAG1:
                 continue
 
             # Lag-1 Pearson autocorrelation with proper p-value.
@@ -2055,10 +1840,15 @@ class IndependenceValidator:
             # the t-distribution under H0: r = 0.
             try:
                 r, p = stats.pearsonr(arr[:-1], arr[1:])
-            except Exception:
+            except Exception as exc:
+                failed = exc
                 continue
             autocorr = float(r)
             p_value = float(p)
+            if not (np.isfinite(autocorr) and np.isfinite(p_value)):
+                failed = ValueError("the lag-1 correlation is not finite")
+                continue
+            tested += 1
 
             if abs(autocorr) > abs(max_autocorr):
                 max_autocorr = autocorr
@@ -2088,10 +1878,25 @@ class IndependenceValidator:
                     "recommendation": (
                         "Check for time-series structure or repeated "
                         "measures; if data are cross-sectional, this "
-                        "test is not informative — use Expert Mode to "
-                        "proceed."
+                        "check is not informative."
                     ),
                 }
+
+        if tested == 0:
+            # Nothing was tested: every array is too short, or the correlation could not be
+            # computed. That is not "no autocorrelation detected", which this used to report.
+            if failed is not None:
+                reason, why = Reason.DIAGNOSTIC_ERROR, f"it could not be computed ({failed})"
+            else:
+                reason, why = Reason.TOO_FEW_OBSERVATIONS, f"it needs at least {MIN_N_LAG1} observations in sequence"
+            return {
+                "violated": False,
+                "not_evaluable": True,
+                "reason": reason.value,
+                "test_name": "Lag-1 Autocorrelation (Pearson)",
+                "message": f"The lag-1 check was not made: {why}.",
+                "recommendation": "",
+            }
 
         return {
             "violated": False,
@@ -2162,81 +1967,6 @@ class OutlierDetector:
         return {"violated": False}
 
 
-class SampleSizeValidator:
-    """Validates adequate sample size for the test"""
-
-    def validate(self, data_arrays: List[np.ndarray], alpha: float = 0.05) -> Dict:
-        """Check if sample size is adequate for the test"""
-
-        min_size = min(len(arr) for arr in data_arrays)
-
-        # Evidence-based sample size thresholds:
-        # - n < 3: Cannot compute variance reliably
-        # - n < 20: Small sample; CLT approximations may not hold well
-        # - n >= 20: Generally adequate for parametric tests (common threshold in literature)
-        # Reference: Central Limit Theorem convergence rates improve significantly around n=20-30
-
-        if min_size < 3:
-            return {
-                "violated": True,
-                "test_name": "Sample Size Check",
-                "severity": "critical",
-                "message": f"Sample size too small (n={min_size})",
-                "recommendation": "Minimum n=3 required, n≥20 recommended for parametric tests",
-            }
-        elif min_size < 20:
-            return {
-                "violated": True,
-                "test_name": "Sample Size Check",
-                "severity": "warning",
-                "message": f"Small sample size (n={min_size}) may affect test validity",
-                "recommendation": "Consider non-parametric tests or collect more data",
-            }
-
-        return {"violated": False}
-
-
-class ModalityDetector:
-    """Detects multimodality in distributions"""
-
-    def validate(self, data_arrays: List[np.ndarray], alpha: float = 0.05) -> Dict:
-        """Detect multimodality using Hartigan's dip test approximation"""
-
-        for arr in data_arrays:
-            # Skip if sample too small
-            if len(arr) < 20:
-                continue
-
-            # Simple peak detection in KDE (optimized with fewer points)
-            kde = stats.gaussian_kde(arr)
-            x_range = np.linspace(arr.min(), arr.max(), 50)  # Reduced from 200 to 50
-            density = kde(x_range)
-
-            # Find peaks
-            peaks = []
-            for i in range(1, len(density) - 1):
-                if density[i] > density[i - 1] and density[i] > density[i + 1]:
-                    peaks.append(i)
-
-            if len(peaks) > 1:
-                # Check if peaks are significant
-                peak_heights = [density[p] for p in peaks]
-                max_height = max(peak_heights)
-                significant_peaks = [h for h in peak_heights if h > max_height * 0.3]
-
-                if len(significant_peaks) > 1:
-                    return {
-                        "violated": True,
-                        "test_name": "Modality Detection",
-                        "severity": "warning",
-                        "message": f"Distribution appears multimodal ({len(significant_peaks)} modes)",
-                        "recommendation": "Consider analyzing subgroups separately",
-                        "visual_data": {"kde_x": x_range.tolist(), "kde_y": density.tolist(), "peaks": peaks},
-                    }
-
-        return {"violated": False}
-
-
 class LinearityValidator:
     """
     Validates linearity assumption for regression and correlation
@@ -2253,21 +1983,30 @@ class LinearityValidator:
 
         For regression: requires exactly 2 arrays (X and Y)
         For correlation: also requires 2 arrays
+
+        Any other number of arrays is an input error. (It used to return a bare
+        {"violated": False}, which the report recorded as a passed check.) Fewer
+        than 3 points is "not evaluable": a line fits two points exactly, so
+        there is nothing to assess, and it used to be graded a critical violation.
         """
 
         if len(data_arrays) != 2:
-            return {"violated": False}  # Not applicable
+            raise GuardianInputError(
+                f"The linearity check needs two variables (x and y); it was given {len(data_arrays)} "
+                f"array{'s' if len(data_arrays) != 1 else ''}."
+            )
 
         x = data_arrays[0]
         y = data_arrays[1]
 
-        if len(x) < 3:
+        if len(x) < MIN_N_LINEARITY:
             return {
-                "violated": True,
+                "violated": False,
+                "not_evaluable": True,
+                "reason": Reason.TOO_FEW_OBSERVATIONS.value,
                 "test_name": "Linearity Check",
-                "severity": "critical",
-                "message": "Insufficient data for linearity assessment",
-                "recommendation": "Collect more data points (n ≥ 10)",
+                "message": f"Linearity was not assessed: n = {len(x)} is below {MIN_N_LINEARITY}.",
+                "recommendation": "",
             }
 
         # Fit linear regression
@@ -2483,16 +2222,33 @@ class HomoscedasticityValidator:
         Check homoscedasticity using Breusch-Pagan test
 
         Tests if variance of residuals is constant across predicted values
+
+        Any other number of arrays than two is an input error, and fewer than 10
+        points is "not evaluable". (Both used to return a bare {"violated": False},
+        which the report recorded as a passed check.)
         """
 
         if len(data_arrays) != 2:
-            return {"violated": False}  # Not applicable
+            raise GuardianInputError(
+                f"The constant-variance check needs two variables (x and y); it was given {len(data_arrays)} "
+                f"array{'s' if len(data_arrays) != 1 else ''}."
+            )
 
         x = data_arrays[0]
         y = data_arrays[1]
 
-        if len(x) < 10:
-            return {"violated": False}  # Skip for small samples
+        if len(x) < MIN_N_HOMOSCEDASTICITY:
+            return {
+                "violated": False,
+                "not_evaluable": True,
+                "reason": Reason.TOO_FEW_OBSERVATIONS.value,
+                "test_name": "Breusch-Pagan Test",
+                "message": (
+                    f"Constant variance of the residuals was not assessed: n = {len(x)} is below "
+                    f"{MIN_N_HOMOSCEDASTICITY}."
+                ),
+                "recommendation": "",
+            }
 
         # Fit linear regression
         from sklearn.linear_model import LinearRegression

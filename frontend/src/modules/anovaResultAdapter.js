@@ -9,29 +9,14 @@
 const toNumber = (value) =>
   value === null || value === undefined ? null : Number(value);
 
-// A missing statistic renders as an em dash rather than crashing on .toFixed().
+// Degrees of freedom with a fixed number of decimals. A missing one renders as an em dash
+// rather than crashing on .toFixed(). A statistic or an estimate is not printed by this
+// function: it goes through formatSixSignificant (utils/formatStats.js).
 export const formatStat = (value, decimals) =>
   typeof value === 'number' && Number.isFinite(value) ? value.toFixed(decimals) : '—';
 
-// Post-hoc p-values are routinely smaller than the display precision (1e-8 is
-// common), and toFixed() would render them as a flat "0.0000" — which reads as
-// exactly zero. Report them as below the threshold instead. An exact 0 too: the
-// backend sends 0 only when the tail underflows, so it is below the threshold.
-export const formatPValue = (value, decimals = 4) => {
-  if (typeof value !== 'number' || !Number.isFinite(value)) return '—';
-
-  const smallest = 10 ** -decimals;
-  if (value >= 0 && value < smallest) return `< ${smallest.toFixed(decimals)}`;
-
-  return value.toFixed(decimals);
-};
-
-// formatPValue as a clause for running text: "p = 0.0435", or "p < 0.0001" where
-// "p = < 0.0001" would not read.
-export const formatPClause = (value, decimals = 4) => {
-  const text = formatPValue(value, decimals);
-  return text.startsWith('<') ? `p ${text}` : `p = ${text}`;
-};
+// A p-value prints as Guardian's panel prints one.
+export { formatPValue, formatPClause } from '../utils/formatStats';
 
 /**
  * `post_hoc_results` arrives keyed by comparison, e.g.
@@ -67,6 +52,18 @@ export const adaptAnovaResponse = (payload) => {
 
   return {
     design: 'one_way',
+    // The test that ran, by the label the answer gives it. A one-way request gets Welch's ANOVA
+    // unless it names the classical test.
+    test_name: payload.test_name || null,
+    // Welch's ANOVA is not defined for a group without variation: the answer then holds no F and
+    // no p-value, and says why.
+    not_defined: hp.not_defined || null,
+    // With Welch's ANOVA the table's sums of squares are the classical ones, and the answer says so.
+    table_note: hp.table_note || null,
+    effect_sizes_note: hp.effect_sizes_note || null,
+    // The post-hoc test the request named: its name, whether it assumes equal variances, and the
+    // sentence the answer adds when Welch's ANOVA ran with a test that does.
+    post_hoc_test: payload.post_hoc || null,
     f_statistic: toNumber(hp.f_statistic),
     p_value: toNumber(hp.p_value),
     degrees_of_freedom_between: hp.df_between,
@@ -124,10 +121,10 @@ export const adaptTwoWayResponse = (payload) => {
 };
 
 /**
- * Repeated-measures ANOVA additionally reports Mauchly's test of sphericity and the
- * Greenhouse-Geisser correction. `recommended_p_value` is the one to report: the backend
- * picks the uncorrected p when sphericity holds and the GG-corrected p when it does not,
- * which is exactly the decision a user would otherwise get wrong.
+ * Repeated-measures ANOVA. The p-value is the Greenhouse-Geisser corrected one, in every case:
+ * the server makes no test of sphericity, and no test chooses between a corrected and an
+ * uncorrected p-value. The uncorrected p-value is carried for the record, under its own name.
+ * The effect size is the generalized eta-squared, under its own name too.
  */
 export const adaptRepeatedMeasuresResponse = (payload) => {
   const hp = payload?.high_precision_result;
@@ -135,7 +132,6 @@ export const adaptRepeatedMeasuresResponse = (payload) => {
     throw new Error('The server returned no repeated-measures ANOVA result.');
   }
 
-  const sphericity = hp.sphericity || {};
   const gg = hp.greenhouse_geisser || {};
 
   return {
@@ -144,22 +140,17 @@ export const adaptRepeatedMeasuresResponse = (payload) => {
     n_conditions: hp.n_conditions,
     f_statistic: toNumber(hp.f_statistic),
     p_value: toNumber(hp.p_value),
+    p_value_method: hp.p_value_method,
+    p_value_without_correction: toNumber(hp.p_value_without_correction),
     degrees_of_freedom_between: hp.df_between,
     degrees_of_freedom_within: hp.df_within,
-    partial_eta_squared: toNumber(hp.partial_eta_squared),
-    sphericity: {
-      mauchly_w: toNumber(sphericity.mauchly_w),
-      chi_square: toNumber(sphericity.chi_square),
-      df: toNumber(sphericity.df),
-      p_value: toNumber(sphericity.p_value),
-      assumption_met: sphericity.assumption_met,
-    },
+    generalized_eta_squared: toNumber(hp.generalized_eta_squared),
     greenhouse_geisser: {
       epsilon: toNumber(gg.epsilon),
+      df_between: toNumber(gg.df_between),
+      df_within: toNumber(gg.df_within),
       p_value: toNumber(gg.p_value),
     },
-    recommended_p_value: toNumber(hp.recommended_p_value),
-    recommended_p_basis: hp.recommended_p_basis,
   };
 };
 

@@ -1,0 +1,97 @@
+[
+  {
+    "file": "backend/core/precision_of_an_answer.py",
+    "kind": "3",
+    "reason": "The texts of the field 'precision' of an answer. Each says which numbers of that answer are computed with 50 digits and which in double precision, and a test holds every route to its text by a request."
+  },
+  {
+    "file": "backend/api/v1/views.py",
+    "kind": "3",
+    "words": "p-values are computed via SciPy in float64",
+    "reason": "The sentence narrows the precision: it says which numbers have 50 digits and that the p-values are float64."
+  },
+  {
+    "file": "backend/api/v1/lms_views.py",
+    "kind": "8",
+    "words": "^Assignment and Grade Services \\(AGS\\)$",
+    "reason": "The name of a service of the LTI standard for the marks of students, and no word on a manuscript."
+  },
+  {
+    "file": "backend/api/v1/urls.py",
+    "kind": "8",
+    "words": "^lti[/-]grade/?$",
+    "reason": "The route and its name for the marks that LTI passes to a learning system; a route must stay."
+  },
+  {
+    "file": "backend/api/v1/schema_views.py",
+    "kind": "8",
+    "words": "^grade$",
+    "reason": "The name of a field of an answer in the schema of the API, which must stay as it is."
+  },
+  {
+    "file": "backend/api/v1/marketplace_views.py",
+    "kind": "2",
+    "words": "^verified$",
+    "reason": "The name of a query parameter that filters the list of plugins, and no statement about an analysis."
+  },
+  {
+    "file": "backend/core/hp_categorical_comprehensive.py",
+    "kind": "4",
+    "words": "^Newcombe hybrid score$",
+    "reason": "The name of Newcombe's interval for a difference of proportions, a term of statistics and no language model."
+  },
+  {
+    "file": "backend/core/multiplicity.py",
+    "kind": "2",
+    "words": "false discovery\\s*(rate)?",
+    "reason": "The false discovery rate is the quantity that the Benjamini-Hochberg and Benjamini-Yekutieli procedures control, a term of statistics."
+  },
+  {
+    "file": "backend/core/reproducibility/methods_generator.py",
+    "kind": "2",
+    "words": "false discovery rate",
+    "reason": "The false discovery rate is a term of statistics, in the title of the cited article and in the sentence that names the procedure."
+  },
+  {
+    "file": "backend/core/services/analytics/time_series/time_series_service.py",
+    "kind": "8",
+    "words": "^overall_assessment$",
+    "reason": "The name of a field of the answer on the diagnostics of a time series model, which must stay."
+  },
+  {
+    "file": "backend/core/services/mixed_models/diagnostics.py",
+    "kind": "8",
+    "words": "^overall_assessment$",
+    "reason": "The name of a field of the answer on the diagnostics of a mixed model, which must stay."
+  },
+  {
+    "file": "backend/core/services/cascade_engine.py",
+    "kind": "1",
+    "words": "^rerouted?$",
+    "reason": "The name of a field of the answer and the name of an action that the router's trace may hold; neither is a sentence to the user."
+  },
+  {
+    "file": "backend/core/services/certification_service.py",
+    "kind": "2",
+    "words": "^Guardian Statistical Protection System$",
+    "reason": "The value of the topic stored in the database with the certification questions; the questions are found by this exact value."
+  },
+  {
+    "file": "backend/core/services/nonparametric/nonparametric_service.py",
+    "kind": "7",
+    "words": "runs test$",
+    "reason": "The Wald-Wolfowitz runs test is a test that this service computes on request, and it is not named as a check of Guardian."
+  },
+  {
+    "file": "backend/sqc_analysis/services/spc_implementation_service.py",
+    "kind": "6",
+    "words": "^Ensure data integrity and audit trail compliance",
+    "reason": "An advice to a user in the pharmaceutical industry about the rule that binds the user's own records; the software claims no compliance."
+  },
+  {
+    "file": "backend/sqc_analysis/services/spc_implementation_service.py",
+    "kind": "2",
+    "words": "stable, validated processes$",
+    "reason": "A validated process is a term of pharmaceutical manufacture, in an advice on sampling to the user."
+  }
+]

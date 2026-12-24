@@ -26,6 +26,7 @@ import PsychologyIcon from '@mui/icons-material/Psychology';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import LockIcon from '@mui/icons-material/Lock';
 import DarkModeContext from '../context/DarkModeContext';
+import { CHECKLIST_SCORE, CHECKLIST_SCORE_MEANS, STATISTIC_REPRODUCED, STATISTIC_REPRODUCED_MEANS } from '../components/manuscript/names';
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -43,7 +44,7 @@ const METHOD_COLORS = {
 const CATEGORY_ICONS = {
   'Statistical Tests': ScienceIcon,
   'Guardian Protection': ShieldIcon,
-  'SQS Manuscript Scoring': GradingIcon,
+  'Reporting Checklist Score': GradingIcon,
   'Autonomous Intelligence': SmartToyIcon,
   'Manuscript Review': ArticleIcon,
   'Manuscript Verifier': FactCheckIcon,
@@ -65,7 +66,7 @@ const API_ENDPOINTS = [
   // ── Statistical Tests ───────────────────────────────────────────────────
   {
     method: 'POST', path: '/api/v1/stats/ttest/', name: 'Independent Samples T-Test',
-    description: 'Compare means of two independent groups. Includes Guardian assumption validation, 50-decimal precision via mpmath, and automatic effect size (Cohen\'s d).',
+    description: 'Compare means of two independent groups. Guardian checks the assumptions of the test and reports each finding beside the result. Returns the effect size (Cohen\'s d).',
     auth: 'Token / API Key', category: 'Statistical Tests',
     request: { body: { group1: '[4.2, 5.1, 3.8, 6.0, 5.5]', group2: '[7.1, 8.3, 6.9, 7.5, 8.0]', alpha: '0.05', test_type: 'independent' } },
     response: { example: { t_statistic: -5.014, p_value: 0.00105, effect_size_cohens_d: 2.243, confidence_interval: [-4.37, -1.43], degrees_of_freedom: 8, guardian: { confidence: 0.92, violations: [] } } },
@@ -79,7 +80,7 @@ const API_ENDPOINTS = [
   },
   {
     method: 'POST', path: '/api/v1/stats/ancova/', name: 'ANCOVA',
-    description: 'Analysis of covariance — compare group means while controlling for covariates. High-precision computation with 50-decimal accuracy.',
+    description: 'Analysis of covariance: compare group means while controlling for covariates.',
     auth: 'Token / API Key', category: 'Statistical Tests',
     request: { body: { dependent: '[5,6,7,8]', groups: '[1,1,2,2]', covariates: '[[2,3,4,5]]', alpha: '0.05' } },
     response: { example: { f_statistic: 12.5, p_value: 0.038, adjusted_means: { group_1: 5.8, group_2: 7.2 }, eta_squared: 0.68 } },
@@ -100,17 +101,10 @@ const API_ENDPOINTS = [
   },
   {
     method: 'POST', path: '/api/v1/stats/descriptive/', name: 'Descriptive Statistics',
-    description: 'Compute mean, median, mode, standard deviation, skewness, kurtosis, quartiles, and 50-decimal precision values.',
+    description: 'Compute mean, median, mode, standard deviation, skewness, kurtosis and quartiles.',
     auth: 'Token / API Key', category: 'Statistical Tests',
     request: { body: { data: '[4, 8, 15, 16, 23, 42]' } },
     response: { example: { mean: 18.0, median: 15.5, std_dev: 13.28, skewness: 0.89, kurtosis: -0.35, n: 6 } },
-  },
-  {
-    method: 'POST', path: '/api/v1/stats/recommend/', name: 'Automatic Test Selection',
-    description: 'Upload your dataset and receive Guardian-powered recommendations for the most appropriate statistical test based on data characteristics.',
-    auth: 'Token / API Key', category: 'Statistical Tests',
-    request: { body: { data: '{"col1":[1,2,3],"col2":[4,5,6]}', research_question: 'compare groups' } },
-    response: { example: { recommended_test: 'independent_t_test', confidence: 0.95, alternatives: ['mann_whitney_u'], reasoning: 'Two numeric groups, approximately normal' } },
   },
   {
     method: 'POST', path: '/api/v1/nonparametric/mann-whitney/', name: 'Mann-Whitney U Test',
@@ -151,10 +145,10 @@ const API_ENDPOINTS = [
   },
   {
     method: 'GET', path: '/api/v1/audit/summary/', name: 'Audit Summary',
-    description: 'Full audit trail of all analyses performed, including Guardian decisions, Expert Mode overrides, and statistical integrity metrics.',
+    description: 'Full audit trail of all analyses performed, including Guardian decisions and statistical integrity metrics.',
     auth: 'Token / API Key', category: 'Guardian Protection',
     request: {},
-    response: { example: { total_records: 156, expert_overrides: 3, high_confidence: 140, flagged: 13 } },
+    response: { example: { total_records: 156, high_confidence: 140, flagged: 13 } },
   },
   {
     method: 'GET', path: '/api/v1/audit/health/', name: 'Audit System Health',
@@ -164,53 +158,53 @@ const API_ENDPOINTS = [
     response: { example: { status: 'healthy', db_connected: true, records_count: 156, storage_ok: true } },
   },
 
-  // ── SQS Manuscript Scoring ──────────────────────────────────────────────
+  // ── Reporting Checklist Score ──────────────────────────────────────────────
   {
-    method: 'POST', path: '/api/v1/sqs/analyze/', name: 'SQS Full Analysis',
-    description: 'Upload a manuscript (PDF/DOCX) for comprehensive Statistical Quality Score analysis across 45 rules in 6 categories. Returns a 0-100 SQS score.',
-    auth: 'Token / API Key', category: 'SQS Manuscript Scoring',
+    method: 'POST', path: '/api/v1/sqs/analyze/', name: 'Reporting Checklist: PDF',
+    description: `Upload a PDF. Returns the ${CHECKLIST_SCORE[0].toLowerCase()}${CHECKLIST_SCORE.slice(1)}, 0 to 100. ${CHECKLIST_SCORE_MEANS}`,
+    auth: 'Token / API Key', category: 'Reporting Checklist Score',
     request: { body: { file: '<multipart PDF or DOCX>', journal: 'jss' } },
-    response: { example: { sqs_score: 78, grade: 'B+', categories: { reporting: 92, methodology: 85, assumptions: 65, effect_sizes: 70, reproducibility: 80, visualization: 75 }, violations: 7, rules_checked: 45 } },
+    response: { example: { sqs_score: 78, grade: null, categories: { reporting: 92, methodology: 85, assumptions: 65, effect_sizes: 70, reproducibility: 80, visualization: 75 }, violations: 7, rules_checked: 45 } },
   },
   {
-    method: 'POST', path: '/api/v1/sqs/analyze-text/', name: 'SQS Text Analysis',
+    method: 'POST', path: '/api/v1/sqs/analyze-text/', name: 'Reporting Checklist: Text',
     description: 'Analyze raw manuscript text (plain text or LaTeX) for statistical quality without file upload.',
-    auth: 'Token / API Key', category: 'SQS Manuscript Scoring',
+    auth: 'Token / API Key', category: 'Reporting Checklist Score',
     request: { body: { text: 'We performed a t-test (p<0.05) showing significance...', journal: 'jss' } },
-    response: { example: { sqs_score: 45, grade: 'D', issues: [{ rule: 'R1', message: 'Exact p-values should be reported', severity: 'critical' }] } },
+    response: { example: { sqs_score: 45, grade: null, issues: [{ rule: 'R1', message: 'Exact p-values should be reported', severity: 'critical' }] } },
   },
   {
-    method: 'GET', path: '/api/v1/sqs/rules/', name: 'SQS Rules Catalog',
-    description: 'List all 45 SQS rules with descriptions, severity levels, categories, and example violations.',
-    auth: 'None', category: 'SQS Manuscript Scoring',
+    method: 'GET', path: '/api/v1/sqs/rules/', name: 'Reporting Checklist: Rules',
+    description: 'List all 45 rules of the reporting checklist with descriptions, severity levels, categories, and examples.',
+    auth: 'None', category: 'Reporting Checklist Score',
     request: {},
     response: { example: { rules: [{ id: 'R1', name: 'Exact p-values', category: 'reporting', severity: 'critical', description: 'Report exact p-values, not just < or > thresholds' }], total: 45 } },
   },
   {
-    method: 'GET', path: '/api/v1/sqs/fields/', name: 'SQS Fields Reference',
-    description: 'List all SQS scoring fields and their weight in the final score calculation.',
-    auth: 'None', category: 'SQS Manuscript Scoring',
+    method: 'GET', path: '/api/v1/sqs/fields/', name: 'Reporting Checklist: Fields',
+    description: 'List the research fields and the weight that each gives to the 6 categories.',
+    auth: 'None', category: 'Reporting Checklist Score',
     request: {},
     response: { example: { fields: [{ name: 'p_value_reporting', weight: 3.0, category: 'reporting' }] } },
   },
   {
-    method: 'GET', path: '/api/v1/sqs/categories/', name: 'SQS Categories',
-    description: 'List the 6 SQS scoring categories with descriptions and max points.',
-    auth: 'None', category: 'SQS Manuscript Scoring',
+    method: 'GET', path: '/api/v1/sqs/categories/', name: 'Reporting Checklist: Categories',
+    description: 'List the 6 categories of the checklist with descriptions and max points.',
+    auth: 'None', category: 'Reporting Checklist Score',
     request: {},
     response: { example: { categories: ['reporting', 'methodology', 'assumptions', 'effect_sizes', 'reproducibility', 'visualization'] } },
   },
   {
-    method: 'POST', path: '/api/v1/sqs/quick-check/', name: 'SQS Quick Check',
+    method: 'POST', path: '/api/v1/sqs/quick-check/', name: 'Reporting Checklist: Quick Check',
     description: 'Rapid check of a statistical statement for common reporting errors. Lighter-weight than full analysis.',
-    auth: 'Token / API Key', category: 'SQS Manuscript Scoring',
+    auth: 'Token / API Key', category: 'Reporting Checklist Score',
     request: { body: { statement: 't(28) = 2.45, p < 0.05' } },
     response: { example: { issues: [{ rule: 'R1', message: 'Report exact p-value instead of threshold' }], pass: false } },
   },
   {
-    method: 'GET', path: '/api/v1/sqs/health/', name: 'SQS System Health',
-    description: 'Health check for the SQS scoring engine — confirms rule engine is loaded and operational.',
-    auth: 'None', category: 'SQS Manuscript Scoring',
+    method: 'GET', path: '/api/v1/sqs/health/', name: 'Reporting Checklist: Health',
+    description: 'Health check: confirms that the rules are loaded.',
+    auth: 'None', category: 'Reporting Checklist Score',
     request: {},
     response: { example: { status: 'healthy', rules_loaded: 45, categories_loaded: 6, engine_version: '1.0.0' } },
   },
@@ -255,7 +249,7 @@ const API_ENDPOINTS = [
   // ── Manuscript Review ───────────────────────────────────────────────────
   {
     method: 'POST', path: '/api/v1/manuscript/analyze/', name: 'Full Manuscript Analysis',
-    description: 'Comprehensive statistical review of an uploaded manuscript. Extracts claims, checks consistency, validates methodology, and generates SQS score.',
+    description: 'Comprehensive statistical review of an uploaded manuscript. Extracts claims, checks consistency, validates methodology, and gives the reporting checklist score.',
     auth: 'Token / API Key', category: 'Manuscript Review',
     request: { body: { file: '<multipart PDF/DOCX>', journal_guidelines: 'jss' } },
     response: { example: { claims_found: 12, inconsistencies: 2, sqs_score: 81, methodology_issues: ['Missing effect sizes for 3 tests'], overall_verdict: 'minor_revisions' } },
@@ -290,7 +284,7 @@ const API_ENDPOINTS = [
   },
   {
     method: 'POST', path: '/api/v1/manuscript/journal/submit/', name: 'Journal Submission',
-    description: 'Submit a reviewed manuscript to a target journal with the SQS certificate and review report attached.',
+    description: 'Submit a reviewed manuscript to a target journal with the reporting checklist score and the review report attached.',
     auth: 'Token / API Key', category: 'Manuscript Review',
     request: { body: { submission_id: 'abc-123', journal: 'jss', cover_letter: '...' } },
     response: { example: { status: 'submitted', journal: 'jss', tracking_id: 'JSS-2026-0042' } },
@@ -313,10 +307,10 @@ const API_ENDPOINTS = [
   // ── Manuscript Verifier (raw-data re-analysis) ──────────────────────────
   {
     method: 'POST', path: '/api/v1/verify/bundle/', name: 'Verify Submission Bundle',
-    description: 'Upload a whole submission (manuscript + supplements + raw-data tables + figure images) and re-run the authors’ reported statistics on their own data. Returns per-claim verdicts (VERIFIED / DISCREPANT / ASSUMPTION_VIOLATED / INSUFFICIENT_DATA / ...), citation–content conflicts, and a per-file ingestion report. Send every file under the repeated `files` field. No external data is fetched. Limits: ≤ 50 files, ≤ 25 MB each. Rate-limited (per-IP for anonymous callers).',
+    description: `Upload a whole submission (manuscript + supplements + raw-data tables + figure images) and re-run the authors’ reported statistics on their own data. Returns per-claim verdicts (codes VERIFIED, DISCREPANT, ASSUMPTION_VIOLATED, INSUFFICIENT_DATA and three more, each with its name in words under \`verdict_name\`), why a claim was not computed again and what can be done (\`not_computed\`), citation–content conflicts, and a per-file ingestion report. Send every file under the repeated \`files\` field. No external data is fetched. Limits: ≤ 50 files, ≤ 25 MB each. Rate-limited (per-IP for anonymous callers). VERIFIED is named "${STATISTIC_REPRODUCED}": ${STATISTIC_REPRODUCED_MEANS[0].toLowerCase()}${STATISTIC_REPRODUCED_MEANS.slice(1)}`,
     auth: 'None (beta gateway) · rate-limited', category: 'Manuscript Verifier',
     request: { body: { files: '<repeated multipart files: PDF/DOCX/LaTeX/JATS-XML + CSV/Excel/SPSS/SAS/Stata + PNG/JPEG/TIFF>', alpha: 0.05, title: '(optional)' } },
-    response: { example: { n_claims: 3, verdict_distribution: { VERIFIED: 1, DISCREPANT: 1, INSUFFICIENT_DATA: 1 }, verifiability_rate: 0.667, coverage: 0.85, n_citation_conflicts: 1, certify_note: 'This report checks ... It does NOT certify the scientific validity ...', run_id: 'e6655447-a7bd-400b-b077-a8ecfc25c53f', report_token: '<one-time token>', claims: [{ claim_id: 'C001', verdict: 'DISCREPANT', claimed: { p_value: 0.011 }, recomputed: { test: 'pearson', p_value: 1.48e-10 }, provenance: { source_file: 'manuscript.pdf', link_method: 'content' } }], ingestion: { n_files: 2, n_data_files: 1, files: [{ name: 'manuscript.pdf', kind: 'manuscript', ok: true, role: 'manuscript_text' }, { name: 'data.csv', kind: 'data', ok: true, n_rows: 120, n_cols: 6 }] } } },
+    response: { example: { n_claims: 3, verdict_distribution: { VERIFIED: 1, DISCREPANT: 1, INSUFFICIENT_DATA: 1 }, verifiability_rate: 0.667, coverage: 0.85, n_citation_conflicts: 1, certify_note: 'This report checks ... It does NOT certify the scientific validity ...', run_id: 'e6655447-a7bd-400b-b077-a8ecfc25c53f', report_token: '<one-time token>', claims: [{ claim_id: 'C001', verdict: 'DISCREPANT', verdict_name: 'Discrepant', claimed: { p_value: 0.011 }, recomputed: { test: 'pearson', p_value: 1.48e-10 }, provenance: { source_file: 'manuscript.pdf', link_method: 'content' } }], ingestion: { n_files: 2, n_data_files: 1, files: [{ name: 'manuscript.pdf', kind: 'manuscript', ok: true, role: 'manuscript_text' }, { name: 'data.csv', kind: 'data', ok: true, n_rows: 120, n_cols: 6 }] } } },
   },
   {
     method: 'POST', path: '/api/v1/verify/analyze/', name: 'Verify Single Manuscript',
@@ -336,7 +330,7 @@ const API_ENDPOINTS = [
   // ── Journal Analytics ───────────────────────────────────────────────────
   {
     method: 'GET', path: '/api/v1/journal/analytics/overview/', name: 'Analytics Overview',
-    description: 'High-level journal analytics: acceptance rates, average review times, SQS score distributions, and submission volumes.',
+    description: 'High-level journal analytics: acceptance rates, average review times, distributions of the reporting checklist score, and submission volumes.',
     auth: 'Token / API Key', category: 'Journal Analytics',
     request: {},
     response: { example: { total_submissions: 234, acceptance_rate: 0.42, avg_review_days: 45, avg_sqs_score: 72 } },
@@ -350,7 +344,7 @@ const API_ENDPOINTS = [
   },
   {
     method: 'GET', path: '/api/v1/journal/analytics/trends/', name: 'Quality Trends',
-    description: 'Statistical quality trends over time: monthly SQS averages, violation frequencies, and improvement trajectories.',
+    description: 'Statistical quality trends over time: monthly averages of the reporting checklist score, violation frequencies, and improvement trajectories.',
     auth: 'Token / API Key', category: 'Journal Analytics',
     request: {},
     response: { example: { months: ['2025-10', '2025-11', '2025-12'], avg_sqs: [68, 72, 76], trend: 'improving' } },
@@ -688,7 +682,7 @@ const API_ENDPOINTS = [
   },
   {
     method: 'POST', path: '/api/v1/ai-advisor/interpret/', name: 'Interpret Results',
-    description: 'Submit statistical results for AI-powered interpretation. Returns a plain-English explanation with caveats.',
+    description: 'Submit statistical results for interpretation. Returns a plain-English explanation with caveats.',
     auth: 'Token / API Key', category: 'AI Advisor',
     request: { body: { test: 't-test', t_statistic: 2.45, p_value: 0.021, effect_size: 0.65, n: 30 } },
     response: { example: { interpretation: 'The difference between groups is statistically significant with a medium effect size...', caveats: ['Sample size is moderate; consider replication'], apa_text: 't(28) = 2.45, p = .021, d = 0.65' } },
@@ -739,7 +733,7 @@ const API_ENDPOINTS = [
 
 // Derive categories in display order
 const CATEGORY_ORDER = [
-  'Statistical Tests', 'Guardian Protection', 'SQS Manuscript Scoring',
+  'Statistical Tests', 'Guardian Protection', 'Reporting Checklist Score',
   'Autonomous Intelligence', 'Manuscript Review', 'Manuscript Verifier', 'Journal Analytics',
   'Platform Management', 'GDPR/Privacy', 'Marketplace', 'LMS/LTI',
   'Certification', 'SSO', 'Site Licensing', 'AI Advisor',
@@ -1177,8 +1171,8 @@ const APIDocsPage = () => {
             StickForStats API Documentation
           </Typography>
           <Typography variant="body1" color="text.secondary" sx={{ mb: 2 }}>
-            Complete reference for the StickForStats REST API. All statistical endpoints include automatic
-            Guardian assumption validation with 50-decimal precision via mpmath.
+            Reference for the StickForStats REST API. Guardian checks the assumptions of the requested test
+            and reports each finding with its severity beside the result.
           </Typography>
 
           <Alert severity="info" sx={{ mb: 2 }}>
@@ -1190,8 +1184,6 @@ const APIDocsPage = () => {
           <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
             <Chip label={`${API_ENDPOINTS.length} Endpoints`} color="primary" />
             <Chip label={`${CATEGORY_ORDER.length} Categories`} variant="outlined" />
-            <Chip label="Guardian Protected" icon={<ShieldIcon />} color="success" variant="outlined" />
-            <Chip label="50-Decimal Precision" variant="outlined" />
           </Box>
         </Box>
 

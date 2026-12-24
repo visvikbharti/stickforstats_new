@@ -11,7 +11,7 @@
  * - Glass morphism effects on cards
  * - Smooth animations
  * - Beautiful gradients
- * - 50-decimal precision backend
+ * - The server computes the tests; the page shows numbers with six significant digits
  */
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
@@ -38,9 +38,6 @@ import {
   Fade,
   Zoom,
   Grow,
-  Accordion,
-  AccordionSummary,
-  AccordionDetails,
   Divider,
   Table,
   TableBody,
@@ -55,13 +52,10 @@ import {
   Calculate as CalculateIcon,
   CloudUpload as CloudUploadIcon,
   Refresh as RefreshIcon,
-  CheckCircle as CheckCircleIcon,
   Timeline as TimelineIcon,
   DataUsage as DataUsageIcon,
   BarChart as BarChartIcon,
-  TrendingUp as TrendingUpIcon,
-  ExpandMore as ExpandMoreIcon,
-  Security as SecurityIcon
+  TrendingUp as TrendingUpIcon
 } from '@mui/icons-material';
 
 // Import Professional Container for consistent UI
@@ -73,20 +67,20 @@ import { NonParametricTestsService } from '../services/NonParametricTestsService
 // Import real datasets
 import { REAL_EXAMPLE_DATASETS } from '../data/RealExampleDatasets';
 
-// Interactive "why non-parametric routing matters" lecture demo, backend-anchored
-// to the real Guardian engine (reproduces the Fig. 7 cascade calibration benchmark).
-import { GuardianCascadeSimulator } from '../components/statistical/educational';
-import { isSignificant, formatPValue } from '../utils/formatStats';
+import { isSignificant, formatPValue, formatSixSignificant, NO_P_VALUE_CAME } from '../utils/formatStats';
+import { NEAR_THE_FIELDS, SAME_SUBJECT, readFields, textOfColumn } from './nonParametricFields';
 
 const NonParametricTestsRealProfessional = () => {
   // State management
   const [selectedTest, setSelectedTest] = useState('mann-whitney');
-  const [dataGroups, setDataGroups] = useState([]);
-  const [pairedData, setPairedData] = useState({ before: [], after: [] });
+  // Each field holds the text as it was entered. It is read when "Perform Test" is pressed.
+  const [dataGroups, setDataGroups] = useState([]);                              // [{ name, text }]
+  const [pairedData, setPairedData] = useState({ before: '', after: '' });      // the text of the two fields
+  // The columns that the result on the page was computed from: [{ name, values }]
+  const [analysed, setAnalysed] = useState([]);
   const [results, setResults] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
-  const [backendPrecision, setBackendPrecision] = useState(50);
   const [activeTab, setActiveTab] = useState(0);
   const [selectedDataset, setSelectedDataset] = useState('');
   const [animationKey, setAnimationKey] = useState(0);
@@ -151,31 +145,31 @@ const NonParametricTestsRealProfessional = () => {
     if (selectedTest === 'mann-whitney') {
       const dataset = REAL_EXAMPLE_DATASETS.medical.bloodPressure;
       setDataGroups([
-        { name: 'Control', values: dataset.control },
-        { name: 'Treatment', values: dataset.treatment }
+        { name: 'Control', text: textOfColumn(dataset.control) },
+        { name: 'Treatment', text: textOfColumn(dataset.treatment) }
       ]);
       setSelectedDataset(dataset.name);
     } else if (selectedTest === 'wilcoxon') {
       const dataset = REAL_EXAMPLE_DATASETS.medical.cholesterol;
       setPairedData({
-        before: dataset.before,
-        after: dataset.after
+        before: textOfColumn(dataset.before),
+        after: textOfColumn(dataset.after)
       });
       setSelectedDataset(dataset.name);
     } else if (selectedTest === 'kruskal-wallis') {
       const dataset = REAL_EXAMPLE_DATASETS.medical.hemoglobin;
       setDataGroups([
-        { name: 'Placebo', values: dataset.placebo },
-        { name: 'Iron Only', values: dataset.ironOnly },
-        { name: 'Iron + Vit C', values: dataset.ironPlusVitC }
+        { name: 'Placebo', text: textOfColumn(dataset.placebo) },
+        { name: 'Iron Only', text: textOfColumn(dataset.ironOnly) },
+        { name: 'Iron + Vit C', text: textOfColumn(dataset.ironPlusVitC) }
       ]);
       setSelectedDataset(dataset.name);
     } else if (selectedTest === 'friedman') {
       const dataset = REAL_EXAMPLE_DATASETS.education.satScores;
       setDataGroups([
-        { name: 'Self Study', values: dataset.selfStudy },
-        { name: 'Online Course', values: dataset.onlineCourse },
-        { name: 'In-Person', values: dataset.inPersonTutoring }
+        { name: 'Self Study', text: textOfColumn(dataset.selfStudy) },
+        { name: 'Online Course', text: textOfColumn(dataset.onlineCourse) },
+        { name: 'In-Person', text: textOfColumn(dataset.inPersonTutoring) }
       ]);
       setSelectedDataset(dataset.name);
     }
@@ -194,8 +188,13 @@ const NonParametricTestsRealProfessional = () => {
         return;
       }
       pendingHandoffRef.current = null; // consume once
-      if (handoff.dataGroups) setDataGroups(handoff.dataGroups);
-      if (handoff.pairedData) setPairedData(handoff.pairedData);
+      // Another page hands over numbers. The fields show them as text, and the text is read like any other.
+      if (handoff.dataGroups) {
+        setDataGroups(handoff.dataGroups.map((group) => ({ name: group.name, text: textOfColumn(group.values) })));
+      }
+      if (handoff.pairedData) {
+        setPairedData({ before: textOfColumn(handoff.pairedData.before), after: textOfColumn(handoff.pairedData.after) });
+      }
       setSelectedDataset(handoff.datasetLabel || 'Imported from your parametric test');
       if (handoff.autoRun) setPendingAutoRun(true);
       return;
@@ -203,8 +202,35 @@ const NonParametricTestsRealProfessional = () => {
     loadExampleData();
   }, [selectedTest, loadExampleData]);
 
+  // The fields of the test that is selected, in the order of the page.
+  const fieldsOfTheTest = () => (
+    testConfigs[selectedTest].dataType === 'paired'
+      ? [
+          { label: 'Before/Group 1', text: pairedData.before },
+          { label: 'After/Group 2', text: pairedData.after },
+        ]
+      : dataGroups.map((group) => ({ label: group.name, text: group.text }))
+  );
+
   // Perform test using backend service
   const performTest = async () => {
+    // The text of the fields is read here, and nowhere else. The signed-rank test and the Friedman
+    // test read line i of every field as one subject, so their fields must hold the same number of values.
+    const fields = fieldsOfTheTest();
+    const read = readFields(
+      testConfigs[selectedTest].name,
+      fields,
+      selectedTest === 'wilcoxon' || selectedTest === 'friedman'
+    );
+    if (read.refusal) {
+      // Nothing is sent. The fields keep their text, and no earlier result stays beside it.
+      setError(read.refusal);
+      setResults(null);
+      setPostHoc(null);
+      return;
+    }
+    const columns = read.columns;
+
     try {
       setLoading(true);
       setError(null);
@@ -214,8 +240,8 @@ const NonParametricTestsRealProfessional = () => {
       switch (selectedTest) {
         case 'mann-whitney':
           response = await service.mannWhitneyU(
-            dataGroups[0].values,
-            dataGroups[1].values,
+            columns[0],
+            columns[1],
             {
               alternative: 'two-sided',
               use_continuity: true,
@@ -227,11 +253,10 @@ const NonParametricTestsRealProfessional = () => {
 
         case 'wilcoxon':
           response = await service.wilcoxonSignedRank(
-            pairedData.before,
-            pairedData.after,
+            columns[0],
+            columns[1],
             {
               alternative: 'two-sided',
-              correction: true,
               include_effect_size: true,
               include_hodges_lehmann: true
             }
@@ -240,9 +265,9 @@ const NonParametricTestsRealProfessional = () => {
 
         case 'kruskal-wallis':
           response = await service.kruskalWallis(
-            dataGroups.map(g => g.values),
+            columns,
             {
-              group_names: dataGroups.map(g => g.name),
+              group_names: fields.map((field) => field.label),
               tie_correction: true,
               include_effect_size: true,
               include_descriptive_stats: true,
@@ -252,20 +277,15 @@ const NonParametricTestsRealProfessional = () => {
           );
           break;
 
-        case 'friedman':
-          const blockedData = [];
-          const maxLength = Math.max(...dataGroups.map(g => g.values.length));
-          for (let i = 0; i < maxLength; i++) {
-            const block = dataGroups.map(g => g.values[i] || null).filter(v => v !== null);
-            if (block.length === dataGroups.length) {
-              blockedData.push(block);
-            }
-          }
+        case 'friedman': {
+          // One row for each subject: line i of every field. Every field holds the same number of
+          // values here, so no subject is left out and none is built from two.
+          const rowsOfSubjects = columns[0].map((_, subject) => columns.map((column) => column[subject]));
 
           response = await service.friedmanTest(
-            blockedData,
+            rowsOfSubjects,
             {
-              condition_names: dataGroups.map(g => g.name),
+              condition_names: fields.map((field) => field.label),
               include_effect_size: true,
               include_post_hoc: true,
               post_hoc_method: 'nemenyi',
@@ -273,6 +293,7 @@ const NonParametricTestsRealProfessional = () => {
             }
           );
           break;
+        }
 
         default:
           throw new Error(`Test ${selectedTest} not implemented`);
@@ -281,17 +302,15 @@ const NonParametricTestsRealProfessional = () => {
       response.testName = testConfigs[selectedTest].name;
       response.testType = selectedTest;
 
-      if (response.precision) {
-        setBackendPrecision(response.precision);
-      }
 
       setResults(response);
+      setAnalysed(fields.map((field, i) => ({ name: field.label, values: columns[i] })));
 
       // Post-hoc pairwise comparisons are only meaningful for 3+ group tests.
       // Kruskal-Wallis -> Dunn's test (verified endpoint). Reset otherwise.
       setPostHoc(null);
       if (selectedTest === 'kruskal-wallis') {
-        runPostHoc(dataGroups.map((g) => g.values));
+        runPostHoc(columns);
       }
 
     } catch (err) {
@@ -307,8 +326,8 @@ const NonParametricTestsRealProfessional = () => {
   useEffect(() => {
     if (!pendingAutoRun) return;
     const ready = testConfigs[selectedTest]?.dataType === 'paired'
-      ? (pairedData.before.length > 0 && pairedData.after.length > 0)
-      : (dataGroups.length > 0 && dataGroups.every((g) => g.values && g.values.length > 0));
+      ? (pairedData.before !== '' && pairedData.after !== '')
+      : (dataGroups.length > 0 && dataGroups.every((g) => g.text !== ''));
     if (ready) {
       setPendingAutoRun(false);
       performTest();
@@ -318,34 +337,12 @@ const NonParametricTestsRealProfessional = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingAutoRun, dataGroups, pairedData, selectedTest]);
 
-  // Format number with precision
-  const formatNumber = (value, precision = 6) => {
+  // A number as the page shows it: six significant digits. A text that is no number is shown as it is.
+  const formatNumber = (value) => {
     if (value === null || value === undefined) return 'N/A';
-
-    // Resolve to a plain JS number when possible (handles numbers, numeric
-    // strings, and Decimal.js-like objects that expose toString()).
-    let num;
-    if (typeof value === 'number') {
-      num = value;
-    } else if (typeof value === 'string') {
-      num = parseFloat(value);
-      if (isNaN(num)) return value;
-    } else if (value && typeof value.toString === 'function') {
-      num = Number(value.toString());
-      if (isNaN(num)) {
-        return typeof value.toFixed === 'function' ? value.toFixed(precision) : String(value);
-      }
-    } else {
-      return String(value);
-    }
-
-    // Scientific notation only for very small NON-ZERO magnitudes, so negative
-    // effect sizes (e.g. -0.3) stay decimals and tiny numeric post-hoc p-values
-    // (e.g. 3e-7) don't collapse to "0.0000".
-    if (num !== 0 && Math.abs(num) < 0.0001) {
-      return num.toExponential(precision);
-    }
-    return num.toFixed(precision);
+    const text = typeof value === 'number' || typeof value === 'string' ? value : String(value);
+    if (typeof text === 'string' && (text.trim() === '' || Number.isNaN(Number(text)))) return String(value);
+    return formatSixSignificant(text);
   };
 
   // ---- Descriptive statistics (computed locally from the input data) ----
@@ -375,14 +372,15 @@ const NonParametricTestsRealProfessional = () => {
     return { n, mean, median: quantile(arr, 0.5), sd, min: arr[0], q1, q3, max: arr[n - 1], iqr: q3 - q1 };
   };
 
-  // The groups shown in the Descriptives tab (paired tests use before/after).
+  // The groups shown in the Descriptives tab: the columns that the result was computed from, not
+  // the text of the fields as it stands now (paired tests use before/after).
   const descriptiveGroups = () =>
-    testConfigs[selectedTest].dataType === 'paired'
+    results && results.testType && testConfigs[results.testType].dataType === 'paired' && analysed.length === 2
       ? [
-          { name: 'Before / Group 1', values: pairedData.before },
-          { name: 'After / Group 2', values: pairedData.after },
+          { name: 'Before / Group 1', values: analysed[0].values },
+          { name: 'After / Group 2', values: analysed[1].values },
         ]
-      : dataGroups;
+      : analysed;
 
   // ---- Effect-size metadata per test ----
   const effectSizeInfo = (testType) => {
@@ -477,11 +475,8 @@ const NonParametricTestsRealProfessional = () => {
                   multiline
                   rows={8}
                   label="Before/Group 1"
-                  value={pairedData.before.join('\n')}
-                  onChange={(e) => {
-                    const values = e.target.value.split('\n').map(v => parseFloat(v)).filter(v => !isNaN(v));
-                    setPairedData({ ...pairedData, before: values });
-                  }}
+                  value={pairedData.before}
+                  onChange={(e) => setPairedData({ ...pairedData, before: e.target.value })}
                   sx={{
                     '& .MuiOutlinedInput-root': {
                       borderRadius: 2
@@ -495,11 +490,8 @@ const NonParametricTestsRealProfessional = () => {
                   multiline
                   rows={8}
                   label="After/Group 2"
-                  value={pairedData.after.join('\n')}
-                  onChange={(e) => {
-                    const values = e.target.value.split('\n').map(v => parseFloat(v)).filter(v => !isNaN(v));
-                    setPairedData({ ...pairedData, after: values });
-                  }}
+                  value={pairedData.after}
+                  onChange={(e) => setPairedData({ ...pairedData, after: e.target.value })}
                   sx={{
                     '& .MuiOutlinedInput-root': {
                       borderRadius: 2
@@ -517,11 +509,10 @@ const NonParametricTestsRealProfessional = () => {
                     multiline
                     rows={8}
                     label={group.name}
-                    value={group.values.join('\n')}
+                    value={group.text}
                     onChange={(e) => {
-                      const values = e.target.value.split('\n').map(v => parseFloat(v)).filter(v => !isNaN(v));
                       const newGroups = [...dataGroups];
-                      newGroups[index] = { ...group, values };
+                      newGroups[index] = { ...group, text: e.target.value };
                       setDataGroups(newGroups);
                     }}
                     sx={{
@@ -534,6 +525,11 @@ const NonParametricTestsRealProfessional = () => {
               ))}
             </Grid>
           )}
+
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }} data-testid="how-the-fields-are-read">
+            {NEAR_THE_FIELDS}
+            {(selectedTest === 'wilcoxon' || selectedTest === 'friedman') ? ` ${SAME_SUBJECT}` : ''}
+          </Typography>
 
           <Box sx={{ mt: 3, display: 'flex', gap: 2 }}>
             <Button
@@ -576,14 +572,6 @@ const NonParametricTestsRealProfessional = () => {
               <Typography variant="h6">
                 Test Results: {results.testName}
               </Typography>
-              <Chip
-                label={`${backendPrecision}-decimal precision`}
-                color="success"
-                icon={<CheckCircleIcon />}
-                sx={{
-                  fontWeight: 600,
-                }}
-              />
             </Box>
 
             <Tabs value={activeTab} onChange={(e, v) => setActiveTab(v)} sx={{ mb: 2 }}>
@@ -631,46 +619,12 @@ const NonParametricTestsRealProfessional = () => {
                         severity={isSignificant(results.p_value) ? 'success' : 'info'}
                         sx={{ mt: 2 }}
                       >
-                        {results.p_value < 0.05
-                          ? 'Result is statistically significant (p < 0.05)'
-                          : 'Result is not statistically significant (p ≥ 0.05)'}
+                        {isSignificant(results.p_value) === null && NO_P_VALUE_CAME}
+                        {isSignificant(results.p_value) === true && 'Result is statistically significant (p < 0.05)'}
+                        {isSignificant(results.p_value) === false && 'Result is not statistically significant (p ≥ 0.05)'}
                       </Alert>
                     </Paper>
                   </Zoom>
-                </Grid>
-
-                {/* High Precision Display */}
-                <Grid item xs={12}>
-                  <Grow in timeout={1000}>
-                    <Paper sx={{ p: 2 }}>
-                      <Typography variant="subtitle2" gutterBottom>
-                        High Precision Values ({backendPrecision}-decimal backend)
-                      </Typography>
-                      {[
-                        { label: 'Test statistic', value: results.test_statistic },
-                        { label: 'p-value', value: results.p_value },
-                        { label: 'Effect size', value: results.effect_size },
-                      ]
-                        .filter((row) => row.value !== undefined && row.value !== null)
-                        .map((row) => (
-                          <Box key={row.label} sx={{ mb: 1 }}>
-                            <Typography variant="caption" color="text.secondary">
-                              {row.label}
-                            </Typography>
-                            <Typography sx={{
-                              fontFamily: 'monospace',
-                              fontSize: '0.8rem',
-                              backgroundColor: 'action.hover',
-                              p: 1,
-                              borderRadius: 1,
-                              wordBreak: 'break-all',
-                            }}>
-                              {String(row.value)}
-                            </Typography>
-                          </Box>
-                        ))}
-                    </Paper>
-                  </Grow>
                 </Grid>
               </Grid>
             )}
@@ -684,7 +638,7 @@ const NonParametricTestsRealProfessional = () => {
                     {results.effect_size !== undefined && results.effect_size !== null ? (
                       <>
                         <Typography variant="h3" sx={{ color: 'primary.main', fontWeight: 700 }}>
-                          {formatNumber(results.effect_size, 4)}
+                          {formatNumber(results.effect_size)}
                         </Typography>
                         <Typography variant="body2" color="text.secondary" gutterBottom>
                           {effectSizeInfo(selectedTest).name}
@@ -697,15 +651,6 @@ const NonParametricTestsRealProfessional = () => {
                             sx={{ mt: 1, textTransform: 'capitalize' }}
                           />
                         )}
-                        <Typography variant="caption" display="block" color="text.secondary" sx={{ mt: 2 }}>
-                          Full precision:
-                        </Typography>
-                        <Typography sx={{
-                          fontFamily: 'monospace', fontSize: '0.78rem',
-                          backgroundColor: 'action.hover', p: 1, borderRadius: 1, wordBreak: 'break-all'
-                        }}>
-                          {String(results.effect_size)}
-                        </Typography>
                       </>
                     ) : (
                       <Alert severity="info">No effect size was returned for this test.</Alert>
@@ -745,10 +690,10 @@ const NonParametricTestsRealProfessional = () => {
                               <TableRow key={k}>
                                 <TableCell sx={{ textTransform: 'capitalize' }}>{k.replace(/_/g, ' ')}</TableCell>
                                 {results.mean_ranks && (
-                                  <TableCell align="right">{formatNumber(results.mean_ranks[k], 2)}</TableCell>
+                                  <TableCell align="right">{formatNumber(results.mean_ranks[k])}</TableCell>
                                 )}
                                 {results.sum_ranks && (
-                                  <TableCell align="right">{formatNumber(results.sum_ranks[k], 2)}</TableCell>
+                                  <TableCell align="right">{formatNumber(results.sum_ranks[k])}</TableCell>
                                 )}
                               </TableRow>
                             ))}
@@ -803,8 +748,8 @@ const NonParametricTestsRealProfessional = () => {
                           {postHoc.comparisons.map((c) => (
                             <TableRow key={c.label}>
                               <TableCell sx={{ textTransform: 'capitalize' }}>{c.label}</TableCell>
-                              <TableCell align="right">{formatNumber(c.mean_rank_diff, 2)}</TableCell>
-                              <TableCell align="right">{formatNumber(c.z_statistic, 3)}</TableCell>
+                              <TableCell align="right">{formatNumber(c.mean_rank_diff)}</TableCell>
+                              <TableCell align="right">{formatNumber(c.z_statistic)}</TableCell>
                               <TableCell align="right">{formatPValue(c.p_value)}</TableCell>
                               <TableCell align="right">{formatPValue(c.adjusted_p_value)}</TableCell>
                               <TableCell align="center">
@@ -828,7 +773,7 @@ const NonParametricTestsRealProfessional = () => {
             {activeTab === 3 && (
               <Paper sx={{ p: 2 }}>
                 <Typography variant="subtitle2" gutterBottom>
-                  Descriptive statistics (computed from the input data)
+                  Descriptive statistics (computed from the values that were tested)
                 </Typography>
                 <TableContainer>
                   <Table size="small">
@@ -855,14 +800,14 @@ const NonParametricTestsRealProfessional = () => {
                             {d ? (
                               <>
                                 <TableCell align="right">{d.n}</TableCell>
-                                <TableCell align="right">{formatNumber(d.mean, 3)}</TableCell>
-                                <TableCell align="right">{formatNumber(d.median, 3)}</TableCell>
-                                <TableCell align="right">{formatNumber(d.sd, 3)}</TableCell>
-                                <TableCell align="right">{formatNumber(d.min, 3)}</TableCell>
-                                <TableCell align="right">{formatNumber(d.q1, 3)}</TableCell>
-                                <TableCell align="right">{formatNumber(d.q3, 3)}</TableCell>
-                                <TableCell align="right">{formatNumber(d.max, 3)}</TableCell>
-                                <TableCell align="right">{formatNumber(d.iqr, 3)}</TableCell>
+                                <TableCell align="right">{formatNumber(d.mean)}</TableCell>
+                                <TableCell align="right">{formatNumber(d.median)}</TableCell>
+                                <TableCell align="right">{formatNumber(d.sd)}</TableCell>
+                                <TableCell align="right">{formatNumber(d.min)}</TableCell>
+                                <TableCell align="right">{formatNumber(d.q1)}</TableCell>
+                                <TableCell align="right">{formatNumber(d.q3)}</TableCell>
+                                <TableCell align="right">{formatNumber(d.max)}</TableCell>
+                                <TableCell align="right">{formatNumber(d.iqr)}</TableCell>
                               </>
                             ) : (
                               <TableCell colSpan={9} align="center">No numeric data</TableCell>
@@ -895,36 +840,14 @@ const NonParametricTestsRealProfessional = () => {
         }}>
           <AssessmentIcon sx={{ mr: 2, fontSize: 40 }} />
           Non-Parametric Tests
-          <Chip
-            label="Professional UI"
-            color="secondary"
-            size="small"
-            sx={{ ml: 2 }}
-          />
         </Typography>
       }
       gradient="primary"
       enableGlassMorphism={true}
     >
       <Typography variant="body1" color="text.secondary" paragraph align="center">
-        Distribution-free statistical tests powered by high-precision backend calculations.
-        All calculations performed with 50-decimal precision using real datasets.
+        Rank tests and the sign test. The server computes them on the data you enter.
       </Typography>
-
-      {/* Why non-parametric? — interactive Guardian cascade lecture demo */}
-      <Accordion sx={{ mb: 3 }} defaultExpanded={false} TransitionProps={{ unmountOnExit: true }}>
-        <AccordionSummary expandIcon={<ExpandMoreIcon />}>
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-            <SecurityIcon fontSize="small" color="primary" />
-            <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
-              Why one t-test isn&rsquo;t enough — interactive Guardian cascade
-            </Typography>
-          </Box>
-        </AccordionSummary>
-        <AccordionDetails>
-          <GuardianCascadeSimulator />
-        </AccordionDetails>
-      </Accordion>
 
       {error && (
         <Fade in>

@@ -23,10 +23,6 @@ import {
   ListItem,
   ListItemIcon,
   ListItemText,
-  Dialog,
-  DialogTitle,
-  DialogContent,
-  DialogActions,
   useTheme,
   Tooltip
 } from '@mui/material';
@@ -36,10 +32,7 @@ import {
   CheckCircle as CheckIcon,
   Error as ErrorIcon,
   PlayArrow as PlayIcon,
-  Assessment as AssessmentIcon,
-  Speed as SpeedIcon,
-  Fingerprint as FingerprintIcon,
-  AutoAwesome as AutoIcon
+  Assessment as AssessmentIcon
 } from '@mui/icons-material';
 import { useSnackbar } from 'notistack';
 
@@ -62,8 +55,6 @@ const UnifiedTestExecutor = () => {
   const [testResults, setTestResults] = useState(null);
   const [isExecuting, setIsExecuting] = useState(false);
   const [guardianStatus, setGuardianStatus] = useState(null);
-  const [testRecommendation, setTestRecommendation] = useState(null);
-  const [showRecommendationDialog, setShowRecommendationDialog] = useState(false);
   const [testParameters, setTestParameters] = useState({});
   const [executionHistory, setExecutionHistory] = useState([]);
 
@@ -71,7 +62,7 @@ const UnifiedTestExecutor = () => {
     'Load Data',
     'Select Test',
     'Configure Parameters',
-    'Guardian Validation',
+    'Assumption Checks',
     'Execute Test',
     'View Results'
   ];
@@ -85,7 +76,7 @@ const UnifiedTestExecutor = () => {
     setGuardianStatus(health);
 
     if (!health.isOperational) {
-      enqueueSnackbar('Guardian System offline - results may be less reliable', {
+      enqueueSnackbar('Guardian is offline: the assumptions of a test are not checked', {
         variant: 'warning',
         persist: true
       });
@@ -105,26 +96,6 @@ const UnifiedTestExecutor = () => {
     }
 
     setActiveStep(1);
-
-    if (dataInfo.data.length >= 10) {
-      requestTestRecommendation(dataInfo);
-    }
-  };
-
-  const requestTestRecommendation = async (dataInfo) => {
-    try {
-      const recommendation = await StatisticalTestService.getTestRecommendation(
-        dataInfo.data.slice(0, 100),
-        'Analyze statistical significance'
-      );
-
-      if (recommendation.success) {
-        setTestRecommendation(recommendation);
-        setShowRecommendationDialog(true);
-      }
-    } catch (error) {
-      console.warn('Could not get test recommendation:', error);
-    }
   };
 
   const handleCategoryChange = (event) => {
@@ -383,7 +354,7 @@ const UnifiedTestExecutor = () => {
                       sx={{ ml: 'auto', mr: 1 }}
                     />
                     {cat.guardianProtected && (
-                      <Tooltip title="Guardian Protected">
+                      <Tooltip title="Guardian checks the assumptions of these tests">
                         <ShieldIcon fontSize="small" color="warning" />
                       </Tooltip>
                     )}
@@ -409,7 +380,7 @@ const UnifiedTestExecutor = () => {
                       <Box sx={{ display: 'flex', alignItems: 'center', width: '100%' }}>
                         <Typography>{test.name}</Typography>
                         {test.guardianRequired && (
-                          <Tooltip title="Guardian Validation Required">
+                          <Tooltip title="Guardian checks the assumptions of this test">
                             <ShieldIcon fontSize="small" color="warning" sx={{ ml: 2 }} />
                           </Tooltip>
                         )}
@@ -441,7 +412,7 @@ const UnifiedTestExecutor = () => {
 
                   <Grid item xs={12} md={6}>
                     <Typography variant="subtitle2" color="textSecondary">
-                      Guardian Protection
+                      Assumption checks by Guardian
                     </Typography>
                     <Chip
                       icon={testConfig.guardianRequired ? <ShieldIcon /> : null}
@@ -567,7 +538,7 @@ const UnifiedTestExecutor = () => {
           <Box sx={{ display: 'flex', alignItems: 'center', mb: 2 }}>
             <ShieldIcon sx={{ mr: 2, fontSize: 40, color: theme.palette.warning.main }} />
             <Typography variant="h6" sx={{ flexGrow: 1 }}>
-              Guardian System Validation
+              Guardian's Assumption Checks
             </Typography>
             <Chip
               icon={guardianStatus?.isOperational ? <CheckIcon /> : <ErrorIcon />}
@@ -578,12 +549,12 @@ const UnifiedTestExecutor = () => {
 
           {guardianRequired ? (
             <Alert severity="warning" sx={{ mb: 2 }}>
-              This test requires Guardian validation to ensure statistical assumptions are met.
-              The Guardian System will check for normality, homogeneity, independence, and other critical assumptions.
+              Guardian checks the assumptions of this test and reports each finding with its severity beside the result.
+              It names a test that fits and runs none.
             </Alert>
           ) : (
             <Alert severity="info" sx={{ mb: 2 }}>
-              Guardian validation is optional for this test but recommended for best results.
+              The assumption checks are optional for this test.
             </Alert>
           )}
 
@@ -642,14 +613,6 @@ const UnifiedTestExecutor = () => {
                 <Typography variant="h6" gutterBottom>
                   Executing {testConfig?.name}...
                 </Typography>
-                <Typography variant="body2" color="textSecondary">
-                  Processing with 50-decimal precision
-                </Typography>
-                <Box sx={{ display: 'flex', justifyContent: 'center', gap: 2, mt: 3 }}>
-                  <Chip icon={<FingerprintIcon />} label="50 Decimal Precision" color="success" />
-                  <Chip icon={<ShieldIcon />} label="Guardian Active" color="warning" />
-                  <Chip icon={<SpeedIcon />} label="High Performance" color="info" />
-                </Box>
               </>
             ) : (
               <>
@@ -692,10 +655,10 @@ const UnifiedTestExecutor = () => {
         <ScienceIcon sx={{ mr: 2, fontSize: 40, color: theme.palette.primary.main }} />
         <Box sx={{ flexGrow: 1 }}>
           <Typography variant="h4" fontWeight="bold">
-            Unified Test Executor
+            Run a Statistical Test
           </Typography>
           <Typography variant="body2" color="textSecondary">
-            Execute any of 46 statistical tests with 50-decimal precision
+            Load data, choose a test, set its parameters and calculate. The server computes the test.
           </Typography>
         </Box>
         <Box sx={{ display: 'flex', gap: 1 }}>
@@ -703,16 +666,6 @@ const UnifiedTestExecutor = () => {
             icon={<AssessmentIcon />}
             label={`${StatisticalTestService.testCount} Tests`}
             color="primary"
-          />
-          <Chip
-            icon={<ShieldIcon />}
-            label="Guardian Protected"
-            color="warning"
-          />
-          <Chip
-            icon={<FingerprintIcon />}
-            label="50-Decimal"
-            color="success"
           />
         </Box>
       </Box>
@@ -735,10 +688,10 @@ const UnifiedTestExecutor = () => {
                   <StepContent>
                     <Typography variant="body2" color="textSecondary">
                       {index === 0 && 'Upload CSV or enter data manually'}
-                      {index === 1 && 'Choose from 46 statistical tests'}
+                      {index === 1 && 'Choose a statistical test'}
                       {index === 2 && 'Set test-specific parameters'}
-                      {index === 3 && 'Validate statistical assumptions'}
-                      {index === 4 && 'Run test with 50-decimal precision'}
+                      {index === 3 && 'Check the assumptions of the test'}
+                      {index === 4 && 'Calculate'}
                       {index === 5 && 'View results and visualizations'}
                     </Typography>
                   </StepContent>
@@ -829,61 +782,6 @@ const UnifiedTestExecutor = () => {
         </Grid>
       </Grid>
 
-      <Dialog
-        open={showRecommendationDialog}
-        onClose={() => setShowRecommendationDialog(false)}
-        maxWidth="sm"
-        fullWidth
-      >
-        <DialogTitle>
-          <Box sx={{ display: 'flex', alignItems: 'center' }}>
-            <AutoIcon sx={{ mr: 1 }} />
-            Test Recommendation
-          </Box>
-        </DialogTitle>
-        <DialogContent>
-          {testRecommendation && (
-            <>
-              <Alert severity="info" sx={{ mb: 2 }}>
-                Based on your data characteristics, we recommend:
-              </Alert>
-              <Typography variant="h6" gutterBottom>
-                {testRecommendation.primary_recommendation}
-              </Typography>
-              <Typography variant="body2" color="textSecondary" paragraph>
-                {testRecommendation.reasoning}
-              </Typography>
-              {testRecommendation.alternatives && (
-                <>
-                  <Typography variant="subtitle2" gutterBottom>
-                    Alternative tests:
-                  </Typography>
-                  <List dense>
-                    {testRecommendation.alternatives.map((alt, index) => (
-                      <ListItem key={index}>
-                        <ListItemText primary={alt} />
-                      </ListItem>
-                    ))}
-                  </List>
-                </>
-              )}
-            </>
-          )}
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setShowRecommendationDialog(false)}>
-            Ignore
-          </Button>
-          <Button
-            variant="contained"
-            onClick={() => {
-              setShowRecommendationDialog(false);
-            }}
-          >
-            Use Recommendation
-          </Button>
-        </DialogActions>
-      </Dialog>
     </Paper>
   );
 };

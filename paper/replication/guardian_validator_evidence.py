@@ -22,9 +22,12 @@ This script replaces the prose with an executable source. It
   3. quantifies seed sensitivity by repeating each scenario over 10
      consecutive seeds and printing the min/median/max of the statistic, so a
      reader can see how much of the reported digit is signal,
-  4. exercises the five edge cases the manuscript claims Guardian handles
-     (empty array, single observation, zero variance, n = 1e6, magnitude
-     1e308) and reports pass/fail with wall-clock timings.
+  4. puts six inputs at the edge to Guardian (empty array, single
+     observation, zero variance, n = 1e6, finite magnitudes up to 1e308,
+     infinite values), prints what it answers with wall-clock timings, and
+     holds each sentence of the article on these inputs to the run (Part 5):
+     five are refused with the reason, and n = 1e6 per group is answered
+     within 5 seconds.
 
 The script prints its seed, its library versions and every number it claims.
 It makes no assertions about values it did not compute.
@@ -96,19 +99,27 @@ SEED_SWEEP = list(range(SEED, SEED + 10))   # 10 consecutive seeds
 
 
 # =============================================================================
+# The scenarios are constructed: every draw is a different unit and the outcome
+# is continuous. Since v1.3.0 that is declared with the request; without it the
+# report says that the design was not assessed, and carries no score.
+DECLARED = {"declared_independent": True, "outcome_type": "continuous"}
+
 # Scenario constructors -- each returns (payload dict, test_type, description)
 # =============================================================================
+
+
 def scenario_normality(seed: int) -> Tuple[Dict, str, str]:
     """Exponential data, which is right-skewed and therefore non-normal.
 
-    A single sample is used so exactly one Shapiro-Wilk statistic is produced
-    (Guardian resolves a one-array t_test payload to a one-sample design).
+    A single sample is used so exactly one Shapiro-Wilk statistic is produced.
+    The one-sample t-test is requested by its name: since v1.3.0 a name is one
+    test, and one column sent as "t_test" (Welch's t-test) is stopped.
     """
     rng = np.random.default_rng(seed)
     x = rng.exponential(scale=EXP_SCALE, size=N_PER_GROUP)
     return (
         {"data": x.tolist()},
-        "t_test",
+        "one_sample_t",
         f"Exponential(scale={EXP_SCALE}), n={N_PER_GROUP}, one-sample t-test",
     )
 
@@ -118,12 +129,15 @@ def scenario_variance(seed: int) -> Tuple[Dict, str, str]:
     rng = np.random.default_rng(seed)
     g1 = rng.normal(loc=0.0, scale=SD_A, size=N_PER_GROUP)
     g2 = rng.normal(loc=0.0, scale=SD_B, size=N_PER_GROUP)
+    # Student's t-test, by name: equal variances is an assumption of it. Since
+    # v1.3.0 "t_test" is Welch's t-test, for which the variance check is
+    # reported for information and is not an assumption.
     return (
         {"group1": g1.tolist(), "group2": g2.tolist()},
-        "t_test",
+        "student_t",
         f"Normal(0, sd={SD_A}) vs Normal(0, sd={SD_B}) "
         f"(population variance ratio {SD_B**2 / SD_A**2:.0f}:1), "
-        f"n={N_PER_GROUP} per group, independent t-test",
+        f"n={N_PER_GROUP} per group, Student's t-test (equal variances assumed)",
     )
 
 
@@ -211,7 +225,7 @@ def run_scenarios() -> None:
     for label, assumption, builder in SCENARIOS:
         payload, test_type, description = builder(SEED)
         t0 = time.perf_counter()
-        report = guardian.check(data=payload, test_type=test_type)
+        report = guardian.check(data=payload, test_type=test_type, **DECLARED)
         elapsed = time.perf_counter() - t0
 
         viol = _find_violation(report, assumption)
@@ -245,7 +259,7 @@ def run_scenarios() -> None:
             "statistic": None if viol is None else float(viol.statistic) if viol.statistic is not None else None,
             "p_value": None if viol is None else (float(viol.p_value) if viol.p_value is not None else None),
             "severity": "none" if viol is None else viol.severity,
-            "confidence": float(report.confidence_score),
+            "confidence": None if report.confidence_score is None else float(report.confidence_score),
         })
 
     # ---- the linearity R-squared improvement, recomputed independently ------
@@ -262,6 +276,29 @@ def run_scenarios() -> None:
     print(f"R^2 (quadratic y ~ x + x^2) = {r2_quad:.6f}")
     print(f"improvement (absolute)      = {r2_quad - r2_lin:.6f} "
           f"({100 * (r2_quad - r2_lin):.1f} percentage points)")
+
+    # ---- the linearity check of a correlation, with the columns in both orders ----
+    # Pearson's correlation is symmetric in its two variables, and the F test of a squared term is
+    # not: it depends on which variable is fitted on which. The check fits each on the other,
+    # reports the stronger finding with the level shared by the two tests (the smaller p-value,
+    # doubled), and names the direction. So the answer is the same in either order of the columns.
+    from core.guardian.guardian_core import GuardianCore as _Core
+
+    def _linearity(first, second):
+        decision, _ctx, _note = _Core().decide([first, second], "pearson", 0.05, declared_independent=True,
+                                               outcome_type="continuous")
+        return next(o for o in decision.trace[-1].outcomes if o.assumption == "linearity")
+    one_way, other_way = _linearity(x.tolist(), y.tolist()), _linearity(y.tolist(), x.tolist())
+    print("\n--- linearity: the check of a correlation, with the columns in both orders ---")
+    for fitted, found in sorted(one_way.details.items()):
+        f_text = "the curve fits exactly" if found["f"] is None else f"F = {found['f']:.4f}"
+        print(f"columns (x, y), {fitted}: {f_text} on {found['df'][0]} and {found['df'][1]} df, p = {found['p_value']:.6e}")
+    print(f"reported for (x, y): F = {one_way.statistic:.4f}, p = {one_way.p_value:.6e} ({one_way.severity})")
+    print(f"reported for (y, x): F = {other_way.statistic:.4f}, p = {other_way.p_value:.6e} ({other_way.severity})")
+    same = (one_way.statistic, one_way.p_value, one_way.severity) == (other_way.statistic, other_way.p_value, other_way.severity)
+    print(f"the answer is the same in both orders: {same}")
+    if not same:
+        raise SystemExit("the linearity check of a correlation depends on the order of its columns")
 
     # ---- the realised (sample) variance ratio for the Levene scenario -------
     # Guardian's severity label keys off the SAMPLE variance ratio, not the
@@ -284,7 +321,7 @@ def run_scenarios() -> None:
     for r in rows:
         print(f"{r['label']:<22}{r['validator']:<34}"
               f"{_fmt(r['statistic']):>12}{_fmt(r['p_value']):>12}"
-              f"{r['severity']:>10}{r['confidence']:>12}")
+              f"{r['severity']:>10}{str(r['confidence']):>12}")
 
 
 def _ols_r2(X: np.ndarray, y: np.ndarray) -> float:
@@ -311,7 +348,7 @@ def run_passthrough_check() -> None:
 
     payload, test_type, _ = scenario_normality(SEED)
     arr = np.asarray(payload["data"])
-    g_report = guardian.check(data=payload, test_type=test_type)
+    g_report = guardian.check(data=payload, test_type=test_type, **DECLARED)
     g_viol = _find_violation(g_report, "normality")
     s_stat, s_p = stats.shapiro(arr)
     print("\nShapiro-Wilk")
@@ -325,7 +362,7 @@ def run_passthrough_check() -> None:
     payload, test_type, _ = scenario_variance(SEED)
     g1 = np.asarray(payload["group1"])
     g2 = np.asarray(payload["group2"])
-    g_report = guardian.check(data=payload, test_type=test_type)
+    g_report = guardian.check(data=payload, test_type=test_type, **DECLARED)
     g_viol = _find_violation(g_report, "variance_homogeneity")
     l_stat, l_p = stats.levene(g1, g2, center="median")
     print("\nLevene (center='median')")
@@ -358,9 +395,10 @@ def run_seed_sweep() -> None:
         stat_vals: List[float] = []
         p_vals: List[float] = []
         severities: List[str] = []
+        without_a_finding: List[str] = []
         for s in SEED_SWEEP:
             payload, test_type, _ = builder(s)
-            report = guardian.check(data=payload, test_type=test_type)
+            report = guardian.check(data=payload, test_type=test_type, **DECLARED)
             viol = _find_violation(report, assumption)
             entry = _audit_entry(report, assumption)
             if viol is not None:
@@ -372,12 +410,18 @@ def run_seed_sweep() -> None:
             else:
                 if entry is not None and entry.p_value is not None:
                     p_vals.append(float(entry.p_value))
+                    without_a_finding.append(f"seed {s} (p = {float(entry.p_value):.3g}: the check does not reject)")
+                else:
+                    without_a_finding.append(f"seed {s}")
                 severities.append("none")
 
         print(f"\n--- {label} ---")
         print(f"detected as a violation in {sum(1 for s in severities if s != 'none')}"
               f"/{len(SEED_SWEEP)} seeds")
         print(f"severities across seeds : {severities}")
+        if without_a_finding:
+            print(f"without a finding       : {'; '.join(without_a_finding)}")
+            print("                          (the statistics below are those of the seeds with a finding)")
         if stat_vals:
             print(f"statistic: min={min(stat_vals):.4f}  "
                   f"median={float(np.median(stat_vals)):.4f}  "
@@ -403,7 +447,7 @@ def run_seed_sweep() -> None:
 
 
 # =============================================================================
-# Part 4 -- the five edge cases the manuscript claims Guardian handles
+# Part 4 -- six inputs at the edge, and what Guardian answers to each
 # =============================================================================
 _OVERFLOW_TOKENS = ("overflow", "invalid value", "divide by zero")
 
@@ -420,7 +464,7 @@ def _edge_case(name: str, payload, test_type: str = "t_test") -> Dict:
     with warnings.catch_warnings(record=True) as wlist:
         warnings.simplefilter("always")
         try:
-            report = guardian.check(data=payload, test_type=test_type)
+            report = guardian.check(data=payload, test_type=test_type, **DECLARED)
             elapsed = time.perf_counter() - t0
             audit = [(e.assumption, e.test_performed, e.result) for e in report.audit_trail]
             out = {
@@ -459,7 +503,7 @@ def _edge_case(name: str, payload, test_type: str = "t_test") -> Dict:
 
 
 def run_edge_cases() -> None:
-    banner("PART 4 - EDGE CASES CLAIMED IN THE MANUSCRIPT")
+    banner("PART 4 - SIX INPUTS AT THE EDGE")
     rng = np.random.default_rng(SEED)
     results = []
 
@@ -493,12 +537,21 @@ def run_edge_cases() -> None:
         {"group1": big1, "group2": big2},
     ))
 
-    # 5. extreme magnitudes near the float64 ceiling
+    # 5. extreme magnitudes near the float64 ceiling: finite values, whose sums of squares overflow
+    #    (until 23 Dec 2026 two of the ten values were written 2e308 / 3, which is infinite before any
+    #    arithmetic; the finite input and the input with infinite values are two inputs now)
     extreme = np.array([1e308, -1e308, 5e307, -5e307, 1e307,
-                        -1e307, 2e308 / 3, -2e308 / 3, 0.0, 1e306])
+                        -1e307, 6e307, -6e307, 0.0, 1e306])
     results.append(_edge_case(
-        "extreme values (magnitudes up to 1e308, n = 10 per group)",
+        "extreme values (finite, magnitudes up to 1e308, n = 10 per group)",
         {"group1": extreme.tolist(), "group2": (extreme / 2).tolist()},
+    ))
+
+    # 6. infinite values
+    with_infinite = [1.0, 2.0, 3.0, float("inf"), 5.0, 6.0, -float("inf"), 8.0, 9.0, 10.0]
+    results.append(_edge_case(
+        "infinite values (two of n = 10 in one group)",
+        {"group1": with_infinite, "group2": [2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0]},
     ))
 
     banner("PART 4 SUMMARY")
@@ -522,9 +575,9 @@ def run_edge_cases() -> None:
           f"max={max(times):.3f}  (claim in manuscript: < 5 s)")
 
     n_ok = sum(1 for r in results if r["status"] == "HANDLED")
-    print(f"\n{n_ok}/{len(results)} edge cases completed without raising.")
-    print("Any 'RAISED ...' row above CONTRADICTS the manuscript's claim of")
-    print("correct handling for that case and must be reflected in the text.")
+    print(f"\n{n_ok}/{len(results)} of these inputs were answered with a report; the others were refused.")
+    print("A row 'RAISED GuardianInputError' is a refusal with its reason, which is what the")
+    print("article says of that input; Part 5 holds each of its sentences to this run.")
     return results
 
 
@@ -543,12 +596,12 @@ def run_degenerate_value_probe() -> None:
     """
     banner("PART 4b - WHAT GUARDIAN RECORDS FOR THE DEGENERATE INPUTS")
     extreme = np.array([1e308, -1e308, 5e307, -5e307, 1e307,
-                        -1e307, 2e308 / 3, -2e308 / 3, 0.0, 1e306])
+                        -1e307, 6e307, -6e307, 0.0, 1e306])
     cases = [
         ("single observation (n = 1)", {"group1": [1.0], "group2": [2.0]}),
         (f"zero variance (all 5.0, n = {N_PER_GROUP})",
          {"group1": [5.0] * N_PER_GROUP, "group2": [5.0] * N_PER_GROUP}),
-        ("extreme magnitudes (up to 1e308)",
+        ("extreme magnitudes (finite, up to 1e308)",
          {"group1": extreme.tolist(), "group2": (extreme / 2).tolist()}),
     ]
     for name, payload in cases:
@@ -582,18 +635,34 @@ def run_degenerate_value_probe() -> None:
                   f"{e.test_performed:<34} {e.result:<16} p={e.p_value!r}")
         print(f"  confidence_score = {report.confidence_score}   "
               f"can_proceed = {report.can_proceed}")
-    print("\nRead this together with Part 4: 'did not raise' is what was")
-    print("verified; a NaN statistic recorded as a passed assumption is not a")
-    print("correct answer and must not be described as one.")
+    print("\nRead this together with Part 4: the statistics of SciPy printed above are not")
+    print("numbers for these inputs, and Guardian refuses the input and records nothing for it.")
 
 
 # =============================================================================
-# Part 5 -- verdict on each manuscript claim, with a non-zero exit on refutation
+# Part 5 -- each sentence of the article on these inputs, held to this run
 # =============================================================================
-# Each entry: (claim as the manuscript states it, predicate over the Part 4
-# results). The predicate returns (holds: bool, observed: str).
+# The article of version 1.3.0 says that inputs which cannot be assessed are
+# refused with the reason, and no report is made: an empty group or a group of
+# one value, groups that are all constant, finite values whose magnitude
+# overflows double-precision arithmetic, and infinite values; it quotes the
+# reason of each, and gives the time for n = 1e6 per group.
+# (The submitted version claimed "correct handling" of the same inputs; under
+# version 1.2.0 a p-value that was not a number was recorded as an assumption
+# satisfied, which Part 4b shows. This part held those claims and now holds
+# the sentences that replaced them.)
+REFUSED_WITH = (
+    ("empty arrays", "an empty group is refused", "at least 2 are required"),
+    ("single observation", "a group of one value is refused", "at least 2 are required"),
+    ("identical values", "groups that are all constant are refused", "there is no within-group variation to test"),
+    ("extreme values", "finite values whose magnitude overflows are refused",
+     "the values are too large or too small in magnitude for double-precision arithmetic; express them in another unit"),
+    ("infinite values", "infinite values are refused", "infinite values in the data; no assumption can be assessed"),
+)
+
+
 def run_verdicts(edge_results: List[Dict]) -> bool:
-    banner("PART 5 - VERDICT ON EACH EDGE-CASE CLAIM IN THE MANUSCRIPT")
+    banner("PART 5 - EACH SENTENCE OF THE ARTICLE ON THESE INPUTS, HELD TO THIS RUN")
     by_name = {r["name"]: r for r in edge_results}
 
     def _get(prefix: str) -> Dict:
@@ -603,58 +672,36 @@ def run_verdicts(edge_results: List[Dict]) -> bool:
         raise KeyError(prefix)
 
     checks = []
-
-    r = _get("empty arrays")
-    checks.append((
-        "correct handling of empty arrays",
-        r["status"] == "HANDLED",
-        f"{r['status']} -- {r['detail']}",
-    ))
-
-    r = _get("single observation")
-    checks.append((
-        "correct handling of single observations",
-        r["status"] == "HANDLED",
-        f"{r['status']} (does not raise; see Part 4b for what it records)",
-    ))
-
-    r = _get("identical values")
-    checks.append((
-        "correct handling of identical values (zero variance)",
-        r["status"] == "HANDLED",
-        f"{r['status']} (does not raise; see Part 4b for what it records)",
-    ))
+    for prefix, sentence, reason in REFUSED_WITH:
+        r = _get(prefix)
+        checks.append((
+            f'{sentence}, with "{reason}"',
+            r["status"] == "RAISED GuardianInputError" and reason in r["detail"] and len(r["overflow_warnings"]) == 0,
+            f"{r['status']} -- {r['detail'].split('  [')[0]}",
+        ))
 
     r = _get("very large dataset (n = 1e6 per group")
     checks.append((
-        "very large datasets (n = 1e6) complete within 5 seconds",
+        "n = 1e6 per group is answered within 5 seconds",
         r["status"] == "HANDLED" and r["seconds"] < 5.0,
-        f"{r['status']} in {r['seconds']:.2f} s (threshold 5 s)",
+        f"{r['status']} in {r['seconds']:.2f} s (bound 5 s)",
     ))
 
-    r = _get("extreme values")
-    checks.append((
-        "extreme values (1e308), no overflow errors",
-        r["status"] == "HANDLED" and len(r["overflow_warnings"]) == 0,
-        f"{r['status']} but {len(r['overflow_warnings'])} overflow/invalid-value "
-        f"RuntimeWarnings were emitted",
-    ))
-
-    hdr = f"{'claim':<56}{'verdict':<12}observed"
-    print(hdr)
-    print("-" * 100)
+    width = max(len(sentence) for sentence, _, _ in checks) + 2
+    print(f"{'sentence':<{width}}{'verdict':<12}observed")
+    print("-" * (width + 60))
     all_hold = True
-    for claim, holds, observed in checks:
+    for sentence, holds, observed in checks:
         verdict = "HOLDS" if holds else "REFUTED"
         all_hold = all_hold and holds
-        print(f"{claim:<56}{verdict:<12}{observed}")
+        print(f"{sentence:<{width}}{verdict:<12}{observed}")
 
     print()
     if all_hold:
-        print("All edge-case claims as written are supported by this run.")
+        print("Every sentence of the article on these inputs holds in this run.")
     else:
-        print("At least one edge-case claim as written is REFUTED by this run.")
-        print("The manuscript sentence must be narrowed to what actually holds.")
+        print("At least one sentence of the article on these inputs is REFUTED by this run.")
+        print("The sentence must follow what the run shows.")
     return all_hold
 
 
@@ -731,6 +778,47 @@ def run_similar_shapes_calibration(n: int = 1_000_000) -> None:
             print(f"    {k:>9} {size:>6} {hits / trials * 100:>8.1f}%")
 
 
+SMALL_SAMPLE_REPLICATES = 1000
+
+
+def similar_shapes_in_small_samples(replicates: int = SMALL_SAMPLE_REPLICATES) -> dict:
+    """How often the check of similar shapes flags a pair of groups, in per cent of the replicates.
+
+    Three kinds of pair, each drawn anew for every replicate from a seed of its own:
+    identical      two normal groups of the same distribution (what is flagged here is a false alarm);
+    lognormal      two lognormal groups whose spread on the log scale differs threefold (SD 0.5 and 1.5);
+    exponential    a normal group and an exponential group with the same median.
+    The key is (kind, size of the first group, size of the second).
+    """
+    validator = SimilarShapesValidator()
+    pairs = {
+        "identical": lambda r, a, b: [r.normal(0, 1, a), r.normal(0, 1, b)],
+        "lognormal": lambda r, a, b: [r.lognormal(0, 0.5, a), r.lognormal(0, 1.5, b)],
+        "exponential": lambda r, a, b: [r.normal(0, 1, a), r.exponential(1, b) - np.log(2)],
+    }
+    sizes = {"identical": [(50, 50), (150, 150)], "lognormal": [(12, 24), (40, 40)], "exponential": [(30, 30), (120, 120), (300, 300)]}
+    rates = {}
+    for kind, draw in pairs.items():
+        for a, b in sizes[kind]:
+            hits = 0
+            for s in range(replicates):
+                r = np.random.default_rng([SEED, len(kind), a, b, s])
+                if validator.validate(draw(r, a, b), 0.05)["violated"]:
+                    hits += 1
+            rates[(kind, a, b)] = 100.0 * hits / replicates
+    return rates
+
+
+def run_similar_shapes_in_small_samples() -> None:
+    banner("PART 7 - THE CHECK OF SIMILAR SHAPES IN SMALL SAMPLES")
+    print(f"Per cent of {SMALL_SAMPLE_REPLICATES:,} replicates in which the check flags the pair (alpha 0.05).\n")
+    said = {"identical": "two normal groups of one distribution (a false alarm)",
+            "lognormal": "two lognormal groups, SD of the logs 0.5 and 1.5",
+            "exponential": "a normal and an exponential group with the same median"}
+    for (kind, a, b), rate in similar_shapes_in_small_samples().items():
+        print(f"    {rate:5.1f}%   n = {a} and {b}: {said[kind]}")
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     fail_on_refutation = "--no-fail" not in argv
@@ -743,12 +831,13 @@ def main(argv: Optional[List[str]] = None) -> int:
     run_degenerate_value_probe()
     all_hold = run_verdicts(edge_results)
     run_similar_shapes_calibration()
+    run_similar_shapes_in_small_samples()
 
     banner("DONE")
     print("Every number printed above came from this run. Re-running with the")
     print("same seed and library versions reproduces the same digits.")
     if not all_hold and fail_on_refutation:
-        print("\nExiting 1 because a manuscript claim was refuted "
+        print("\nExiting 1 because a sentence of the article was refuted "
               "(pass --no-fail to suppress).")
         return 1
     return 0

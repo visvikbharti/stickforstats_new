@@ -11,6 +11,7 @@ Version: 1.0.0
 
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
+from core.guardian import scope as guardian_scope
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 import numpy as np
@@ -71,6 +72,7 @@ def sanitize_for_json(obj):
 # ── DAG Analysis ────────────────────────────────────────────────────────
 
 
+@guardian_scope.not_assessed_view("causal_dag")
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def dag_create(request):
@@ -100,6 +102,7 @@ def dag_create(request):
         return Response({"success": False, "error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
+@guardian_scope.not_assessed_view("causal_dag")
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def dag_analyze(request):
@@ -148,6 +151,7 @@ def dag_analyze(request):
         return Response({"success": False, "error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
+@guardian_scope.not_assessed_view("causal_dag")
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def adjustment_sets(request):
@@ -182,6 +186,7 @@ def adjustment_sets(request):
 # ── Propensity Scores ───────────────────────────────────────────────────
 
 
+@guardian_scope.not_assessed_view("propensity_score")
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def propensity_scores(request):
@@ -221,6 +226,7 @@ def propensity_scores(request):
 # ── Matching ────────────────────────────────────────────────────────────
 
 
+@guardian_scope.not_assessed_view("propensity_score")
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def matching(request):
@@ -277,6 +283,7 @@ def matching(request):
 # ── Treatment Effects ───────────────────────────────────────────────────
 
 
+@guardian_scope.not_assessed_view("treatment_effect")
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def treatment_effects(request):
@@ -334,6 +341,7 @@ def treatment_effects(request):
 # ── Sensitivity Analysis ────────────────────────────────────────────────
 
 
+@guardian_scope.not_assessed_view("treatment_effect")
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def sensitivity_analysis_view(request):
@@ -382,6 +390,7 @@ def sensitivity_analysis_view(request):
 # ── Mediation Analysis ──────────────────────────────────────────────────
 
 
+@guardian_scope.not_assessed_view("mediation")
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def mediation_baron_kenny(request):
@@ -427,6 +436,7 @@ def mediation_baron_kenny(request):
         return Response({"success": False, "error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
+@guardian_scope.not_assessed_view("mediation")
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def mediation_causal(request):
@@ -472,6 +482,7 @@ def mediation_causal(request):
         return Response({"success": False, "error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
+@guardian_scope.not_assessed_view("mediation")
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def mediation_sensitivity(request):
@@ -514,6 +525,7 @@ def mediation_sensitivity(request):
         return Response({"success": False, "error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
+@guardian_scope.not_assessed_view("mediation")
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def mediation_multiple(request):
@@ -552,6 +564,7 @@ def mediation_multiple(request):
 # ── Difference-in-Differences ───────────────────────────────────────────
 
 
+@guardian_scope.not_assessed_view("difference_in_differences")
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def did_analysis(request):
@@ -591,6 +604,7 @@ def did_analysis(request):
         return Response({"success": False, "error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
+@guardian_scope.not_assessed_view("difference_in_differences")
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def did_event_study(request):
@@ -631,6 +645,7 @@ def did_event_study(request):
         return Response({"success": False, "error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
+@guardian_scope.not_assessed_view("difference_in_differences")
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def did_parallel_trends(request):
@@ -666,6 +681,7 @@ def did_parallel_trends(request):
         return Response({"success": False, "error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
+@guardian_scope.not_assessed_view("difference_in_differences")
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def did_staggered(request):

@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from stickforstats.models import CascadeResult, ProfileResult, QueryResult, TranslateResult
+from stickforstats.models import CascadeResult, ProfileResult, TranslateResult
 
 if TYPE_CHECKING:
     from stickforstats.client import StickForStats
@@ -14,8 +14,8 @@ if TYPE_CHECKING:
 
 class AutonomousModule:
     """
-    AI-powered autonomous analysis features (smart profiling, NLP queries,
-    Guardian cascade, and plain-language translation).
+    AI-powered autonomous analysis features (smart profiling, Guardian cascade,
+    and plain-language translation).
 
     Accessed via ``client.autonomous``.
     """
@@ -45,41 +45,6 @@ class AutonomousModule:
         payload: dict[str, Any] = {"data": data, **kwargs}
         resp = self._client.post("autonomous/profile/", json=payload)
         return ProfileResult.model_validate(resp)
-
-    def query(
-        self,
-        question: str,
-        data: dict[str, list[Any]] | list[dict[str, Any]],
-        *,
-        alpha: float = 0.05,
-        **kwargs: Any,
-    ) -> QueryResult:
-        """
-        Natural-language query — ask a question about your data and get
-        an automated analysis with narrative interpretation.
-
-        Parameters
-        ----------
-        question : str
-            Plain-English research question (e.g. "Is there a difference
-            between treatment and control?").
-        data : dict or list of dict
-            The dataset.
-        alpha : float
-            Significance level for any tests that are run.
-
-        Returns
-        -------
-        QueryResult
-        """
-        payload: dict[str, Any] = {
-            "question": question,
-            "data": data,
-            "alpha": alpha,
-            **kwargs,
-        }
-        resp = self._client.post("autonomous/query/", json=payload)
-        return QueryResult.model_validate(resp)
 
     def cascade(
         self,

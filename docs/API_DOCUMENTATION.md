@@ -1,7 +1,9 @@
-# StickForStats API v2.0 Documentation
+# StickForStats API Documentation
+
+**Version of the software**: 1.3.0. Where a heading below says "v2.0", it names the second generation of the API and no release of the software.
 
 > Developer reference for the StickForStats High-Precision Statistical Analysis API.
-> 195 endpoints across 14 categories. All computations use 50-digit precision via mpmath.
+> The endpoints are listed below by category.
 
 **Base URL**: `http://localhost:8000/api/v1/`
 
@@ -19,7 +21,7 @@
 2. [Guardian System](#2-guardian-system)
 3. [Autonomous Analysis](#3-autonomous-analysis)
 4. [Manuscript Analysis](#4-manuscript-analysis)
-5. [SQS Scoring](#5-sqs-scoring)
+5. [Reporting checklist score (rule-based)](#5-reporting-checklist-score-rule-based)
 6. [AI Advisor](#6-ai-advisor)
 7. [Data Management](#7-data-management)
 8. [User Management & Platform](#8-user-management--platform)
@@ -88,7 +90,7 @@ All endpoints return consistent error responses:
 
 ## 1. Statistical Tests
 
-High-precision statistical tests computed with mpmath (50 decimal digits). All test endpoints accept `POST` with JSON data and return results including test statistics, p-values, effect sizes, confidence intervals, and APA-formatted strings.
+Statistical tests. All test endpoints accept `POST` with JSON data and return results including test statistics, p-values, effect sizes, confidence intervals, and APA-formatted strings.
 
 ### Core Statistical Tests
 
@@ -103,7 +105,6 @@ High-precision statistical tests computed with mpmath (50 decimal digits). All t
 | POST | `/api/v1/stats/regression/` | Simple regression (OLS) |
 | POST | `/api/v1/stats/descriptive/` | Descriptive statistics (mean, median, SD, skewness, kurtosis) |
 | POST | `/api/v1/stats/comparison/` | Side-by-side comparison of two analyses |
-| POST | `/api/v1/stats/recommend/` | Automatic test selector based on data characteristics |
 
 #### Example: T-Test
 
@@ -111,36 +112,176 @@ High-precision statistical tests computed with mpmath (50 decimal digits). All t
 ```json
 POST /api/v1/stats/ttest/
 {
-  "test_type": "independent",
-  "group1": [23.1, 25.4, 22.8, 24.5, 26.1, 23.9],
-  "group2": [28.3, 27.1, 29.5, 26.8, 30.2, 27.9],
-  "alpha": 0.05,
-  "alternative": "two-sided",
-  "equal_variance": true
+  "test_type": "two_sample",
+  "data1": [23.1, 25.4, 22.8, 24.5, 26.1, 23.9],
+  "data2": [28.3, 27.1, 29.5, 26.8, 30.2, 27.9],
+  "alternative": "two-sided"
 }
 ```
 
-**Response** (200):
+`test_type` is `"one_sample"`, `"two_sample"` or `"paired"`. A two-sample request is Welch's
+t-test. Student's t-test, which pools the two variances, is computed when the request asks for
+equal variances with `"equal_var": true`. For one sample, `"mu"` holds the value to test against.
+
+**Response** (200), shortened:
 ```json
 {
-  "test_name": "Independent Samples t-test",
-  "statistic": "-4.892451234567890123456789012345678901234567890123",
-  "p_value": "0.000621834567890123456789012345678901234567890123",
-  "degrees_of_freedom": 10,
-  "effect_size": {
-    "type": "Cohen's d",
-    "value": -2.82,
-    "interpretation": "Large effect"
+  "test_type": "two_sample",
+  "procedure": "welch_t",
+  "test_name": "Welch's t-test",
+  "high_precision_result": {
+    "t_statistic": "-5.276573450468614...",
+    "p_value": "0.0003606671115023805...",
+    "df": "9.989459928908296",
+    "mean1": "24.3",
+    "mean2": "28.3",
+    "mean_difference": "-4.0",
+    "ci_lower": "-5.689321740345479...",
+    "ci_upper": "-2.310678259654520...",
+    "ci_level": 0.95,
+    "cohens_d": -3.0464311020268875
   },
-  "confidence_interval": [-6.72, -2.48],
-  "summary_statistics": {
-    "group1": {"mean": 24.30, "std": 1.24, "n": 6},
-    "group2": {"mean": 28.30, "std": 1.30, "n": 6}
+  "assumptions": {
+    "equal_variance": {
+      "procedure": "welch_t",
+      "reported_as": "information",
+      "reason": "Not an assumption of Welch's test.",
+      "counterpart": null,
+      "status": "satisfied",
+      "is_met": null,
+      "severity": null,
+      "test_name": "Brown-Forsythe (median-centred Levene)",
+      "test_statistic": 0.0,
+      "p_value": 1.0,
+      "message": ""
+    }
   },
-  "apa_format": "t(10) = -4.89, p < .001, d = -2.82",
-  "precision": "50 decimal digits (mpmath)"
+  "recommendations": []
 }
 ```
+
+`procedure` is the name of the test in the Guardian registry and `test_name` its label. The
+block on equal variances says what that check is for the test that ran: `"information"` for
+Welch's t-test, where equal variances are no assumption, and `"assumption"` for Student's t-test,
+where the block also holds the reason and names `welch_t` in `counterpart`. The answer also
+holds the checks of normality, a comparison with standard precision, and `effect_size_ci`, the
+interval of Cohen's d from the noncentral t distribution. `assumptions.outliers` is the check for
+a value that lies far from the others, as Guardian's engine reports it for the test that ran:
+Grubbs' test of each sample, with `status`, `p_value`, the sentence of the finding (`message`) and
+its advice (`recommendation`). A finding is a warning, and `recommendations` names no other test
+because of it.
+
+#### Example: One-way ANOVA
+
+**Request**:
+```json
+POST /api/v1/stats/anova/
+{
+  "anova_type": "one_way",
+  "groups": [
+    [5.1, 4.8, 6.0, 5.5, 4.9, 5.7, 6.2, 5.0],
+    [5.6, 5.9, 6.4, 5.2, 6.1, 5.8, 6.6, 5.4],
+    [7.9, 9.4, 6.6, 10.8, 8.1, 7.2, 11.5, 9.0]
+  ],
+  "post_hoc": "games_howell"
+}
+```
+
+`anova_type` names a design or a test. `"one_way"`, or no type, is the one-way design, and it is
+computed with Welch's ANOVA. `"welch_anova"` names that test, and `"one_way_anova"` names the
+classical one-way F test, which pools the variances of the groups. The other types are `"two_way"`,
+`"repeated_measures"` and `"manova"`. A type the route does not know is answered with status 400
+and this list.
+
+`post_hoc` is optional: `"tukey"`, `"bonferroni"`, `"scheffe"` or `"games_howell"`. A post-hoc test
+runs only when the request names one, and it runs as named. Another name is answered with status
+400 and the four names.
+
+**Response** (200), shortened:
+```json
+{
+  "anova_type": "one_way",
+  "procedure": "welch_anova",
+  "test_name": "Welch's ANOVA",
+  "high_precision_result": {
+    "f_statistic": "14.1057234520...",
+    "p_value": "0.000588603619902...",
+    "df_between": 2,
+    "df_within": 12.739530576861515,
+    "ss_between": "54.6658333333...",
+    "ss_within": "23.9637499999...",
+    "eta_squared": "0.695232392388...",
+    "omega_squared": "0.656676725257...",
+    "cohen_f": "1.51036042083...",
+    "effect_sizes_note": "Eta squared, omega squared and Cohen's f are computed from the sums of squares of the classical one-way table, whichever F test ran.",
+    "observed_power": null,
+    "observed_power_note": "Observed power belongs to the classical F test. It is not reported with Welch's ANOVA.",
+    "table_note": "The sums of squares and the mean squares are those of the classical one-way table. Welch's F is not their ratio: it weights each group by its size over its variance, and its second degrees of freedom are estimated from the data."
+  },
+  "assumptions": {
+    "homogeneity": {
+      "procedure": "welch_anova",
+      "reported_as": "information",
+      "reason": "Not an assumption of Welch's ANOVA.",
+      "counterpart": null,
+      "status": "violated",
+      "is_met": null,
+      "severity": null,
+      "test_name": "Brown-Forsythe (median-centred Levene)",
+      "test_statistic": 7.249866143137609,
+      "p_value": 0.00403588958770411,
+      "message": "Variances differ (ratio 12.62, p = 0.0040)."
+    }
+  },
+  "post_hoc": {
+    "name": "games_howell",
+    "assumes_equal_variances": false
+  },
+  "post_hoc_results": {
+    "Group_1_vs_Group_2": {
+      "mean_difference": "0.475",
+      "t_statistic": "1.87996429068...",
+      "df": "13.8708220765...",
+      "standard_error": "0.252664373654..."
+    }
+  },
+  "metadata": {
+    "version": "1.0.0",
+    "f_statistic_and_p_value": {
+      "precision": "double precision (float64)",
+      "algorithm": "Welch's ANOVA"
+    },
+    "sums_of_squares_mean_squares_and_effect_sizes": {
+      "precision": 50,
+      "algorithm": "high_precision_decimal"
+    }
+  },
+  "recommendations": []
+}
+```
+
+`procedure` is the name of the test in the Guardian registry and `test_name` its label. With
+Welch's ANOVA, `f_statistic`, `p_value` and `df_within` are Welch's, computed in double precision;
+the sums of squares, the mean squares and the effect sizes are those of the classical one-way
+table, computed with 50 digits, and `metadata` says which is which. The block on equal variances
+(`assumptions.homogeneity`) says what that check is for the test that ran: `"information"` for
+Welch's ANOVA, and `"assumption"` for the classical test, where the block also holds the reason
+and names `welch_anova` in `counterpart`. For a one-way request `assumptions.outliers` is the
+check for a value that lies far from the others, as Guardian's engine reports it, in the form it
+has in the answer of the t-test.
+
+`post_hoc` names the post-hoc test and says whether it assumes equal variances. Tukey, Bonferroni
+and Scheffe do, as they are computed here: their error term is the pooled mean square of the
+classical table. Games-Howell does not. When Welch's ANOVA ran with one of the three,
+`post_hoc.note` holds one sentence that says so and names the two consistent requests. The other
+comparisons of `post_hoc_results` are left out above. A comparison of the Bonferroni test holds a
+p-value and its adjusted value; one of the Scheffe test a statistic, a critical value and a
+decision; one of the Tukey test the statistic q; one of the Games-Howell test t, its degrees of
+freedom and a standard error. The Tukey and the Games-Howell comparisons hold no p-value
+(`KNOWN_ISSUES.md` says how one follows from the statistic).
+
+Welch's ANOVA is not defined when a group has no variation. The answer then holds `null` for
+`f_statistic`, `p_value` and `df_within`, and `not_defined` in `high_precision_result` says why.
 
 ### Regression Analysis
 
@@ -156,20 +297,34 @@ POST /api/v1/stats/ttest/
 
 #### Example: Multiple Regression
 
+The outcome goes into `y`, and `X` holds one row of predictors for each value of `y` (here age, dosage and weight).
+A request with few rows for its predictors is answered with status 500; `KNOWN_ISSUES.md` gives the sizes.
+
 **Request**:
 ```json
 POST /api/v1/regression/multiple/
 {
-  "regression_type": "multiple",
-  "dependent_variable": "outcome",
-  "independent_variables": ["age", "dosage", "weight"],
-  "data": [
-    {"outcome": 45.2, "age": 30, "dosage": 100, "weight": 70},
-    {"outcome": 52.1, "age": 45, "dosage": 150, "weight": 85}
+  "type": "multiple_linear",
+  "X": [
+    [30, 100, 70],
+    [45, 150, 85],
+    [52, 120, 77],
+    [38, 180, 92],
+    [61, 90, 68],
+    [27, 160, 81],
+    [49, 140, 74],
+    [33, 110, 88],
+    [57, 170, 79],
+    [41, 130, 83],
+    [36, 95, 72],
+    [64, 155, 90]
   ],
-  "confidence_level": 0.95
+  "y": [45.2, 52.1, 47.9, 58.3, 41, 55.6, 50.2, 48.8, 56.9, 51.3, 44.1, 57.7]
 }
 ```
+
+The answer holds the coefficients (`X1`, `X2`, `X3`) with their standard errors, p-values and intervals, the F test,
+`diagnostics`, and under `assumptions` the checks of Guardian's registry for least squares, each with its statistic and p-value.
 
 ### Categorical Analysis
 
@@ -191,11 +346,18 @@ POST /api/v1/regression/multiple/
 ```json
 POST /api/v1/categorical/chi-square/independence/
 {
-  "observed": [[50, 30], [20, 40]],
-  "alpha": 0.05,
-  "correct": true
+  "contingency_table": [[50, 30], [20, 40]],
+  "alpha": 0.05
 }
 ```
+
+The test is Pearson's chi-square without a continuity correction, for a table of any size, and the
+answer says so: `results.method` is "Pearson's chi-square, no continuity correction" and
+`results.continuity_correction` is `false`. The engine behind `/api/v1/autonomous/cascade/`
+computes the same test and reports the same p-value for the same table. With
+`"yates_correction": true` in the request, a 2 x 2 table is tested with Yates' correction, and
+`results.method` is "Pearson's chi-square, with Yates' continuity correction". The field holds
+`true` or `false`; anything else is refused with status 400.
 
 ### Nonparametric Tests
 
@@ -211,6 +373,96 @@ POST /api/v1/categorical/chi-square/independence/
 | POST | `/api/v1/nonparametric/page/` | Page's L trend test |
 | POST | `/api/v1/nonparametric/post-hoc/` | Nonparametric post-hoc comparisons |
 | POST | `/api/v1/nonparametric/effect-sizes/` | Rank-biserial r, eta-squared |
+
+#### Example: Friedman test
+
+Three conditions measured on six subjects.
+
+**Request** to `POST /api/v1/nonparametric/friedman/`:
+```json
+{
+  "groups": [
+    [7.0, 9.9, 8.5, 5.1, 10.3, 6.2],
+    [5.3, 5.7, 4.7, 3.5, 7.7, 4.4],
+    [4.9, 7.6, 5.5, 2.8, 8.4, 3.9]
+  ]
+}
+```
+
+The data are sent in one of two fields. `groups` holds one list for each condition, and the i-th
+value of each list belongs to the i-th subject. `measurements` holds one row for each subject. A
+request that sends both is answered 400, and so is one that sends `data`. `unit_ids` (one list for
+each condition), `matched`, `declared_independent`, `outcome_type` and `alpha` are read as in a
+request to `POST /api/guardian/check/`.
+
+**Response** (200), shortened:
+```json
+{
+  "success": true,
+  "results": {
+    "test_statistic": "9.000000000000000000000000000000000000000000000002",
+    "p_value": "0.011108996538242308",
+    "sample_sizes": [
+      6,
+      3
+    ],
+    "effect_size": "0.75000000000000000000000000000000000000000000000017",
+    "mean_ranks": {
+      "group_1": "3.0",
+      "group_2": "1.5",
+      "group_3": "1.5"
+    }
+  },
+  "procedure": "friedman",
+  "test_name": "Friedman test",
+  "read": {
+    "field": "groups",
+    "conditions": 3,
+    "subjects": 6
+  },
+  "guardian": {
+    "can_proceed": true,
+    "status": "clear",
+    "selected": "friedman",
+    "design": [
+      {
+        "assumption": "matching_complete",
+        "status": "satisfied",
+        "basis": "declared, read from the requested test, not verified",
+        "message": "Matching was read from the requested test, which is a paired or blocked test. It was not declared separately and it was not verified."
+      }
+    ],
+    "violations": [],
+    "notes": []
+  }
+}
+```
+
+`read` says how the request was read. `guardian` holds Guardian's decision for the request, as
+`POST /api/guardian/check/` answers it; the route asks Guardian before it computes, and the test is
+computed on the subjects that the decision read. When the decision is that the test does not run
+(two conditions, for example), the status is 422: `error` holds the sentence of the decision,
+`results` is null and `guardian` holds the decision.
+
+`POST /api/v1/nonparametric/mann-whitney/` asks Guardian in the same way, for the two groups it is
+sent as `group1` and `group2`. Its answer holds `procedure`, `test_name` and `guardian` beside what
+it held, and a request that the decision stops is answered 422. So does `POST
+/api/v1/nonparametric/kruskal-wallis/`, for the groups it is sent as `groups`, as a list or by
+name. A missing value among them is left out; with `"nan_policy": "raise"` such a request is
+answered 400.
+
+`POST /api/v1/nonparametric/wilcoxon/` and `POST /api/v1/nonparametric/sign/` ask Guardian in the
+same way. Sent `x` and `y`, a request is read as the statement that the i-th values of the two come
+from one unit, and the decision says that this was read from the requested test. Sent `x` alone, it
+is one column of differences: it runs, and the decision notes that independence was not assessed,
+unless the request sends `"declared_independent": true` or `unit_ids`. A pair with a missing value
+is left out.
+
+`POST /api/v1/categorical/fishers/` asks Guardian as well, for the table of counts it is sent as
+`table` or as `contingency_table`. Its `alternative` is `"two-sided"`, `"greater"` or `"less"`, and
+another value is answered 400. The p-value is counted in whole numbers over every table that has
+the margins of the one sent, and `results.method` says so. A table that is not 2 x 2, a table with a
+row or a column of zeros, and a table too large for that count are answered 422.
 
 ### Power Analysis
 
@@ -260,81 +512,536 @@ POST /api/v1/power/t-test/
 
 ## 2. Guardian System
 
-The Guardian Statistical Protection System validates assumptions before tests execute. It ensures scientific integrity by checking normality, homoscedasticity, sample size adequacy, and outlier influence.
+<!-- guardian-check:start -->
+Guardian checks the assumptions of the test you request and reports what it finds. It does not choose a test from a normality test. It has rules for 18 procedures (`backend/core/guardian/procedures.py`): Welch's t-test, Student's t-test (equal variances), Mann-Whitney U test, Paired t-test, Wilcoxon signed-rank test, Sign test, One-sample t-test, Welch's ANOVA, One-way ANOVA (equal variances), Kruskal-Wallis test, Friedman test, Repeated-measures ANOVA (Greenhouse-Geisser corrected), Pearson correlation, Spearman rank correlation, Kendall's tau, Chi-square test of independence, Fisher's exact test, Ordinary least squares. A request that names another analysis is answered "not assessed by Guardian".
 
 **Base path**: `/api/guardian/` (served via `core.guardian.urls`)
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| POST | `/api/guardian/check/` | Full Guardian validation for a test |
-| POST | `/api/guardian/validate/normality/` | Validate normality assumption |
+| POST | `/api/guardian/check/` | Does the requested test run on these data, and what the checks found |
+| POST | `/api/guardian/validate/normality/` | Normality of one column: a diagnostic, not a decision about a test |
 | POST | `/api/guardian/detect/outliers/` | Detect outliers in data |
-| GET | `/api/guardian/requirements/` | List all test requirements |
-| GET | `/api/guardian/requirements/<test_type>/` | Requirements for a specific test |
-| POST | `/api/guardian/export/pdf/` | Export validation report as PDF |
-| POST | `/api/guardian/export/json/` | Export validation report as JSON |
+| GET | `/api/guardian/requirements/` | The checks of every procedure (sign-in required) |
+| GET | `/api/guardian/requirements/<test_type>/` | The checks of one procedure (sign-in required) |
+| POST | `/api/guardian/export/pdf/` | The answer of the check for the same request, as a PDF |
+| POST | `/api/guardian/export/json/` | The answer of the check for the same request, as a JSON report |
 | GET | `/api/guardian/health/` | Guardian subsystem health check |
 | POST | `/api/guardian/transformation/suggest/` | Suggest data transformations for violations |
 | POST | `/api/guardian/transformation/apply/` | Apply a suggested transformation |
 | POST | `/api/guardian/transformation/validate/` | Validate transformation effectiveness |
 | POST | `/api/guardian/transformation/export-code/` | Export transformation as R/Python code |
 
-**8 Validators**: normality (Shapiro-Wilk/D'Agostino), homoscedasticity (Levene/Bartlett), independence, sample size, outlier detection (IQR/Grubbs), sphericity, multicollinearity, and linearity.
+**The checks.** A report names its checks as follows: `independence`, `outcome_type`, `normality`, `outliers`, `variance_homogeneity`, `rank_resolution`, `similar_shapes`, `linearity`, `expected_frequencies`, `table_is_2x2`, `homoscedasticity`, `serial_independence`. Which of them are made depends on the procedure.
 
-**Confidence formula**: `max(0, 1 - sum(w_si) / (max_penalty * 1.2))` where weights are: critical=3.0, warning=2.0, minor=1.0.
+**The score.** `confidence_score` is a display heuristic, not a statistic: 1 - (sum of the weights of the findings) / (3.6 x the number of findings), with the weights critical 3, warning 2 and minor 1, and 1.0 when nothing was found. It is `null` unless the test runs and every assumption of the procedure was assessed.
 
-#### Example: Guardian Check
+A request could hold `"expert_mode": true` up to version 1.2.0, and a test then ran in spite of a critical finding. No finding stops a test any more, so the mode no longer exists. A request that still names it is answered as any other, and the answer says so in one line, under `expert_mode`.
 
-**Request**:
+#### POST `/api/guardian/check/`
+
+Send the data and the name of the test. The answer says whether the test runs on these data (`status`), what each check found, and which test it names where one fits better. A finding of a check never stops the test: it is reported with its severity, and the test runs. A request is stopped (`"status": "blocked"`) for a reason of design or because the statistic is not defined on the data, and `notes` gives the reason. Guardian replaces the requested test in one case only: Fisher's exact test runs in place of the Chi-square test of independence on a 2 x 2 table whose expected counts are too small for the approximation.
+
+| Field | Type | Required | Meaning |
+|-------|------|----------|---------|
+| `data` | list of columns, or object of named columns | yes | One column per group. A column holds numbers, and `null` for a missing value. A text (also a number written as text) or `true` and `false` in the place of a number is refused with status 400. For a test on a table of counts: `{"observed": [[...], ...]}`, or two columns of category labels. |
+| `test_type` | text | no (default `"t_test"`) | The test. A name is one procedure: `"t_test"` is Welch's t-test whatever the number of columns. |
+| `alpha` | number between 0 and 1 | no (default 0.05) | The level of the assumption checks. |
+| `design` | `"one_sample"`, `"paired"`, `"independent"`, `"between"` or `"repeated"` | no | With a t-test or ANOVA name it picks the procedure. `"paired"` and `"repeated"` are also read as the statement that the rows are matched. |
+| `matched` | `true` or `false` | no | Row i is the same unit in every column. A yes/no field holds `true` or `false`: anything else, `null` and the text `"true"` included, is refused with status 400. |
+| `declared_independent` | `true` or `false` | no | Every row is a different unit. |
+| `unit_ids` | one list of identifiers per column | no | Which unit each observation comes from. Texts or whole numbers, each unit written one way: identifiers are compared as written (`KNOWN_ISSUES.md`). |
+| `outcome_type` | `"continuous"`, `"ordinal"`, `"count"` or `"binary"` | no | The type of the outcome. |
+| `mu0` | number | no (default 0) | The null value of a test on one column. |
+| `observation_order` | `"sequential"` | no | The rows are in time or sequence order. Only linear regression has a check that uses it. |
+| `check_assumptions` | `true` or `false` | no (default `true`) | `false` skips the distributional checks. |
+| `welch` | `true` or `false` | no | Check Student's t-test as Welch's. |
+
+| Field of the answer | Meaning |
+|---------------------|---------|
+| `test_type` | the name as it was sent |
+| `status` | `"clear"`, `"caveats"` or `"unverified"` (the test runs), or `"blocked"` (it does not) |
+| `can_proceed` | `false` when the requested test does not run: the request is stopped, or another test runs in its place |
+| `requested`, `selected`, `procedure` | the procedure that was asked for, the one that runs (`null` when none runs), and the one whose assumptions were checked |
+| `rerouted` | `true` when another test runs in place of the requested one |
+| `assumptions_checked` | the checks that were made |
+| `assumptions_satisfied` | `true` only when the test runs, every assumption was assessed and none was violated; `false` when an assessed assumption was violated; `null` otherwise |
+| `violations` | the findings, each with `assumption`, `test_name`, `severity`, `p_value`, `statistic`, `message`, `recommendation` and `visual_evidence` |
+| `critical_findings` | the assumptions with a critical finding; the test runs, and the finding is to be read with the result |
+| `not_evaluable` | checks that apply and could not be made, each with the reason |
+| `information` | checks reported for information only, never as violations |
+| `recommendations`, `alternative_tests` | the tests the decision names, with the reason for each, and their names alone |
+| `test_labels` | the name in words of every test that the answer names, by its name in the registry |
+| `notes` | what is shown next to the result, and for a stopped request the reason |
+| `design` | what was declared about the design, and where each declaration came from |
+| `confidence_score` | see "The score" above; `null` when a check that applies was not made |
+| `passed`, `confidence` | two fields for the Python client of PyPI, version 0.4.0, which reads these names and no other: `passed` is `true` only when the requested test runs, every assumption was assessed and none was violated, and `false` in every other case; `confidence` is `confidence_score` where the answer has a score, and is left out where it has none. Read `status`, `assumptions_satisfied` and `confidence_score` |
+| `check_assumptions` | `false` when the distributional checks were skipped on request |
+| `ruleset` | the fingerprint of the rules that made this decision; the two exports carry the same value |
+| `guardian_status` | one sentence on the decision (`message`), with a `level` and an `emoji` for the display |
+| `data_summary` | descriptive statistics of each column, or the shape and total of a table |
+| `visual_evidence` | diagnostic plots as base64-encoded PNG images; several hundred kilobytes |
+
+A request that names an analysis outside the registry is answered 200 with `test_type` and `guardian` and none of the fields above: no list of checks, no finding and no score. The name decides before the data are read. The names: `bayesian_anova`, `bayesian_correlation`, `bayesian_t_test`, `chi_square_goodness_of_fit`, `cox_regression`, `did`, `difference_in_differences`, `factor_analysis`, `factorial_anova`, `hlm`, `iv`, `lmm`, `manova`, `mediation`, `mixed_model`, `multilevel`, `pca`, `propensity_score`, `psm`, `survival`, `two_way`, `two_way_anova`, `twoway_anova`. A request that cannot be read (no data, values that are not numbers, a name that is not recognised) is answered 400.
+
+**Welch's t-test, with the design declared**
+
 ```json
 POST /api/guardian/check/
+{"test_type": "welch_t", "data": {"group1": [23.1, 25.4, 22.8, 24.5, 26.1, 24.0, 23.6, 25.0], "group2": [28.3, 27.1, 29.5, 26.8, 30.2, 27.9, 28.8, 29.1]}, "declared_independent": true, "outcome_type": "continuous"}
+```
+
+**Response** (200), without `data_summary` and `visual_evidence`:
+```json
 {
-  "test_type": "independent_t",
-  "data": {
-    "group1": [23.1, 25.4, 22.8, 24.5, 26.1],
-    "group2": [28.3, 27.1, 29.5, 26.8, 30.2]
+  "test_type": "welch_t",
+  "assumptions_checked": [
+    "independence",
+    "outcome_type",
+    "normality",
+    "outliers"
+  ],
+  "violations": [],
+  "can_proceed": true,
+  "alternative_tests": [],
+  "confidence_score": 1.0,
+  "information": [
+    {
+      "assumption": "variance_homogeneity",
+      "test_name": "Brown-Forsythe (median-centred Levene)",
+      "p_value": 0.9999999999999988,
+      "statistic": 2.2736083732566493e-30,
+      "message": "Not an assumption of Welch's test.",
+      "status": "satisfied"
+    }
+  ],
+  "not_evaluable": [],
+  "procedure": "welch_t",
+  "status": "clear",
+  "requested": "welch_t",
+  "selected": "welch_t",
+  "rerouted": false,
+  "assumptions_satisfied": true,
+  "critical_findings": [],
+  "recommendations": [],
+  "test_labels": {
+    "welch_t": "Welch's t-test"
   },
-  "alpha": 0.05
+  "notes": [],
+  "design": [
+    {
+      "assumption": "unit_independence",
+      "status": "satisfied",
+      "basis": "declared",
+      "message": "Independence was declared by the user; it was not verified."
+    },
+    {
+      "assumption": "outcome_type",
+      "status": "satisfied",
+      "basis": "declared",
+      "message": ""
+    }
+  ],
+  "check_assumptions": true,
+  "ruleset": "c6665ce9eb4f",
+  "guardian_status": {
+    "level": "success",
+    "message": "Every assumption was assessed and none was violated.",
+    "emoji": "🛡️"
+  },
+  "passed": true,
+  "confidence": 1.0
 }
+```
+
+**The same data, with nothing declared**
+
+```json
+POST /api/guardian/check/
+{"test_type": "welch_t", "data": {"group1": [23.1, 25.4, 22.8, 24.5, 26.1, 24.0, 23.6, 25.0], "group2": [28.3, 27.1, 29.5, 26.8, 30.2, 27.9, 28.8, 29.1]}}
+```
+
+**Response** (200), without `data_summary` and `visual_evidence`:
+```json
+{
+  "test_type": "welch_t",
+  "assumptions_checked": [
+    "normality",
+    "outliers"
+  ],
+  "violations": [],
+  "can_proceed": true,
+  "alternative_tests": [],
+  "confidence_score": null,
+  "information": [
+    {
+      "assumption": "variance_homogeneity",
+      "test_name": "Brown-Forsythe (median-centred Levene)",
+      "p_value": 0.9999999999999988,
+      "statistic": 2.2736083732566493e-30,
+      "message": "Not an assumption of Welch's test.",
+      "status": "satisfied"
+    }
+  ],
+  "not_evaluable": [
+    {
+      "assumption": "independence",
+      "test_name": "Unit of analysis (declared design)",
+      "reason": "design_not_declared",
+      "message": "Independence was not assessed: no subject or sample identifier was supplied and the rows were not declared independent."
+    },
+    {
+      "assumption": "outcome_type",
+      "test_name": "Outcome type (declared)",
+      "reason": "design_not_declared",
+      "message": "The outcome type was not declared; it is treated as continuous."
+    }
+  ],
+  "procedure": "welch_t",
+  "status": "unverified",
+  "requested": "welch_t",
+  "selected": "welch_t",
+  "rerouted": false,
+  "assumptions_satisfied": null,
+  "critical_findings": [],
+  "recommendations": [],
+  "test_labels": {
+    "welch_t": "Welch's t-test"
+  },
+  "notes": [
+    "Not assessed: Independence was not assessed: no subject or sample identifier was supplied and the rows were not declared independent.",
+    "Not assessed: The outcome type was not declared; it is treated as continuous."
+  ],
+  "design": [
+    {
+      "assumption": "unit_independence",
+      "status": "not_evaluable",
+      "basis": null,
+      "message": "Independence was not assessed: no subject or sample identifier was supplied and the rows were not declared independent."
+    },
+    {
+      "assumption": "outcome_type",
+      "status": "not_evaluable",
+      "basis": null,
+      "message": "The outcome type was not declared; it is treated as continuous."
+    }
+  ],
+  "check_assumptions": true,
+  "ruleset": "c6665ce9eb4f",
+  "guardian_status": {
+    "level": "info",
+    "message": "2 assumptions could not be assessed, so the assumptions are not verified. No violation was found in the checks that ran.",
+    "emoji": "🔍"
+  },
+  "passed": false
+}
+```
+
+**Student's t-test on two groups of very different spread**
+
+```json
+POST /api/guardian/check/
+{"test_type": "student_t", "data": {"group1": [23.1, 25.4, 22.8, 24.5, 26.1, 24.0, 23.6, 25.0], "group2": [10.2, 41.5, 25.3, 58.9, 3.4, 36.1, 49.7, 17.8]}, "declared_independent": true, "outcome_type": "continuous"}
+```
+
+**Response** (200), without `data_summary` and `visual_evidence`:
+```json
+{
+  "test_type": "student_t",
+  "assumptions_checked": [
+    "independence",
+    "outcome_type",
+    "normality",
+    "variance_homogeneity",
+    "outliers"
+  ],
+  "violations": [
+    {
+      "assumption": "variance_homogeneity",
+      "test_name": "Brown-Forsythe (median-centred Levene)",
+      "severity": "critical",
+      "p_value": 0.00029136541963625557,
+      "statistic": 22.88367516374035,
+      "message": "Variances differ (ratio 287.85, p = 2.91e-4).",
+      "recommendation": "",
+      "visual_evidence": null
+    }
+  ],
+  "can_proceed": true,
+  "alternative_tests": [
+    "welch_t_test"
+  ],
+  "confidence_score": 0.167,
+  "information": [],
+  "not_evaluable": [],
+  "procedure": "independent_t",
+  "status": "caveats",
+  "requested": "independent_t",
+  "selected": "independent_t",
+  "rerouted": false,
+  "assumptions_satisfied": false,
+  "critical_findings": [
+    "variance_homogeneity"
+  ],
+  "recommendations": [
+    {
+      "test": "welch_t_test",
+      "because": "Variances differ (ratio 287.85, p = 2.91e-4)."
+    }
+  ],
+  "test_labels": {
+    "independent_t": "Student's t-test (equal variances)",
+    "welch_t_test": "Welch's t-test"
+  },
+  "notes": [
+    "Critical: Variances differ (ratio 287.85, p = 2.91e-4)."
+  ],
+  "design": [
+    {
+      "assumption": "unit_independence",
+      "status": "satisfied",
+      "basis": "declared",
+      "message": "Independence was declared by the user; it was not verified."
+    },
+    {
+      "assumption": "outcome_type",
+      "status": "satisfied",
+      "basis": "declared",
+      "message": ""
+    }
+  ],
+  "check_assumptions": true,
+  "ruleset": "c6665ce9eb4f",
+  "guardian_status": {
+    "level": "danger",
+    "message": "The test runs. A critical finding was reported for: variance_homogeneity. Read it with the result.",
+    "emoji": "⛔"
+  },
+  "passed": false,
+  "confidence": 0.167
+}
+```
+
+**A paired t-test on rows that nobody declared matched**
+
+```json
+POST /api/guardian/check/
+{"test_type": "paired_t", "data": {"before": [23.1, 25.4, 22.8, 24.5, 26.1, 24.0, 23.6, 25.0], "after": [28.3, 27.1, 29.5, 26.8, 30.2, 27.9, 28.8, 29.1]}}
+```
+
+**Response** (200), without `data_summary` and `visual_evidence`:
+```json
+{
+  "test_type": "paired_t",
+  "assumptions_checked": [],
+  "violations": [],
+  "can_proceed": false,
+  "alternative_tests": [],
+  "confidence_score": null,
+  "information": [],
+  "not_evaluable": [
+    {
+      "assumption": "independence",
+      "test_name": "Matching (declared design)",
+      "reason": "design_not_declared",
+      "message": "Matching was not assessed: the design was not declared as matched and no identifiers were supplied."
+    }
+  ],
+  "procedure": "paired_t",
+  "status": "blocked",
+  "requested": "paired_t",
+  "selected": null,
+  "rerouted": false,
+  "assumptions_satisfied": null,
+  "critical_findings": [],
+  "recommendations": [],
+  "test_labels": {
+    "paired_t": "Paired t-test"
+  },
+  "notes": [
+    "Paired t-test does not run: Matching was not assessed: the design was not declared as matched and no identifiers were supplied."
+  ],
+  "design": [
+    {
+      "assumption": "matching_complete",
+      "status": "not_evaluable",
+      "basis": null,
+      "message": "Matching was not assessed: the design was not declared as matched and no identifiers were supplied."
+    }
+  ],
+  "check_assumptions": true,
+  "ruleset": "c6665ce9eb4f",
+  "guardian_status": {
+    "level": "danger",
+    "message": "Paired t-test does not run: Matching was not assessed: the design was not declared as matched and no identifiers were supplied.",
+    "emoji": "⛔"
+  },
+  "passed": false
+}
+```
+
+**An analysis that is not one of the procedures**
+
+```json
+POST /api/guardian/check/
+{"test_type": "manova", "data": {"group1": [23.1, 25.4, 22.8, 24.5, 26.1, 24.0, 23.6, 25.0], "group2": [28.3, 27.1, 29.5, 26.8, 30.2, 27.9, 28.8, 29.1]}}
 ```
 
 **Response** (200):
 ```json
 {
-  "test_type": "independent_t",
-  "overall_status": "pass",
-  "confidence_score": 0.92,
-  "violations": [],
-  "warnings": [
-    {
-      "validator": "sample_size",
-      "severity": "minor",
-      "message": "Small sample size (n=5 per group). Consider increasing to n>=30.",
-      "weight": 1.0
-    }
-  ],
-  "validators_run": [
-    "normality", "homoscedasticity", "independence",
-    "sample_size", "outlier_detection"
-  ],
-  "recommendations": [
-    "Data meets assumptions for independent t-test",
-    "Consider collecting more observations for greater power"
-  ]
+  "test_type": "manova",
+  "guardian": {
+    "assessed": false,
+    "status": "not assessed by Guardian",
+    "analysis": "manova",
+    "message": "Guardian did not assess this analysis. It is not one of the procedures Guardian has rules for, so none of its assumptions was checked.",
+    "passed": false
+  }
 }
 ```
+
+**A name that is not recognised**
+
+```json
+POST /api/guardian/check/
+{"test_type": "variance_test", "data": {"group1": [23.1, 25.4, 22.8, 24.5, 26.1, 24.0, 23.6, 25.0], "group2": [28.3, 27.1, 29.5, 26.8, 30.2, 27.9, 28.8, 29.1]}}
+```
+
+**Response** (400):
+```json
+{
+  "error": "Guardian does not recognise test_type 'variance_test', so it cannot validate any assumption for it. Refusing to return a report: an unchecked test must not be reported as a passed one. Valid values: anova, anova_one_way, chi2, chi2_contingency, chi_square, chi_square_independence, chi_squared, chisquare, classic_anova, correlation, correlation_pearson, fisher_exact, fisher_exact_test, fishers_exact, friedman, independent, independent_samples_t_test, independent_t, independent_t_test, kendall, kendall_correlation, kendall_tau, kruskal, kruskal_wallis, kruskal_wallis_h, kruskalwallis, linear_regression, mann_whitney, mann_whitney_u, mann_whitney_wilcoxon, mannwhitney, multiple_linear_regression, multiple_regression, ols, ols_regression, one_sample, one_sample_t, one_sample_t_test, one_sample_ttest, one_way, one_way_anova, oneway_anova, paired, paired_samples_t_test, paired_t, paired_t_test, paired_ttest, pearson, pearson_correlation, pearson_r, regression, repeated_measures, repeated_measures_anova, rm_anova, sign_test, simple_linear_regression, spearman, spearman_correlation, spearman_rho, student_t, student_t_test, students_t, students_t_test, t, t_test, t_tests, ttest, two_sample, two_sample_t, two_sample_t_test, welch, welch_anova, welch_t, welch_t_test, welchs_t_test, wilcoxon, wilcoxon_rank_sum, wilcoxon_signed_rank, within_subjects_anova. Recognised and not assessed by Guardian: bayesian_anova, bayesian_correlation, bayesian_t_test, chi_square_goodness_of_fit, cox_regression, did, difference_in_differences, factor_analysis, factorial_anova, hlm, iv, lmm, manova, mediation, mixed_model, multilevel, pca, propensity_score, psm, survival, two_way, two_way_anova, twoway_anova",
+  "error_type": "UnknownTestTypeError"
+}
+```
+<!-- guardian-check:end -->
+
+<!-- normality-endpoint:start -->
+#### POST `/api/guardian/validate/normality/`
+
+A normality check of one column. It is a diagnostic: it names no test to run, makes no decision about a test and returns no confidence score. To ask whether a test may run on some data, send the data and the name of the test to `/api/guardian/check/`.
+
+| Field | Type | Required | Meaning |
+|-------|------|----------|---------|
+| `data` | list of numbers | yes | One column. Values that are missing (`null`) or not finite are left out and counted in `missing_removed`. A text (also a number written as text) or `true` and `false` among them is refused with status 400. |
+| `alpha` | number between 0 and 1 | no (default 0.05) | The level at which normality is rejected. |
+
+| Field of the answer | Meaning |
+|---------------------|---------|
+| `status` | `"satisfied"`, `"violated"` or `"not_evaluable"` |
+| `is_normal` | `true`, `false`, or `null` when the check could not be made |
+| `assessed` | `false` when the check could not be made |
+| `reason` | why the check could not be made: `"too_few_observations"` (fewer than 3 values), `"zero_variance"` (all values identical), `"heavily_tied"` (too few distinct values), `"non_finite_result"` or `"diagnostic_error"` (the test returned no usable number, or raised); otherwise `null` |
+| `test_name` | `"Shapiro-Wilk"` for up to 5,000 values, `"Anderson-Darling"` above |
+| `statistic`, `p_value` | the statistic of that test (W or A²) and its p-value; `null` when the check could not be made. The Anderson-Darling p-value comes from an approximation that returns nothing below 1e-12: at that value it is an upper bound. |
+| `severity`, `message` | the finding in words |
+| `n`, `missing_removed` | the number of values used, and the number left out |
+
+A column on which the test cannot be computed is neither normal nor non-normal: the answer is `"not_evaluable"` with the reason, and it is not an error. A request that cannot be read (no data, more than one column, values that are not numbers, an `alpha` outside 0 to 1) is answered with 400.
+
+**A skewed column**
+
+```json
+POST /api/guardian/validate/normality/
+{"data": [1.0, 1.1, 1.2, 1.3, 1.5, 1.8, 2.4, 3.9, 7.5, 19.0, 44.0, 120.0]}
+```
+
+**Response** (200):
+```json
+{
+  "assumption": "normality",
+  "status": "violated",
+  "is_normal": false,
+  "assessed": true,
+  "test_name": "Shapiro-Wilk",
+  "statistic": 0.5411089022483628,
+  "p_value": 3.610537459864511e-05,
+  "severity": "critical",
+  "reason": null,
+  "message": "Normality rejected in the column (W = 0.5411, p = 3.61e-5); smallest n = 12.",
+  "n": 12,
+  "missing_removed": 0
+}
+```
+
+**A column that looks normal, with one missing value, at the 1% level**
+
+```json
+POST /api/guardian/validate/normality/
+{"data": [4.1, 4.8, null, 5.2, 5.5, 5.9, 6.1, 6.3, 6.8, 7.4], "alpha": 0.01}
+```
+
+**Response** (200):
+```json
+{
+  "assumption": "normality",
+  "status": "satisfied",
+  "is_normal": true,
+  "assessed": true,
+  "test_name": "Shapiro-Wilk",
+  "statistic": 0.9959082796413373,
+  "p_value": 0.9998627150307907,
+  "severity": "none",
+  "reason": null,
+  "message": "",
+  "n": 9,
+  "missing_removed": 1
+}
+```
+
+**Too few values to assess**
+
+```json
+POST /api/guardian/validate/normality/
+{"data": [1.0, 2.0]}
+```
+
+**Response** (200):
+```json
+{
+  "assumption": "normality",
+  "status": "not_evaluable",
+  "is_normal": null,
+  "assessed": false,
+  "test_name": "Shapiro-Wilk",
+  "statistic": null,
+  "p_value": null,
+  "severity": "none",
+  "reason": "too_few_observations",
+  "message": "Normality was not assessed for the column: n = 2 is below 3.",
+  "n": 2,
+  "missing_removed": 0
+}
+```
+
+**A request that cannot be read**
+
+```json
+POST /api/guardian/validate/normality/
+{"data": [[1.0, 2.0, 3.0], [2.0, 3.0, 4.5]]}
+```
+
+**Response** (400):
+```json
+{
+  "error": "A normality check takes one column of numbers.",
+  "error_type": "GuardianInputError"
+}
+```
+<!-- normality-endpoint:end -->
 
 ---
 
 ## 3. Autonomous Analysis
 
-**NEW in v2.0.** The Autonomous Intelligence Layer provides a natural language interface to the full statistical pipeline. Upload data, ask a question in plain English, and receive Guardian-validated results with human-readable explanations.
+**NEW in v2.0.** The Autonomous Intelligence Layer provides a natural language interface to the full statistical pipeline. Upload data, ask a question in plain English, and receive the result with Guardian's report and an explanation in plain language.
 
 | Method | Endpoint | Description | Auth |
 |--------|----------|-------------|------|
 | POST | `/api/v1/autonomous/profile/` | Smart data profiling with research question inference | None |
 | POST | `/api/v1/autonomous/query/` | Answers 501: this version cannot read a question | None |
-| POST | `/api/v1/autonomous/cascade/` | Execute test with Guardian cascade protection | None |
+| POST | `/api/v1/autonomous/cascade/` | Run the test the request names, after Guardian's assessment | None |
 | POST | `/api/v1/autonomous/translate/` | Translate statistical results to plain English | None |
 | POST | `/api/v1/autonomous/next-step/` | Get recommended next steps for analysis | None |
 
@@ -371,7 +1078,7 @@ Upload data and receive a complete profile with research question inference, tes
       "type": "comparison",
       "text": "Is there a significant difference in scores between control and treatment groups?",
       "variables": ["score", "group"],
-      "suggested_tests": ["independent_t", "mann_whitney"],
+      "suggested_tests": ["welch_t", "mann_whitney_u"],
       "confidence": 0.91,
       "explanation": "Two-group comparison detected with continuous outcome variable."
     }
@@ -414,46 +1121,56 @@ To run a test, use the route of that test.
 
 ### POST `/api/v1/autonomous/cascade/`
 
-Execute a specific statistical test with automatic Guardian cascade protection. If the requested test's assumptions fail, the system automatically cascades to the most appropriate alternative.
+Runs the test that the request names, after Guardian has assessed the request. No other test is
+put in its place. A request that does not fit the declared design is not run: `result` is null, and
+`guardian_report` says why and, where one fits, which test to request.
 
 **Request**:
 ```json
 {
-  "test": "independent_t",
-  "data": {"group1": [1, 2, 3, 4, 5], "group2": [4, 5, 6, 7, 8]},
-  "alpha": 0.05,
-  "max_cascades": 3
+  "test": "one_sample_t",
+  "data": [[5.1, 4.8, 6.0, 5.5, 4.9, 5.7, 6.2, 5.0, 5.3, 5.6]],
+  "mu0": 5,
+  "declared_independent": true,
+  "outcome_type": "continuous"
 }
 ```
 
-**Response** (200):
+`test` is a name of the Guardian registry. `data` holds one list for each column or group, or a
+table of counts under `observed`. `alpha` is the level of the assumption checks, 0.05 when it is
+left out. The design is declared as in a request to `POST /api/guardian/check/`: `unit_ids`,
+`matched`, `declared_independent`, `outcome_type`, `observation_order` and `check_assumptions`.
+`max_cascades` is accepted and ignored.
+
+`mu0` is the value that one column of values is tested against, 0 when it is left out. It is a
+number. A request that sends it with two columns or more, or with a table, is answered 400: the
+test compares the columns with each other and would not use it.
+
+**Response** (200), shortened:
 ```json
 {
-  "original_test": "independent_t",
-  "final_test": "independent_t",
+  "original_test": "one_sample_t",
+  "final_test": "one_sample_t",
   "n_cascades": 0,
   "assumptions_satisfied": true,
-  "confidence_score": 0.94,
-  "cascade_path": [
-    {
-      "test": "independent_t",
-      "passed": true,
-      "violations": [],
-      "alternatives": []
-    }
-  ],
+  "confidence_score": 1.0,
   "result": {
-    "test_name": "Independent Samples t-test",
-    "statistic": -3.162,
-    "p_value": 0.013,
-    "effect_size": -2.0,
+    "test_name": "One-Sample t-test",
+    "statistic": 2.744196101756936,
+    "statistic_note": "",
+    "p_value": 0.022691249438190623,
+    "effect_size": 0.8677910027707111,
     "effect_size_name": "Cohen's d",
-    "degrees_of_freedom": 8,
+    "degrees_of_freedom": 9.0,
     "additional": {}
   },
-  "guardian_report": {...}
+  "null_value": 5.0
 }
 ```
+
+`null_value` is what the column was tested against: the `mu0` of the request, or 0. It is null
+when the test compares columns with each other, and when the test did not run. `cascade_path` and
+`guardian_report` are left out above; `guardian_report` holds Guardian's assessment of the request.
 
 ### POST `/api/v1/autonomous/translate/`
 
@@ -509,7 +1226,7 @@ Based on the current analysis state, get recommendations for what to do next.
 
 ## 4. Manuscript Analysis
 
-**NEW in v2.0.** Automated statistical quality review of research manuscripts. Supports PDF, LaTeX (.tex), and DOCX formats. Extracts statistical claims, checks p-value consistency, and generates SQS scores.
+**NEW in v2.0.** Automated statistical quality review of research manuscripts. Supports PDF, LaTeX (.tex), and DOCX formats. Extracts statistical claims, checks p-value consistency, and gives the reporting checklist score.
 
 | Method | Endpoint | Description | Auth |
 |--------|----------|-------------|------|
@@ -524,7 +1241,7 @@ Based on the current analysis state, get recommendations for what to do next.
 
 ### POST `/api/v1/manuscript/analyze/`
 
-Full manuscript review: parse, extract claims, validate consistency, compute SQS score, generate findings.
+Full manuscript review: parse, extract claims, validate consistency, compute the reporting checklist score, generate findings. The score counts points for what 45 rules in 6 categories find in the words of the text; it is not a measure of the quality of the statistics. Its fields keep their names, `sqs_score` and `sqs_grade`; `sqs_score_name` and `sqs_score_means` hold the name and the sentence.
 
 **Content-Type**: `multipart/form-data`
 
@@ -546,7 +1263,7 @@ alpha: 0.05              (optional)
   "authors": ["Smith, J.", "Doe, A."],
   "word_count": 8542,
   "sqs_score": 72.5,
-  "sqs_grade": "B",
+  "sqs_grade": null,
   "claims_found": 14,
   "claims_consistent": 12,
   "claims_inconsistent": 2,
@@ -700,9 +1417,9 @@ authors: ["Smith, J."]            (optional, JSON array)
 {
   "submission_id": "uuid-...",
   "status": "completed",
-  "overall_assessment": "minor_issues",
+  "overall_assessment": null,
   "sqs_score": 72.5,
-  "sqs_grade": "B",
+  "sqs_grade": null,
   "claims_found": 14,
   "consistency_rate": 0.857,
   "decision_errors": 1,
@@ -743,7 +1460,7 @@ alpha: 0.05                (optional)
       "file_index": 0,
       "status": "completed",
       "sqs_score": 72.5,
-      "sqs_grade": "B",
+      "sqs_grade": null,
       "claims_found": 14,
       "consistency_rate": 0.857,
       "processing_time_ms": 3420,
@@ -777,65 +1494,98 @@ Check the progress of a batch submission.
 
 ---
 
-## 5. SQS Scoring
+## 5. Reporting checklist score (rule-based)
 
-The Statistical Quality Score (SQS) evaluates the quality of statistical reporting using 45 rules across 6 categories. Used both standalone and within manuscript review.
+The score counts points for what 45 rules in 6 categories find in the words of the text; it is not a measure of the quality of the statistics. The addresses and the fields of the API keep the names that begin with `sqs`.
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| POST | `/api/v1/sqs/analyze/` | Full SQS analysis of structured results |
-| POST | `/api/v1/sqs/analyze-text/` | SQS analysis of free-text results section |
-| GET | `/api/v1/sqs/rules/` | List all 45 scoring rules |
-| GET | `/api/v1/sqs/fields/` | List supported research fields |
-| GET | `/api/v1/sqs/categories/` | List 6 scoring categories |
-| POST | `/api/v1/sqs/quick-check/` | Quick check for common issues |
-| GET | `/api/v1/sqs/health/` | SQS subsystem health check |
+| POST | `/api/v1/sqs/analyze/` | The score of an uploaded PDF (`file`, `field`) |
+| POST | `/api/v1/sqs/analyze-text/` | The score of a text (`text`, `field`) |
+| GET | `/api/v1/sqs/rules/` | List all 45 rules |
+| GET | `/api/v1/sqs/fields/` | List the research fields and their weights |
+| GET | `/api/v1/sqs/categories/` | List the 6 categories |
+| POST | `/api/v1/sqs/quick-check/` | Which of 7 elements the words of a text report |
+| GET | `/api/v1/sqs/health/` | Health check |
 
-#### Example: SQS Analysis
+#### Example: the score of a text
 
 **Request**:
 ```json
-POST /api/v1/sqs/analyze/
+POST /api/v1/sqs/analyze-text/
 {
-  "results": {
-    "test_type": "independent_t",
-    "statistic": 2.45,
-    "p_value": 0.023,
-    "df": 48,
-    "effect_size": 0.71,
-    "effect_size_type": "cohens_d",
-    "confidence_interval": [0.12, 1.45],
-    "sample_size": 50,
-    "alpha": 0.05
-  },
-  "field": "psychology"
+  "text": "Methods. We compared the two groups with Welch's t-test. Normality was assessed with the Shapiro-Wilk test. Results. The treated group scored higher, t(38.2) = 2.41, p = 0.021, Cohen's d = 0.74, 95% CI [0.12, 1.36]. The data are available at https://zenodo.org.",
+  "field": "general"
 }
 ```
 
-**Response** (200):
+**Response** (200; `total_score`, `max_score`, the counts of the text and the two written reports left out):
 ```json
 {
-  "sqs_score": 85.0,
-  "sqs_grade": "A",
+  "score_name": "Reporting checklist score (rule-based)",
+  "score_means": "The score counts points for what 45 rules in 6 categories find in the words of the text; it is not a measure of the quality of the statistics.",
+  "percentage": 25.0,
+  "grade": null,
   "category_scores": {
-    "reporting_completeness": 90,
-    "statistical_validity": 85,
-    "effect_size_reporting": 80,
-    "assumption_checking": 75,
-    "reproducibility": 90,
-    "interpretation_quality": 85
-  },
-  "rules_passed": 38,
-  "rules_failed": 7,
-  "findings": [
-    {
-      "rule_id": "R012",
-      "category": "assumption_checking",
-      "severity": "moderate",
-      "message": "No normality test reported"
+    "effect_sizes": {
+      "name": "Effect Sizes",
+      "score": 7.0,
+      "max_score": 20.0,
+      "percentage": 35.0,
+      "status": "poor",
+      "findings_count": 11
+    },
+    "assumptions": {
+      "name": "Assumption Transparency",
+      "score": 3.0,
+      "max_score": 15.0,
+      "percentage": 20.0,
+      "status": "poor",
+      "findings_count": 8
+    },
+    "sample_power": {
+      "name": "Sample and Power",
+      "score": 0.0,
+      "max_score": 15.0,
+      "percentage": 0.0,
+      "status": "poor",
+      "findings_count": 6
+    },
+    "precision": {
+      "name": "Statistical Precision",
+      "score": 6.0,
+      "max_score": 15.0,
+      "percentage": 40.0,
+      "status": "needs_improvement",
+      "findings_count": 8
+    },
+    "reproducibility": {
+      "name": "Reproducibility Indicators",
+      "score": 5.0,
+      "max_score": 20.0,
+      "percentage": 25.0,
+      "status": "poor",
+      "findings_count": 7
+    },
+    "guidelines": {
+      "name": "Guideline Compliance",
+      "score": 4.0,
+      "max_score": 15.0,
+      "percentage": 26.7,
+      "status": "poor",
+      "findings_count": 5
     }
-  ],
-  "field_adjustments": "psychology"
+  },
+  "findings_summary": {
+    "total": 45,
+    "found": 7,
+    "missing": 38,
+    "critical_missing": 2
+  },
+  "top_recommendations": [
+    "[CRITICAL] Report a priori power analysis with effect size, alpha, and power used.",
+    "[CRITICAL] Clearly state sample size (N = X) in the participants/methods section."
+  ]
 }
 ```
 
@@ -843,7 +1593,7 @@ POST /api/v1/sqs/analyze/
 
 ## 6. AI Advisor
 
-Claude-powered statistical guidance with NLP-enhanced query parsing. Provides test recommendations, result interpretation, methods section generation, and APA reporting.
+Statistical guidance answered from fixed templates. No language model is connected (see `KNOWN_ISSUES.md`). The routes cover test recommendations, result interpretation, methods section generation, and APA reporting.
 
 ### Core Advisor Endpoints
 
@@ -1237,7 +1987,7 @@ the web server and the application log every URL.
 
 ## 10. Plugin Marketplace
 
-**NEW in v2.0.** Browse, install, execute, and configure plugins for organizations. Plugin types include statistical tests, SQS rule packs, visualizations, data connectors, and report templates.
+**NEW in v2.0.** Browse, install, execute, and configure plugins for organizations. Plugin types include statistical tests, checklist rule packs, visualizations, data connectors, and report templates.
 
 ### Browsing & Details
 
@@ -1346,7 +2096,7 @@ PATCH /api/v1/marketplace/plugins/bayesian-ttest/config/
       "consent_type": "ai_processing",
       "granted": false,
       "updated_at": "2026-01-10T08:00:00Z",
-      "description": "AI-powered statistical guidance using your data"
+      "description": "Statistical guidance using your data"
     }
   ]
 }
@@ -1415,13 +2165,13 @@ Public endpoint. Returns data processing information per GDPR Art. 13/14.
 
 ## 12. Journal Integration & Analytics
 
-**NEW in v2.0.** Analytics dashboard endpoints for journal editors and administrators. Provides aggregate statistics on submissions, SQS scores, common issues, and trends.
+**NEW in v2.0.** Analytics dashboard endpoints for journal editors and administrators. Provides aggregate statistics on submissions, reporting checklist scores, common issues, and trends.
 
 | Method | Endpoint | Description | Auth |
 |--------|----------|-------------|------|
 | GET | `/api/v1/journal/analytics/overview/` | Summary metrics for journal submissions | None |
 | GET | `/api/v1/journal/analytics/issues/` | Most common statistical issues | None |
-| GET | `/api/v1/journal/analytics/trends/` | SQS score trends over time (weekly) | None |
+| GET | `/api/v1/journal/analytics/trends/` | Trends of the reporting checklist score (weekly) | None |
 | GET | `/api/v1/journal/analytics/comparison/` | Compare current vs previous period | None |
 
 All journal analytics endpoints require the `?journal=<slug>` query parameter.
@@ -1482,7 +2232,7 @@ All journal analytics endpoints require the `?journal=<slug>` query parameter.
 
 **Query params**: `?journal=<slug>&days=180`
 
-Returns weekly SQS score averages and submission counts.
+Returns weekly averages of the reporting checklist score and submission counts.
 
 ### GET `/api/v1/journal/analytics/comparison/`
 
@@ -1493,6 +2243,75 @@ Compares current period with the equivalent previous period, including percentag
 ---
 
 ## 13. Specialized Modules
+
+### Count models for RNA-seq counts
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| POST | `/api/v1/genomics/count-models/` | Guardian's design check for a table of raw counts and, where the site runs count models, a job that fits edgeR, DESeq2 or limma-voom |
+| GET | `/api/v1/genomics/count-models/jobs/<job>/` | The state of a job and, when it is done, its results |
+
+No model is fitted inside a request. The request is checked and answered at once. Where the site runs count models, a request that passes the check becomes a job, and the address of the job gives its state and, when it is done, its results.
+
+**The request** is a form (`multipart/form-data`) with two files and the declared design:
+
+| Field of the form | What it holds | Needed |
+|---|---|---|
+| `counts` | the count table, as a file: a line of sample names, then a line for every gene with its name and its raw count in every sample; commas or tabs; plain or gzipped | yes |
+| `samples` | the sample sheet, as a file: a line of column names, then a line for every sample | yes |
+| `level` | the condition that is compared | yes |
+| `against` | the condition that it is compared with | yes |
+| `sample_column` | the column of the sheet with the name of the sample | no (default `sample`) |
+| `condition_column` | the column with the condition of the sample | no (default `condition`) |
+| `subject_column` | the column with the patient, animal or culture of the sample | this or `declared_independent` |
+| `declared_independent` | `true`: every sample is another subject | this or `subject_column` |
+| `batch_column` | the column with the batch of the sample | no |
+| `engine` | `edger_ql`, `deseq2` or `limma_voom` | no |
+| `design` | `independent`, `paired` or `random_block` | only where the answer offers two designs |
+| `alpha` | the false discovery rate at which a gene is called | no (default 0.05) |
+
+A column of the sheet is used only when the form names it: the subject and the batch are declared, and no column is guessed. The same request can be sent as JSON with the table in it: `gene_names`, `sample_names`, `counts`, `conditions`, `subjects` or `declared_independent`, `batches`, `contrast` (`level` and `against`), `engine`, `design`, `alpha`.
+
+**Guardian's design check** comes before any model. It makes five checks, in this order: `raw_counts`, `replicates`, `unit_of_analysis`, `design`, `estimable`. A count model is not a procedure of Guardian's registry: the answer says that the design was checked, with the outcome of each of the five checks, and that the count model itself is not assessed.
+
+**What the request is answered:**
+
+| Status | `status` | What it means |
+|---|---|---|
+| 202 | `waiting`, or what the job has become by then | the request passed the design check and has become a job; `job.address` is the address to ask |
+| 200 | `not_run_here` | the request passed the design check, and the site does not run it: it runs no count models, R is not installed on it, or the table is above the limits; `sentence` says which |
+| 422 | `stopped` | one of the five checks was not passed; `stopped_by` names it and `sentence` says what to declare |
+| 400 | (none) | the request cannot be read; `error` says why |
+| 413 | (none) | the request is larger than the upload that the site reads |
+| 503 | `busy` | as many jobs are waiting as the site lets wait; the header `Retry-After` gives the seconds to wait |
+
+| Part of the answer | What it holds |
+|---|---|
+| `status`, `sentence` | as in the table above |
+| `guardian` | `design_check` (its `status`, its `outcome`, `stopped_by`, and `checks`: the five checks, each with its `outcome`, which is `passed`, `failed` or `not_reached`, and its `sentence`) and `count_model` (`assessed`, which is false, `status` and `message`) |
+| `stopped_by` | the check that stopped the request, or null |
+| `caveats` | what the design check says of a request that passes, for example that a condition has only two samples |
+| `design` | the design that follows from what was declared: `design`, `engine`, `why`, `samples`, `subjects`, `terms`, `random_block`, and `offered`, which holds the two designs where two fit |
+| `contrast`, `alpha` | as they were read |
+| `script`, `script_name` | the R script of the analysis, which runs it outside the site beside `counts.csv` and `samples.csv` |
+| `sample_sheet`, `sample_sheet_name` | that `samples.csv`: the sample sheet as the script reads it, made from the columns that the request named |
+| `job` | with status 202: `id`, `state`, `address` and `kept_for` |
+| `summary`, `results`, `diagnostics`, `versions` | null in the answer of the request: the address of the job gives them |
+
+**The address of a job** is answered with status 200. `status` and `job.state` give the state of the job: `waiting`, `running`, `done`, `failed` or `expired`. The answer holds what the request was answered and, for a job that is done, `summary` (`genes_read`, `genes_kept`, `genes_with_a_p_value`, `genes_without_a_p_value`, `genes_called`), `results` (for every gene kept: `gene`, `log2_fold_change`, `statistic`, `p_value`, `adjusted_p_value`, `mean`), `diagnostics` and `versions` (R and the packages). For a job that failed, `sentence` says why. The files and the results of a job are removed after the hours of the table below; from then on its state is `expired`. A job is known by its name alone, 32 hexadecimal digits drawn at random, so whoever holds the address can read the results. A name that is not that of a job is answered with status 404.
+
+**The limits** are settings of the site, with these defaults:
+
+| Limit | Default | Setting |
+|---|---|---|
+| Count models are run on the site | no | `COUNT_MODELS_RUN_HERE` |
+| Jobs that run at a time | 1 | `COUNT_MODEL_JOBS_AT_A_TIME` |
+| Jobs that wait | 5 | `COUNT_MODEL_JOBS_WAITING_AT_MOST` |
+| Seconds for a job | 600 | `COUNT_MODEL_JOB_SECONDS` |
+| The upload, and the count table unpacked | 50 MB | `COUNT_MODEL_UPLOAD_MB` |
+| Genes of a table that is run | 100,000 | `COUNT_MODEL_GENES_AT_MOST` |
+| Samples of a table that is run | 200 | `COUNT_MODEL_SAMPLES_AT_MOST` |
+| Hours after its end for which the files and the results of a job are kept | 24 | `COUNT_MODEL_JOB_KEPT_HOURS` |
 
 ### Missing Data Analysis
 
@@ -1646,18 +2465,17 @@ REST framework router-based endpoints with ViewSet CRUD operations:
 
 | Prefix / Endpoint | Description |
 |--------------------|-------------|
-| `control-charts/` | Control chart ViewSet (CRUD) |
-| `process-capability/` | Process capability ViewSet |
-| `acceptance-sampling/` | Acceptance sampling ViewSet |
-| `msa/` | Measurement system analysis ViewSet |
-| `economic-design/` | Economic design ViewSet |
-| `spc-implementation/` | SPC implementation ViewSet |
 | `quick-control-chart/` | Quick control chart generation |
 | `quick-capability/` | Quick process capability analysis |
 | `quick-sampling/` | Quick acceptance sampling |
 | `quick-msa/` | Quick MSA |
 | `simulation/` | SQC simulation |
 | `demo/` | Demo data |
+
+These six compute from the request and keep nothing. The six sets of routes that were to keep an
+analysis (`control-charts/`, `process-capability/`, `acceptance-sampling/`, `msa/`,
+`economic-design/`, `spc-implementation/`) were removed in version 1.3.0; the release notes say
+what went with them.
 
 #### Design of Experiments (`/api/v1/doe-analysis/`)
 
@@ -1726,10 +2544,9 @@ curl http://localhost:8000/api/v1/health/
 curl -X POST http://localhost:8000/api/v1/stats/ttest/ \
   -H "Content-Type: application/json" \
   -d '{
-    "test_type": "independent",
-    "group1": [23.1, 25.4, 22.8, 24.5],
-    "group2": [28.3, 27.1, 29.5, 26.8],
-    "alpha": 0.05
+    "test_type": "two_sample",
+    "data1": [23.1, 25.4, 22.8, 24.5],
+    "data2": [28.3, 27.1, 29.5, 26.8]
   }'
 
 # Autonomous query with file upload
@@ -1780,8 +2597,8 @@ Navigate to `http://localhost:8000/api/v1/schema/swagger/` for interactive API d
 
 ### v1.0.0 (January 2025)
 - High-precision statistical tests (t-test, ANOVA, ANCOVA, correlation, regression)
-- Guardian Statistical Protection System (8 validators, 38 tests)
-- SQS Scoring (45 rules, 6 categories)
+- Guardian (8 validators, 38 tests in that version; since version 1.3.0 the checks are the kinds of check of the registry, which the README lists)
+- Reporting checklist score (45 rules, 6 categories)
 - AI Advisor with NLP-enhanced endpoints
 - Categorical analysis (chi-square, Fisher's, McNemar, G-test, binomial, multinomial)
 - Nonparametric tests (Mann-Whitney, Wilcoxon, Kruskal-Wallis, Friedman, and more)
@@ -1791,7 +2608,7 @@ Navigate to `http://localhost:8000/api/v1/schema/swagger/` for interactive API d
 - Meta-analysis (fixed/random effects, publication bias, sensitivity)
 - Causal inference (DAGs, propensity scores, DiD, mediation)
 - Mixed models (ICC, LMM, model comparison)
-- Power analysis (11 endpoints covering t-test, ANOVA, correlation, chi-square)
+- Power analysis (t-test, ANOVA, correlation, chi-square)
 - Regression (linear, multiple, polynomial, logistic, ridge, lasso)
 - Report management and audit system
 - Confidence intervals, probability distributions, SQC, DOE, PCA modules
@@ -1800,4 +2617,3 @@ Navigate to `http://localhost:8000/api/v1/schema/swagger/` for interactive API d
 
 *Last Updated: February 19, 2026*
 *API Version: 2.0.0*
-*Total Endpoints: 195*

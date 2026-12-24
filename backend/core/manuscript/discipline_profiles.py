@@ -541,7 +541,7 @@ STROBE_PROFILE = DisciplineProfile(
     guideline="STROBE",
     description=(
         "STROBE checklist for observational studies (cohort, case-control, "
-        "cross-sectional). Ensures transparent reporting of study design, "
+        "cross-sectional). It asks for transparent reporting of study design, "
         "participant selection, bias handling, and effect estimation."
     ),
     checklist=_STROBE_CHECKLIST,
@@ -1308,7 +1308,7 @@ CLINICAL_TRIAL_PROFILE = DisciplineProfile(
     field="clinical_trials",
     guideline="ICH-E9/CONSORT",
     description=(
-        "Regulatory-grade review for clinical trial manuscripts following "
+        "Review of clinical trial manuscripts following "
         "ICH E9(R1), CONSORT 2010, and ICMJE requirements. The most "
         "stringent profile — missing essentials produce blocking findings."
     ),
@@ -1632,7 +1632,7 @@ ICH_E9_PROFILE = DisciplineProfile(
     field="ich_e9",
     guideline="ICH-E9(R1)",
     description=(
-        "Regulatory-grade review for clinical trials following the "
+        "Review of clinical trials following the "
         "ICH E9(R1) 2019 Addendum on estimands and sensitivity analyses. "
         "Extends the Clinical Trials profile with four estimands-specific "
         "checks (estimand definition, intercurrent events, sensitivity "

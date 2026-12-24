@@ -1,17 +1,16 @@
 # Validation System Integration Guide
 
 ## Overview
-The StickForStats Validation System provides enterprise-grade data validation, error recovery, and audit logging for scientific computing applications. This guide shows how to integrate the validation system with existing modules.
+The StickForStats validation utilities check input data, recover from errors and write an audit log. This guide shows how to integrate them with existing modules.
 
 ## Core Components
 
 ### 1. Statistical Data Validator
 - Validates statistical parameters against scientific bounds
-- Ensures data integrity for calculations
+- Checks the parameters before a calculation
 - Provides type checking and range validation
 
 ### 2. Audit Logger
-- FDA 21 CFR Part 11 compliant logging
 - Tracks all data access and modifications
 - Provides tamper-proof audit trail
 
@@ -88,7 +87,7 @@ import {
   createValidatedCalculation
 } from '../utils/validation';
 
-// Create validated calculation wrapper
+// Create a calculation wrapper that checks its input
 export const calculateTInterval = createValidatedCalculation(
   (params) => {
     const { sampleSize, mean, standardDeviation, confidenceLevel } = params;
@@ -215,7 +214,7 @@ export class ControlChartCalculator {
         throw new ValidationError('Invalid SQC parameters', validation.errors);
       }
 
-      // Calculate with validated parameters
+      // Calculate with the checked parameters
       const result = this._calculate(validation.validatedParams);
 
       // Audit the calculation
@@ -278,7 +277,7 @@ function StatisticalCalculator() {
         return;
       }
 
-      // Perform calculation with validated params
+      // Perform calculation with the checked params
       const calculationResult = await centralErrorHandler.executeWithHandling(
         () => performCalculation(validation.validatedParams),
         { module: 'UI', operation: 'calculate' }
@@ -507,23 +506,6 @@ When integrating the validation system into existing modules:
    - [ ] Review error statistics
    - [ ] Adjust recovery strategies based on patterns
 
-## Regulatory Compliance
-
-The validation system supports various regulatory requirements:
-
-- **FDA 21 CFR Part 11**: Electronic records and signatures
-- **GxP**: Good Practice quality guidelines
-- **ISO 9001:2015**: Quality management systems
-- **HIPAA**: Health Insurance Portability and Accountability Act
-
-Key compliance features:
-- Tamper-proof audit trails
-- User authentication tracking
-- Data integrity validation
-- Automatic record retention
-- Cryptographic signatures
-- Access control logging
-
 ## Performance Considerations
 
 The validation system is designed for minimal performance impact:
@@ -536,7 +518,7 @@ The validation system is designed for minimal performance impact:
 
 Performance tips:
 1. Use batch validation for multiple parameters
-2. Enable caching for frequently validated data
+2. Enable caching for frequently checked data
 3. Adjust retry delays based on operation type
 4. Use appropriate recovery strategies
 5. Monitor and optimize based on metrics

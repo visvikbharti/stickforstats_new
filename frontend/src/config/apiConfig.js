@@ -11,14 +11,6 @@ export const apiConfig = {
 };
 
 export const endpoints = {
-  // Test Recommender
-  testRecommender: {
-    uploadData: '/test-recommender/upload-data/',
-    checkAssumptions: '/test-recommender/check-assumptions/',
-    recommend: '/test-recommender/recommend/',
-    runTest: '/test-recommender/run-test/',
-  },
-
   // Guardian System
   // NOTE: the assumption-check endpoint is mounted at `/guardian/check/`
   // (backend/core/guardian/urls.py -> path("check/", GuardianCheckView)).

@@ -238,7 +238,7 @@ const CaseStudyTemplate = ({
               </Typography>
               <Typography sx={{ mb: 2, color: 'text.primary' }}>
                 You've completed this comprehensive real-world case study. You now understand how to apply
-                this statistical methodology to solve practical business problems with scientific rigor.
+                this statistical methodology to solve practical business problems.
               </Typography>
               <Button onClick={handleReset} sx={{ mt: 1, mr: 1 }}>
                 Review Case Study

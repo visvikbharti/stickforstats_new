@@ -15,7 +15,9 @@ Verifies that the middleware:
 """
 
 import json
+import pathlib
 from unittest.mock import Mock, patch
+from django.conf import settings
 from django.test import TestCase, RequestFactory, override_settings
 from django.http import JsonResponse, HttpResponse
 
@@ -243,6 +245,40 @@ class TestMiddlewareConfiguration(TestCase):
             middleware = GuardianComplianceMiddleware(get_response)
             # Middleware should be configured with ERROR level
             self.assertIsNotNone(middleware)
+
+
+class NoMiddlewareWritesAGuardianReportTest(TestCase):
+    """A response that holds no Guardian report is not given one.
+
+    A second class of this module wrote a report into such a response: no assumption checked, no
+    violation, and "can_proceed": true. A check that was never made then read as a permission. No
+    setting installed the class; it is gone, and so is its switch."""
+
+    def test_the_class_and_its_switch_are_gone(self):
+        from core.middleware import guardian_middleware
+
+        self.assertFalse(hasattr(guardian_middleware, "GuardianContextInjectorMiddleware"))
+        self.assertNotIn("INJECT_CONTEXT", settings.GUARDIAN_MIDDLEWARE)
+        installed = [name for name in settings.MIDDLEWARE if "guardian" in name.lower()]
+        self.assertEqual(installed, ["core.middleware.GuardianComplianceMiddleware"])
+
+    def test_no_middleware_states_that_an_analysis_can_proceed(self):
+        folder = pathlib.Path(__file__).resolve().parents[2] / "middleware"
+        files = sorted(folder.glob("*.py"))
+        self.assertGreater(len(files), 1)
+        for path in files:
+            source = " ".join(path.read_text(encoding="utf-8").split())
+            for written in ('"can_proceed": True', "'can_proceed': True", "can_proceed=True"):
+                self.assertNotIn(written, source, path.name)
+
+    def test_a_response_without_a_report_leaves_the_middleware_as_it_came(self):
+        body = {"t_statistic": 2.1, "p_value": 0.04}
+        get_response = Mock(return_value=JsonResponse(body))
+        with override_settings(GUARDIAN_MIDDLEWARE={"ENABLED": True, "STRICT_MODE": False, "LOG_LEVEL": "WARNING",
+                                                    "STATISTICAL_ENDPOINTS": ["/api/v1/stats/"]}):
+            with patch("core.middleware.guardian_middleware.logger"):
+                response = GuardianComplianceMiddleware(get_response)(RequestFactory().post("/api/v1/stats/ttest/"))
+        self.assertEqual(json.loads(response.content), body)
 
 
 # Run with: python manage.py test core.guardian.tests.test_guardian_middleware

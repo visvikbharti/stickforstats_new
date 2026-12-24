@@ -18,6 +18,7 @@ Version: 1.0.0
 
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
+from core.guardian import scope as guardian_scope
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 import numpy as np
@@ -57,6 +58,7 @@ def sanitize_for_json(obj):
         return obj
 
 
+@guardian_scope.not_assessed_view("survival")
 @api_view(["GET"])
 @permission_classes([AllowAny])
 def check_survival_availability(request):
@@ -75,6 +77,7 @@ def check_survival_availability(request):
         return Response({"success": False, "error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
+@guardian_scope.not_assessed_view("survival")
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def kaplan_meier_analysis(request):
@@ -169,6 +172,7 @@ def kaplan_meier_analysis(request):
         )
 
 
+@guardian_scope.not_assessed_view("survival")
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def cox_regression(request):
@@ -283,6 +287,7 @@ def cox_regression(request):
         )
 
 
+@guardian_scope.not_assessed_view("survival")
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def predict_survival(request):
@@ -366,6 +371,7 @@ def predict_survival(request):
         )
 
 
+@guardian_scope.not_assessed_view("survival")
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def survival_tutorial(request):

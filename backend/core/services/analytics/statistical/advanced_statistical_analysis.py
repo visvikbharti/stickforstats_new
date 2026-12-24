@@ -8,6 +8,7 @@ including various types of ANOVA, non-parametric tests, and multivariate analyse
 import pandas as pd
 import numpy as np
 from scipy import stats
+from core.utils.normality_statistic import shapiro_wilk
 from statsmodels.stats.multicomp import pairwise_tukeyhsd
 import pingouin as pg
 import scikit_posthocs as sp
@@ -169,7 +170,7 @@ class AdvancedStatisticalAnalysisService:
             for group in data[group_var].unique():
                 group_data = data[data[group_var] == group][dep_var].dropna()
                 if len(group_data) > 3:  # Need at least 4 observations for Shapiro-Wilk
-                    stat, p = stats.shapiro(group_data)
+                    stat, p = shapiro_wilk(group_data)
                     normality_results[str(group)] = {"statistic": stat, "p_value": p, "normal": p > options.alpha}
 
             # Homogeneity of variances (Levene's test)
@@ -295,7 +296,7 @@ class AdvancedStatisticalAnalysisService:
 
                     group_key = f"{a_level}_{b_level}"
                     if len(group_data) > 3:  # Need at least 4 observations for Shapiro-Wilk
-                        stat, p = stats.shapiro(group_data)
+                        stat, p = shapiro_wilk(group_data)
                         normality_results[group_key] = {"statistic": stat, "p_value": p, "normal": p > options.alpha}
 
             # Homogeneity of variances (Levene's test)
@@ -443,7 +444,7 @@ class AdvancedStatisticalAnalysisService:
                 for group in data[group_var].unique():
                     group_data = data[data[group_var] == group][dep_var].dropna()
                     if len(group_data) > 3:  # Need at least 4 observations for Shapiro-Wilk
-                        stat, p = stats.shapiro(group_data)
+                        stat, p = shapiro_wilk(group_data)
                         var_normality[str(group)] = {"statistic": stat, "p_value": p, "normal": p > options.alpha}
                 normality_results[dep_var] = var_normality
 
@@ -770,7 +771,7 @@ class AdvancedStatisticalAnalysisService:
                     residuals_flat = residuals.flatten()
 
                     # Test normality of residuals
-                    shapiro_stat, shapiro_p = stats.shapiro(residuals_flat)
+                    shapiro_stat, shapiro_p = shapiro_wilk(residuals_flat)
 
                     results["assumption_checks"]["normality"] = {
                         "statistic": shapiro_stat,

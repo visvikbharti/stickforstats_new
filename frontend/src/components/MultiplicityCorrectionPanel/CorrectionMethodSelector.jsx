@@ -93,7 +93,7 @@ const CorrectionMethodSelector = ({
       abbreviation: 'BY',
       formula: 'p_adj[i] = min(p[i] × m × c(m)/i, 1)',
       description: 'FDR control for any dependency structure',
-      pros: ['Works with dependent tests', 'FDR control guarantee'],
+      pros: ['Works with dependent tests', 'Controls FDR under dependence'],
       cons: ['More conservative than BH', 'Complex constant c(m)'],
       whenToUse: 'Dependent tests with FDR control needed',
       conservativeness: 65,

@@ -109,7 +109,7 @@ class MarketplaceListView(APIView):
                 "total": plugins.count(),
                 "types": [
                     {"value": "statistical_test", "label": "Statistical Tests"},
-                    {"value": "sqs_rule_pack", "label": "SQS Rule Packs"},
+                    {"value": "sqs_rule_pack", "label": "Checklist Rule Packs"},
                     {"value": "visualization", "label": "Visualizations"},
                     {"value": "data_connector", "label": "Data Connectors"},
                     {"value": "report_template", "label": "Report Templates"},

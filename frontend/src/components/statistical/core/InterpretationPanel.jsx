@@ -30,7 +30,7 @@ import {
   Psychology as PsychologyIcon,
   BookmarkBorder as BookmarkIcon
 } from '@mui/icons-material';
-import { isSignificant, formatPValue, formatNumber, formatPClause } from '../../../utils/formatStats';
+import { isSignificant, formatPValue, formatPClause, formatSixSignificant } from '../../../utils/formatStats';
 
 const InterpretationPanel = ({
   results = null,
@@ -95,10 +95,10 @@ const InterpretationPanel = ({
     // produced no p-value was interpreted as significant -- and then `results.p_value.toFixed(4)`
     // threw on the very next line, taking the page down with it. The interpretation panel could
     // not decide whether the result was maximally significant or a crash.
-    const verdict = isSignificant(results.p_value);
+    const significant = isSignificant(results.p_value);
     const contextInterpretation = getContextualInterpretation();
 
-    if (verdict === null) {
+    if (significant === null) {
       return {
         primary:
           'This test did not produce a p-value, so there is nothing to interpret. That is not ' +
@@ -111,22 +111,22 @@ const InterpretationPanel = ({
     }
 
     return {
-      primary: verdict
+      primary: significant
         ? contextInterpretation.significant
         : contextInterpretation.nonSignificant,
-      pValue: `${formatPClause(results.p_value)} ${verdict ? '< 0.05' : '≥ 0.05'}`,
+      pValue: `${formatPClause(results.p_value)} ${significant ? '< 0.05' : '≥ 0.05'}`,
       // `results.effect_size ?` is a TRUTHINESS check: an effect size of exactly 0 -- a real,
       // measured finding of no effect -- is falsy, and was silently dropped from the report.
       effectSize:
         results.effect_size !== null && results.effect_size !== undefined
-          ? `Effect size: ${formatNumber(results.effect_size, 3)} - ${contextInterpretation.effectSize}`
+          ? `Effect size: ${formatSixSignificant(results.effect_size)} - ${contextInterpretation.effectSize}`
           : null,
       confidence:
         Array.isArray(results.confidence_interval) &&
         Number.isFinite(results.confidence_interval[0]) &&
         Number.isFinite(results.confidence_interval[1])
-          ? `95% CI: [${formatNumber(results.confidence_interval[0], 3)}, ` +
-            `${formatNumber(results.confidence_interval[1], 3)}]`
+          ? `95% CI: [${formatSixSignificant(results.confidence_interval[0])}, ` +
+            `${formatSixSignificant(results.confidence_interval[1])}]`
           : null
     };
   };
@@ -312,7 +312,7 @@ const InterpretationPanel = ({
                       What about effect size?
                     </Typography>
                     <Typography variant="body2" color="text.secondary">
-                      Effect size ({results.effect_size.toFixed(3)}) measures the magnitude of the difference,
+                      Effect size ({formatSixSignificant(results.effect_size)}) measures the magnitude of the difference,
                       independent of sample size. This is
                       {Math.abs(results.effect_size) < 0.2 ? ' a small effect' :
                        Math.abs(results.effect_size) < 0.5 ? ' a medium effect' :
@@ -329,7 +329,7 @@ const InterpretationPanel = ({
                   <AlertTitle>Technical Details</AlertTitle>
                   <Typography variant="body2">
                     Test: {testType || 'Statistical Test'}<br />
-                    Test Statistic: {results.test_statistic?.toFixed(4)}<br />
+                    Test Statistic: {formatSixSignificant(results.test_statistic)}<br />
                     {results.degrees_of_freedom && `Degrees of Freedom: ${results.degrees_of_freedom}`}
                   </Typography>
                 </Alert>

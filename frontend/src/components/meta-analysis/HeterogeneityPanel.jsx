@@ -34,7 +34,23 @@ import { formatPValue, formatNumber, formatPClause } from '../../utils/formatSta
  */
 const isSignificant = (p) => Number.isFinite(p) && p < 0.05;
 
+/**
+ * What the panel says about the test between subgroups. Only `true` and `false` are verdicts:
+ * a server that could not compute the test sends null, and null is not "no difference".
+ */
+export const betweenGroupsSummary = (subgroupAnalysis) => {
+  const differs = subgroupAnalysis ? subgroupAnalysis.significant_difference : undefined;
+  const evaluated = differs === true || differs === false;
+  const dropped = Array.isArray(subgroupAnalysis?.dropped_subgroups) ? subgroupAnalysis.dropped_subgroups : [];
+  if (!evaluated) {
+    const reason = subgroupAnalysis?.not_evaluated || 'not evaluated';
+    return { evaluated, dropped, label: 'Not evaluated', reason: reason.charAt(0).toUpperCase() + reason.slice(1) };
+  }
+  return { evaluated, dropped, label: differs ? 'Subgroups differ significantly' : 'No significant difference', reason: null };
+};
+
 const HeterogeneityPanel = ({ heterogeneity, subgroupAnalysis }) => {
+  const betweenGroups = betweenGroupsSummary(subgroupAnalysis);
   // Get I² interpretation
   const getI2Interpretation = (i2) => {
     if (i2 < 25) return { label: 'Low', color: 'success' };
@@ -230,16 +246,25 @@ const HeterogeneityPanel = ({ heterogeneity, subgroupAnalysis }) => {
                     <Typography variant="body2" color="text.secondary">
                       Between-group heterogeneity (Q<sub>between</sub>)
                     </Typography>
-                    <Typography variant="body1">
-                      Q = {formatNumber(subgroupAnalysis.q_between, 2)}, df = {subgroupAnalysis.df_between},
-                      {formatPClause(subgroupAnalysis.p_between)}
-                    </Typography>
+                    {/* A test that was not computed has no Q, no p and no verdict. A missing verdict
+                        used to fall into the "No significant difference" branch. */}
+                    {betweenGroups.evaluated ? (
+                      <Typography variant="body1">
+                        Q = {formatNumber(subgroupAnalysis.q_between, 2)}, df = {subgroupAnalysis.df_between},
+                        {formatPClause(subgroupAnalysis.p_between)}
+                      </Typography>
+                    ) : (
+                      <Typography variant="body1">{betweenGroups.reason}</Typography>
+                    )}
+                    {betweenGroups.dropped.length > 0 && (
+                      <Typography variant="body2" color="text.secondary">
+                        Not pooled and not in this test (one study each): {betweenGroups.dropped.join(', ')}
+                      </Typography>
+                    )}
                   </Box>
                   <Chip
-                    label={subgroupAnalysis.significant_difference
-                      ? 'Subgroups differ significantly'
-                      : 'No significant difference'}
-                    color={subgroupAnalysis.significant_difference ? 'warning' : 'default'}
+                    label={betweenGroups.label}
+                    color={betweenGroups.evaluated && subgroupAnalysis.significant_difference ? 'warning' : 'default'}
                     size="small"
                   />
                 </Box>

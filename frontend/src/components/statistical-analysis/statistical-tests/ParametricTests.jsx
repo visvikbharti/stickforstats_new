@@ -3,10 +3,11 @@
  *
  * Classical hypothesis tests assuming normal distribution:
  * - One-Sample t-test (compare mean to population value)
- * - Independent Samples t-test (compare two groups)
- * - Welch's t-test (compare two groups without assuming equal variances)
+ * - Welch's t-test (compare two groups; offered first, it does not assume equal variances)
+ * - Student's t-test (compare two groups with equal variances; offered beside it, under its name)
  * - Paired Samples t-test (compare before/after measurements)
- * - One-way ANOVA (compare three or more groups)
+ * - Welch's ANOVA (compare three or more groups; offered first)
+ * - One-way ANOVA with equal variances, the classical F test (offered beside it, under its name)
  */
 
 import React, { useState, useMemo, useEffect } from 'react';
@@ -58,21 +59,19 @@ import {
   calculateDescriptiveStats
 } from '../utils/statisticalUtils';
 import { runTTest, runOneWayAnova } from '../utils/hubTestService';
-import { formatPValue, formatPClause } from '../../../utils/formatStats';
+import { groupName, leftOutSentence, rowsThatTakePart } from '../utils/groupCells';
+import { formatPValue, formatPClause, formatSixSignificant } from '../../../utils/formatStats';
+import { typedNumber } from '../../../utils/typedNumber';
 import guardianService from '../../../services/GuardianService';
+import { useDeclaration, declaredOptions } from '../../Guardian/declaration';
 import GuardianWarning from '../../Guardian/GuardianWarning';
-import {
-  NON_PARAMETRIC_ROUTE,
-  NP_FALLBACK_BY_DESIGN,
-  buildNonParametricHandoff,
-  correctAlternatives,
-  displayNameFor,
-} from './guardianFallback';
+import TheTestDoesNotRun from '../../Guardian/TheTestDoesNotRun';
+import { doesNotRun, labelOf } from '../../Guardian/theAnswer';
+import { RANK_TESTS_PAGE, handOverTo } from '../../Guardian/whereATestRuns';
 import { pairRows, rowsLeftOutSentence } from './pairedColumns';
 import VisualEvidence from '../../VisualEvidence';
 import { CodeExportPanel } from '../../common';
 import { DebuggerPanel } from '../../statistical-debugger';
-import { useSettings } from '../../../context/SettingsContext';
 
 
 /**
@@ -80,18 +79,37 @@ import { useSettings } from '../../../context/SettingsContext';
  * groups are constant. Rendering it as a number would be a lie, and calling .toFixed() on it
  * throws and blanks the whole page. Em dash.
  */
-const fmt = (value, digits = 4) =>
+const fmt = (value) =>
+  Number.isFinite(value) ? formatSixSignificant(value) : '\u2014';
+
+/** Degrees of freedom, which may be fractional (Welch), with a fixed number of decimals. */
+const fmtDf = (value, digits = 4) =>
   Number.isFinite(value) ? value.toFixed(digits) : '\u2014';
 
 /** The two two-group designs: same inputs, same group order. */
 const isTwoGroupTest = (testType) => testType === 'independent' || testType === 'welch_t_test';
 
+/** The two one-way tests of three or more groups: Welch's ANOVA and the classical F test. */
+const isOneWayTest = (testType) => testType === 'welch_anova' || testType === 'anova';
+
+/**
+ * The tests of the menu, in its order. For two independent groups and for three or more, Welch's test
+ * stands first; Student's t-test and the classical F test stand beside it under their names in the
+ * registry of procedures (backend/core/guardian/procedures.py), which the server's answers use too.
+ */
+export const TESTS_OF_THE_MENU = [
+  { value: 'one-sample', name: 'One-Sample t-test' },
+  { value: 'welch_t_test', name: "Welch's t-test" },
+  { value: 'independent', name: "Student's t-test (equal variances)" },
+  { value: 'paired', name: 'Paired Samples t-test' },
+  { value: 'welch_anova', name: "Welch's ANOVA" },
+  { value: 'anova', name: 'One-way ANOVA (equal variances)' },
+];
+
 /**
  * Main Parametric Tests Component
  */
 const ParametricTests = ({ data }) => {
-  // Get Expert Mode setting from global context
-  const { expertMode, shouldBlockTest } = useSettings();
   const theme = useTheme();
   const isDarkMode = theme.palette.mode === 'dark';
   const navigate = useNavigate();
@@ -100,15 +118,20 @@ const ParametricTests = ({ data }) => {
   const [selectedColumn, setSelectedColumn] = useState('');
   const [selectedColumn2, setSelectedColumn2] = useState('');
   const [groupColumn, setGroupColumn] = useState('');
-  const [populationMean, setPopulationMean] = useState(0);
+  // The field of the null value holds what was typed. An empty field is no null value: the
+  // one-sample test does not run against a 0 that nobody entered.
+  const [populationMeanText, setPopulationMeanText] = useState('0');
+  const populationMean = typedNumber(populationMeanText);
   const [alpha, setAlpha] = useState(0.05);
 
   // Guardian Integration State
   const [guardianReport, setGuardianReport] = useState(null);
   const [guardianLoading, setGuardianLoading] = useState(false);
   const [guardianError, setGuardianError] = useState(null);
-  const [isTestBlocked, setIsTestBlocked] = useState(false);
-  const [alternativeNotice, setAlternativeNotice] = useState(null);
+  // True only when the answer says that the test does not run. A finding stops nothing.
+  const stopped = doesNotRun(guardianReport);
+  // What the user declares about these data, for this test and these columns.
+  const [declared, declare] = useDeclaration(data, [testType, selectedColumn, selectedColumn2, groupColumn].join('|'));
   const [showVisualEvidence, setShowVisualEvidence] = useState(false);
 
   /**
@@ -168,12 +191,15 @@ const ParametricTests = ({ data }) => {
   /**
    * Get grouped data (for independent t-test or ANOVA)
    */
+  // A row whose cell in the group column is empty takes no part: no group is made for it. A group coded 0 is the group "0".
+  const partaking = useMemo(() => rowsThatTakePart(data, [groupColumn]), [data, groupColumn]);
+
   const groupedData = useMemo(() => {
     if (!selectedColumn || !groupColumn || !data) return {};
 
     const groups = {};
-    data.forEach(row => {
-      const groupValue = String(row[groupColumn] || 'Unknown');
+    partaking.rows.forEach(row => {
+      const groupValue = groupName(row[groupColumn]);
       const dataValue = parseFloat(row[selectedColumn]);
 
       if (isNaN(dataValue)) return;
@@ -185,7 +211,11 @@ const ParametricTests = ({ data }) => {
     });
 
     return groups;
-  }, [data, selectedColumn, groupColumn]);
+  }, [data, selectedColumn, groupColumn, partaking]);
+
+  // Said on the tab when rows were left out. Only a test that uses the group column has one chosen:
+  // choosing another test clears it.
+  const rowsLeftOut = groupColumn ? leftOutSentence(partaking) : null;
 
   /**
    * Every test on this tab now runs on the BACKEND.
@@ -206,13 +236,13 @@ const ParametricTests = ({ data }) => {
     const groups = Object.values(groupedData);
 
     const ready =
-      (testType === 'one-sample' && columnData.length >= 2) ||
+      (testType === 'one-sample' && columnData.length >= 2 && populationMean !== null) ||
       (isTwoGroupTest(testType) &&
         groups.length === 2 &&
         groups[0].length >= 2 &&
         groups[1].length >= 2) ||
       (testType === 'paired' && pairs.first.length >= 2) ||
-      (testType === 'anova' && groups.length >= 2 && groups.every((g) => g.length >= 2));
+      (isOneWayTest(testType) && groups.length >= 2 && groups.every((g) => g.length >= 2));
 
     if (!ready) {
       setTestResult(null);
@@ -222,13 +252,14 @@ const ParametricTests = ({ data }) => {
 
     const [column1, column2] = testType === 'paired' ? [pairs.first, pairs.second] : [columnData, columnData2];
     const request =
-      testType === 'anova'
-        ? runOneWayAnova(groups)
+      isOneWayTest(testType)
+        ? runOneWayAnova(groups, testType === 'anova' ? 'one_way_anova' : 'welch_anova')
         : runTTest({
             testType,
             data1: isTwoGroupTest(testType) ? groups[0] : column1,
             data2: isTwoGroupTest(testType) ? groups[1] : column2,
-            populationMean,
+            // only the one-sample test has a null value; the others are sent the 0 they always were
+            populationMean: testType === 'one-sample' ? populationMean : 0,
           });
 
     setTestLoading(true);
@@ -339,9 +370,13 @@ const ParametricTests = ({ data }) => {
   }, [testResult, alpha]);
 
   const anovaResult = useMemo(() => {
-    const r = forType('anova');
+    const r = forType('anova') || forType('welch_anova');
     if (!r) return null;
     return {
+      // the test that ran, by the name the answer gives it; Welch's F has an estimated second df
+      name: r.procedureLabel || (testResult.testType === 'anova' ? 'One-way ANOVA (equal variances)' : "Welch's ANOVA"),
+      welch: testResult.testType === 'welch_anova',
+      tableNote: r.tableNote,
       fStatistic: r.fStatistic,
       pValue: r.pValue,
       dfb: r.dfBetween,
@@ -381,7 +416,7 @@ const ParametricTests = ({ data }) => {
       ];
     }
 
-    if ((isTwoGroupTest(testType) || testType === 'anova') && Object.keys(groupedData).length > 0) {
+    if ((isTwoGroupTest(testType) || isOneWayTest(testType)) && Object.keys(groupedData).length > 0) {
       return Object.entries(groupedData).map(([group, values]) => {
         const stats = calculateDescriptiveStats(values);
         const se = stats.std / Math.sqrt(stats.count);
@@ -435,8 +470,6 @@ const ParametricTests = ({ data }) => {
       // Reset previous Guardian state
       setGuardianReport(null);
       setGuardianError(null);
-      setIsTestBlocked(false);
-      setAlternativeNotice(null);
 
       // Only check if we have a test type and sufficient data
       if (!testType || !data || data.length === 0) {
@@ -450,34 +483,39 @@ const ParametricTests = ({ data }) => {
       let dataToCheck = null;
       let backendTestType = '';
       let design = null;
+      let mu0;
 
       try {
         if (testType === 'one-sample') {
-          if (columnData.length < 2) return;
+          if (columnData.length < 2 || populationMean === null) return;
           dataToCheck = columnData;
-          backendTestType = 't_test';
-          design = 'one_sample';
+          // The one-sample test by its name, with the null value it is tested against.
+          backendTestType = 'one_sample_t';
+          const nullValue = Number(populationMean);
+          if (Number.isFinite(nullValue)) mu0 = nullValue;
         } else if (isTwoGroupTest(testType)) {
           if (Object.keys(groupedData).length !== 2) return;
           const groups = Object.values(groupedData);
           if (groups[0].length < 2 || groups[1].length < 2) return;
           dataToCheck = groupedData;
-          // Welch's is checked as itself, so its variance check comes back as information.
-          backendTestType = testType === 'welch_t_test' ? 'welch_t_test' : 't_test';
+          // Each is checked as itself: Welch's variance check comes back as information, and the
+          // pooled-variance test is asked for by its own name ("t_test" is Welch's test).
+          backendTestType = testType === 'welch_t_test' ? 'welch_t_test' : 'student_t';
           design = 'independent';
         } else if (testType === 'paired') {
           if (pairs.first.length < 2) return;
           // Send BOTH columns so the backend can test the paired differences: the rows in
           // which both columns have a value.
           dataToCheck = [pairs.first, pairs.second];
-          backendTestType = 't_test';
+          backendTestType = 'paired_t';
           design = 'paired';
-        } else if (testType === 'anova') {
+        } else if (isOneWayTest(testType)) {
           if (Object.keys(groupedData).length < 2) return;
           const groups = Object.values(groupedData);
           if (groups.some(g => g.length < 2)) return;
           dataToCheck = groupedData;
-          backendTestType = 'anova';
+          // Each is checked as itself: Welch's ANOVA, and the classical F test under its own name.
+          backendTestType = testType === 'anova' ? 'one_way_anova' : 'welch_anova';
           design = 'between';
         } else {
           return;
@@ -489,80 +527,46 @@ const ParametricTests = ({ data }) => {
           dataToCheck,
           backendTestType,
           alpha,
-          { design }
+          { design, mu0, ...declaredOptions(backendTestType, declared) }
         );
 
         setGuardianReport(report);
-        // In Expert Mode, don't block - only show warnings
-        // In normal mode, block if can_proceed is false
-        setIsTestBlocked(!expertMode && !report.can_proceed);
         setGuardianLoading(false);
 
       } catch (error) {
         console.error('Guardian check failed:', error);
         setGuardianError(error.message || 'Failed to validate assumptions');
         setGuardianLoading(false);
-        // Don't block test if Guardian service fails
-        setIsTestBlocked(false);
       }
     };
 
     checkGuardianAssumptions();
-  }, [testType, columnData, columnData2, pairs, groupedData, alpha, data, expertMode]);
+  }, [testType, columnData, columnData2, pairs, groupedData, alpha, data, populationMean, declared]);
 
   /**
-   * Guardian's alternative list, rewritten to fit the design the user chose.
-   *
-   * The backend collapses one-sample / independent / paired onto `t_test`, so it
-   * would otherwise offer Mann-Whitney U for paired data. Correcting the list
-   * here keeps every button's label equal to the test it actually runs.
+   * A test that Guardian's answer names. The answer says which test, and why; this screen knows only
+   * how to run it: Welch's t-test and Welch's ANOVA here, on the same columns, and a rank test on the page of the rank
+   * tests, which is handed these data. A test that it can run in neither way is shown by the panel
+   * with the page that runs it.
    */
-  const guardianReportForDisplay = useMemo(() => {
-    if (!guardianReport) return null;
-    return {
-      ...guardianReport,
-      alternative_tests: correctAlternatives(guardianReport.alternative_tests, testType)
-    };
-  }, [guardianReport, testType]);
+  const theDataOfThisTab = { groups: groupedData, pairs: testType === 'paired' ? [pairs.first, pairs.second] : null };
 
-  /**
-   * Handle alternative test selection from Guardian.
-   *
-   * The one rank test that suits this design is run for real: we hand the user's
-   * data to the non-parametric module and let it execute against the backend.
-   * Welch's t-test runs on this screen: it switches the test type and keeps the
-   * selected columns. The remaining suggestions (permutation, bootstrap) are sound
-   * advice that this app cannot yet run, so they say so inline rather than pretending.
-   */
-  const handleSelectAlternative = (alternativeTest) => {
-    if (alternativeTest === 'welch_t_test' && testType === 'independent') {
-      setAlternativeNotice(null);
+  const handOver = (test) => handOverTo(test, theDataOfThisTab, guardianReport ? labelOf(guardianReport, guardianReport.procedure) : undefined);
+
+  const runsHere = (test) =>
+    (test === 'welch_t_test' && testType === 'independent') || (test === 'welch_anova' && testType === 'anova') || Boolean(handOver(test));
+
+  const handleSelectAlternative = (test) => {
+    if (test === 'welch_t_test' && testType === 'independent') {
       setTestType('welch_t_test');
       return;
     }
-
-    const fallback = NP_FALLBACK_BY_DESIGN[testType];
-    const displayName = displayNameFor(alternativeTest);
-
-    if (fallback && alternativeTest === fallback.suggestionId) {
-      const [column1, column2] = testType === 'paired' ? [pairs.first, pairs.second] : [columnData, columnData2];
-      const handoff = buildNonParametricHandoff({ testType, columnData: column1, columnData2: column2, groupedData });
-      if (handoff) {
-        setAlternativeNotice(null);
-        navigate(NON_PARAMETRIC_ROUTE, { state: handoff });
-        return;
-      }
-      setAlternativeNotice({
-        name: displayName,
-        detail: 'cannot run on the current selection. Check that every group has at least two values, and that paired columns are the same length.'
-      });
+    if (test === 'welch_anova' && testType === 'anova') {
+      setTestType('welch_anova');
       return;
     }
-
-    setAlternativeNotice({
-      name: displayName,
-      detail: "is a sound choice for this data, but this screen cannot run it for you. Guardian's report above records the recommendation, and you can export it alongside your results."
-    });
+    const state = handOver(test);
+    if (state) navigate(RANK_TESTS_PAGE, { state });
   };
 
   /**
@@ -638,11 +642,9 @@ const ParametricTests = ({ data }) => {
                 }}
               >
                 <MenuItem value=""><em>Choose a test...</em></MenuItem>
-                <MenuItem value="one-sample">One-Sample t-test</MenuItem>
-                <MenuItem value="independent">Independent Samples t-test</MenuItem>
-                <MenuItem value="welch_t_test">Welch's t-test (unequal variances)</MenuItem>
-                <MenuItem value="paired">Paired Samples t-test</MenuItem>
-                <MenuItem value="anova">One-way ANOVA</MenuItem>
+                {TESTS_OF_THE_MENU.map(({ value, name }) => (
+                  <MenuItem key={value} value={value}>{name}</MenuItem>
+                ))}
               </Select>
             </FormControl>
           </Grid>
@@ -685,10 +687,13 @@ const ParametricTests = ({ data }) => {
                 <TextField
                   fullWidth
                   label="Population Mean (μ₀)"
-                  type="number"
-                  value={populationMean}
-                  onChange={(e) => setPopulationMean(parseFloat(e.target.value) || 0)}
-                  helperText="Hypothesized population mean to compare against"
+                  value={populationMeanText}
+                  onChange={(e) => setPopulationMeanText(e.target.value)}
+                  error={populationMean === null}
+                  helperText={populationMean === null
+                    ? 'Enter the population mean to compare against, as a number. The test does not run without it.'
+                    : 'Hypothesized population mean to compare against'}
+                  inputProps={{ inputMode: 'decimal' }}
                 />
               </Grid>
             </>
@@ -772,7 +777,7 @@ const ParametricTests = ({ data }) => {
           )}
 
           {/* ANOVA fields */}
-          {testType === 'anova' && (
+          {isOneWayTest(testType) && (
             <>
               <Grid item xs={12} md={6}>
                 <FormControl fullWidth>
@@ -809,6 +814,12 @@ const ParametricTests = ({ data }) => {
         </Grid>
       </Paper>
 
+      {rowsLeftOut && (
+        <Alert severity="info" sx={{ mb: 3 }} data-testid="rows-left-out">
+          {rowsLeftOut}
+        </Alert>
+      )}
+
       {/* Guardian Loading State */}
       {guardianLoading && (
         <Paper elevation={2} sx={{ p: 3, mb: 3, textAlign: 'center' }}>
@@ -832,70 +843,28 @@ const ParametricTests = ({ data }) => {
       )}
 
       {/* Guardian Warning Display */}
-      {guardianReportForDisplay && (
+      {guardianReport && (
         <GuardianWarning
-          guardianReport={guardianReportForDisplay}
+          guardianReport={guardianReport}
           data={columnData}
           alpha={alpha}
-          onProceed={() => {
-            setIsTestBlocked(false);
-          }}
+          declaration={{ declared, onDeclare: declare }}
           onSelectAlternative={handleSelectAlternative}
+          runsHere={runsHere}
           onViewEvidence={handleViewEvidence}
           educationalMode={true}
         />
       )}
 
-      {/* Welch's test does not assume equal variances: its variance check is information only */}
-      {guardianReportForDisplay && testType === 'welch_t_test' &&
-        (guardianReport.information || []).map((info) => (
-          <Alert key={info.assumption} severity="info" sx={{ mb: 3 }}>
-            <Typography variant="body2">
-              <strong>Variance check (information only):</strong> {info.message}.
-              {info.p_value != null && ` ${info.test_name}: ${formatPClause(info.p_value)}.`}
-            </Typography>
-          </Alert>
-        ))}
-
-      {/* An alternative Guardian recommends but this app cannot run for you */}
-      {alternativeNotice && (
-        <Alert
-          severity="info"
-          sx={{ mb: 3 }}
-          onClose={() => setAlternativeNotice(null)}
-        >
-          <Typography variant="body2">
-            <strong>{alternativeNotice.name}</strong> {alternativeNotice.detail}
-          </Typography>
-        </Alert>
-      )}
-
-      {/* Test Blocked Notice */}
-      {isTestBlocked && (
-        <Paper elevation={3} sx={{
-          p: 3,
-          mb: 3,
-          bgcolor: isDarkMode ? theme.palette.warning.dark + '20' : theme.palette.warning.light + '30',
-          border: `2px solid ${theme.palette.warning.main}`
-        }}>
-          <Typography variant="h6" gutterBottom sx={{ color: theme.palette.warning.dark, display: 'flex', alignItems: 'center', gap: 1 }}>
-            🚫 Test Execution Blocked
-          </Typography>
-          <Typography variant="body2" paragraph>
-            This parametric test cannot proceed due to critical assumption violations detected by the Guardian system.
-          </Typography>
-          <Typography variant="body2">
-            <strong>Recommendation:</strong> Review the violations above and use the suggested alternative tests or address the data issues.
-          </Typography>
-        </Paper>
-      )}
+      {/* In the place of a result whose test does not run: the answer's own reason */}
+      <TheTestDoesNotRun report={guardianReport} />
 
       {/* Test Results */}
       {/* One-Sample t-test Results */}
       {/* The test runs on the server. If it is in flight, say so; if it failed, say so.
           Silently showing nothing -- or worse, falling back to a browser approximation the
           user cannot distinguish from the real thing -- is what this page used to do. */}
-      {testLoading && !isTestBlocked && (
+      {testLoading && !stopped && (
         <Paper elevation={2} sx={{ p: 3, mb: 3, display: 'flex', alignItems: 'center', gap: 2 }}>
           <CircularProgress size={20} />
           <Typography variant="body2" color="text.secondary">
@@ -904,13 +873,13 @@ const ParametricTests = ({ data }) => {
         </Paper>
       )}
 
-      {testError && !isTestBlocked && (
+      {testError && !stopped && (
         <Alert severity="error" sx={{ mb: 3 }}>
           {testError} No result is shown rather than an approximate one.
         </Alert>
       )}
 
-      {oneSampleResult && !isTestBlocked && (
+      {oneSampleResult && !stopped && (
         <>
           <Paper elevation={2} sx={{ p: 3, mb: 3 }}>
             <Typography variant="h6" gutterBottom>
@@ -931,15 +900,15 @@ const ParametricTests = ({ data }) => {
                 <TableBody>
                   <TableRow>
                     <TableCell>Sample Mean</TableCell>
-                    <TableCell align="right">{fmt(oneSampleResult.sampleMean, 4)}</TableCell>
+                    <TableCell align="right">{fmt(oneSampleResult.sampleMean)}</TableCell>
                   </TableRow>
                   <TableRow>
                     <TableCell>Standard Error</TableCell>
-                    <TableCell align="right">{fmt(oneSampleResult.standardError, 4)}</TableCell>
+                    <TableCell align="right">{fmt(oneSampleResult.standardError)}</TableCell>
                   </TableRow>
                   <TableRow>
                     <TableCell>t-statistic</TableCell>
-                    <TableCell align="right">{fmt(oneSampleResult.statistic, 4)}</TableCell>
+                    <TableCell align="right">{fmt(oneSampleResult.statistic)}</TableCell>
                   </TableRow>
                   <TableRow>
                     <TableCell>Degrees of Freedom</TableCell>
@@ -981,8 +950,8 @@ const ParametricTests = ({ data }) => {
             <Alert severity={oneSampleResult.significant ? "warning" : "info"} sx={{ mt: 2 }}>
               <Typography variant="body2">
                 {oneSampleResult.significant
-                  ? `The sample mean (${fmt(oneSampleResult.sampleMean, 2)}) is significantly different from ${populationMean} (${formatPClause(oneSampleResult.pValue)} < ${alpha}).`
-                  : `The sample mean (${fmt(oneSampleResult.sampleMean, 2)}) is not significantly different from ${populationMean} (${formatPClause(oneSampleResult.pValue)} >= ${alpha}).`}
+                  ? `The sample mean (${fmt(oneSampleResult.sampleMean)}) is significantly different from ${populationMean} (${formatPClause(oneSampleResult.pValue)} < ${alpha}).`
+                  : `The sample mean (${fmt(oneSampleResult.sampleMean)}) is not significantly different from ${populationMean} (${formatPClause(oneSampleResult.pValue)} >= ${alpha}).`}
               </Typography>
             </Alert>
           )}
@@ -1061,11 +1030,11 @@ const ParametricTests = ({ data }) => {
       )}
 
       {/* Independent t-test Results */}
-      {independentResult && !isTestBlocked && (
+      {independentResult && !stopped && (
         <>
           <Paper elevation={2} sx={{ p: 3, mb: 3 }}>
             <Typography variant="h6" gutterBottom>
-              Independent Samples t-test Results
+              Student's t-test (equal variances) Results
             </Typography>
             <Typography variant="caption" color="text.secondary" paragraph>
               H₀: μ₁ = μ₂ vs H₁: μ₁ ≠ μ₂
@@ -1082,15 +1051,15 @@ const ParametricTests = ({ data }) => {
                 <TableBody>
                   <TableRow>
                     <TableCell>Mean Difference</TableCell>
-                    <TableCell align="right">{fmt(independentResult.meanDifference, 4)}</TableCell>
+                    <TableCell align="right">{fmt(independentResult.meanDifference)}</TableCell>
                   </TableRow>
                   <TableRow>
                     <TableCell>Standard Error</TableCell>
-                    <TableCell align="right">{fmt(independentResult.standardError, 4)}</TableCell>
+                    <TableCell align="right">{fmt(independentResult.standardError)}</TableCell>
                   </TableRow>
                   <TableRow>
                     <TableCell>t-statistic</TableCell>
-                    <TableCell align="right">{fmt(independentResult.statistic, 4)}</TableCell>
+                    <TableCell align="right">{fmt(independentResult.statistic)}</TableCell>
                   </TableRow>
                   <TableRow>
                     <TableCell>Degrees of Freedom</TableCell>
@@ -1209,7 +1178,7 @@ const ParametricTests = ({ data }) => {
       )}
 
       {/* Welch's t-test Results */}
-      {welchResult && !isTestBlocked && (
+      {welchResult && !stopped && (
         <>
           <Paper elevation={2} sx={{ p: 3, mb: 3 }}>
             <Typography variant="h6" gutterBottom>
@@ -1234,8 +1203,8 @@ const ParametricTests = ({ data }) => {
                     <TableRow key={group.name}>
                       <TableCell>{group.name}</TableCell>
                       <TableCell align="right">{group.n}</TableCell>
-                      <TableCell align="right">{fmt(group.mean, 4)}</TableCell>
-                      <TableCell align="right">{fmt(group.sd, 4)}</TableCell>
+                      <TableCell align="right">{fmt(group.mean)}</TableCell>
+                      <TableCell align="right">{fmt(group.sd)}</TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
@@ -1255,27 +1224,27 @@ const ParametricTests = ({ data }) => {
                     <TableCell>
                       Mean Difference ({welchResult.groups[0]?.name} − {welchResult.groups[1]?.name})
                     </TableCell>
-                    <TableCell align="right">{fmt(welchResult.meanDifference, 4)}</TableCell>
+                    <TableCell align="right">{fmt(welchResult.meanDifference)}</TableCell>
                   </TableRow>
                   <TableRow>
                     <TableCell>
                       {Number.isFinite(welchResult.ciLevel) ? Math.round(welchResult.ciLevel * 100) : 95}% CI of the Difference
                     </TableCell>
                     <TableCell align="right">
-                      [{fmt(welchResult.ciLower, 3)}, {fmt(welchResult.ciUpper, 3)}]
+                      [{fmt(welchResult.ciLower)}, {fmt(welchResult.ciUpper)}]
                     </TableCell>
                   </TableRow>
                   <TableRow>
                     <TableCell>Standard Error</TableCell>
-                    <TableCell align="right">{fmt(welchResult.standardError, 4)}</TableCell>
+                    <TableCell align="right">{fmt(welchResult.standardError)}</TableCell>
                   </TableRow>
                   <TableRow>
                     <TableCell>t-statistic</TableCell>
-                    <TableCell align="right">{fmt(welchResult.statistic, 4)}</TableCell>
+                    <TableCell align="right">{fmt(welchResult.statistic)}</TableCell>
                   </TableRow>
                   <TableRow>
                     <TableCell>Degrees of Freedom (Welch–Satterthwaite)</TableCell>
-                    <TableCell align="right">{fmt(welchResult.df, 4)}</TableCell>
+                    <TableCell align="right">{fmtDf(welchResult.df, 4)}</TableCell>
                   </TableRow>
                   <TableRow>
                     <TableCell>p-value</TableCell>
@@ -1283,7 +1252,7 @@ const ParametricTests = ({ data }) => {
                   </TableRow>
                   <TableRow>
                     <TableCell>Cohen's d*</TableCell>
-                    <TableCell align="right">{fmt(welchResult.dStar, 3)}</TableCell>
+                    <TableCell align="right">{fmt(welchResult.dStar)}</TableCell>
                   </TableRow>
                   <TableRow>
                     <TableCell><strong>Result (α = {alpha})</strong></TableCell>
@@ -1300,7 +1269,7 @@ const ParametricTests = ({ data }) => {
             </TableContainer>
 
             <Typography variant="body1" sx={{ mt: 2 }}>
-              {`Welch's t-test: t(${fmt(welchResult.df, 2)}) = ${fmt(welchResult.statistic, 2)}, ${formatPClause(welchResult.pValue)}`}
+              {`Welch's t-test: t(${fmtDf(welchResult.df, 2)}) = ${fmt(welchResult.statistic)}, ${formatPClause(welchResult.pValue)}`}
             </Typography>
             <Typography variant="caption" color="text.secondary" display="block">
               d* = (m₁ − m₂) / √((s₁² + s₂²) / 2): the variances are averaged, not pooled.
@@ -1400,7 +1369,7 @@ const ParametricTests = ({ data }) => {
       )}
 
       {/* Paired t-test Results */}
-      {pairedResult && !isTestBlocked && (
+      {pairedResult && !stopped && (
         <>
           <Paper elevation={2} sx={{ p: 3, mb: 3 }}>
             <Typography variant="h6" gutterBottom>
@@ -1421,15 +1390,15 @@ const ParametricTests = ({ data }) => {
                 <TableBody>
                   <TableRow>
                     <TableCell>Mean Difference</TableCell>
-                    <TableCell align="right">{fmt(pairedResult.sampleMean, 4)}</TableCell>
+                    <TableCell align="right">{fmt(pairedResult.sampleMean)}</TableCell>
                   </TableRow>
                   <TableRow>
                     <TableCell>Standard Error</TableCell>
-                    <TableCell align="right">{fmt(pairedResult.standardError, 4)}</TableCell>
+                    <TableCell align="right">{fmt(pairedResult.standardError)}</TableCell>
                   </TableRow>
                   <TableRow>
                     <TableCell>t-statistic</TableCell>
-                    <TableCell align="right">{fmt(pairedResult.statistic, 4)}</TableCell>
+                    <TableCell align="right">{fmt(pairedResult.statistic)}</TableCell>
                   </TableRow>
                   <TableRow>
                     <TableCell>Degrees of Freedom</TableCell>
@@ -1552,11 +1521,11 @@ const ParametricTests = ({ data }) => {
       )}
 
       {/* ANOVA Results */}
-      {anovaResult && !isTestBlocked && (
+      {anovaResult && !stopped && (
         <>
           <Paper elevation={2} sx={{ p: 3, mb: 3 }}>
             <Typography variant="h6" gutterBottom>
-              One-way ANOVA Results
+              {anovaResult.name} Results
             </Typography>
             <Typography variant="caption" color="text.secondary" paragraph>
               H₀: All group means are equal vs H₁: At least one group mean differs
@@ -1577,24 +1546,24 @@ const ParametricTests = ({ data }) => {
                 <TableBody>
                   <TableRow>
                     <TableCell>Between Groups</TableCell>
-                    <TableCell align="right">{fmt(anovaResult.ssb, 4)}</TableCell>
+                    <TableCell align="right">{fmt(anovaResult.ssb)}</TableCell>
                     <TableCell align="right">{anovaResult.dfb}</TableCell>
-                    <TableCell align="right">{fmt(anovaResult.msb, 4)}</TableCell>
-                    <TableCell align="right">{fmt(anovaResult.fStatistic, 4)}</TableCell>
+                    <TableCell align="right">{fmt(anovaResult.msb)}</TableCell>
+                    <TableCell align="right">{fmt(anovaResult.fStatistic)}</TableCell>
                     <TableCell align="right">{formatPValue(anovaResult.pValue)}</TableCell>
                   </TableRow>
                   <TableRow>
                     <TableCell>Within Groups</TableCell>
-                    <TableCell align="right">{fmt(anovaResult.ssw, 4)}</TableCell>
-                    <TableCell align="right">{anovaResult.dfw}</TableCell>
-                    <TableCell align="right">{fmt(anovaResult.msw, 4)}</TableCell>
+                    <TableCell align="right">{fmt(anovaResult.ssw)}</TableCell>
+                    <TableCell align="right">{anovaResult.welch ? fmtDf(anovaResult.dfw, 4) : anovaResult.dfw}</TableCell>
+                    <TableCell align="right">{fmt(anovaResult.msw)}</TableCell>
                     <TableCell align="right">-</TableCell>
                     <TableCell align="right">-</TableCell>
                   </TableRow>
                   <TableRow>
                     <TableCell><strong>Total</strong></TableCell>
-                    <TableCell align="right"><strong>{fmt(anovaResult.ssb + anovaResult.ssw, 4)}</strong></TableCell>
-                    <TableCell align="right"><strong>{Number.isFinite(anovaResult.dfb + anovaResult.dfw) ? anovaResult.dfb + anovaResult.dfw : '\u2014'}</strong></TableCell>
+                    <TableCell align="right"><strong>{fmt(anovaResult.ssb + anovaResult.ssw)}</strong></TableCell>
+                    <TableCell align="right"><strong>{!anovaResult.welch && Number.isFinite(anovaResult.dfb + anovaResult.dfw) ? anovaResult.dfb + anovaResult.dfw : '\u2014'}</strong></TableCell>
                     <TableCell align="right">-</TableCell>
                     <TableCell align="right">-</TableCell>
                     <TableCell align="right">-</TableCell>
@@ -1602,6 +1571,13 @@ const ParametricTests = ({ data }) => {
                 </TableBody>
               </Table>
             </TableContainer>
+
+            {/* With Welch's ANOVA the answer says what the sums of squares of this table are. */}
+            {anovaResult.welch && anovaResult.tableNote && (
+              <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 1 }} data-testid="welch-anova-table-note">
+                {anovaResult.tableNote}
+              </Typography>
+            )}
 
             <Box sx={{ mt: 2 }}>
               <Chip
@@ -1611,7 +1587,7 @@ const ParametricTests = ({ data }) => {
                 sx={{ mr: 1 }}
               />
               <Chip
-                label={`η² = ${fmt(anovaResult.etaSquared, 4)}`}
+                label={`η² = ${fmt(anovaResult.etaSquared)}`}
                 color="primary"
                 variant="outlined"
               />
@@ -1624,7 +1600,7 @@ const ParametricTests = ({ data }) => {
             {anovaResult.significant === null && (
               <Alert severity="warning" sx={{ mt: 2 }}>
                 <Typography variant="body2">
-                  <strong>The one-way ANOVA is undefined for these data.</strong>{' '}
+                  <strong>{anovaResult.name} is undefined for these data.</strong>{' '}
                   {anovaResult.interpretation ||
                     'The test statistic could not be computed, so there is no p-value and no conclusion to draw.'}
                 </Typography>
@@ -1635,7 +1611,7 @@ const ParametricTests = ({ data }) => {
             <Alert severity={anovaResult.significant ? "warning" : "info"} sx={{ mt: 2 }}>
               <Typography variant="body2">
                 {anovaResult.significant
-                  ? `At least one group mean differs significantly from the others (${formatPClause(anovaResult.pValue)} < ${alpha}). Effect size η² = ${fmt(anovaResult.etaSquared, 4)}.`
+                  ? `At least one group mean differs significantly from the others (${formatPClause(anovaResult.pValue)} < ${alpha}). Effect size η² = ${fmt(anovaResult.etaSquared)}.`
                   : `All group means appear to be equal (${formatPClause(anovaResult.pValue)} >= ${alpha}).`}
               </Typography>
             </Alert>
@@ -1663,59 +1639,64 @@ const ParametricTests = ({ data }) => {
             </Box>
           </Paper>
 
-          {/* R/Python Code Export */}
-          <CodeExportPanel
-            testType="one_way_anova"
-            data={{
-              groups: groupedData,
-              columnName: selectedColumn,
-              groupColumn: groupColumn
-            }}
-            results={{
-              fStatistic: anovaResult.fStatistic,
-              pValue: anovaResult.pValue,
-              dfb: anovaResult.dfb,
-              dfw: anovaResult.dfw,
-              ssb: anovaResult.ssb,
-              ssw: anovaResult.ssw,
-              msb: anovaResult.msb,
-              msw: anovaResult.msw,
-              etaSquared: anovaResult.etaSquared,
-              significant: anovaResult.significant
-            }}
-            assumptions={guardianReport || {}}
-            options={{
-              alpha
-            }}
-          />
+          {/* The exported code and the debugger are written for the classical F test: shown with it alone. */}
+          {!anovaResult.welch && (
+            <>
+            {/* R/Python Code Export */}
+            <CodeExportPanel
+              testType="one_way_anova"
+              data={{
+                groups: groupedData,
+                columnName: selectedColumn,
+                groupColumn: groupColumn
+              }}
+              results={{
+                fStatistic: anovaResult.fStatistic,
+                pValue: anovaResult.pValue,
+                dfb: anovaResult.dfb,
+                dfw: anovaResult.dfw,
+                ssb: anovaResult.ssb,
+                ssw: anovaResult.ssw,
+                msb: anovaResult.msb,
+                msw: anovaResult.msw,
+                etaSquared: anovaResult.etaSquared,
+                significant: anovaResult.significant
+              }}
+              assumptions={guardianReport || {}}
+              options={{
+                alpha
+              }}
+            />
 
-          {/* Statistical Debugger */}
-          <DebuggerPanel
-            testType="one_way_anova"
-            data={{
-              groups: groupedData,
-              columnName: selectedColumn,
-              groupColumn: groupColumn
-            }}
-            results={{
-              statistic: anovaResult.fStatistic,
-              pValue: anovaResult.pValue,
-              dfb: anovaResult.dfb,
-              dfw: anovaResult.dfw,
-              etaSquared: anovaResult.etaSquared,
-              significant: anovaResult.significant
-            }}
-            assumptions={guardianReport || {}}
-            options={{
-              alpha
-            }}
-          />
+            {/* Statistical Debugger */}
+            <DebuggerPanel
+              testType="one_way_anova"
+              data={{
+                groups: groupedData,
+                columnName: selectedColumn,
+                groupColumn: groupColumn
+              }}
+              results={{
+                statistic: anovaResult.fStatistic,
+                pValue: anovaResult.pValue,
+                dfb: anovaResult.dfb,
+                dfw: anovaResult.dfw,
+                etaSquared: anovaResult.etaSquared,
+                significant: anovaResult.significant
+              }}
+              assumptions={guardianReport || {}}
+              options={{
+                alpha
+              }}
+            />
+            </>
+          )}
 
           {anovaResult.significant && (
             <Alert severity="info" sx={{ mt: 2 }}>
               <Typography variant="body2">
                 <strong>Post-hoc Analysis Recommended:</strong> Since ANOVA is significant,
-                perform post-hoc tests (e.g., Tukey HSD) to determine which specific group
+                perform post-hoc tests (e.g., {anovaResult.welch ? 'the Games-Howell test, which does not assume equal variances' : 'Tukey HSD'}) to determine which specific group
                 pairs differ from each other.
               </Typography>
             </Alert>

@@ -63,7 +63,7 @@ class SimpleRegressionView(APIView):
                         "r_squared": float(r_value**2),
                         "p_value": float(p_value),
                     },
-                    "metadata": {"n_samples": len(y), "n_features": 1, "precision": "50 decimals"},
+                    "metadata": {"n_samples": len(y), "n_features": 1, "precision": "double precision"},
                 }
             else:
                 # Multiple regression - use numpy for simplicity
@@ -94,7 +94,7 @@ class SimpleRegressionView(APIView):
                         "coefficients": coeffs[1:].tolist(),
                         "r_squared": float(r_squared),
                     },
-                    "metadata": {"n_samples": len(y), "n_features": X.shape[1], "precision": "50 decimals"},
+                    "metadata": {"n_samples": len(y), "n_features": X.shape[1], "precision": "double precision"},
                 }
 
             return Response(response_data, status=status.HTTP_200_OK)

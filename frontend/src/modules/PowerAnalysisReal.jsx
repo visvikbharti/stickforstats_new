@@ -1,7 +1,7 @@
 /**
  * PowerAnalysisReal Component - Professional UI Version
  * ======================================================
- * Real backend integration for statistical power analysis
+ * Statistical power analysis; the server computes the numbers
  * Now with Professional UI featuring dark mode, gradients, and glass effects
  *
  * Features:
@@ -12,7 +12,6 @@
  * - Sample size determination
  * - Effect size calculation
  * - Real-world example scenarios
- * - 50-decimal precision calculations
  */
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
@@ -47,7 +46,6 @@ import {
 import {
   Calculate as CalculateIcon,
   Refresh as RefreshIcon,
-  CheckCircle as CheckCircleIcon,
   Timeline as TimelineIcon,
   Analytics as AnalyticsIcon
 } from '@mui/icons-material';
@@ -170,7 +168,6 @@ const PowerAnalysisReal = () => {
   const [powerCurve, setPowerCurve] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
-  const [backendPrecision, setBackendPrecision] = useState(50);
 
   // API configuration - use centralized config
   const API_BASE = apiConfig.baseURL.replace('/api', '');
@@ -295,11 +292,6 @@ const PowerAnalysisReal = () => {
       // response.data directly is why every calculation used to render N/A.
       const envelope = response.data || {};
       const result = envelope.results || envelope;
-
-      // Extract precision if available (it sits on the envelope, not results)
-      if (envelope.precision) {
-        setBackendPrecision(envelope.precision);
-      }
 
       // Add calculation metadata
       result.calculationMode = calculationMode;
@@ -615,17 +607,6 @@ const PowerAnalysisReal = () => {
             <Typography variant="h6">
               Results
             </Typography>
-            <Chip
-              // backendPrecision starts as the number 50 but is replaced by the
-              // backend's descriptive string ("50 decimal places"); render each
-              // cleanly instead of concatenating them into "50 decimal
-              // places-decimal precision".
-              label={typeof backendPrecision === 'number'
-                ? `${backendPrecision}-decimal precision`
-                : String(backendPrecision)}
-              color="success"
-              icon={<CheckCircleIcon />}
-            />
           </Box>
 
           <Grid container spacing={2}>
@@ -707,20 +688,6 @@ const PowerAnalysisReal = () => {
                 </Paper>
               </Grid>
             )}
-
-            {/* High Precision Display */}
-            <Grid item xs={12}>
-              <Paper sx={{ p: 2 }}>
-                <Typography variant="subtitle2" gutterBottom>
-                  High Precision Result (50 decimals)
-                </Typography>
-                <Typography variant="body2" sx={{ fontFamily: 'monospace', fontSize: '0.85rem' }}>
-                  {results.power || results.required_sample_size ||
-                   results.detectable_effect_size || results.sample_size ||
-                   results.effect_size}
-                </Typography>
-              </Paper>
-            </Grid>
           </Grid>
 
           {/* Interpretation */}
@@ -818,19 +785,13 @@ const PowerAnalysisReal = () => {
         }}>
           <AnalyticsIcon sx={{ mr: 2, fontSize: 40 }} />
           Power Analysis
-          <Chip
-            label="50-decimal precision"
-            color="success"
-            size="small"
-            sx={{ ml: 2 }}
-          />
         </Typography>
       }
       gradient="info"
       enableGlassMorphism={true}
     >
       <Typography variant="body1" color="text.secondary" paragraph align="center">
-        Statistical power analysis with high-precision backend calculations.
+        Statistical power analysis. The server computes the numbers.
         Determine sample sizes, detect effect sizes, and calculate statistical power.
       </Typography>
 

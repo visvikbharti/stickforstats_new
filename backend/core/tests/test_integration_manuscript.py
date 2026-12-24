@@ -249,7 +249,7 @@ class TestFullManuscriptPipelineIntegration(TestCase):
         # Consistency should be checked
         self.assertIsNotNone(report.consistency_rate)
         # Overall assessment should not be critical for well-reported stats
-        self.assertIn(report.overall_assessment, ["pass", "minor_issues", "major_issues"])
+        self.assertIsNone(report.overall_assessment)      # no assessment of a manuscript is made since version 1.3.0
         # Should detect sections
         self.assertGreater(len(report.sections_found), 0)
         # Processing time should be recorded
@@ -300,16 +300,8 @@ class TestFullManuscriptPipelineIntegration(TestCase):
         self.assertIsInstance(report.findings, list)
         self.assertIsInstance(report.positive_findings, list)
 
-        # Overall assessment
-        self.assertIn(
-            report.overall_assessment,
-            [
-                "pass",
-                "minor_issues",
-                "major_issues",
-                "critical",
-            ],
-        )
+        # No assessment of a manuscript is made since version 1.3.0: the field holds None
+        self.assertIsNone(report.overall_assessment)
 
         # Serialization
         d = report.to_dict()
@@ -497,14 +489,15 @@ class TestManuscriptEdgeCases(TestCase):
         self.assertGreater(len(report.sections_found), 0)
 
     def test_all_inconsistent_claims(self):
-        """Grossly inconsistent claims → overall_assessment is critical/major_issues."""
+        """Grossly inconsistent claims are counted; no assessment of the manuscript is made."""
         guardian = ManuscriptGuardian(field="general")
         report = guardian.review_text(MANUSCRIPT_INCONSISTENT)
 
         self.assertIsInstance(report, ManuscriptReviewReport)
-        # t(30)=0.50 with p=.001 is a gross error → critical assessment
+        # t(30)=0.50 with p=.001 is a gross error
         if report.claims_found > 0 and report.gross_errors > 0:
-            self.assertIn(report.overall_assessment, ["critical", "major_issues"])
+            self.assertIsNone(report.overall_assessment)  # no assessment is made; the gross errors are counted
+            self.assertGreater(report.gross_errors + report.decision_errors + report.claims_inconsistent, 0)
 
     def test_long_manuscript_completes(self):
         """5000-word text with 20+ claims finishes within reasonable time."""

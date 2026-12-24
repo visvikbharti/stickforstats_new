@@ -8,6 +8,7 @@ without requiring a project or authentication context.
 from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from core.guardian import scope as guardian_scope
 from rest_framework.permissions import AllowAny
 
 from .services.distribution_service import DistributionService
@@ -83,8 +84,10 @@ class GenerateRandomSampleView(APIView):
             return Response({"error": str(e)}, status=status.HTTP_400_BAD_REQUEST)
 
 
-class FitDistributionView(APIView):
+class FitDistributionView(guardian_scope.NotAssessedByGuardianMixin, APIView):
     """Fit distribution(s) to provided data."""
+
+    guardian_analysis = "distribution_fit"
 
     permission_classes = [AllowAny]
 
@@ -122,8 +125,10 @@ class CompareApproximationsView(APIView):
             return Response({"error": str(e)}, status=status.HTTP_400_BAD_REQUEST)
 
 
-class ProcessCapabilityView(APIView):
+class ProcessCapabilityView(guardian_scope.NotAssessedByGuardianMixin, APIView):
     """Calculate process capability indices."""
+
+    guardian_analysis = "process_capability"
 
     permission_classes = [AllowAny]
 

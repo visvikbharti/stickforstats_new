@@ -1,8 +1,12 @@
 # Production Dockerfile for StickForStats Backend
 # Multi-stage build for optimized production image
 
+# The base image is pinned by digest: the multi-platform index that the tag python:3.11-slim-bookworm
+# pointed to on 17 Nov 2026. The Python patch release and the system libraries therefore do not
+# change between builds. To move to a newer base image, replace the digest in both FROM lines.
+
 # Stage 1: Build stage with compilation dependencies
-FROM python:3.11-slim-bookworm AS builder
+FROM python:3.11-slim-bookworm@sha256:a83ba18aef0f865b1a4a611c2cf460fe446f2795673bbb9fe43be570439e3b39 AS builder
 
 # Set environment variables
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -26,26 +30,27 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 RUN python -m venv /opt/venv
 ENV PATH="/opt/venv/bin:$PATH"
 
-# Install Python dependencies, in the versions of the image that is live.
-#
-# requirements.txt gives ranges. Installed by itself, it takes whatever versions pip resolves on
-# the day of the build, so every new image used to change the libraries under every page along
-# with the application's code. image/constraints-live.txt holds the versions of the live image;
-# pip installs under it, and fails if one of them cannot be installed. The check after it fails
-# the build if anything was installed that the file does not name, or in another version.
-# pip, setuptools and wheel have their versions in image/build-tools.txt, and the check
-# compares those three as well. Two of the libraries (factor-analyzer and autograd-gamma) come
-# as source and are built during the install, in a build environment of their own that the
-# constraints do not reach; --build-constraint holds the tools of that environment to the same
-# file.
+# Install Python dependencies from the lock file: every package is pinned to one version and
+# every download is checked against its hash. (requirements.in is the loose list it is compiled from.)
+# pip is the one that ships in the pinned base image. It is not upgraded here: an upgrade would
+# install whichever pip, setuptools and wheel are newest on the day of the build.
 COPY requirements.txt .
-COPY image/ image/
-RUN pip install --upgrade -r image/build-tools.txt && \
-    pip install -r requirements.txt -c image/constraints-live.txt -c image/build-tools.txt --build-constraint image/build-tools.txt && \
-    python image/check_installed_versions.py image/constraints-live.txt --tools image/build-tools.txt
+RUN pip install --require-hashes -r requirements.txt
 
-# Stage 2: Production image
-FROM python:3.11-slim-bookworm AS production
+# Stage 2: the environment of the count models for RNA-seq counts: R with edgeR, limma and DESeq2.
+# It is made from its lock (core/services/genomics/environment.linux-64.lock, the copy of
+# paper/replication/case_study_4/environment.linux-64.lock), which names every package with its
+# build. So nothing is solved and nothing is compiled here, and the versions are those of the
+# article. The lock is for linux-64: this image is built for linux/amd64.
+# The image of micromamba is pinned by digest, as the base image is.
+FROM mambaorg/micromamba@sha256:e1476182cd40eb1f7c0cfae4adec9bfd78f3d7f05c61368306abfdc8939c1198 AS count-models
+USER root
+COPY core/services/genomics/environment.linux-64.lock /tmp/environment.linux-64.lock
+RUN micromamba create --yes --prefix /opt/count-models --file /tmp/environment.linux-64.lock \
+    && micromamba clean --all --yes
+
+# Stage 3: Production image
+FROM python:3.11-slim-bookworm@sha256:a83ba18aef0f865b1a4a611c2cf460fe446f2795673bbb9fe43be570439e3b39 AS production
 
 # Set environment variables
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -72,11 +77,18 @@ WORKDIR /app
 # Copy virtual environment from builder
 COPY --from=builder /opt/venv /opt/venv
 
+# R and the packages of the count models stand beside the application, at the path at which the
+# environment was made. Rscript and R are put on the PATH, and nothing else of that environment is.
+COPY --from=count-models /opt/count-models /opt/count-models
+RUN ln -s /opt/count-models/bin/Rscript /usr/local/bin/Rscript && ln -s /opt/count-models/bin/R /usr/local/bin/R
+
 # Copy application code
 COPY --chown=appuser:appgroup . .
 
-# Create necessary directories
-RUN mkdir -p /app/static /app/media /app/logs /app/audit_logs && \
+# Create necessary directories. /app/count_model_jobs is the folder of the count-model jobs, which
+# the backend and the worker of the count models share as a volume: it is made here, and owned by
+# the user of the application, so that the volume is writable by both.
+RUN mkdir -p /app/static /app/media /app/logs /app/audit_logs /app/count_model_jobs && \
     chown -R appuser:appgroup /app
 
 # Collect static files

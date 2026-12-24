@@ -28,7 +28,6 @@ import {
   DialogTitle,
   DialogContent,
   DialogActions,
-  TextField,
   MenuItem,
   Select,
   FormControl,
@@ -46,12 +45,11 @@ import {
   Assessment as AssessmentIcon,
   Code as CodeIcon,
   Psychology as PsychologyIcon,
-  Calculate as CalculateIcon,
-  Fingerprint as FingerprintIcon
+  Calculate as CalculateIcon
 } from '@mui/icons-material';
 import { useSnackbar } from 'notistack';
 import { useDarkMode } from '../context/DarkModeContext';
-import { formatPValue as formatPValueShared } from '../utils/formatStats';
+import { formatPValue as formatPValueShared, formatSixSignificant } from '../utils/formatStats';
 
 const ResultsDisplay = ({ results, testName = 'Statistical Analysis' }) => {
   const { darkMode } = useDarkMode();
@@ -59,8 +57,6 @@ const ResultsDisplay = ({ results, testName = 'Statistical Analysis' }) => {
   const { enqueueSnackbar } = useSnackbar();
   const [selectedTab, setSelectedTab] = useState(0);
   const [expandedSections, setExpandedSections] = useState({});
-  const [precisionDisplay, setPrecisionDisplay] = useState('scientific');
-  const [decimalPlaces, setDecimalPlaces] = useState(6);
   const [showRawData, setShowRawData] = useState(false);
   const [exportDialogOpen, setExportDialogOpen] = useState(false);
   const [exportFormat, setExportFormat] = useState('csv');
@@ -75,38 +71,29 @@ const ResultsDisplay = ({ results, testName = 'Statistical Analysis' }) => {
     );
   }
 
-  const formatNumber = (value, precision = decimalPlaces) => {
+  // A number as the page shows it: six significant digits. A text that is no number is shown as it is.
+  const formatNumber = (value) => {
     if (value === null || value === undefined) return '-';
-
-    const num = typeof value === 'string' ? parseFloat(value) : value;
-    if (isNaN(num)) return value;
-
-    if (precisionDisplay === 'scientific') {
-      return num.toExponential(precision);
-    } else if (precisionDisplay === 'decimal') {
-      return num.toFixed(precision);
-    } else if (precisionDisplay === 'full') {
-      return value.toString();
+    if (typeof value !== 'number' && (typeof value !== 'string' || value.trim() === '' || Number.isNaN(Number(value)))) {
+      return typeof value === 'object' ? JSON.stringify(value) : String(value);
     }
-    return num.toLocaleString('en-US', { maximumFractionDigits: precision });
+    return formatSixSignificant(value);
   };
 
+  // What is exported: the full value, as the server sent it.
+  const exportValue = (value) => {
+    if (value === null || value === undefined) return '-';
+    return typeof value === 'object' ? JSON.stringify(value) : String(value);
+  };
+
+  // A p-value as Guardian's panel prints one, with its stars.
   const formatPValue = (pValue) => {
     if (!pValue && pValue !== 0) return '-';
 
     const p = typeof pValue === 'string' ? parseFloat(pValue) : pValue;
-
-    // An exact 0 is a tail that underflowed: say so as the shared formatter does, not "0.0000e+0".
-    if (p === 0) return `${formatPValueShared(0)} ***`;
-    if (p < 0.001) {
-      return `${p.toExponential(4)} ***`;
-    } else if (p < 0.01) {
-      return `${p.toFixed(6)} **`;
-    } else if (p < 0.05) {
-      return `${p.toFixed(6)} *`;
-    } else {
-      return p.toFixed(6);
-    }
+    if (Number.isNaN(p)) return '-';
+    const stars = p < 0.001 ? ' ***' : p < 0.01 ? ' **' : p < 0.05 ? ' *' : '';
+    return `${formatPValueShared(pValue)}${stars}`;
   };
 
   const getSignificanceLabel = (pValue) => {
@@ -148,7 +135,7 @@ const ResultsDisplay = ({ results, testName = 'Statistical Analysis' }) => {
     if (results.main_results) {
       csvRows.push(['Main Results']);
       Object.entries(results.main_results).forEach(([key, value]) => {
-        csvRows.push([key, formatNumber(value, 50)]);
+        csvRows.push([key, exportValue(value)]);
       });
       csvRows.push([]);
     }
@@ -159,10 +146,10 @@ const ResultsDisplay = ({ results, testName = 'Statistical Analysis' }) => {
         if (typeof value === 'object') {
           csvRows.push([key]);
           Object.entries(value).forEach(([subKey, subValue]) => {
-            csvRows.push(['  ' + subKey, formatNumber(subValue, 50)]);
+            csvRows.push(['  ' + subKey, exportValue(subValue)]);
           });
         } else {
-          csvRows.push([key, formatNumber(value, 50)]);
+          csvRows.push([key, exportValue(value)]);
         }
       });
       csvRows.push([]);
@@ -180,13 +167,6 @@ const ResultsDisplay = ({ results, testName = 'Statistical Analysis' }) => {
       csvRows.push([]);
     }
 
-    if (results.precision_info) {
-      csvRows.push(['Precision Information']);
-      csvRows.push(['Decimal Places:', results.precision_info.decimal_places || '50']);
-      csvRows.push(['Calculation Method:', results.precision_info.method || 'Python Decimal']);
-      csvRows.push([]);
-    }
-
     const csvContent = csvRows.map(row =>
       row.map(cell =>
         typeof cell === 'string' && cell.includes(',') ? `"${cell}"` : cell
@@ -200,12 +180,7 @@ const ResultsDisplay = ({ results, testName = 'Statistical Analysis' }) => {
     const exportData = {
       test_name: testName,
       export_date: new Date().toISOString(),
-      results: results,
-      precision: {
-        decimal_places: 50,
-        display_format: precisionDisplay,
-        calculation_method: 'Python Decimal Library'
-      }
+      results: results
     };
     return JSON.stringify(exportData, null, 2);
   };
@@ -228,7 +203,7 @@ const ResultsDisplay = ({ results, testName = 'Statistical Analysis' }) => {
 
       Object.entries(results.main_results).forEach(([key, value]) => {
         const formattedKey = key.replace(/_/g, ' ').replace(/^./, str => str.toUpperCase());
-        latex += `${formattedKey} & ${formatNumber(value, 10)} \\\\\n`;
+        latex += `${formattedKey} & ${formatNumber(value)} \\\\\n`;
       });
 
       latex += '\\bottomrule\n';
@@ -465,64 +440,6 @@ const ResultsDisplay = ({ results, testName = 'Statistical Analysis' }) => {
     );
   };
 
-  const renderPrecisionInfo = () => {
-    if (!results.precision_info) return null;
-
-    return (
-      <Card elevation={2}>
-        <CardContent>
-          <Box sx={{ display: 'flex', alignItems: 'center', mb: 2 }}>
-            <FingerprintIcon sx={{ mr: 1, color: theme.palette.success.main }} />
-            <Typography variant="h6" fontWeight="bold">
-              50-Decimal Precision Guarantee
-            </Typography>
-          </Box>
-
-          <Grid container spacing={2}>
-            <Grid item xs={12} md={4}>
-              <Paper sx={{ p: 2, textAlign: 'center', backgroundColor: alpha(theme.palette.success.main, 0.1) }}>
-                <Typography variant="h4" fontWeight="bold" color="success.main">
-                  50
-                </Typography>
-                <Typography variant="body2">
-                  Decimal Places
-                </Typography>
-              </Paper>
-            </Grid>
-            <Grid item xs={12} md={4}>
-              <Paper sx={{ p: 2, textAlign: 'center' }}>
-                <Typography variant="subtitle1" fontWeight="medium">
-                  {results.precision_info.method || 'Python Decimal'}
-                </Typography>
-                <Typography variant="body2" color="textSecondary">
-                  Calculation Method
-                </Typography>
-              </Paper>
-            </Grid>
-            <Grid item xs={12} md={4}>
-              <Paper sx={{ p: 2, textAlign: 'center' }}>
-                <Typography variant="subtitle1" fontWeight="medium">
-                  {results.precision_info.verification || 'Verified'}
-                </Typography>
-                <Typography variant="body2" color="textSecondary">
-                  Precision Status
-                </Typography>
-              </Paper>
-            </Grid>
-          </Grid>
-
-          {results.precision_info.note && (
-            <Alert severity="info" sx={{ mt: 2 }}>
-              <Typography variant="body2">
-                {results.precision_info.note}
-              </Typography>
-            </Alert>
-          )}
-        </CardContent>
-      </Card>
-    );
-  };
-
   const renderInterpretation = () => {
     if (!results.interpretation) return null;
 
@@ -543,7 +460,7 @@ const ResultsDisplay = ({ results, testName = 'Statistical Analysis' }) => {
           {results.interpretation.effect_size && (
             <Alert severity="info" sx={{ mb: 2 }}>
               <Typography variant="body2">
-                <strong>Effect Size:</strong> {results.interpretation.effect_size.value} ({results.interpretation.effect_size.interpretation})
+                <strong>Effect Size:</strong> {formatNumber(results.interpretation.effect_size.value)} ({results.interpretation.effect_size.interpretation})
               </Typography>
             </Alert>
           )}
@@ -575,29 +492,6 @@ const ResultsDisplay = ({ results, testName = 'Statistical Analysis' }) => {
           {testName} Results
         </Typography>
 
-        <FormControl size="small" sx={{ minWidth: 120, mr: 2 }}>
-          <InputLabel>Precision</InputLabel>
-          <Select
-            value={precisionDisplay}
-            onChange={(e) => setPrecisionDisplay(e.target.value)}
-            label="Precision"
-          >
-            <MenuItem value="scientific">Scientific</MenuItem>
-            <MenuItem value="decimal">Decimal</MenuItem>
-            <MenuItem value="full">Full (50-decimal)</MenuItem>
-          </Select>
-        </FormControl>
-
-        <TextField
-          type="number"
-          size="small"
-          label="Decimals"
-          value={decimalPlaces}
-          onChange={(e) => setDecimalPlaces(parseInt(e.target.value) || 6)}
-          inputProps={{ min: 1, max: 50 }}
-          sx={{ width: 100, mr: 2 }}
-        />
-
         <Tooltip title="Export Results">
           <IconButton onClick={() => setExportDialogOpen(true)} color="primary">
             <DownloadIcon />
@@ -623,9 +517,6 @@ const ResultsDisplay = ({ results, testName = 'Statistical Analysis' }) => {
           </Grid>
           <Grid item xs={12}>
             {renderInterpretation()}
-          </Grid>
-          <Grid item xs={12}>
-            {renderPrecisionInfo()}
           </Grid>
         </Grid>
       )}
@@ -707,12 +598,12 @@ const ResultsDisplay = ({ results, testName = 'Statistical Analysis' }) => {
               label="Export Format"
             >
               <MenuItem value="csv">CSV (Spreadsheet)</MenuItem>
-              <MenuItem value="json">JSON (Full Precision)</MenuItem>
+              <MenuItem value="json">JSON</MenuItem>
               <MenuItem value="latex">LaTeX (Publication)</MenuItem>
             </Select>
           </FormControl>
           <Alert severity="info" sx={{ mt: 2 }}>
-            All exports maintain full 50-decimal precision for scientific accuracy.
+            The CSV and JSON exports hold the full values that the server sent.
           </Alert>
         </DialogContent>
         <DialogActions>

@@ -1,0 +1,46 @@
+name: Newest dependencies
+
+# Not part of CI and never required. Once a week, and on request, this runs the backend suite on the
+# newest packages that the ranges in backend/requirements.in allow, on a newer Python than the lock
+# file targets. Everything else (CI, the Docker image, the README) installs the lock file,
+# backend/requirements.txt. The point of this job is to see a result that depends on a library version
+# here, before it turns up in a paper: SciPy 1.18, for example, returns NaN from the Shapiro-Wilk test
+# for a constant sample where 1.17 returns p = 1.0.
+
+on:
+  schedule:
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+
+jobs:
+  backend-newest:
+    name: Backend suite on the newest dependencies
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      DJANGO_SETTINGS_MODULE: stickforstats.settings
+      DJANGO_DEBUG: "True"
+      CELERY_TASK_ALWAYS_EAGER: "True"
+      SECRET_KEY: ci-test-secret-key-not-for-production
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install the newest versions the ranges allow
+        run: |
+          pip install --upgrade pip
+          pip install -r requirements.in
+
+      - name: Show what was installed
+        run: python -c "import sys, numpy, scipy, pandas, statsmodels; print('python', sys.version.split()[0], 'numpy', numpy.__version__, 'scipy', scipy.__version__, 'pandas', pandas.__version__, 'statsmodels', statsmodels.__version__)"
+
+      - name: Run migrations
+        run: python manage.py migrate --run-syncdb
+
+      - name: Run tests
+        run: python manage.py test --verbosity 1

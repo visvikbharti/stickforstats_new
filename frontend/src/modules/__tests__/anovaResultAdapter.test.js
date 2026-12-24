@@ -8,6 +8,7 @@ import {
   formatPClause,
   formatStat,
 } from '../anovaResultAdapter';
+import repeatedMeasures from './fixtures/repeatedMeasuresAnswer.json';
 
 /**
  * Regression guard for the fabricated-results bug: ANOVACompleteModule used to
@@ -171,30 +172,30 @@ describe('adaptPostHocResults', () => {
 describe('formatPValue', () => {
   it('does not render a tiny but nonzero p-value as a flat 0.0000', () => {
     // The backend routinely returns post-hoc p-values around 1e-8.
-    expect(formatPValue(5.8946656435820541e-8, 4)).toBe('< 0.0001');
-    expect(formatPValue(0.0000027648, 4)).toBe('< 0.0001');
+    expect(formatPValue(5.8946656435820541e-8)).toBe('5.89e-8');
+    expect(formatPValue(0.0000027648)).toBe('2.76e-6');
   });
 
-  it('renders an ordinary p-value at the requested precision', () => {
-    expect(formatPValue(0.0435, 4)).toBe('0.0435');
-    expect(formatPValue(1, 4)).toBe('1.0000');
+  it('renders an ordinary p-value with four decimals', () => {
+    expect(formatPValue(0.0435)).toBe('0.0435');
+    expect(formatPValue(1)).toBe('1.0000');
   });
 
-  it('renders an exact zero as below the threshold, not as 0.0000', () => {
+  it('renders an exact zero as below machine epsilon, not as 0.0000', () => {
     // The backend sends 0 only when the tail underflows; "0.0000" read as exactly zero.
-    expect(formatPValue(0, 4)).toBe('< 0.0001');
+    expect(formatPValue(0)).toBe('< 2.2e-16');
   });
 
   it('writes a clause for running text, with the bound as a bound', () => {
-    expect(formatPClause(0.0435, 4)).toBe('p = 0.0435');
-    expect(formatPClause(5.9e-8, 4)).toBe('p < 0.0001');
-    expect(formatPClause(0, 4)).toBe('p < 0.0001');
+    expect(formatPClause(0.0435)).toBe('p = 0.0435');
+    expect(formatPClause(5.9e-8)).toBe('p = 5.90e-8');
+    expect(formatPClause(0)).toBe('p < 2.2e-16');
   });
 
   it('renders a missing value as an em dash', () => {
-    expect(formatPValue(null, 4)).toBe('—');
-    expect(formatPValue(undefined, 4)).toBe('—');
-    expect(formatPValue(NaN, 4)).toBe('—');
+    expect(formatPValue(null)).toBe('—');
+    expect(formatPValue(undefined)).toBe('—');
+    expect(formatPValue(NaN)).toBe('—');
   });
 });
 
@@ -264,45 +265,56 @@ describe('adaptTwoWayResponse', () => {
 });
 
 describe('adaptRepeatedMeasuresResponse', () => {
-  const build = (spherical) => ({
-    high_precision_result: {
-      anova_type: 'repeated_measures',
-      n_subjects: 10,
-      n_conditions: 3,
-      f_statistic: 12.4,
-      p_value: 0.0003,
-      df_between: 2,
-      df_within: 18,
-      partial_eta_squared: 0.58,
-      sphericity: {
-        mauchly_w: spherical ? 0.91 : 0.42,
-        chi_square: spherical ? 0.8 : 7.6,
-        df: 2,
-        p_value: spherical ? 0.67 : 0.022,
-        assumption_met: spherical,
-      },
-      greenhouse_geisser: { epsilon: spherical ? 0.95 : 0.63, p_value: spherical ? 0.0004 : 0.0031 },
-      recommended_p_value: spherical ? 0.0003 : 0.0031,
-      recommended_p_basis: spherical ? 'uncorrected' : 'greenhouse_geisser',
-    },
+  // The answer of the server itself (fixtures/repeatedMeasuresAnswer.json, captured from the route;
+  // a test of the server posts the request again and compares). Three conditions on eight subjects,
+  // the third spreading far more than the others: the corrected and the uncorrected p-value differ.
+  const answer = repeatedMeasures.answer;
+  const hp = answer.high_precision_result;
+
+  it('the fixture is the kind of answer this is about', () => {
+    expect(hp.p_value_method).toBe('Greenhouse-Geisser corrected');
+    expect(hp.greenhouse_geisser.epsilon).toBeLessThan(0.6);
+    expect(hp.p_value).toBeGreaterThan(hp.p_value_without_correction);
+    ['sphericity', 'recommended_p_value', 'recommended_p_basis', 'partial_eta_squared'].forEach((gone) => {
+      expect(hp).not.toHaveProperty(gone);
+    });
   });
 
-  it('reports the uncorrected p when sphericity holds', () => {
-    const result = adaptRepeatedMeasuresResponse(build(true));
-    expect(result.sphericity.assumption_met).toBe(true);
-    expect(result.recommended_p_basis).toBe('uncorrected');
-    expect(result.recommended_p_value).toBeCloseTo(0.0003);
+  it('the p-value is the corrected one, as the server sent it, with how it was computed', () => {
+    const result = adaptRepeatedMeasuresResponse(answer);
+    expect(result.p_value).toBe(hp.p_value);
+    expect(result.p_value).toBe(hp.greenhouse_geisser.p_value);
+    expect(result.p_value_method).toBe('Greenhouse-Geisser corrected');
+    expect(result.greenhouse_geisser.epsilon).toBe(hp.greenhouse_geisser.epsilon);
+    expect(result.greenhouse_geisser.df_between).toBe(hp.greenhouse_geisser.df_between);
+    expect(result.greenhouse_geisser.df_within).toBe(hp.greenhouse_geisser.df_within);
   });
 
-  it('switches to the Greenhouse-Geisser p when sphericity is violated', () => {
-    // Reporting the uncorrected F under a sphericity violation inflates the Type I error
-    // rate -- which is exactly the mistake a user makes when the tool does not tell them.
-    const result = adaptRepeatedMeasuresResponse(build(false));
-    expect(result.sphericity.assumption_met).toBe(false);
-    expect(result.recommended_p_basis).toBe('greenhouse_geisser');
-    expect(result.recommended_p_value).toBeCloseTo(0.0031);
-    expect(result.recommended_p_value).toBeGreaterThan(result.p_value);
-    expect(result.greenhouse_geisser.epsilon).toBeCloseTo(0.63);
+  it('the uncorrected p-value is carried under its own name, not as the p-value', () => {
+    const result = adaptRepeatedMeasuresResponse(answer);
+    expect(result.p_value_without_correction).toBe(hp.p_value_without_correction);
+    expect(result.p_value_without_correction).not.toBe(result.p_value);
+  });
+
+  it('the effect size is the generalized eta-squared, under its own name', () => {
+    const result = adaptRepeatedMeasuresResponse(answer);
+    expect(result.generalized_eta_squared).toBe(hp.generalized_eta_squared);
+    expect(result).not.toHaveProperty('partial_eta_squared');
+  });
+
+  it('nothing of a choice by a sphericity test is left', () => {
+    const result = adaptRepeatedMeasuresResponse(answer);
+    expect(Object.keys(result).sort()).toEqual([
+      'degrees_of_freedom_between', 'degrees_of_freedom_within', 'design', 'f_statistic', 'generalized_eta_squared',
+      'greenhouse_geisser', 'n_conditions', 'n_subjects', 'p_value', 'p_value_method', 'p_value_without_correction',
+    ]);
+    expect(result.design).toBe('repeated_measures');
+    expect([result.n_subjects, result.n_conditions]).toEqual([8, 3]);
+    expect([result.degrees_of_freedom_between, result.degrees_of_freedom_within]).toEqual([2, 14]);
+  });
+
+  it('throws rather than rendering an empty table when the server returns nothing', () => {
+    expect(() => adaptRepeatedMeasuresResponse({})).toThrow(/no repeated-measures ANOVA result/i);
   });
 });
 

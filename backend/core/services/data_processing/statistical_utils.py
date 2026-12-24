@@ -1,6 +1,7 @@
 import numpy as np
 import pandas as pd
 from scipy import stats
+from core.utils.normality_statistic import shapiro_wilk
 from typing import Dict, Any
 import logging
 
@@ -71,7 +72,7 @@ class StatisticalUtilsService:
 
             # Normality tests
             shapiro_test = try_except(
-                lambda: stats.shapiro(col_data[:5000]),  # Shapiro limited to 5000 samples
+                lambda: shapiro_wilk(col_data[:5000]),  # Shapiro limited to 5000 samples
                 {"statistic": None, "p_value": None},
             )
 

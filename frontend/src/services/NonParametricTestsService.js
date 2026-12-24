@@ -115,14 +115,13 @@ class NonParametricTestsService {
   async wilcoxonSignedRank(data1, data2 = null, options = {}) {
     try {
       // Wilcoxon view reads x/y (or data1/data2) flat from request.data.
+      // The server computes the test by one rule: on the pairs that differ, with the method chosen
+      // by the data and named in the answer (p_value_method). It refuses a request that asks for
+      // another rule (a zero_method other than "wilcox", a continuity correction), so none is sent.
       const requestData = {
         x: data1,
         y: data2,
-        alternative: options.alternative || 'two-sided',
-        mode: options.mode || 'auto',
-        zero_method: options.zero_method || 'wilcox',
-        correction: options.correction !== false,
-        exact: options.exact || false
+        alternative: options.alternative || 'two-sided'
       };
 
       const response = await api.post('/nonparametric/wilcoxon/', requestData);
@@ -365,7 +364,7 @@ class NonParametricTestsService {
       const response = await api.post('/nonparametric/recommend/', requestData);
       return this.processRecommendationResponse(response.data);
     } catch (error) {
-      console.error('Error in automatic test selection:', error);
+      console.error('Error in test recommendation:', error);
       throw this.handleError(error);
     }
   }

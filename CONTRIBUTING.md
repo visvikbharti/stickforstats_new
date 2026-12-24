@@ -51,7 +51,7 @@ We welcome:
 
 #### v2.0 Contribution Areas
 
-- **Plugin Development**: Custom statistical tests, SQS rule packs, visualization templates for the marketplace
+- **Plugin Development**: Custom statistical tests, checklist rule packs, visualization templates for the marketplace
 - **Manuscript Validators**: New journal-specific validators (CONSORT, STROBE, PRISMA, etc.)
 - **Discipline Profiles**: Field-specific statistical standards (medicine, psychology, economics, etc.)
 - **Mobile App**: React Native components and screens
@@ -60,8 +60,7 @@ We welcome:
 - **Browser Extension**: Chrome/Firefox extension features
 - **Jupyter Extension**: JupyterLab widget improvements
 - **LMS Integration**: Canvas, Blackboard, Moodle connectors
-- **Internationalization**: We support 16 languages (ar, de, en, es, fr, hi, id, ja, ko, pl, pt, ru, th, tr, vi, zh) -- new languages and translation improvements welcome
-- **Compliance Documentation**: SOC 2, FDA 21 CFR Part 11, GDPR updates
+- **Internationalization**: Translations exist for ar, de, en, es, fr, hi, id, ja, ko, pl, pt, ru, th, tr, vi and zh. New languages and corrections of translations are welcome
 - **Autonomous Pipeline**: SmartProfiler, CascadeEngine, PlainLanguageTranslator improvements
 - **Journal API**: Webhook handlers, batch processing, submission system plugins (OJS, ScholarOne)
 
@@ -72,17 +71,17 @@ The v2.0 repository is organized as follows:
 ```
 stickforstats/
 ├── backend/
-│   ├── api/v1/           # 195 REST API endpoints
+│   ├── api/v1/           # REST API endpoints
 │   ├── core/
-│   │   ├── guardian/     # 8 assumption validators
+│   │   ├── guardian/     # Guardian: the checks of assumptions
 │   │   ├── services/     # Smart profiler, cascade engine, manuscript parser, etc.
 │   │   └── tasks.py      # 13 Celery async tasks
 │   └── stickforstats/    # Django settings + Celery config
 ├── frontend/
 │   ├── src/
 │   │   ├── components/   # React components (autonomous/, manuscript/, etc.)
-│   │   ├── pages/        # 25 page components
-│   │   └── i18n/         # 16 languages
+│   │   ├── pages/        # Page components
+│   │   └── i18n/         # Translations
 │   └── public/           # PWA manifest + service worker
 ├── mobile/               # React Native app
 ├── desktop/              # Tauri desktop app
@@ -95,8 +94,7 @@ stickforstats/
 ├── infrastructure/
 │   ├── keycloak/         # SSO configuration
 │   └── kong/             # API Gateway configuration
-├── compliance/           # SOC 2, FDA, GDPR, Security Matrix
-├── paper/                # JSS publication materials
+├── paper/                # The article and its replication package
 └── docs/                 # Documentation
 ```
 
@@ -155,12 +153,12 @@ cd desktop && cargo tauri dev
 ### Running Tests
 
 ```bash
-# Backend tests
+# Backend tests (the whole suite; DJANGO_DEBUG=True lets it run without the settings of a site)
 cd backend
-pytest
+DJANGO_DEBUG=True python manage.py test
 
-# Guardian tests (38 tests)
-cd backend && python manage.py test core.guardian.tests
+# The tests of Guardian's own folder
+cd backend && DJANGO_DEBUG=True python manage.py test core.guardian.tests
 
 # Frontend tests
 cd frontend
@@ -290,11 +288,13 @@ def shapiro_wilk_test(data: np.ndarray) -> Tuple[float, float]:
 ```python
 # test_guardian_normality.py
 
-import pytest
 import numpy as np
+from django.test import SimpleTestCase
+
 from core.guardian.guardian_core import NormalityValidator
 
-class TestNormalityValidator:
+
+class TestNormalityValidator(SimpleTestCase):
     """Tests for the normality validator."""
 
     def test_normal_data_passes(self):
@@ -351,7 +351,7 @@ StickForStats v2.0 supports a plugin marketplace. Plugins extend the platform wi
 | Type | Description | Time Limit |
 |------|-------------|------------|
 | `statistical_test` | Custom statistical tests | 5 seconds |
-| `sqs_rules` | Statistical Quality Score rule packs | 10 seconds |
+| `sqs_rules` | Rule packs of the reporting checklist | 10 seconds |
 | `visualization` | Chart and visualization templates | 15 seconds |
 | `data_connector` | Import/export connectors for external data sources | 30 seconds |
 | `report_template` | Custom report generation templates | 60 seconds |
@@ -383,11 +383,10 @@ Every plugin must include a `config.json` at its root:
 - Time limits (listed above) are strictly enforced. Plugins that exceed their limit are terminated.
 - Include a README and at least one example in your plugin package.
 - Write tests that demonstrate correct output for known inputs.
-- See `docs/plugin-marketplace.md` for the full API reference and publishing instructions.
 
 ## Translation Guide
 
-StickForStats supports 16 languages. Translations are organized into four namespace files per language.
+Translations are organized into four namespace files per language.
 
 ### Namespace Files
 

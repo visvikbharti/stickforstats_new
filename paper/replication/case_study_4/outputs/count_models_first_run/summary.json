@@ -1,0 +1,210 @@
+{
+  "data": {
+    "accession": "GSE271517",
+    "file": "GSE271517_Sample_Counts.csv.gz",
+    "md5": "305be1592dd5f00670aab55c6c0375c9",
+    "samples": 91,
+    "patients": 55,
+    "patients_with_both_tissues": 10,
+    "patients_with_a_primary_only": 39,
+    "patients_with_a_metastasis_only": 6
+  },
+  "contrast": {
+    "level": "Metastasis",
+    "against": "Primary_tumor"
+  },
+  "alpha": 0.05,
+  "analyses": {
+    "A": {
+      "engine": "edger_ql",
+      "design": "paired",
+      "samples": 35,
+      "patients": 10,
+      "samples_of_each_tissue": {
+        "Metastasis": 24,
+        "Primary_tumor": 11
+      },
+      "genes_read": 63677,
+      "genes_kept": 28141,
+      "genes_with_a_p_value": 28141,
+      "genes_without_a_p_value": 0,
+      "genes_called": 111,
+      "consensus_correlation": null,
+      "most_samples_of_one_patient": 9,
+      "versions": [
+        "The engine edger_ql, run by count_model_runner.R.",
+        "R version 4.4.1 (2024-06-14)",
+        "edgeR 4.2.2",
+        "limma 3.60.6"
+      ]
+    },
+    "B": {
+      "engine": "limma_voom",
+      "design": "random_block",
+      "samples": 91,
+      "patients": 55,
+      "samples_of_each_tissue": {
+        "Metastasis": 36,
+        "Primary_tumor": 55
+      },
+      "genes_read": 63677,
+      "genes_kept": 17303,
+      "genes_with_a_p_value": 17303,
+      "genes_without_a_p_value": 0,
+      "genes_called": 530,
+      "consensus_correlation": 0.331749236043514,
+      "most_samples_of_one_patient": 9,
+      "versions": [
+        "The engine limma_voom, run by count_model_runner.R.",
+        "R version 4.4.1 (2024-06-14)",
+        "edgeR 4.2.2",
+        "limma 3.60.6"
+      ]
+    },
+    "C": {
+      "engine": "edger_ql",
+      "design": "independent",
+      "samples": 45,
+      "patients": 45,
+      "samples_of_each_tissue": {
+        "Metastasis": 6,
+        "Primary_tumor": 39
+      },
+      "genes_read": 63677,
+      "genes_kept": 20627,
+      "genes_with_a_p_value": 20627,
+      "genes_without_a_p_value": 0,
+      "genes_called": 443,
+      "consensus_correlation": null,
+      "most_samples_of_one_patient": 1,
+      "versions": [
+        "The engine edger_ql, run by count_model_runner.R.",
+        "R version 4.4.1 (2024-06-14)",
+        "edgeR 4.2.2",
+        "limma 3.60.6"
+      ]
+    },
+    "D": {
+      "engine": "deseq2",
+      "design": "paired",
+      "samples": 35,
+      "patients": 10,
+      "samples_of_each_tissue": {
+        "Metastasis": 24,
+        "Primary_tumor": 11
+      },
+      "genes_read": 63677,
+      "genes_kept": 28141,
+      "genes_with_a_p_value": 28114,
+      "genes_without_a_p_value": 27,
+      "genes_called": 476,
+      "consensus_correlation": null,
+      "most_samples_of_one_patient": 9,
+      "versions": [
+        "The engine deseq2, run by count_model_runner.R.",
+        "R version 4.4.1 (2024-06-14)",
+        "edgeR 4.2.2",
+        "limma 3.60.6",
+        "DESeq2 1.44.0"
+      ]
+    }
+  },
+  "agreement_of_the_log2_fold_changes": {
+    "A and B": {
+      "genes_kept_in_both": 17303,
+      "spearman_rho": 0.637193
+    },
+    "A and C": {
+      "genes_kept_in_both": 20536,
+      "spearman_rho": 0.044868
+    },
+    "A and D": {
+      "genes_kept_in_both": 28141,
+      "spearman_rho": 0.888478
+    },
+    "B and C": {
+      "genes_kept_in_both": 17303,
+      "spearman_rho": 0.352605
+    },
+    "B and D": {
+      "genes_kept_in_both": 17303,
+      "spearman_rho": 0.655786
+    },
+    "C and D": {
+      "genes_kept_in_both": 20536,
+      "spearman_rho": 0.017574
+    }
+  },
+  "genes_called_by_both_analyses_of_a_pair": {
+    "A and B": {
+      "called_in_both": 39,
+      "in_the_same_direction": 39,
+      "called_by_the_first": 90,
+      "called_by_the_second": 530,
+      "expected_in_both_if_unrelated": 2.8
+    },
+    "A and C": {
+      "called_in_both": 2,
+      "in_the_same_direction": 1,
+      "called_by_the_first": 104,
+      "called_by_the_second": 439,
+      "expected_in_both_if_unrelated": 2.2
+    },
+    "A and D": {
+      "called_in_both": 91,
+      "in_the_same_direction": 91,
+      "called_by_the_first": 111,
+      "called_by_the_second": 476,
+      "expected_in_both_if_unrelated": 1.9
+    },
+    "B and C": {
+      "called_in_both": 13,
+      "in_the_same_direction": 11,
+      "called_by_the_first": 530,
+      "called_by_the_second": 358,
+      "expected_in_both_if_unrelated": 11.0
+    },
+    "B and D": {
+      "called_in_both": 131,
+      "in_the_same_direction": 131,
+      "called_by_the_first": 530,
+      "called_by_the_second": 410,
+      "expected_in_both_if_unrelated": 12.6
+    },
+    "C and D": {
+      "called_in_both": 11,
+      "in_the_same_direction": 5,
+      "called_by_the_first": 439,
+      "called_by_the_second": 446,
+      "expected_in_both_if_unrelated": 9.5
+    }
+  },
+  "calls_of_the_old_per_gene_tests": {
+    "the test chosen for each gene": {
+      "calls": 1411,
+      "A": {
+        "tested": 1396,
+        "called": 29,
+        "keep_their_call": 29
+      },
+      "B": {
+        "tested": 1247,
+        "called": 347,
+        "keep_their_call": 347
+      }
+    },
+    "the t-test on every gene": {
+      "calls": 1006,
+      "A": {
+        "tested": 996,
+        "called": 27,
+        "keep_their_call": 27
+      },
+      "B": {
+        "tested": 882,
+        "called": 301,
+        "keep_their_call": 301
+      }
+    }
+  }
+}

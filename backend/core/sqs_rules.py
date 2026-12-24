@@ -603,6 +603,16 @@ CATEGORIES = {
     },
 }
 
+
+# What a reader sees for the score, and what it means. The client shows the same two texts
+# (frontend/src/components/manuscript/names.js), and a test holds the files together. The fields of the
+# API keep the names that begin with `sqs_`.
+CHECKLIST_SCORE = "Reporting checklist score (rule-based)"
+CHECKLIST_SCORE_MEANS = (
+    f"The score counts points for what {len(ALL_RULES)} rules in {len(CATEGORIES)} categories find in the words of the "
+    "text; it is not a measure of the quality of the statistics."
+)
+
 # Field-specific weight adjustments
 FIELD_WEIGHTS = {
     "psychology": {

@@ -25,6 +25,8 @@ from rest_framework.parsers import MultiPartParser, FormParser, JSONParser
 import logging
 
 from core.services.smart_profiler import SmartProfiler
+from core.guardian.guardian_core import GuardianCore, GuardianInputError, UnknownTestTypeError, read_yes_or_no_fields
+from core.guardian.router import GuardianExecutionError
 from core.services.cascade_engine import AutonomousCascadeEngine
 from core.services.plain_language_translator import PlainLanguageTranslator, OutputMode
 from core.services.autonomous_query_handler import AutonomousQueryHandler
@@ -144,16 +146,9 @@ class SmartProfileView(APIView):
             },
             "variables": result.variable_summary,
             "suggested_workflow": result.suggested_workflow,
-            "recommendations": [
-                {
-                    "primary_test": rec.primary_test,
-                    "confidence_score": rec.confidence_score,
-                    "alternatives": rec.alternatives,
-                    "reasoning": rec.reasoning,
-                    "warnings": rec.warnings,
-                }
-                for rec in result.recommendations
-            ],
+            # The recommender that filled this list chose a test from a normality test of the data and is
+            # gone. The key stays, empty, for one release, so that a client that reads it does not fail.
+            "recommendations": [],
         }
 
         return Response(response_data, status=status.HTTP_200_OK)
@@ -201,8 +196,22 @@ class CascadeExecuteView(APIView):
         "test": "independent_t",
         "data": {"group1": [1,2,3], "group2": [4,5,6]},
         "alpha": 0.05,
-        "max_cascades": 3
+        "unit_ids": {"group1": ["m1","m2","m3"], "group2": ["m4","m5","m6"]},
+        "matched": false,
+        "declared_independent": true,
+        "outcome_type": "continuous",
+        "observation_order": "sequential",
+        "check_assumptions": true,
+        "mu0": 0
     }
+
+    The test that runs is the test that was requested. A request that does not fit the declared
+    design is not run: "result" is null and "guardian_report" says why and which test to request.
+    "max_cascades" is accepted and ignored.
+
+    "mu0" is the value that one column of values is tested against (0 when it is left out), and the
+    answer says it ("null_value"). It is a number. A request that sends it with two columns or more,
+    or with a table, is answered 400: the test would not use it.
     """
 
     permission_classes = [AllowAny]
@@ -210,8 +219,13 @@ class CascadeExecuteView(APIView):
     def post(self, request):
         test_name = request.data.get("test")
         data = request.data.get("data")
-        alpha = float(request.data.get("alpha", 0.05))
-        max_cascades = int(request.data.get("max_cascades", 3))
+        try:
+            alpha = float(request.data.get("alpha", 0.05))
+        except (TypeError, ValueError, OverflowError):   # OverflowError: a whole number beyond 1.8e308
+            return Response(
+                {"error": '"alpha" must be a number between 0 and 1', "error_type": "GuardianInputError"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
         if not test_name:
             return Response(
@@ -225,8 +239,34 @@ class CascadeExecuteView(APIView):
             )
 
         try:
+            # What the request declares with a yes or a no reaches the engine as it was sent: true
+            # or false. The text "true" was read as a yes here; it is refused now, like every other
+            # value that is neither, and a field that is absent has the engine's default.
+            declared = read_yes_or_no_fields(request.data, ("matched", "declared_independent", "check_assumptions"))
+            if "mu0" in request.data:
+                # Passed on as it was sent: the router refuses what is no finite number, null included.
+                declared["mu0"] = request.data["mu0"]
+            order = str(request.data.get("observation_order") or "").strip().lower()
             engine = AutonomousCascadeEngine()
-            result = engine.execute_with_cascade(data, test_name, alpha=alpha, max_cascades=max_cascades)
+            result = engine.execute_with_cascade(
+                data, test_name, alpha=alpha,
+                unit_ids=request.data.get("unit_ids"),
+                outcome_type=request.data.get("outcome_type") or None,
+                sequential=order in GuardianCore._SEQUENTIAL_ORDER_VALUES,
+                **declared,
+            )
+        except (GuardianInputError, UnknownTestTypeError) as e:
+            # The request cannot be assessed: the caller's to correct, not a server error.
+            return Response(
+                {"error": str(e), "error_type": type(e).__name__},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        except GuardianExecutionError as e:
+            # The test was run and has no finite p-value on these data.
+            return Response(
+                {"error": str(e), "error_type": type(e).__name__},
+                status=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            )
         except Exception as e:
             logger.error(f"CascadeEngine failed: {e}", exc_info=True)
             return Response(
@@ -251,6 +291,8 @@ class CascadeExecuteView(APIView):
             ],
             # Strict JSON: a statistic that is not a finite number is null, with the reason beside it.
             "result": result.result.to_dict() if result.result else None,
+            # what one column of values was tested against; null when the test compares columns or did not run
+            "null_value": result.null_value,
             "guardian_report": result.guardian_report,
         }
 

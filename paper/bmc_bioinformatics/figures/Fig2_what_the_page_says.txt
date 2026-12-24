@@ -1,0 +1,86 @@
+Beta — results may change; please verify before relying on them in published work.
+Report an issue ↗
+·
+Privacy & data
+Skip to main content
+StickForStats
+Home
+Analysis
+Advanced Methods
+Tools
+Platform
+More
+Learn
+Login
+0
+T-Test Analysis
+The server computes the test on the samples you enter.
+Test Type
+Two Sample (Independent)
+​
+Sample 1 (comma-separated)
+Sample 1 (comma-separated)
+Sample 2 (comma-separated)
+Sample 2 (comma-separated)
+Calculate
+Load Example
+Clear
+Guardian: assumption checks
+caveats
+Test assessed: Welch's t-test
+The test runs. A critical finding was reported for: normality. Read it with the result.
+Assessed: normality, outliers.
+Not assessed: independence. Independence was not assessed: no subject or sample identifier was supplied and the rows were not declared independent.
+Not assessed: outcome type. The outcome type was not declared; it is treated as continuous. All values are non-negative whole numbers; if they are counts, declare it.
+Guardian cannot see this in the values. Tick only what is true of these data.
+Every row is another subject
+The outcome is a continuous measurement
+For information: variance homogeneity. Not an assumption of Welch's test. Brown-Forsythe (median-centred Levene): p = 0.7907.
+critical: normality (Shapiro-Wilk)
+warning: outliers (Largest studentized residual (Grubbs' test))
+Score: none. A score is given only when every assumption of the test was assessed.
+Visual Evidence
+Export PDF
+Export JSON
+Guardian names another test. None of them runs by itself:
+Mann-Whitney U test. Normality rejected in group 1 (W = 0.5862, p = 3.06e-5); smallest n = 14.
+A test that is named here does not make the assumption in question. It is not chosen for you. Choosing a test after its assumption check was seen can change its error rate: where you can, decide the test before you look at the data.
+Results
+Test: Welch's t-test
+T-Statistic
+-0.354476
+P-Value
+0.7259
+Not Significant
+Mean Difference
+-3.78571
+Degrees of Freedom
+25.38
+Confidence Interval (95%)
+[-25.7642, 18.1928]
+Effect Size (Cohen's d)
+-0.133979
+StickForStats
+Statistical Analysis Made Simple
+Statistical Analysis Made Simple. Empowering scientists and researchers with advanced statistical tools and insights.
+Tools
+Statistical Tools
+Confidence Intervals
+PCA Analysis
+Design of Experiments
+Resources
+Documentation
+Source Code
+Report Issues
+Contributing
+Legal
+Open Source (MIT)
+Terms of Service
+Privacy Policy
+Project Status
+Version 1.3.0
+Open Source
+© 2026 StickForStats. Open Source Project.
+MIT License
+View on GitHub
+Version 1.3.0

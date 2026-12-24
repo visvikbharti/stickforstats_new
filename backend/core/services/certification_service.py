@@ -99,7 +99,7 @@ CERTIFICATION_LEVELS = [
     {
         "id": "expert",
         "name": "StickForStats Certified Expert",
-        "description": "Advanced methods, SQS scoring, manuscript review, autonomous analysis",
+        "description": "Advanced methods, the reporting checklist score, manuscript review, autonomous analysis",
         "passing_score": 80,
         "time_limit_minutes": 120,
         "question_count": 60,
@@ -112,7 +112,7 @@ CERTIFICATION_LEVELS = [
             "Meta-Analysis",
             "Bayesian Statistics",
             "Design of Experiments",
-            "SQS Manuscript Quality Scoring",
+            "Reporting Checklist Score of a Manuscript",
             "Autonomous Analysis Pipeline",
             "Statistical Consulting Best Practices",
             "APA Reporting Standards",
@@ -335,7 +335,7 @@ class CertificationService:
             question_ids = list(answers.keys())
 
         if not question_ids:
-            return {"error": "No questions to grade"}
+            return {"error": "No questions to score"}
 
         questions = list(
             CertificationQuestion.objects.filter(id__in=question_ids)

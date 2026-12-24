@@ -15,7 +15,6 @@ import {
 import {
   Science as ScienceIcon,
   TrendingUp as TrendingUpIcon,
-  Group as GroupIcon,
   School as SchoolIcon,
 } from '@mui/icons-material';
 import { useTour } from './TourProvider';
@@ -61,11 +60,6 @@ const WelcomeModal = () => {
       icon: <TrendingUpIcon color="primary" />,
     },
     {
-      label: 'Collaborative Features',
-      description: 'Share analyses, collaborate with teams, and generate professional reports.',
-      icon: <GroupIcon color="primary" />,
-    },
-    {
       label: 'Educational Resources',
       description: 'Learn statistics with interactive tutorials and comprehensive documentation.',
       icon: <SchoolIcon color="primary" />,
@@ -90,7 +84,7 @@ const WelcomeModal = () => {
           Welcome to StickForStats! 🎯
         </Typography>
         <Typography variant="subtitle1" color="text.secondary">
-          Statistical analysis with automatic assumption validation
+          Statistical tests, with Guardian's checks of their assumptions beside the result
         </Typography>
       </DialogTitle>
       

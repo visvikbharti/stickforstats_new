@@ -5,9 +5,13 @@ Version 1 API implementing high-precision calculations
 """
 
 from rest_framework.views import APIView
+from stickforstats.version import VERSION as SOFTWARE_VERSION
 from rest_framework.response import Response
 from rest_framework import status
 from rest_framework.permissions import AllowAny
+from core.guardian import procedures as guardian_procedures
+from core.guardian import scope as guardian_scope
+from core.guardian.guardian_core import GuardianCore, GuardianInputError, UnknownTestTypeError
 from django.views.decorators.cache import cache_page
 from django.utils.decorators import method_decorator
 
@@ -15,6 +19,7 @@ from core.high_precision_calculator import HighPrecisionCalculator
 from core.assumption_checker import AssumptionChecker
 from core.validation_framework import StatisticalValidator
 from .cache_utils import cache_statistical_result  # Import cache decorator
+from rest_framework.exceptions import ValidationError as DRFValidationError
 from .serializers import (
     TTestRequestSerializer,
     ComparisonRequestSerializer,
@@ -54,9 +59,142 @@ def _json_safe(value):
     return value
 
 
+# The procedure of the Guardian registry that a t-test request computes. A two-sample request is
+# Welch's t-test unless it asks for equal variances.
+T_TEST_PROCEDURES = {"one_sample": "one_sample_t", "paired": "paired_t"}
+
+
+def equal_variance_as_the_engine_reports_it(procedure, groups, alpha):
+    """The equal-variance check of a test on independent groups, taken from the engine's decision
+    for that procedure and worded by the registry.
+
+    For Welch's t-test and Welch's ANOVA equal variances are no assumption: the check is reported
+    for information, with the registry's reason, and it is neither met nor unmet. For Student's
+    t-test and the classical one-way ANOVA it is an assumption: unmet, it is the registry's
+    warning, with its reason and the procedure the registry names beside it. A check that could
+    not be made says so; it is never counted as met.
+    """
+    entry = next(a for a in guardian_procedures.REGISTRY[procedure].assumptions if a.name == "equal_variance")
+    an_assumption = entry.on_violation != "inform"
+    reported = {
+        "procedure": procedure,
+        "reported_as": "assumption" if an_assumption else "information",
+        "reason": entry.why,
+        "counterpart": entry.alternative,
+        "status": "not_evaluated", "is_met": None, "severity": None,
+        "test_name": None, "test_statistic": None, "p_value": None, "message": None,
+    }
+    try:
+        decision, _context, _note = GuardianCore().decide(groups, procedure, alpha)
+    except (GuardianInputError, UnknownTestTypeError) as refusal:
+        reported["message"] = f"The check was not made: {refusal}"
+        return reported
+    outcome = next((o for o in decision.trace[-1].outcomes if o.assumption == "equal_variance"), None)
+    if outcome is None:
+        reported["message"] = "The check was not made: " + ("; ".join(decision.notes) if getattr(decision, "notes", None) else "the request was stopped before it.")
+        return reported
+    status_of_the_check = outcome.status.value
+    evaluated = status_of_the_check in ("satisfied", "violated")
+    reported.update({
+        "status": status_of_the_check if evaluated else "not_evaluated",
+        "is_met": (status_of_the_check == "satisfied") if an_assumption and evaluated else None,
+        "severity": outcome.severity if an_assumption and status_of_the_check == "violated" else None,
+        "test_name": outcome.diagnostic, "test_statistic": outcome.statistic, "p_value": outcome.p_value,
+        "message": outcome.message,
+    })
+    return reported
+
+
+#: The names under which the registry lists the check for one value that lies far from the others.
+FAR_VALUE_ASSUMPTIONS = ("outliers", "outliers_of_differences", "outliers_of_residuals")
+
+
+#: The names under which the registry lists its check of normality: of each sample, of the differences
+#: of a paired design, of the residuals within the blocks of a repeated design, of the residuals of a regression.
+NORMALITY_ASSUMPTIONS = ("normality", "normality_of_differences", "normality_of_block_residuals", "residual_normality")
+
+
+def a_check_as_the_engine_reports_it(procedure, groups, alpha, names, design=None, decision=None, **declared):
+    """One check of the registry for the procedure, taken from the engine's decision and worded by the engine.
+
+    `names` are the names under which the registry may list the check; the procedure has one of
+    them. The grade is the engine's: a finding has the severity that Guardian's report gives it,
+    and a check that could not be made says so; it is never counted as met. An assumption for
+    which the registry names no diagnostic is reported as not evaluated, with that reason. A
+    procedure that does not list the check gets None.
+
+    A caller that reports several checks of one request hands over the `decision` that
+    `the_decision_of_the_engine` returned for it, so that the engine decides once.
+    """
+    entry = next((a for a in guardian_procedures.REGISTRY[procedure].assumptions if a.name in names), None)
+    if entry is None:
+        return None
+    reported = {
+        "procedure": procedure,
+        "assumption": entry.name,
+        "reported_as": "assumption" if entry.on_violation != "inform" else "information",
+        "reason": entry.why,
+        "status": "not_evaluated", "is_met": None, "severity": None,
+        "test_name": None, "test_statistic": None, "p_value": None, "message": None,
+        "recommendation": None, "details": None,
+    }
+    if entry.diagnostic is None:
+        reported["message"] = "Guardian has no diagnostic for this assumption; it is for the analyst to judge."
+        return reported
+    if decision is None:
+        decision = the_decision_of_the_engine(procedure, groups, alpha, design=design, **declared)
+    if isinstance(decision, str):
+        reported["message"] = decision
+        return reported
+    outcome = next((o for o in decision.trace[-1].outcomes if o.assumption == entry.name), None)
+    if outcome is None:
+        reported["message"] = "The check was not made: " + ("; ".join(decision.notes) if getattr(decision, "notes", None) else "the request was stopped before it.")
+        return reported
+    status_of_the_check = outcome.status.value
+    evaluated = status_of_the_check in ("satisfied", "violated")
+    reported.update({
+        "status": status_of_the_check if evaluated else "not_evaluated",
+        "is_met": (status_of_the_check == "satisfied") if evaluated else None,
+        "severity": outcome.severity if status_of_the_check == "violated" else None,
+        "test_name": outcome.diagnostic, "test_statistic": outcome.statistic, "p_value": outcome.p_value,
+        "message": outcome.message or None, "recommendation": outcome.recommendation or None,
+        "details": outcome.details,
+    })
+    return reported
+
+
+def the_decision_of_the_engine(procedure, groups, alpha, design=None, **declared):
+    """The engine's decision for the procedure on these data, or the sentence that says why none was made."""
+    try:
+        decision, _context, _note = GuardianCore().decide(groups, procedure, alpha, design=design, **declared)
+    except (GuardianInputError, UnknownTestTypeError) as refusal:
+        return f"The check was not made: {refusal}"
+    return decision
+
+
+def far_value_as_the_engine_reports_it(procedure, groups, alpha, design=None):
+    """The check for one value that lies far from the others, taken from the engine's decision for
+    the procedure and worded by the engine.
+
+    It is the largest studentized residual of each sample (Grubbs' test), with the level of the
+    request shared by the samples: on data without such a value it gives an alarm in that share of
+    analyses, at every sample size. A finding is a warning and never more. It stops no test; its
+    sentence says which value it is, and its advice what to do with it. A check that could not be
+    made says so; it is never counted as met.
+    """
+    reported = a_check_as_the_engine_reports_it(procedure, groups, alpha, FAR_VALUE_ASSUMPTIONS, design=design)
+    del reported["assumption"]
+    reported["reported_as"] = "assumption"
+    return reported
+
+
 class HighPrecisionTTestView(APIView):
     """
     High-precision t-test implementation with assumption checking.
+
+    A two-sample request is Welch's t-test. Student's t-test with the pooled variance is computed
+    only when the request asks for equal variances ("equal_var": true). The answer names the test
+    that ran: "procedure" holds its name in the Guardian registry, "test_name" its label.
 
     This endpoint provides:
     - 50 decimal place precision
@@ -79,7 +217,7 @@ class HighPrecisionTTestView(APIView):
             "data2": [numbers] (optional),
             "parameters": {
                 "mu": 0 (for one-sample),
-                "equal_var": true (for two-sample),
+                "equal_var": false (for two-sample; true asks for Student's t-test),
                 "confidence": 0.95
             },
             "options": {
@@ -100,7 +238,6 @@ class HighPrecisionTTestView(APIView):
 
             # Initialize services
             calculator = HighPrecisionCalculator(precision=50)
-            assumption_checker = AssumptionChecker()
             validator = StatisticalValidator()
 
             # Extract data
@@ -110,8 +247,20 @@ class HighPrecisionTTestView(APIView):
             parameters = validated_data.get("parameters", {})
             options = validated_data.get("options", {})
 
+            # Which test a two-sample request computes: Welch's, unless it asks for equal variances.
+            # The serializer has read the top-level field; "parameters" comes as it was sent, and
+            # there Python's own reading would make the text "no" a yes.
+            equal_var = parameters.get("equal_var")
+            if equal_var is None:
+                equal_var = False
+            if not isinstance(equal_var, bool):
+                return Response({"error": '"equal_var" must be true or false.'}, status=status.HTTP_400_BAD_REQUEST)
+            procedure = T_TEST_PROCEDURES.get(test_type) or ("independent_t" if equal_var else "welch_t")
+
             response_data = {
                 "test_type": test_type,
+                "procedure": procedure,
+                "test_name": guardian_procedures.REGISTRY[procedure].label,
                 "high_precision_result": None,
                 "standard_precision_result": None,
                 "assumptions": None,
@@ -125,56 +274,36 @@ class HighPrecisionTTestView(APIView):
                 logger.info("Checking assumptions for t-test")
                 assumptions = {}
 
-                # Check normality
-                normality_result1 = assumption_checker.check_normality(np.array(data1))
-                assumptions["normality_data1"] = {
-                    "is_met": normality_result1.is_met,
-                    "p_value": normality_result1.p_value,
-                    "test_statistic": normality_result1.test_statistic,
-                    "confidence": normality_result1.confidence,
-                    "warning": normality_result1.warning_message,
-                }
+                # Normality: as the engine's decision reports it for the test that runs, which is the
+                # check of the registry: of each sample for a test on independent groups and for one
+                # sample, of the differences for a paired test, with the grade of Guardian's report.
+                # (Until v1.3.0 this route ran Shapiro-Wilk on each sample of every design and
+                # answered met or not met at the level, under "normality_data1" and "normality_data2".)
+                of_the_request = [data1, data2] if data2 else [data1]
+                the_design = "paired" if test_type == "paired" else None
+                level = validated_data.get("alpha", 0.05)
+                decided = the_decision_of_the_engine(procedure, of_the_request, level, design=the_design)
+                assumptions["normality"] = a_check_as_the_engine_reports_it(
+                    procedure, of_the_request, level, NORMALITY_ASSUMPTIONS, design=the_design, decision=decided)
 
                 if data2:
-                    normality_result2 = assumption_checker.check_normality(np.array(data2))
-                    assumptions["normality_data2"] = {
-                        "is_met": normality_result2.is_met,
-                        "p_value": normality_result2.p_value,
-                        "test_statistic": normality_result2.test_statistic,
-                        "confidence": normality_result2.confidence,
-                        "warning": normality_result2.warning_message,
-                    }
-
-                    # Check equal variance for two-sample test
+                    # Equal variances, for a two-sample test: as the engine's decision reports them for
+                    # the test that runs. For Welch's test that is information; for Student's it is
+                    # an assumption, and the registry names Welch's test beside it.
                     if test_type == "two_sample":
-                        variance_result = assumption_checker.check_homoscedasticity(np.array(data1), np.array(data2))
-                        assumptions["equal_variance"] = {
-                            "is_met": variance_result.is_met,
-                            "p_value": variance_result.p_value,
-                            "test_statistic": variance_result.test_statistic,
-                            "confidence": variance_result.confidence,
-                            "warning": variance_result.warning_message,
-                        }
+                        assumptions["equal_variance"] = equal_variance_as_the_engine_reports_it(
+                            procedure, [data1, data2], validated_data.get("alpha", 0.05))
 
-                # Check sample size
-                size_result = assumption_checker.check_sample_size(len(data1), "ttest")
-                assumptions["sample_size"] = {
-                    "is_met": size_result.is_met,
-                    "test_statistic": size_result.test_statistic,
-                    "confidence": size_result.confidence,
-                    "details": size_result.details,
-                    "warning": size_result.warning_message,
-                }
+                # (A check of the sample size stood here, by a rule of this route. The registry has no
+                # such check, and the engine refuses a sample that is too small to assess.)
 
-                # Check for outliers
-                outlier_result = assumption_checker.check_outliers(np.array(data1))
-                assumptions["outliers_data1"] = {
-                    "is_met": outlier_result.is_met,
-                    "test_statistic": outlier_result.test_statistic,
-                    "confidence": outlier_result.confidence,
-                    "details": outlier_result.details,
-                    "warning": outlier_result.warning_message,
-                }
+                # One value that lies far from the others: as the engine's decision reports it for the
+                # test that runs. A finding is a warning, with the sentence and the advice of the check.
+                # (Until v1.3.0 this route looked at the first sample only, with a rule of its own: a
+                # value beyond 1.5 interquartile ranges.)
+                assumptions["outliers"] = far_value_as_the_engine_reports_it(
+                    procedure, [data1, data2] if data2 else [data1], validated_data.get("alpha", 0.05),
+                    design="paired" if test_type == "paired" else None)
 
                 response_data["assumptions"] = _json_safe(assumptions)
 
@@ -202,7 +331,6 @@ class HighPrecisionTTestView(APIView):
                 mu = Decimal(str(mu_value))
                 hp_result = calculator.t_statistic_one_sample(data1, mu, alternative=alternative)
             elif test_type == "two_sample":
-                equal_var = parameters.get("equal_var", True)
                 hp_result = calculator.t_statistic_two_sample(
                     data1, data2, equal_var, alternative=alternative
                 )
@@ -330,7 +458,7 @@ class HighPrecisionTTestView(APIView):
                     t_stat, p_val = scipy_stats.ttest_ind(
                         data1,
                         data2,
-                        equal_var=parameters.get("equal_var", True),
+                        equal_var=equal_var,
                         alternative=alternative,
                     )
                 elif test_type == "paired":
@@ -366,8 +494,10 @@ class HighPrecisionTTestView(APIView):
 
             if options.get("validate_results", True) and not skip_validation:
                 logger.info("Validating results against R/Python")
+                # the validator is told which of the two tests ran: left to its own default it
+                # would compare Welch's result with Student's
                 validation_suite = validator.validate_t_test(
-                    np.array(data1), np.array(data2) if data2 else None, test_type, **parameters
+                    np.array(data1), np.array(data2) if data2 else None, test_type, **dict(parameters, equal_var=equal_var)
                 )
 
                 response_data["validation"] = {
@@ -392,26 +522,15 @@ class HighPrecisionTTestView(APIView):
             # every default won, and `recommendations` was ALWAYS an empty list -- including
             # when the assumptions were violated. The Guardian did its work and the answer was
             # thrown away.
-            assumptions = response_data.get("assumptions") or {}
-            recommendations = []
-
-            def _met(key, default=True):
-                entry = assumptions.get(key)
-                if not isinstance(entry, dict):
-                    return default
-                return entry.get("is_met", default)
-
-            if assumptions:
-                if not _met("normality_data1") or (test_type == "two_sample" and not _met("normality_data2")):
-                    recommendations.append("Data may not be normally distributed. Consider the Mann-Whitney U test.")
-
-                if test_type == "two_sample" and not _met("equal_variance"):
-                    recommendations.append("Variances appear unequal. Welch's t-test is recommended.")
-
-                if not _met("outliers_data1"):
-                    recommendations.append("Outliers detected. Consider robust alternatives or a transformation.")
-
-            response_data["recommendations"] = recommendations
+            #
+            # A normality check that rejects is reported under "assumptions". It is no reason to
+            # name another test: choosing between a test and its rank counterpart from a normality
+            # test on the same data changes the error rate of the test that is then run. The same
+            # holds for the check of equal variances: Welch's test is the default, the check is
+            # reported with the test that ran, and no sentence here is made from it. A value that
+            # lies far from the others is reported there too, with the advice of the check itself.
+            # So the list is empty; the key stays for the callers that read it.
+            response_data["recommendations"] = []
 
             # Log successful calculation
             logger.info(
@@ -432,7 +551,9 @@ class HighPrecisionTTestView(APIView):
             )
 
 
-class ComparisonView(APIView):
+class ComparisonView(guardian_scope.NotAssessedByGuardianMixin, APIView):
+    guardian_analysis = "precision_comparison"
+
     """
     Compare high-precision vs standard precision calculations.
     Useful for demonstrating the improvement in accuracy.
@@ -547,8 +668,8 @@ class ValidationDashboardView(APIView):
         """Return a description of the reproducible validation approach (not live metrics)."""
         info = {
             "disclaimer": (
-                "This endpoint describes how StickForStats is validated; it does not "
-                "report live test results. Run the reproducibility harness to verify."
+                "This endpoint describes how StickForStats is tested; it does not "
+                "report live test results. Run the reproducibility harness to check."
             ),
             "high_precision": {
                 "enabled": True,
@@ -572,7 +693,7 @@ class ValidationDashboardView(APIView):
                     "(paper/replication/case_study_4_genomics.py)",
                 ],
                 "cross_checks": (
-                    "Selected results cross-validated against SciPy, statsmodels, and R (metafor)."
+                    "Selected results are compared with SciPy, statsmodels, and R (metafor)."
                 ),
             },
             "test_suite": {
@@ -586,19 +707,107 @@ class ValidationDashboardView(APIView):
         return Response(info, status=status.HTTP_200_OK)
 
 
-class HighPrecisionANOVAView(APIView):
-    """
-    High-precision ANOVA implementation with comprehensive features.
+# The procedure of the Guardian registry that a one-way request computes. "one_way" names the design
+# and gets the engine's default, Welch's ANOVA; each of the registry's two names asks for one test.
+ONE_WAY_PROCEDURES = {"one_way": "welch_anova", "welch_anova": "welch_anova", "one_way_anova": "one_way_anova"}
 
-    Supports:
-    - One-way, Two-way, Repeated Measures ANOVA
-    - MANOVA (Multivariate ANOVA)
-    - Post-hoc tests (Tukey, Bonferroni, Scheffe, etc.)
-    - Multiple comparison corrections (FDR, Holm, etc.)
-    - Effect sizes and visualizations
+# Whether a post-hoc test, as this code computes it, assumes equal variances. The error term of
+# Tukey's, Bonferroni's and Scheffe's comparisons is the pooled mean square of the classical table.
+POST_HOC_ASSUMES_EQUAL_VARIANCES = {"tukey": True, "bonferroni": True, "scheffe": True, "games_howell": False}
+
+# Said when Welch's ANOVA ran and the request names a post-hoc test that assumes equal variances.
+# It follows from the request alone, never from a check of the data, and nothing is refused.
+POOLED_POST_HOC_WITH_WELCH = (
+    "This post-hoc test assumes equal variances: its error term is the pooled mean square of the classical "
+    "one-way table. Welch's ANOVA does not assume them. Two requests are consistent: Welch's ANOVA with the "
+    'Games-Howell test ("post_hoc": "games_howell"), or the classical one-way ANOVA '
+    '("anova_type": "one_way_anova") with this post-hoc test.'
+)
+EFFECT_SIZES_FROM_THE_CLASSICAL_TABLE = (
+    "Eta squared, omega squared and Cohen's f are computed from the sums of squares of the classical "
+    "one-way table, whichever F test ran."
+)
+NO_OBSERVED_POWER_WITH_WELCH = "Observed power belongs to the classical F test. It is not reported with Welch's ANOVA."
+WELCH_TABLE_NOTE = (
+    "The sums of squares and the mean squares are those of the classical one-way table. Welch's F is not "
+    "their ratio: it weights each group by its size over its variance, and its second degrees of freedom "
+    "are estimated from the data."
+)
+
+
+def welch_anova_as_the_engine_computes_it(groups, alpha=0.05):
+    """Welch's ANOVA of the groups: (F, p, second degrees of freedom, None), by the function the
+    engine runs, or (None, None, None, sentence) when the engine says the test is not defined on
+    these data (a group without variation, for one)."""
+    from core.services.cascade_engine import welch_anova
+
+    try:
+        decision, _context, _note = GuardianCore().decide(groups, "welch_anova", alpha, check_assumptions=False)
+    except (GuardianInputError, UnknownTestTypeError) as refusal:
+        return None, None, None, str(refusal)
+    if decision.selected is None:
+        notes = [note for note in getattr(decision, "notes", ()) if note]
+        return None, None, None, "; ".join(notes) or "Welch's ANOVA does not run on these data."
+    f_statistic, p_value, df2 = welch_anova([np.asarray(group, dtype=float) for group in groups])
+    if not (math.isfinite(f_statistic) and math.isfinite(p_value)):
+        return None, None, None, "Welch's ANOVA has no finite statistic on these data."
+    return f_statistic, p_value, df2, None
+
+
+class HighPrecisionANOVAView(guardian_scope.MarksItsOtherAnalysesMixin, APIView):
+    """
+    ANOVA: one-way (Welch's, or the classical F test), two-way, repeated measures, and MANOVA.
+
+    A one-way request ("anova_type": "one_way") is Welch's ANOVA, which does not assume equal
+    variances. The classical one-way F test is computed when the request names it ("anova_type":
+    "one_way_anova"). The answer names the test that ran: "procedure" holds its name in the
+    Guardian registry, "test_name" its label.
+
+    - A post-hoc test (tukey, bonferroni, scheffe, games_howell) runs only when the request names
+      one, and as named. The answer names it and says whether it assumes equal variances.
+    - Effect sizes come from the sums of squares of the classical table, whichever F test ran.
+    - The classical table is computed with 50 decimal digits; Welch's F and its p-value in double
+      precision. "metadata" says which.
     """
 
     permission_classes = [AllowAny]  # Allow public access for statistical calculations
+
+    # Set by a route that is named after one design (anova/repeated-measures/, multivariate/manova/).
+    # Such a route computes that design and no other. Left out, the type used to default to one_way
+    # there as everywhere: a request to the repeated-measures route without a type got a one-way
+    # ANOVA of independent groups.
+    route_anova_type = None
+
+    # A one-way and a repeated-measures ANOVA are procedures of the Guardian registry. A two-way
+    # design and a MANOVA are not, and an answer to a request for one of them says so.
+    guardian_other_analyses = {"two_way": "two_way_anova", "manova": "manova"}
+
+    def guardian_named(self, request):
+        """The design a request asks for, read as the serializer reads it. (A route that is named
+        after one design has refused, in `initial`, a body that names another or none.)"""
+        named = request.data.get("anova_type", "one_way") if hasattr(request.data, "get") else None
+        if isinstance(named, str):
+            named = ANOVARequestSerializer.ANOVA_TYPE_ALIASES.get(named.lower(), named.lower())
+        return named
+
+    def initial(self, request, *args, **kwargs):
+        """The refusal stands here, before the handler: the handler's answers are cached by the
+        request body alone, and a body cached from the general route must not be served here."""
+        super().initial(request, *args, **kwargs)
+        if self.route_anova_type is None or request.method != "POST":
+            return
+        data = request.data if hasattr(request.data, "get") else {}
+        named = data.get("anova_type")
+        if isinstance(named, str):
+            named = ANOVARequestSerializer.ANOVA_TYPE_ALIASES.get(named.lower(), named.lower())
+        if named != self.route_anova_type:
+            raise DRFValidationError({
+                "error": "Invalid input",
+                "details": {"anova_type": [
+                    f"This route computes the {self.route_anova_type} design only. Send "
+                    f'"anova_type": "{self.route_anova_type}", or use /api/v1/stats/anova/ for another design.'
+                ]},
+            })
 
     @cache_statistical_result(timeout=3600)  # Cache for 1 hour
     def post(self, request):
@@ -607,9 +816,9 @@ class HighPrecisionANOVAView(APIView):
 
         Request body:
         {
-            "anova_type": "one_way|two_way|repeated_measures|manova",
+            "anova_type": "one_way|welch_anova|one_way_anova|two_way|repeated_measures|manova",
             "groups": [[1.1, 2.2, ...], [2.1, 3.2, ...], ...],
-            "post_hoc": "tukey|bonferroni|scheffe|games_howell|...",
+            "post_hoc": "tukey|bonferroni|scheffe|games_howell",
             "correction": "bonferroni|holm|fdr_bh|fdr_by|sidak|none",
             "options": {
                 "check_assumptions": true,
@@ -654,48 +863,71 @@ class HighPrecisionANOVAView(APIView):
                 "metadata": {"precision": 50, "algorithm": "high_precision_decimal", "version": "1.0.0"},
             }
 
+            # Which test a one-way request computes, by its name in the registry
+            procedure = ONE_WAY_PROCEDURES.get(anova_type)
+            if procedure is not None:
+                response_data["procedure"] = procedure
+                response_data["test_name"] = guardian_procedures.REGISTRY[procedure].label
+
             # Step 1: Check assumptions if requested
             if options.get("check_assumptions", True):
                 logger.info(f"Checking assumptions for {anova_type} ANOVA")
                 assumptions = {}
 
-                # Check normality for each group
-                for i, group in enumerate(groups):
-                    normality_result = assumption_checker.check_normality(np.array(group))
-                    assumptions[f"normality_group_{i+1}"] = {
-                        "is_met": normality_result.is_met,
-                        "p_value": normality_result.p_value,
-                        "test_statistic": normality_result.test_statistic,
-                        "confidence": normality_result.confidence,
-                        "warning_message": normality_result.warning_message,
-                        "details": normality_result.details,
-                    }
+                # Normality. For a one-way request: as the engine's decision reports it for the test
+                # that runs, which is the check of the registry, with the grade of Guardian's report.
+                # The other designs keep the check of this route: Shapiro-Wilk on each group, met or
+                # not met at the level.
+                if procedure is not None:
+                    assumptions["normality"] = a_check_as_the_engine_reports_it(procedure, list(groups), 0.05, NORMALITY_ASSUMPTIONS)
+                else:
+                    for i, group in enumerate(groups):
+                        normality_result = assumption_checker.check_normality(np.array(group))
+                        assumptions[f"normality_group_{i+1}"] = {
+                            "is_met": normality_result.is_met,
+                            "p_value": normality_result.p_value,
+                            "test_statistic": normality_result.test_statistic,
+                            "confidence": normality_result.confidence,
+                            "warning_message": normality_result.warning_message,
+                            "details": normality_result.details,
+                        }
 
-                # Check homogeneity of variances
-                homogeneity_result = assumption_checker.check_homoscedasticity(*[np.array(g) for g in groups])
-                assumptions["homogeneity"] = {
-                    "is_met": homogeneity_result.is_met,
-                    "p_value": homogeneity_result.p_value,
-                    "test_statistic": homogeneity_result.test_statistic,
-                    "confidence": homogeneity_result.confidence,
-                    "warning_message": homogeneity_result.warning_message,
-                    "details": homogeneity_result.details,
-                }
+                # Equal variances. For a one-way request: as the engine's decision reports them for
+                # the test that runs. For Welch's ANOVA that is information; for the classical F
+                # test it is an assumption, and the registry names Welch's ANOVA beside it. The other
+                # designs keep the check of this route.
+                if procedure is not None:
+                    assumptions["homogeneity"] = equal_variance_as_the_engine_reports_it(procedure, list(groups), 0.05)
+                else:
+                    homogeneity_result = assumption_checker.check_homoscedasticity(*[np.array(g) for g in groups])
+                    assumptions["homogeneity"] = {
+                        "is_met": homogeneity_result.is_met,
+                        "p_value": homogeneity_result.p_value,
+                        "test_statistic": homogeneity_result.test_statistic,
+                        "confidence": homogeneity_result.confidence,
+                        "warning_message": homogeneity_result.warning_message,
+                        "details": homogeneity_result.details,
+                    }
 
                 # Check sample sizes
                 assumptions["sample_sizes"] = {f"group_{i+1}": len(group) for i, group in enumerate(groups)}
 
-                # Check for outliers
-                for i, group in enumerate(groups):
-                    outliers_result = assumption_checker.check_outliers(np.array(group))
-                    assumptions[f"outliers_group_{i+1}"] = {
-                        "is_met": outliers_result.is_met,
-                        "p_value": outliers_result.p_value,
-                        "test_statistic": outliers_result.test_statistic,
-                        "confidence": outliers_result.confidence,
-                        "warning_message": outliers_result.warning_message,
-                        "details": outliers_result.details,
-                    }
+                # One value that lies far from the others. For a one-way request: as the engine's
+                # decision reports it for the test that runs: a warning, with the sentence and the
+                # advice of the check. The other designs keep the check of this route.
+                if procedure is not None:
+                    assumptions["outliers"] = far_value_as_the_engine_reports_it(procedure, list(groups), 0.05)
+                else:
+                    for i, group in enumerate(groups):
+                        outliers_result = assumption_checker.check_outliers(np.array(group))
+                        assumptions[f"outliers_group_{i+1}"] = {
+                            "is_met": outliers_result.is_met,
+                            "p_value": outliers_result.p_value,
+                            "test_statistic": outliers_result.test_statistic,
+                            "confidence": outliers_result.confidence,
+                            "warning_message": outliers_result.warning_message,
+                            "details": outliers_result.details,
+                        }
 
                 response_data["assumptions"] = _json_safe(assumptions)
 
@@ -726,17 +958,21 @@ class HighPrecisionANOVAView(APIView):
                 logger.info("Successfully calculated MANOVA")
                 return Response(response_data, status=status.HTTP_200_OK)
 
-            if anova_type == "one_way":
-                result = anova_calculator.one_way_anova(*groups)
-            else:
+            if procedure is None:
                 return Response({"error": f"Unknown ANOVA type: {anova_type}"}, status=status.HTTP_400_BAD_REQUEST)
+            # The classical one-way table, with 50 decimal digits. Its F test is the answer when the
+            # request names the classical test; its sums of squares give the effect sizes always.
+            result = anova_calculator.one_way_anova(*groups)
+            welch = procedure == "welch_anova"
+            if welch:
+                welch_f, welch_p, welch_df2, not_defined = welch_anova_as_the_engine_computes_it(list(groups))
 
             # Convert results to string for JSON serialization
             response_data["high_precision_result"] = {
-                "f_statistic": str(result.f_statistic),
-                "p_value": str(result.p_value),
+                "f_statistic": (None if welch_f is None else str(welch_f)) if welch else str(result.f_statistic),
+                "p_value": (None if welch_p is None else str(welch_p)) if welch else str(result.p_value),
                 "df_between": result.df_between,
-                "df_within": result.df_within,
+                "df_within": welch_df2 if welch else result.df_within,
                 "df_total": result.df_total,
                 "ss_between": str(result.ss_between),
                 "ss_within": str(result.ss_within),
@@ -747,13 +983,27 @@ class HighPrecisionANOVAView(APIView):
                 "partial_eta_squared": str(result.partial_eta_squared),
                 "omega_squared": str(result.omega_squared),
                 "cohen_f": str(result.cohen_f),
-                "observed_power": (str(result.observed_power) if result.observed_power is not None else None),
-                "observed_power_note": (
+                "effect_sizes_note": EFFECT_SIZES_FROM_THE_CLASSICAL_TABLE,
+                # Observed power is that of the classical F test: absent when Welch's ANOVA ran.
+                "observed_power": (
+                    None if welch or result.observed_power is None else str(result.observed_power)
+                ),
+                "observed_power_note": NO_OBSERVED_POWER_WITH_WELCH if welch else (
                     "Observed (post-hoc) power via the non-central F distribution; it is a "
                     "monotone transform of the p-value and is not a substitute for an a-priori "
                     "power analysis."
                 ),
             }
+            if welch:
+                response_data["high_precision_result"]["table_note"] = WELCH_TABLE_NOTE
+                if not_defined is not None:
+                    response_data["high_precision_result"]["not_defined"] = not_defined
+                # What was computed how: only the classical table has 50 digits.
+                response_data["metadata"] = {
+                    "version": "1.0.0",
+                    "f_statistic_and_p_value": {"precision": "double precision (float64)", "algorithm": "Welch's ANOVA"},
+                    "sums_of_squares_mean_squares_and_effect_sizes": {"precision": 50, "algorithm": "high_precision_decimal"},
+                }
 
             # Step 3: Effect sizes are already in the result
             if options.get("calculate_effect_sizes", True):
@@ -763,6 +1013,7 @@ class HighPrecisionANOVAView(APIView):
                     "partial_eta_squared": str(result.partial_eta_squared),
                     "omega_squared": str(result.omega_squared),
                     "cohen_f": str(result.cohen_f),
+                    "note": EFFECT_SIZES_FROM_THE_CLASSICAL_TABLE,
                 }
 
             # Step 4: Perform post-hoc tests if requested
@@ -780,6 +1031,13 @@ class HighPrecisionANOVAView(APIView):
                         for key, value in stats.items()
                     }
                 response_data["post_hoc_results"] = formatted_post_hoc
+                # The post-hoc test ran as the request named it. The answer names it and says
+                # whether it assumes equal variances; with Welch's ANOVA and such a test it adds one
+                # fixed sentence. Nothing is put in the place of the named test, and nothing is refused.
+                assumes = POST_HOC_ASSUMES_EQUAL_VARIANCES[post_hoc]
+                response_data["post_hoc"] = {"name": post_hoc, "assumes_equal_variances": assumes}
+                if welch and assumes:
+                    response_data["post_hoc"]["note"] = POOLED_POST_HOC_WITH_WELCH
 
             # Step 5: Generate visualization data if requested
             if options.get("generate_visualizations", True):
@@ -799,7 +1057,9 @@ class HighPrecisionANOVAView(APIView):
                 logger.info("Comparing with standard precision")
                 from scipy import stats as scipy_stats
 
-                if anova_type == "one_way":
+                # The comparison is of the classical F test in 50 digits with SciPy's. Welch's F is
+                # computed in double precision itself: there is nothing to compare it with.
+                if procedure == "one_way_anova":
                     f_stat, p_val = scipy_stats.f_oneway(*groups)
                     response_data["standard_comparison"] = {
                         "f_statistic": str(f_stat),
@@ -821,27 +1081,13 @@ class HighPrecisionANOVAView(APIView):
             # Step 7: Generate recommendations. Same dead-key bug as the t-test above: the
             # assumption dicts use "is_met", and this block asked for "is_normal" /
             # "equal_variance", so no ANOVA has ever emitted a recommendation.
-            assumptions = response_data.get("assumptions") or {}
-            recommendations = []
-
-            def _met(key, default=True):
-                entry = assumptions.get(key)
-                if not isinstance(entry, dict):
-                    return default
-                return entry.get("is_met", default)
-
-            if assumptions:
-                normality_violated = any(not _met(f"normality_group_{i + 1}") for i in range(len(groups)))
-                if normality_violated:
-                    recommendations.append("Normality assumption violated. Consider the Kruskal-Wallis test.")
-
-                if not _met("homogeneity"):
-                    recommendations.append("Homogeneity of variances violated. Consider Welch's ANOVA.")
-
-                if any(not _met(f"outliers_group_{i + 1}") for i in range(len(groups))):
-                    recommendations.append("Outliers detected. Consider robust alternatives or a transformation.")
-
-            response_data["recommendations"] = recommendations
+            #
+            # As for the t-test: a normality check that rejects is reported, and names no other test.
+            # Nor does the check of equal variances: Welch's ANOVA is the default, the check is
+            # reported with the test that ran, and no sentence here is made from it. A value that
+            # lies far from the others is reported under "assumptions" with the advice of the check
+            # itself. So the list is empty; the key stays for the callers that read it.
+            response_data["recommendations"] = []
 
             # Log successful calculation
             logger.info(
@@ -898,7 +1144,7 @@ def health_check(request):
         "status": "healthy",
         "api": "operational",
         "database": "unknown",
-        "version": "1.0.0",
+        "version": SOFTWARE_VERSION,
         "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
     }
 

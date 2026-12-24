@@ -1,6 +1,6 @@
 # DOE Algorithm Mapping: Streamlit to Django
 
-This document provides a detailed mapping of algorithms and statistical methods from the original Streamlit DOE module to the Django implementation, ensuring that all core functionality is preserved with minimal changes.
+This document provides a detailed mapping of algorithms and statistical methods from the original Streamlit DOE module to the Django implementation, to show where each part of the core functionality is in the Django code.
 
 ## 1. Design Generation Algorithms
 
@@ -597,7 +597,7 @@ if len(factor_names) <= 4:  # Limit visualization complexity
 
 ## 5. Summary
 
-The implementation of the DOE module in Django has successfully preserved all core algorithms and statistical methods from the original Streamlit implementation. The code excerpts above demonstrate the direct mapping of key functions and methods, ensuring that the statistical integrity and mathematical precision of the original implementation are maintained in the Django version.
+The DOE module in Django keeps the core algorithms and statistical methods of the original Streamlit implementation. The code excerpts above show the direct mapping of key functions and methods.
 
 The most significant changes in the Django implementation are:
 

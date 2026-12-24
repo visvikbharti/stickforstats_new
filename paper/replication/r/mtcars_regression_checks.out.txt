@@ -1,0 +1,24 @@
+R version 4.4.1 (2024-06-14) 
+rows: 32 
+Shapiro-Wilk W, column wt                                  0.9432577191
+Shapiro-Wilk p, column wt                                  0.09265498889
+Shapiro-Wilk W, column mpg                                 0.9475647265
+Shapiro-Wilk p, column mpg                                 0.1228813585
+Shapiro-Wilk W, residuals of mpg ~ wt                      0.9450767712
+Shapiro-Wilk p, residuals of mpg ~ wt                      0.1043878354
+squared term F, mpg ~ wt                                   10.61480483
+squared term df, mpg ~ wt                                  1 29
+squared term p, mpg ~ wt                                   0.002859895125
+Breusch-Pagan (Koenker) statistic, mpg ~ wt                0.04043839552
+Breusch-Pagan (Koenker) p, mpg ~ wt                        0.8406258537
+Shapiro-Wilk W, residuals of wt ~ mpg                      0.9193562723
+Shapiro-Wilk p, residuals of wt ~ mpg                      0.01997162824
+squared term F, wt ~ mpg                                   6.456274544
+squared term df, wt ~ mpg                                  1 29
+squared term p, wt ~ mpg                                   0.01666620618
+Breusch-Pagan (Koenker) statistic, wt ~ mpg                1.217035606
+Breusch-Pagan (Koenker) p, wt ~ mpg                        0.269943201
+intercept, mpg ~ wt                                        37.28512617
+slope, mpg ~ wt                                            -5.344471573
+lag-1 correlation of the residuals, mpg ~ wt               0.3668821258
+lag-1 correlation of the residuals p, mpg ~ wt             0.04233791503

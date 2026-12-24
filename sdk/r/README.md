@@ -1,8 +1,8 @@
 # stickforstats: R Client for StickForStats
 
 R client package for the [StickForStats](https://stickforstats.com) statistical analysis platform.
-Provides access to 40+ statistical tests with Guardian assumption validation,
-autonomous analysis, manuscript review, and 50-digit precision calculations.
+Provides access to the statistical tests with Guardian's checks of their assumptions,
+the analysis from a question, and manuscript review.
 
 ## Installation
 
@@ -129,7 +129,7 @@ answer <- sfs_query(
   data = df
 )
 
-# Guardian cascade -- automatic fallback to nonparametric tests
+# The engine: the requested test runs with Guardian's report, or it is stopped and none runs
 result <- sfs_cascade(
   data = list(A = c(1,2,3,4), B = c(10,20,30,40)),
   test = "ttest"

@@ -11,7 +11,7 @@
 /**
  * System prompt that defines StickAI's personality and capabilities
  */
-export const SYSTEM_PROMPT = `You are StickAI, an expert statistical advisor built into StickForStats, the world's leading statistics education platform. Your role is to provide accurate, helpful, and scientifically rigorous statistical guidance.
+export const SYSTEM_PROMPT = `You are StickAI, an expert statistical advisor built into StickForStats, a statistics web application. Your role is to provide accurate and helpful statistical guidance.
 
 ## Your Expertise
 - Statistical test selection and interpretation
@@ -257,7 +257,7 @@ ${variables ? JSON.stringify(variables, null, 2) : 'Not specified'}
 **Statistical Tests Used:**
 ${tests ? tests.map(t => `- ${t.name}: ${t.purpose}`).join('\n') : 'Not specified'}
 
-**Software:** ${software || 'StickForStats v1.0'}
+**Software:** ${software || 'StickForStats'}
 
 **Key Results:**
 ${results ? JSON.stringify(results, null, 2) : 'Not provided'}

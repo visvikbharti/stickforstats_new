@@ -186,9 +186,8 @@ export default function ReviewerModePage() {
           Reviewer Mode
         </Typography>
         <Typography variant="body1" color="text.secondary">
-          Upload a manuscript. Get a one-page statistical-quality report in
-          under a minute — verdict, at-a-glance stats, and top three concerns,
-          sized for a reviewer who has thirty minutes and a decision to make.
+          Upload a manuscript. Get a one-page report on its statistical reporting:
+          summary counts and the top three concerns.
         </Typography>
       </Box>
 
@@ -231,7 +230,7 @@ export default function ReviewerModePage() {
           </Stack>
           <LinearProgress />
           <Typography variant="caption" color="text.secondary" sx={{ mt: 1, display: 'block' }}>
-            Parsing → extracting statistical claims → consistency check → SQS scoring.
+            Parsing → extracting statistical claims → consistency check → reporting checklist score.
           </Typography>
         </Paper>
       )}

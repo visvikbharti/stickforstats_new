@@ -1,0 +1,78 @@
+# What the scripts of this folder printed, for the paragraph "Comparison with alternative approaches" of the manuscript.
+#
+# 1. t_test_default.R, run with Rscript on 18 December 2026:
+
+R version 4.4.1 (2024-06-14) 
+t.test(x, y):                   method = "Welch Two Sample t-test"; t = -5.40182; df = 8.33352; p = 0.0005615
+t.test(x, y, var.equal = TRUE): method = "Two Sample t-test"; t = -5.40182; df = 14; p = 9.331e-05
+the default of the argument: var.equal = FALSE
+
+# 2. a_design_that_cannot_be_estimated.R, run on 18 December 2026 with the Rscript of the image of the backend that
+#    holds the count models (R and the three packages in the builds of paper/replication/case_study_4/environment.linux-64.lock):
+
+R version 4.4.1 (2024-06-14); edgeR 4.4.0; DESeq2 1.46.0; limma 3.62.0
+
+== (1) a design that cannot be estimated: four subjects with two samples each, and every subject under one condition only; design ~ subject + condition
+the design has 5 columns and rank 4, for 8 samples
+edgeR, estimateDisp(y, design): ERROR: Design matrix not of full rank.  The following coefficients not estimable:  conditionb
+edgeR, glmQLFit(y, design, dispersion = 0.1): ERROR: Design matrix not of full rank.  The following coefficients not estimable:  conditionb
+DESeq2, DESeqDataSetFromMatrix(counts, sheet, ~ subject + condition): ERROR: the model matrix is not full rank, so the model cannot be fit as specified.   One or more variables or interaction terms in the design formula are linear   combinations of the others and must be removed.    Please read the vignette section 'Model matrix not full rank':    vignette('DESeq2')
+Coefficients not estimable: conditionb 
+limma, voom(y, design): no error
+limma, voom(y, design): WARNING: Partial NA coefficients for 300 probe(s)
+Coefficients not estimable: conditionb 
+limma, lmFit: columns whose coefficient is NA for every gene: conditionb
+limma, lmFit(log2 counts per million, design): no error
+limma, lmFit(log2 counts per million, design): WARNING: Partial NA coefficients for 300 probe(s)
+
+== (2) three patients, each with two samples (one under each condition); the sheet names the condition alone, design ~ condition
+edgeR, estimateDisp and glmQLFit on ~ condition: no error
+DESeq2, DESeq on ~ condition: no error
+limma, voom, lmFit and eBayes on ~ condition: no error
+None of the three calls was given the patient, and none said anything about it.
+
+# 3. wilcox_test_with_ties.R, run with Rscript on 18 December 2026 (part S1.2.3 of Additional file 1):
+
+R version 4.4.1 (2024-06-14) 
+wilcox.test(len ~ supp, data = ToothGrowth): method = "Wilcoxon rank sum test with continuity correction" ; W = 575.5 ; p = 0.06449067213 
+its warning: cannot compute exact p-value with ties 
+with exact = TRUE: method = "Wilcoxon rank sum test with continuity correction" ; p = 0.06449067213 
+
+# 4. chi_square_of_a_2_by_2_table.R, run with Rscript on 18 December 2026 (the paragraph "Which test runs" of the manuscript):
+
+R version 4.4.1 (2024-06-14) 
+the table, by rows: 30, 20 / 15, 35 
+chisq.test(table):                  method = "Pearson's Chi-squared test with Yates' continuity correction" ; X-squared = 7.919191919 ; p = 0.00489131 
+chisq.test(table, correct = FALSE): method = "Pearson's Chi-squared test" ; X-squared = 9.090909091 ; p = 0.00256883 
+the default of the argument: correct = TRUE 
+
+# 5. chi_square_of_a_2_by_2_table.py, run on 18 December 2026 on the branch of version 1.3.0:
+
+SciPy 1.17.1
+the table, by rows: 30, 20 / 15, 35
+chi2_contingency(table):                   statistic = 7.919191919; p = 0.00489131
+chi2_contingency(table, correction=False): statistic = 9.090909091; p = 0.00256883
+the default of the argument: correction = True
+StickForStats, POST /api/v1/categorical/chi-square/independence/ with the table and nothing else: method = "Pearson's chi-square, no continuity correction"; statistic = 9.090909091; p = 0.00256883
+
+# 6. jmv_t_test_default.R, run with Rscript on 22 December 2026, with jmv in a library of its own (installed that day
+#    from CRAN; no part of the lock of the article), for the paragraph "Comparison with alternative approaches":
+
+R version 4.4.1 (2024-06-14) 
+jmv 2.7.7; jmvcore 2.7.7
+
+jmv::ttestIS(formula = len ~ supp, data = ToothGrowth)
+
+ INDEPENDENT SAMPLES T-TEST
+
+ Independent Samples T-Test                                   
+ ──────────────────────────────────────────────────────────── 
+                         Statistic    df          p           
+ ──────────────────────────────────────────────────────────── 
+   len    Student's t     1.915268    58.00000    0.0603934   
+ ──────────────────────────────────────────────────────────── 
+   Note. Hₐ μ <sub>OJ</sub> ≠ μ <sub>VC</sub>
+
+the defaults of the arguments: students = TRUE; welchs = FALSE; mann = FALSE; norm = FALSE; eqv = FALSE; qq = FALSE; 
+the tables of the answer that hold rows: ttest (visible: TRUE, rows: 1); assum$norm (visible: FALSE, rows: 1); assum$eqv (visible: FALSE, rows: 1); 
+the tests of the first table that hold a value: stat[stud] = 1.91527; stat[welc] = no such column; stat[mann] = no such column;

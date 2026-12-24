@@ -255,7 +255,7 @@ const AdvancedImageFormatDemo = () => {
             </li>
             <li>
               <Typography variant="body2">
-                <strong>Support for all browsers</strong> - Automatic fallback to supported formats
+                <strong>Support for all browsers</strong> - Falls back to supported formats
               </Typography>
             </li>
             <li>

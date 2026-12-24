@@ -109,7 +109,8 @@ class NonparametricModule:
         Parameters
         ----------
         data : dict
-            Mapping of group names to numeric lists.
+            Mapping of group names to numeric lists, sent as ``groups``. The answer
+            numbers the groups in the order of the keys (``group_1``, ``group_2``, ...).
         alpha : float
             Significance level.
 
@@ -117,7 +118,7 @@ class NonparametricModule:
         -------
         NonparametricResult
         """
-        payload: dict[str, Any] = {"data": data, "alpha": alpha, **kwargs}
+        payload: dict[str, Any] = {"groups": data, "alpha": alpha, **kwargs}
         resp = self._client.post("nonparametric/kruskal-wallis/", json=payload)
         return NonparametricResult.model_validate(resp)
 

@@ -315,16 +315,56 @@ class SurvivalService:
             event_observed_B=group2_data[event_col],
         )
 
+        return self._logrank_result(
+            test_name="Log-Rank Test",
+            groups_compared=[str(groups[0]), str(groups[1])],
+            result=result,
+            degrees_of_freedom=1,
+            n_events=int(data[event_col].sum()),
+            where="between groups",
+        )
+
+    @staticmethod
+    def _logrank_result(
+        test_name: str, groups_compared: List[str], result: Any, degrees_of_freedom: int, n_events: int, where: str
+    ) -> Dict[str, Any]:
+        """
+        The dictionary of a log-rank test, or the statement that the test was not evaluated.
+
+        With no event in any group no curve ever steps down and there is nothing to compare. The
+        library then returns a statistic of 0 and a p-value of 1, and that was reported as "not
+        significantly different".
+        """
+        statistic, p_value = float(result.test_statistic), float(result.p_value)
+        described = {
+            "test_name": test_name,
+            "groups_compared": groups_compared,
+            "degrees_of_freedom": degrees_of_freedom,
+        }
+
+        reason = None
+        if n_events == 0:
+            reason = "no events"
+        elif not (np.isfinite(statistic) and np.isfinite(p_value)):
+            reason = "the test statistic is not a finite number"
+        if reason is not None:
+            return {
+                **described,
+                "test_statistic": None,
+                "p_value": None,
+                "is_significant": None,
+                "not_evaluated": f"not evaluated: {reason}",
+                "interpretation": f"The survival curves were not compared {where}: the log-rank test was not evaluated ({reason}).",
+            }
+
         return {
-            "test_name": "Log-Rank Test",
-            "groups_compared": [str(groups[0]), str(groups[1])],
-            "test_statistic": float(result.test_statistic),
-            "p_value": float(result.p_value),
-            "degrees_of_freedom": 1,
-            "is_significant": result.p_value < 0.05,
+            **described,
+            "test_statistic": statistic,
+            "p_value": p_value,
+            "is_significant": bool(p_value < 0.05),
             "interpretation": (
-                f"The survival curves are {'significantly different' if result.p_value < 0.05 else 'not significantly different'} "
-                f"between groups (p = {result.p_value:.4f})."
+                f"The survival curves are {'significantly different' if p_value < 0.05 else 'not significantly different'} "
+                f"{where} (p = {p_value:.4f})."
             ),
         }
 
@@ -343,24 +383,21 @@ class SurvivalService:
         Returns:
             Dictionary with test statistics and p-value
         """
-        result = multivariate_logrank_test(
-            durations=data[duration_col], groups=data[group_col], event_observed=data[event_col]
-        )
+        # The durations are passed by position: the library calls that parameter `event_durations`.
+        # They were passed as `durations=`, so the call raised a TypeError and every analysis of
+        # three or more groups failed.
+        result = multivariate_logrank_test(data[duration_col], data[group_col], event_observed=data[event_col])
 
         groups = data[group_col].unique()
 
-        return {
-            "test_name": "Multivariate Log-Rank Test",
-            "groups_compared": [str(g) for g in groups],
-            "test_statistic": float(result.test_statistic),
-            "p_value": float(result.p_value),
-            "degrees_of_freedom": len(groups) - 1,
-            "is_significant": result.p_value < 0.05,
-            "interpretation": (
-                f"The survival curves are {'significantly different' if result.p_value < 0.05 else 'not significantly different'} "
-                f"across the {len(groups)} groups (p = {result.p_value:.4f})."
-            ),
-        }
+        return self._logrank_result(
+            test_name="Multivariate Log-Rank Test",
+            groups_compared=[str(g) for g in groups],
+            result=result,
+            degrees_of_freedom=len(groups) - 1,
+            n_events=int(data[event_col].sum()),
+            where=f"across the {len(groups)} groups",
+        )
 
     @safe_operation
     def cox_proportional_hazards(

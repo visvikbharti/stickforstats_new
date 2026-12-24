@@ -46,6 +46,7 @@ import {
   Description as ProtocolIcon,
   Article as ArticleIcon,
 } from '@mui/icons-material';
+import { VERSION } from '../../../../version';
 
 /**
  * Format date for display
@@ -145,10 +146,10 @@ function generateMethodsSection(data) {
     paragraphs.push(
       `Data were analyzed using ${testNames[testSelection.selectedTest] || testSelection.selectedTest}. ` +
       `Statistical assumptions (${testSelection.assumptions?.join(', ') || 'normality, homogeneity of variance'}) ` +
-      `were checked prior to analysis using the Guardian Statistical Protection System. ` +
+      `were checked prior to analysis with Guardian, the assumption checks of StickForStats. ` +
       `Statistical significance was set at α = ${powerAnalysis.alpha || 0.05}. ` +
       `Effect sizes were calculated and reported. ` +
-      `All analyses were conducted using StickForStats v1.0.`
+      `All analyses were conducted using StickForStats ${VERSION}.`
     );
   }
 

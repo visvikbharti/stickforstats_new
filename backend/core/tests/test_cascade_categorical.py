@@ -33,7 +33,11 @@ class TestCascadeCategorical(SimpleTestCase):
 
     def test_chi_square_handles_string_categories(self):
         a, b = self._string_pair()
-        result = self.engine._exec_chi_square([a, b], 0.05)  # must not raise
+        # Through the engine: the table of counts is built from the two columns of labels, and
+        # the executor is given the table the router assessed. Forty rows, so that the expected
+        # counts are adequate: on the eight rows alone the request goes to Fisher's exact test.
+        a, b = np.tile(a, 5), np.tile(b, 5)
+        result = self.engine.execute_with_cascade({"sex": a, "answer": b}, "chi_square_independence").result
         self.assertEqual(result.test_name, "Chi-Square Test of Independence")
         self.assertEqual(result.effect_size_name, "Cramer's V")
         self.assertIsInstance(result.statistic, float)
@@ -41,19 +45,20 @@ class TestCascadeCategorical(SimpleTestCase):
 
     def test_fisher_2x2_runs_real_fisher_exact(self):
         a, b = self._string_pair()
-        result = self.engine._exec_fisher_exact([a, b], 0.05)
+        result = self.engine.execute_with_cascade({"sex": a, "answer": b}, "fisher_exact").result
         self.assertEqual(result.test_name, "Fisher's Exact Test")
         self.assertEqual(result.effect_size_name, "Odds Ratio")
         # p-value is a valid probability in [0, 1]
         self.assertGreaterEqual(result.p_value, 0.0)
         self.assertLessEqual(result.p_value, 1.0)
 
-    def test_fisher_rxc_falls_back_to_chisquare_not_fake_odds_ratio(self):
+    def test_fisher_on_a_larger_table_is_stopped_not_replaced_by_chi_square(self):
         c1 = np.array(["x", "y", "z", "x", "y", "z", "x", "y", "z"], dtype=object)
         c2 = np.array(["p", "q", "r", "q", "r", "p", "r", "p", "q"], dtype=object)
-        result = self.engine._exec_fisher_exact([c1, c2], 0.05)
-        # Must NOT mislabel the chi-square statistic as an Odds Ratio.
-        self.assertNotEqual(result.effect_size_name, "Odds Ratio")
-        self.assertEqual(result.effect_size_name, "Cramer's V")
-        self.assertIn("Chi-Square", result.test_name)
-        self.assertIsNotNone(result.degrees_of_freedom)
+        # Fisher's exact test is implemented for 2 x 2 tables. A request on a 3 x 3 table is
+        # stopped. Until v1.3.0 the executor ran a chi-square test in its place and returned it
+        # under a longer name: a substitution, which this engine no longer makes.
+        outcome = self.engine.execute_with_cascade({"a": c1, "b": c2}, "fisher_exact")
+        self.assertIsNone(outcome.result)
+        self.assertEqual(outcome.guardian_report["status"], "blocked")
+        self.assertIn("3 x 3", outcome.guardian_report["notes"][0])

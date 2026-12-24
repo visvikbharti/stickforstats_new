@@ -24,6 +24,8 @@ import pandas as pd
 import logging
 import io
 
+from stickforstats.version import VERSION as SOFTWARE_VERSION
+
 logger = logging.getLogger(__name__)
 
 
@@ -448,7 +450,7 @@ The bundle includes checksums to verify data integrity.
 Use the ReproducibilityVerifier to confirm exact reproducibility.
 
 ## License
-This bundle is part of StickForStats v1.5.0
+This bundle was written by StickForStats version {SOFTWARE_VERSION}
 Created for reproducible scientific research.
 """
         return readme

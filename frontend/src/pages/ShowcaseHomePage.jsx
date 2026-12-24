@@ -24,12 +24,8 @@ import {
   BubbleChart as BubbleChartIcon,
   CheckCircle as CheckCircleIcon,
   Speed as SpeedIcon,
-  Storage as StorageIcon,
-  Cloud as CloudIcon,
-  Security as SecurityIcon,
-  ArrowForward as ArrowForwardIcon
+  Cloud as CloudIcon
 } from '@mui/icons-material';
-import { alpha } from '@mui/material/styles';
 
 
 const ShowcaseHomePage = () => {
@@ -100,11 +96,6 @@ const ShowcaseHomePage = () => {
       title: 'Open Source',
       description: 'Transparent, verifiable calculations with no hidden algorithms',
       icon: <SpeedIcon />
-    },
-    {
-      title: 'Scientific Integrity',
-      description: 'All calculations validated against established statistical methods',
-      icon: <StorageIcon />
     }
   ];
 
@@ -152,53 +143,6 @@ const ShowcaseHomePage = () => {
         </Container>
       </Box>
 
-      {/* Featured: Guardian live demo */}
-      <Container maxWidth="lg" sx={{ mb: 8 }}>
-        <Paper
-          elevation={3}
-          sx={{
-            p: { xs: 3, md: 4 },
-            borderRadius: 3,
-            display: 'flex',
-            flexDirection: { xs: 'column', md: 'row' },
-            alignItems: { xs: 'flex-start', md: 'center' },
-            gap: 3,
-            borderLeft: '5px solid',
-            borderLeftColor: 'primary.main',
-            background: (theme) =>
-              `linear-gradient(135deg, ${alpha(theme.palette.primary.main, 0.10)} 0%, ${alpha(
-                theme.palette.secondary.main,
-                0.06
-              )} 100%)`,
-          }}
-        >
-          <SecurityIcon sx={{ fontSize: 56, color: 'primary.main', flex: 'none' }} />
-          <Box sx={{ flex: 1 }}>
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', mb: 0.5 }}>
-              <Typography variant="h5" sx={{ fontWeight: 700 }}>
-                Why one t-test isn&rsquo;t enough
-              </Typography>
-              <Chip label="Live demo" size="small" color="primary" variant="outlined" />
-            </Box>
-            <Typography variant="body1" color="text.secondary" sx={{ maxWidth: '70ch' }}>
-              Watch a na&iuml;ve t-test&rsquo;s false-positive rate double while the Guardian cascade
-              holds it near 5% &mdash; a live, reproducible demonstration of the manuscript&rsquo;s
-              calibration benchmark (Fig.&nbsp;7), running right in your browser.
-            </Typography>
-          </Box>
-          <Button
-            variant="contained"
-            size="large"
-            component={Link}
-            to="/why-guardian"
-            endIcon={<ArrowForwardIcon />}
-            sx={{ flex: 'none', whiteSpace: 'nowrap' }}
-          >
-            Launch the live demo
-          </Button>
-        </Paper>
-      </Container>
-
       {/* Platform Features */}
       <Container maxWidth="lg" sx={{ mb: 8 }}>
         <Paper elevation={2} sx={{ p: 4 }}>
@@ -207,7 +151,7 @@ const ShowcaseHomePage = () => {
           </Typography>
           <Grid container spacing={4} sx={{ mt: 2 }}>
             {platformFeatures.map((feature, index) => (
-              <Grid item xs={12} md={4} key={index}>
+              <Grid item xs={12} md={6} key={index}>
                 <Box sx={{ textAlign: 'center' }}>
                   <Box sx={{ color: 'primary.main', mb: 2 }}>
                     {feature.icon}
@@ -340,8 +284,6 @@ const ShowcaseHomePage = () => {
           <Typography variant="body2">
             StickForStats is an open-source statistical platform featuring statistical tests,
             7 education hubs, Guardian assumption checking, Publication Plot Builder, and more.
-            All calculations are validated with focus on scientific accuracy
-            and transparent, verifiable computations.
           </Typography>
         </Paper>
       </Container>

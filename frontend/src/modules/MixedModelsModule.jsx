@@ -57,13 +57,12 @@ import {
 import { styled } from '@mui/material/styles';
 
 // Import components
-import CaterpillarPlot from '../components/mixed_models/CaterpillarPlot';
 import mixedModelsService from '../services/MixedModelsService';
 
-// Guardian Design Contract compliance
-import useGuardianReport from '../hooks/useGuardianReport';
-import { GuardianReportDisplay, GuardianBadge } from '../components/Guardian';
-import { significanceStars, isSignificant, formatPValue } from '../utils/formatStats';
+import NotAssessedByGuardian from '../components/Guardian/NotAssessedByGuardian';
+import { significanceStars, isSignificant, formatPValue, formatNumber } from '../utils/formatStats';
+import { iccVerdict, iccInterval } from './iccPanel';
+import { fixedEffectRows, varianceComponentRows, betweenGroupShare, convergenceNote, randomEffectRows } from './lmmPanel';
 
 // Styled components
 const StyledCard = styled(Card)(({ theme }) => ({
@@ -99,14 +98,14 @@ function TabPanel({ children, value, index, ...other }) {
   );
 }
 
-// ICC type descriptions
+// The ICC forms this page offers, under the names the server accepts. 'ICC(1)', 'ICC(2)' and
+// 'ICC(3)' were offered too; the server has no forms of those names and answered each with an
+// error. 'ICC(2,1)' is the form the page starts with, and it was not in the list.
 const ICC_TYPES = {
-  'ICC(1)': 'Single rater, absolute agreement',
-  'ICC(2)': 'Single rater, consistency (two-way random)',
-  'ICC(3)': 'Single rater, consistency (two-way mixed)',
-  'ICC(1,k)': 'Average of k raters, absolute agreement',
-  'ICC(2,k)': 'Average of k raters, consistency (two-way random)',
-  'ICC(3,k)': 'Average of k raters, consistency (two-way mixed)'
+  'ICC(2,1)': 'Two-way random, single measures (absolute agreement)',
+  'ICC(1,k)': 'One-way random, average measures',
+  'ICC(2,k)': 'Two-way random, average measures (absolute agreement)',
+  'ICC(3,k)': 'Two-way mixed, average measures (consistency)'
 };
 
 const MixedModelsModule = () => {
@@ -134,11 +133,6 @@ const MixedModelsModule = () => {
   // UI state
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
-
-  // Guardian context for Design Contract compliance
-  // "No statistical result may exist without an explicit, traceable assumption context."
-  const iccGuardian = useGuardianReport(iccResults);
-  const lmmGuardian = useGuardianReport(lmmResults);
 
   // Parse input data
   const handleParseData = () => {
@@ -235,7 +229,7 @@ const MixedModelsModule = () => {
         groupingVar
       );
 
-      setRandomEffects(mixedModelsService.processCaterpillarData(reResult));
+      setRandomEffects(randomEffectRows(reResult));
     } catch (err) {
       setError(formatApiError(err));
     } finally {
@@ -254,11 +248,11 @@ const MixedModelsModule = () => {
     setError(null);
   };
 
-  // Format variance components
-  const varianceComponents = useMemo(() => {
-    if (!lmmResults) return [];
-    return mixedModelsService.formatVarianceComponents(lmmResults);
-  }, [lmmResults]);
+  // What the fit panel shows, read from the answer as the server sends it (see lmmPanel.js)
+  const fixedEffectTable = useMemo(() => fixedEffectRows(lmmResults), [lmmResults]);
+  const varianceComponents = useMemo(() => varianceComponentRows(lmmResults), [lmmResults]);
+  const betweenGroups = useMemo(() => betweenGroupShare(lmmResults), [lmmResults]);
+  const convergence = useMemo(() => convergenceNote(lmmResults), [lmmResults]);
 
   return (
     <Box sx={{ p: 3 }}>
@@ -411,23 +405,14 @@ const MixedModelsModule = () => {
           <Grid item xs={12} md={8}>
             {iccResults ? (
               <Box>
-                {/* Guardian Report - Design Contract Compliance */}
-                {iccGuardian.hasGuardianContext && (
-                  <GuardianReportDisplay {...iccGuardian.guardianProps} />
-                )}
+                {/* The server's statement that Guardian did not assess this analysis */}
+                <NotAssessedByGuardian answer={iccResults} analysis="An intraclass correlation" />
 
                 <ResultCard>
                   <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2 }}>
                     <Typography variant="h6">
                       ICC Results
                     </Typography>
-                    {iccGuardian.hasGuardianContext && (
-                      <GuardianBadge
-                        confidenceScore={iccGuardian.confidenceScore}
-                        violations={iccGuardian.violations}
-                        canProceed={iccGuardian.canProceed}
-                      />
-                    )}
                   </Box>
 
                 <Grid container spacing={2}>
@@ -444,7 +429,7 @@ const MixedModelsModule = () => {
                   <Grid item xs={6} sm={3}>
                     <StatBox>
                       <Typography variant="h4" color="secondary">
-                        [{iccResults.ci_lower?.toFixed(2)}, {iccResults.ci_upper?.toFixed(2)}]
+                        {iccInterval(iccResults)}
                       </Typography>
                       <Typography variant="caption" color="text.secondary">
                         95% CI
@@ -473,18 +458,9 @@ const MixedModelsModule = () => {
                   </Grid>
                 </Grid>
 
-                <Alert
-                  severity={
-                    iccResults.icc_value >= 0.75 ? 'success' :
-                    iccResults.icc_value >= 0.5 ? 'info' :
-                    iccResults.icc_value >= 0.25 ? 'warning' : 'error'
-                  }
-                  sx={{ mt: 2 }}
-                >
-                  {iccResults.icc_value >= 0.75 ? 'Excellent reliability (ICC ≥ 0.75)' :
-                   iccResults.icc_value >= 0.5 ? 'Moderate to good reliability (0.5 ≤ ICC < 0.75)' :
-                   iccResults.icc_value >= 0.25 ? 'Poor to moderate reliability (0.25 ≤ ICC < 0.5)' :
-                   'Poor reliability (ICC < 0.25)'}
+                {/* A coefficient that was not computed has no reliability band: see iccPanel.js */}
+                <Alert severity={iccVerdict(iccResults).severity} sx={{ mt: 2 }}>
+                  {iccVerdict(iccResults).text}
                 </Alert>
               </ResultCard>
               </Box>
@@ -598,10 +574,8 @@ const MixedModelsModule = () => {
           <Grid item xs={12} md={8}>
             {lmmResults ? (
               <Box>
-                {/* Guardian Report - Design Contract Compliance */}
-                {lmmGuardian.hasGuardianContext && (
-                  <GuardianReportDisplay {...lmmGuardian.guardianProps} />
-                )}
+                {/* The server's statement that Guardian did not assess this analysis */}
+                <NotAssessedByGuardian answer={lmmResults} analysis="A linear mixed model" />
 
                 {/* Fixed Effects */}
                 <ResultCard sx={{ mb: 2 }}>
@@ -609,13 +583,6 @@ const MixedModelsModule = () => {
                     <Typography variant="h6">
                       Fixed Effects
                     </Typography>
-                    {lmmGuardian.hasGuardianContext && (
-                      <GuardianBadge
-                        confidenceScore={lmmGuardian.confidenceScore}
-                        violations={lmmGuardian.violations}
-                        canProceed={lmmGuardian.canProceed}
-                      />
-                    )}
                   </Box>
 
                   <TableContainer>
@@ -625,23 +592,23 @@ const MixedModelsModule = () => {
                           <TableCell>Parameter</TableCell>
                           <TableCell align="right">Estimate</TableCell>
                           <TableCell align="right">Std. Error</TableCell>
-                          <TableCell align="right">t-value</TableCell>
+                          <TableCell align="right">z-value</TableCell>
                           <TableCell align="right">p-value</TableCell>
                         </TableRow>
                       </TableHead>
                       <TableBody>
-                        {lmmResults.fixed_effects?.map((fe, i) => (
-                          <TableRow key={i}>
-                            <TableCell>{fe.parameter || fe.name}</TableCell>
-                            <TableCell align="right">{fe.estimate?.toFixed(4)}</TableCell>
-                            <TableCell align="right">{fe.std_error?.toFixed(4)}</TableCell>
-                            <TableCell align="right">{fe.t_value?.toFixed(3)}</TableCell>
+                        {fixedEffectTable.map((fe) => (
+                          <TableRow key={fe.parameter}>
+                            <TableCell>{fe.parameter}</TableCell>
+                            <TableCell align="right">{formatNumber(fe.estimate, 4)}</TableCell>
+                            <TableCell align="right">{formatNumber(fe.stdError, 4)}</TableCell>
+                            <TableCell align="right">{formatNumber(fe.statistic, 3)}</TableCell>
                             <TableCell
                               align="right"
-                              sx={{ color: fe.p_value < 0.05 ? 'success.main' : 'inherit' }}
+                              sx={{ color: isSignificant(fe.pValue) ? 'success.main' : 'inherit' }}
                             >
-                              {formatPValue(fe.p_value)}
-                              {significanceStars(fe.p_value)}
+                              {formatPValue(fe.pValue)}
+                              {significanceStars(fe.pValue)}
                             </TableCell>
                           </TableRow>
                         ))}
@@ -667,23 +634,23 @@ const MixedModelsModule = () => {
                         </TableRow>
                       </TableHead>
                       <TableBody>
-                        {varianceComponents.map((vc, i) => (
-                          <TableRow key={i}>
+                        {varianceComponents.map((vc) => (
+                          <TableRow key={vc.component}>
                             <TableCell>{vc.component}</TableCell>
-                            <TableCell align="right">{vc.variance?.toFixed(4)}</TableCell>
-                            <TableCell align="right">{vc.sd?.toFixed(4)}</TableCell>
-                            <TableCell align="right">{vc.percentOfTotal}%</TableCell>
+                            <TableCell align="right">{formatNumber(vc.variance, 4)}</TableCell>
+                            <TableCell align="right">{formatNumber(vc.sd, 4)}</TableCell>
+                            <TableCell align="right">
+                              {vc.percentOfTotal === null ? formatNumber(null) : `${vc.percentOfTotal.toFixed(1)}%`}
+                            </TableCell>
                           </TableRow>
                         ))}
                       </TableBody>
                     </Table>
                   </TableContainer>
 
-                  {varianceComponents.length > 0 && (
+                  {betweenGroups !== null && (
                     <Alert severity="info" sx={{ mt: 2 }}>
-                      ICC = {(varianceComponents[0]?.variance /
-                        varianceComponents.reduce((sum, vc) => sum + vc.variance, 0) * 100).toFixed(1)}%
-                      of variance is between groups
+                      {`ICC = ${betweenGroups.toFixed(1)}% of variance is between groups`}
                     </Alert>
                   )}
                 </ResultCard>
@@ -697,34 +664,30 @@ const MixedModelsModule = () => {
                   <Grid container spacing={2}>
                     <Grid item xs={4}>
                       <StatBox>
-                        <Typography variant="h5">{lmmResults.aic?.toFixed(2)}</Typography>
+                        <Typography variant="h5">{formatNumber(lmmResults.aic, 2)}</Typography>
                         <Typography variant="caption">AIC</Typography>
                       </StatBox>
                     </Grid>
                     <Grid item xs={4}>
                       <StatBox>
-                        <Typography variant="h5">{lmmResults.bic?.toFixed(2)}</Typography>
+                        <Typography variant="h5">{formatNumber(lmmResults.bic, 2)}</Typography>
                         <Typography variant="caption">BIC</Typography>
                       </StatBox>
                     </Grid>
                     <Grid item xs={4}>
                       <StatBox>
-                        <Typography variant="h5">{lmmResults.log_likelihood?.toFixed(2)}</Typography>
+                        <Typography variant="h5">{formatNumber(lmmResults.log_likelihood, 2)}</Typography>
                         <Typography variant="caption">Log-Likelihood</Typography>
                       </StatBox>
                     </Grid>
                   </Grid>
 
-                  {lmmResults.converged !== undefined && (
-                    <Alert
-                      severity={lmmResults.converged ? 'success' : 'warning'}
-                      sx={{ mt: 2 }}
-                    >
-                      {lmmResults.converged
-                        ? 'Model converged successfully'
-                        : 'Warning: Model may not have converged. Results should be interpreted with caution.'}
-                    </Alert>
-                  )}
+                  <Alert severity={convergence.severity} sx={{ mt: 2 }}>
+                    {convergence.text}
+                    {convergence.warnings.map((warning) => (
+                      <Box key={warning} component="div" sx={{ mt: 0.5 }}>{warning}</Box>
+                    ))}
+                  </Alert>
                 </ResultCard>
               </Box>
             ) : (
@@ -740,13 +703,40 @@ const MixedModelsModule = () => {
 
       {/* Random Effects Tab */}
       <TabPanel value={activeTab} index={2}>
-        {randomEffects && randomEffects.length > 0 ? (
-          <CaterpillarPlot
-            data={randomEffects}
-            title="Random Effects (BLUPs)"
-            effectType="Intercept"
-            showShrinkage={true}
-          />
+        {randomEffects && randomEffects.rows.length > 0 ? (
+          <Card>
+            <CardContent>
+              <Typography variant="h6" gutterBottom>
+                Predicted random effects (BLUPs)
+              </Typography>
+              <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+                Each group&apos;s predicted deviation from the overall estimate. The server sends
+                these predictions without standard errors, so no intervals are shown.
+              </Typography>
+              <TableContainer>
+                <Table size="small" aria-label="Predicted random effects">
+                  <TableHead>
+                    <TableRow>
+                      <TableCell>Group</TableCell>
+                      {randomEffects.columns.map((column) => (
+                        <TableCell key={column} align="right">{column}</TableCell>
+                      ))}
+                    </TableRow>
+                  </TableHead>
+                  <TableBody>
+                    {randomEffects.rows.map((row) => (
+                      <TableRow key={row.group}>
+                        <TableCell>{row.group}</TableCell>
+                        {randomEffects.columns.map((column) => (
+                          <TableCell key={column} align="right">{formatNumber(row.values[column], 4)}</TableCell>
+                        ))}
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </TableContainer>
+            </CardContent>
+          </Card>
         ) : (
           <Paper sx={{ p: 4, textAlign: 'center' }}>
             <Typography color="text.secondary">
@@ -788,7 +778,7 @@ const MixedModelsModule = () => {
           <Typography variant="body2">
             <strong>Random Effects:</strong> Random intercepts allow each group to have its own
             baseline level. Random slopes allow the effect of a predictor to vary across groups.
-            The caterpillar plot shows group-specific deviations from the overall mean (BLUPs).
+            The Random Effects tab lists each group&apos;s predicted deviation from the overall estimate (BLUPs).
           </Typography>
         </AccordionDetails>
       </Accordion>

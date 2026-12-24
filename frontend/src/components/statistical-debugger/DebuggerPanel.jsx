@@ -598,8 +598,8 @@ const DebuggerPanel = ({
           {/* No Issues Message */}
           {debugReport.issues.length === 0 && debugReport.warnings.length === 0 && (
             <Alert severity="success" sx={{ mt: 2 }}>
-              <AlertTitle>Analysis Looks Good</AlertTitle>
-              No major issues detected. Your analysis appears to be methodologically sound.
+              <AlertTitle>No issue found</AlertTitle>
+              The debugger found no issue and no warning in what it checked. It does not verify the analysis.
               Always consider the practical significance of your results in addition to
               statistical significance.
             </Alert>

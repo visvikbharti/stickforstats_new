@@ -527,7 +527,7 @@ const ReproducibilityBundleManager = () => {
           <div className="data-content">
             <div className="fingerprint-summary">
               <p>
-                Data integrity verified using SHA-256 hashing. 
+                Each dataset has a SHA-256 fingerprint. 
                 Any modification to the data will change its fingerprint.
               </p>
             </div>

@@ -14,12 +14,13 @@ The SQS ranges from 0-100 and evaluates:
 """
 
 import re
+import textwrap
 from typing import Dict, List, Any, Optional
 from dataclasses import dataclass, field
 from datetime import datetime
 import json
 
-from .sqs_rules import ALL_RULES, CATEGORIES, FIELD_WEIGHTS
+from .sqs_rules import ALL_RULES, CATEGORIES, CHECKLIST_SCORE, CHECKLIST_SCORE_MEANS, FIELD_WEIGHTS
 
 
 @dataclass
@@ -82,10 +83,13 @@ class SQSReport:
     def to_dict(self) -> Dict[str, Any]:
         """Convert report to dictionary for JSON serialization."""
         return {
+            "score_name": CHECKLIST_SCORE,
+            "score_means": CHECKLIST_SCORE_MEANS,
             "total_score": round(self.total_score, 2),
             "max_score": self.max_score,
             "percentage": round(self.percentage, 1),
-            "grade": self.grade,
+            # no grade of a manuscript is given: the field stays in the answer and holds null
+            "grade": None,
             "percentile": self.percentile,
             "category_scores": {
                 cat: {
@@ -403,11 +407,11 @@ class SQSReportGenerator:
         """
         lines = []
         lines.append("=" * 60)
-        lines.append("STATISTICAL QUALITY SCORE (SQS) REPORT")
+        lines.append(CHECKLIST_SCORE.upper())
         lines.append("=" * 60)
+        lines.extend(textwrap.wrap(CHECKLIST_SCORE_MEANS, 60))
         lines.append("")
         lines.append(f"Overall Score: {report.total_score:.1f} / {report.max_score:.0f} ({report.percentage:.1f}%)")
-        lines.append(f"Grade: {report.grade}")
         lines.append(f"Field: {report.field.title()}")
         lines.append(f"Analyzed: {report.analyzed_at.strftime('%Y-%m-%d %H:%M')}")
         lines.append("")
@@ -454,7 +458,7 @@ class SQSReportGenerator:
 <!DOCTYPE html>
 <html>
 <head>
-    <title>Statistical Quality Score Report</title>
+    <title>{CHECKLIST_SCORE}</title>
     <style>
         body {{ font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
                max-width: 800px; margin: 0 auto; padding: 20px; }}
@@ -477,8 +481,9 @@ class SQSReportGenerator:
 </head>
 <body>
     <div class="header">
-        <h1>Statistical Quality Score Report</h1>
-        <div class="score-circle">{report.grade}</div>
+        <h1>{CHECKLIST_SCORE}</h1>
+        <p>{CHECKLIST_SCORE_MEANS}</p>
+        <div class="score-circle">{report.total_score:.0f}</div>
         <h2>{report.total_score:.1f} / {report.max_score:.0f} ({report.percentage:.1f}%)</h2>
         <p>Field: {report.field.title()} | Analyzed: {report.analyzed_at.strftime('%Y-%m-%d')}</p>
     </div>
@@ -529,7 +534,8 @@ class SQSReportGenerator:
         critical_missing = len([f for f in report.all_findings if not f.found and f.severity == "critical"])
 
         summary = f"""
-Statistical Quality Score: {report.total_score:.0f}/100 (Grade: {report.grade})
+{CHECKLIST_SCORE}: {report.total_score:.0f}/100
+{CHECKLIST_SCORE_MEANS}
 
 Category Summary:
 """

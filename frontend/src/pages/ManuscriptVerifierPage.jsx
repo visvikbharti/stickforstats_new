@@ -17,6 +17,10 @@ import { Box, Container, Typography, Link, useTheme } from '@mui/material';
 import { Link as RouterLink } from 'react-router-dom';
 import { FactCheck as FactCheckIcon } from '@mui/icons-material';
 import BundleVerifier from '../components/manuscript/BundleVerifier';
+import { NOT_EVALUATED } from '../components/manuscript/whatIsTaken';
+
+// The guide for researchers: how to prepare a table, the rules of the match, the designs, and what the page cannot do.
+export const THE_GUIDE = 'https://github.com/visvikbharti/stickforstats_new/blob/main/docs/VERIFIER_GUIDE.md';
 
 function ManuscriptVerifierPage() {
   const theme = useTheme();
@@ -27,20 +31,29 @@ function ManuscriptVerifierPage() {
         <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 1, mb: 1 }}>
           <FactCheckIcon sx={{ fontSize: 36, color: theme.palette.primary.main }} />
           <Typography variant="h3" fontWeight={700}>
-            Manuscript Verifier
+            Verifier: reported test statistics computed again from uploaded data
           </Typography>
         </Box>
         <Typography variant="h6" color="text.secondary" sx={{ maxWidth: 720, mx: 'auto' }}>
-          Upload a whole submission — manuscript, supplements, raw-data tables, and figure images.
-          The platform re-runs the authors&apos; reported statistics on their own data, resolves
-          cross-references, and flags where a cited data file does not reproduce the claimed result.
+          Upload a manuscript with its tables of data. Where a sentence of the text can be matched to columns of a
+          table, the Verifier computes the reported test statistic again and says whether the two agree.
+        </Typography>
+        <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5, maxWidth: 720, mx: 'auto' }} data-testid="not-evaluated">
+          {NOT_EVALUATED}
         </Typography>
         <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5 }}>
           No raw data to attach?{' '}
           <Link component={RouterLink} to="/manuscript-review">
-            Use Manuscript Review
-          </Link>{' '}
-          for an internal-consistency check that works on any paper.
+            Use the Analyzer
+          </Link>
+          , which computes each reported p-value again from its reported statistic.
+        </Typography>
+        <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }} data-testid="the-guide-to-the-verifier">
+          How to prepare a table, how a result is matched to its columns, and which designs can be computed again:{' '}
+          <Link href={THE_GUIDE} target="_blank" rel="noopener noreferrer">
+            the guide for researchers
+          </Link>
+          . A match cannot be corrected on this page.
         </Typography>
       </Box>
 

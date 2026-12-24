@@ -2,7 +2,7 @@
 
 ## Overview
 
-StickForStats implements comprehensive internationalization (i18n) support using `react-i18next`, enabling the platform to serve researchers and scientists worldwide in their native languages. The application ships with **16 languages** across 4 translation namespaces, totaling **64 namespace JSON files**.
+StickForStats uses `react-i18next` for internationalization (i18n). The translations are in `frontend/src/i18n/locales`: one directory for each language, with four namespace JSON files in each. A text that has no translation is shown in English.
 
 **Version:** 1.1.0
 **Dependencies:** `i18next`, `react-i18next`, `i18next-browser-languagedetector`
@@ -200,7 +200,7 @@ i18n
 
 ### Fallback Behavior
 
-When a translation key is missing for a given language, i18next falls back to English (`en`). This ensures the UI is always readable even if a translation is incomplete.
+When a translation key is missing for a given language, i18next falls back to English (`en`). The UI then shows the English text where a translation is incomplete.
 
 ---
 
@@ -598,7 +598,7 @@ document.documentElement.dir = 'rtl' | 'ltr';  // based on RTL_LANGUAGES
 ### Manual Testing Checklist
 
 - [ ] Language selector appears in navigation bar
-- [ ] All 16 languages are listed in the selector dropdown
+- [ ] Every language of `frontend/src/i18n/locales` is listed in the selector dropdown
 - [ ] Clicking a language changes all UI text
 - [ ] Language preference persists after page refresh
 - [ ] Browser language detection works for new users
@@ -621,7 +621,7 @@ i18next::translator: missingKey en statistics newKey
 ### Verifying All Locale Files Exist
 
 ```bash
-# From project root -- should output 64 files (16 languages x 4 namespaces)
+# From project root: four namespace files for each language directory
 find frontend/src/i18n/locales -name "*.json" | wc -l
 ```
 
@@ -692,8 +692,8 @@ We welcome translation contributions from the scientific community. To contribut
 
 | Version | Date | Changes |
 |---------|------|---------|
-| 1.0.0 | Dec 2025 | Initial implementation with 6 languages (en, es, fr, de, zh, hi) |
-| 1.1.0 | Feb 2026 | Expanded to 16 languages: added ja, ko, pt, ar (Phase 2) and tr, ru, id, th, vi, pl (Phase 3). Added RTL support for Arabic. Total: 64 namespace files |
+| 1.0.0 | Dec 2025 | Initial implementation: en, es, fr, de, zh, hi |
+| 1.1.0 | Feb 2026 | Added ja, ko, pt, ar (Phase 2) and tr, ru, id, th, vi, pl (Phase 3). Added RTL support for Arabic |
 
 ---
 

@@ -421,7 +421,7 @@ class ReproducibilityBundle:
         if self.is_complete:
             # Calculate checksum
             self.checksum = self._calculate_checksum()
-            logger.info(f"Bundle validated successfully. Checksum: {self.checksum[:8]}...")
+            logger.info(f"Bundle is complete. Checksum: {self.checksum[:8]}...")
         else:
             logger.warning(f"Bundle validation failed with {len(self.validation_errors)} errors")
 

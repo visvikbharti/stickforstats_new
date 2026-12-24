@@ -212,7 +212,7 @@ class LTIGradePassbackView(APIView):
                 "max_score": 100,
                 "grade_payload": grade_payload,
                 "message": (
-                    "Grade payload computed but NOT posted to LMS — "
+                    "The score was computed but NOT posted to the LMS: "
                     "supply lineitem_url, token_url, and client_id "
                     "(from the LTI launch JWT's AGS endpoint claim) "
                     "to actually submit the score."

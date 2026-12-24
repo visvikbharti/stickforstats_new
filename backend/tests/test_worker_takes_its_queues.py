@@ -6,6 +6,10 @@ subscription check, which has no route, to Celery's own default queue, "celery".
 worker without naming queues, and such a worker takes "celery" only. Run that way, it took one of the four
 scheduled tasks; the other three stayed in their queues, among them the task that deletes expired session
 records.
+
+Since version 1.3.0 there is a fifth scheduled task, the removal of expired count-model jobs, and a second
+worker, which fits the count models and takes the queue "count_models" alone. Together the two workers take
+every queue that a scheduled task is sent to.
 """
 import re
 from pathlib import Path
@@ -21,6 +25,7 @@ SCHEDULED = {
     "core.tasks.cleanup_expired_sessions": "default",
     "core.tasks.compute_journal_analytics": "analytics",
     "core.tasks.check_subscription_expirations": "celery",
+    "core.tasks.remove_expired_count_model_jobs": "count_models",
 }
 
 
@@ -48,14 +53,15 @@ class TheWorkerTakesItsQueuesTest(SimpleTestCase):
         self.assertEqual(scheduled, sorted(SCHEDULED))
         self.assertEqual({name: queue_of(name) for name in scheduled}, SCHEDULED)
 
-    def test_the_worker_of_the_compose_file_takes_each_of_them(self):
+    def test_the_workers_of_the_compose_file_take_each_of_them(self):
         commands = worker_commands(COMPOSE.read_text(encoding="utf-8"))
-        self.assertEqual(len(commands), 1, commands)
-        taken = queues_taken(commands[0])
+        self.assertEqual(sorted(sorted(queues_taken(command)) for command in commands),
+                         [["analytics", "celery", "default"], ["count_models"]], commands)
+        taken = set().union(*(queues_taken(command) for command in commands))
         for entry in app.conf.beat_schedule.values():
             with self.subTest(task=entry["task"]):
                 self.assertIn(queue_of(entry["task"]), taken,
-                              f"{entry['task']} is sent to a queue that the worker of docker-compose.yml does not take")
+                              f"{entry['task']} is sent to a queue that no worker of docker-compose.yml takes")
 
     def test_what_the_two_helpers_read(self):
         before = "celery -A stickforstats worker -l ${LOG_LEVEL:-INFO} --concurrency=${WORKER_CONCURRENCY:-4}"

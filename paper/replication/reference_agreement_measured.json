@@ -1,0 +1,28 @@
+{
+  "Darwin arm64": {
+    "Linear regression": 13,
+    "Mann-Whitney U": 15,
+    "One-way ANOVA (equal variances)": 15,
+    "Paired t-test": 15,
+    "Pearson correlation": 15,
+    "Pearson's chi-square test (no continuity correction)": 15,
+    "Shapiro-Wilk": null,
+    "Spearman correlation": 15,
+    "Student's t-test (equal variances)": 15,
+    "Welch's ANOVA (the route's default)": 15,
+    "Welch's t-test (the route's default)": 15
+  },
+  "Linux x86_64": {
+    "Linear regression": 13,
+    "Mann-Whitney U": 15,
+    "One-way ANOVA (equal variances)": 15,
+    "Paired t-test": 15,
+    "Pearson correlation": 15,
+    "Pearson's chi-square test (no continuity correction)": 15,
+    "Shapiro-Wilk": null,
+    "Spearman correlation": 15,
+    "Student's t-test (equal variances)": 15,
+    "Welch's ANOVA (the route's default)": 15,
+    "Welch's t-test (the route's default)": 15
+  }
+}

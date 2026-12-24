@@ -34,9 +34,13 @@ class MixedModelPValuesTest(SimpleTestCase):
         self.assertLess(reported, 5e-7)  # round(p, 6) made this 0.0
 
     def test_likelihood_ratio_test_p_value_is_not_rounded(self):
-        null = SimpleNamespace(log_likelihood=-120.0, fixed_effects={"Intercept": 1}, random_effects_variance={"g": 1})
+        # two fixed effects more, on maximum-likelihood fits: the pair whose statistic has a chi-square(2) tail
+        ml = SimpleNamespace(reml=False)
+        null = SimpleNamespace(log_likelihood=-120.0, fixed_effects={"Intercept": 1}, random_effects_variance={"g": 1},
+                               _model_result=ml)
         alt = SimpleNamespace(
-            log_likelihood=-100.0, fixed_effects={"Intercept": 1, "x": 1, "z": 1}, random_effects_variance={"g": 1}
+            log_likelihood=-100.0, fixed_effects={"Intercept": 1, "x": 1, "z": 1}, random_effects_variance={"g": 1},
+            _model_result=ml,
         )
         reported = model_comparison.likelihood_ratio_test(null, alt)["p_value"]
         self.assertEqual(reported, float(stats.chi2.sf(40.0, 2)))

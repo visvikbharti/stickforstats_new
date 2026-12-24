@@ -260,26 +260,6 @@ if _cli_available:
             raise SystemExit(1)
 
     # ------------------------------------------------------------------
-    # query
-    # ------------------------------------------------------------------
-
-    @main.command()
-    @click.argument("question")
-    @click.option("--file", "-f", "file_path", required=True, help="Path to data file (CSV/JSON).")
-    @click.option("--alpha", default=0.05, type=float, help="Significance level.")
-    def query(question: str, file_path: str, alpha: float) -> None:
-        """Ask a natural-language question about your data."""
-        client = _make_client()
-        data = _read_data_file(file_path)
-
-        try:
-            result = client.autonomous.query(question=question, data=data, alpha=alpha)
-            _display_result(result)
-        except Exception as exc:
-            console.print(f"[red]Error: {exc}[/red]")
-            raise SystemExit(1)
-
-    # ------------------------------------------------------------------
     # manuscript
     # ------------------------------------------------------------------
 
@@ -356,8 +336,8 @@ if _cli_available:
 
             dist = result.verdict_distribution or {}
             if dist:
-                vt = Table(title="Verdict distribution")
-                vt.add_column("Verdict", style="cyan")
+                vt = Table(title="Outcomes of the claims")
+                vt.add_column("Outcome", style="cyan")
                 vt.add_column("Count", style="green", justify="right")
                 for verdict, count in dist.items():
                     vt.add_row(verdict, str(count))

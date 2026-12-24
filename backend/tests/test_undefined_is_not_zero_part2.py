@@ -2,7 +2,8 @@
 Round two: the same fabrication, found in the places I had not yet looked.
 
 An adversarial sweep of the backend turned up the identical pattern in the flagship regression
-engine, in the causal-inference module, in ANOVA's degenerate branches, and in genomics. Two of
+engine, in the causal-inference module, in ANOVA's degenerate branches, and in the per-gene test of
+the genomics page, which has left the application since (its test went with it). Two of
 them are worse than anything found in round one:
 
   - every multiple regression reported a Breusch-Pagan test it never ran, and
@@ -134,39 +135,6 @@ class CausalInferenceDoesNotTurnAMissingSEIntoNoEffect(TestCase):
         self.assertAlmostEqual(p, float(2 * stats.norm.sf(4.0)), places=12)
         self.assertAlmostEqual(lo, 1.0 - 1.959963984540054 * 0.25, places=8)
         self.assertLess(hi - lo, 1.5)  # a real interval, with width
-
-
-class GenomicsFoldChangeIsNotAnEpsilon(TestCase):
-    def test_a_zero_group_mean_has_no_fold_change(self):
-        # log2(mean2 / mean1) is undefined when either mean is 0. Clamping both at 1e-10 does not
-        # define it -- it invents it, and the magnitude then comes from the EPSILON rather than
-        # the data: mean1 = 1, mean2 = 0 gave log2FC = -33.2, an enormous fabricated effect that
-        # lands at the far edge of the volcano plot looking like the most compelling gene in the
-        # experiment. Change the epsilon to 1e-20 and the "effect" doubles.
-        from core.services.genomics.differential_expression import DifferentialExpressionService
-
-        rng = np.random.default_rng(5)
-        matrix = np.abs(rng.normal(5, 1, (6, 10))) + 1.0
-        matrix[0, 5:] = 0.0  # gene 0 is completely absent in group 2
-        names = [f"G{i}" for i in range(6)]
-        labels = ["control"] * 5 + ["treatment"] * 5
-
-        service = DifferentialExpressionService(input_scale="linear", alpha=0.05)
-        result = service.analyze(
-            expression_matrix=matrix,
-            gene_names=names,
-            group_labels=labels,
-            group1_name="control",
-            group2_name="treatment",
-        )
-
-        gene0 = next(g for g in result.gene_results if g.gene_name == "G0")
-        self.assertIsNone(gene0.log2_fold_change)
-        self.assertIsNone(gene0.to_dict()["log2_fold_change"])
-
-        # ...and it is not plotted at a fabricated coordinate.
-        plotted = {point["gene"] for point in result.volcano_data}
-        self.assertNotIn("G0", plotted)
 
 
 class PropensityAUCIsNotAlwaysACoinFlip(TestCase):

@@ -352,33 +352,59 @@ def _calculate_balance(data: pd.DataFrame, treatment: str, covariates: List[str]
                 balance[cov] = {"type": "categorical", "treated": t_props.to_dict(), "control": c_props.to_dict()}
             else:
                 # Continuous: standardized mean difference
-                t_mean = np.mean(t_values)
-                c_mean = np.mean(c_values)
-                pooled_std = np.sqrt((np.var(t_values, ddof=1) + np.var(c_values, ddof=1)) / 2)
+                t_mean = float(np.mean(t_values)) if len(t_values) else None
+                c_mean = float(np.mean(c_values)) if len(c_values) else None
+                enough = len(t_values) >= 2 and len(c_values) >= 2
+                pooled_std = (
+                    float(np.sqrt((np.var(t_values, ddof=1) + np.var(c_values, ddof=1)) / 2)) if enough else float("nan")
+                )
 
-                smd = (t_mean - c_mean) / pooled_std if pooled_std > 0 else 0
-
-                balance[cov] = {
-                    "type": "continuous",
-                    "treated_mean": float(t_mean),
-                    "control_mean": float(c_mean),
-                    "standardized_mean_diff": float(smd),
-                    "balanced": abs(smd) < 0.1,  # Standard threshold
-                }
+                if np.isfinite(pooled_std) and pooled_std > 0:
+                    smd = float((t_mean - c_mean) / pooled_std)
+                    balance[cov] = {
+                        "type": "continuous",
+                        "treated_mean": t_mean,
+                        "control_mean": c_mean,
+                        "standardized_mean_diff": smd,
+                        "balanced": abs(smd) < 0.1,  # Standard threshold
+                    }
+                else:
+                    # Without a pooled standard deviation there is no standardized difference. It was
+                    # reported as 0, so the covariate was called balanced.
+                    balance[cov] = {
+                        "type": "continuous",
+                        "treated_mean": t_mean,
+                        "control_mean": c_mean,
+                        "standardized_mean_diff": None,
+                        "balanced": None,
+                        "not_evaluated": (
+                            "not evaluated: the standardized difference needs two or more values of the covariate in "
+                            f"each group and some variation within them (treated: {len(t_values)} values, "
+                            f"control: {len(c_values)} values)"
+                        ),
+                    }
         except Exception as e:
             balance[cov] = {"error": str(e)}
 
-    # Overall balance summary
+    # Overall balance summary. A covariate whose difference could not be computed is neither
+    # balanced nor imbalanced, and is listed as such.
     imbalanced = []
+    not_evaluated = []
     for cov, info in balance.items():
-        if info.get("type") == "continuous":
-            if abs(info.get("standardized_mean_diff", 0)) >= 0.1:
+        if "error" in info:
+            not_evaluated.append(cov)
+        elif info.get("type") == "continuous":
+            if info["standardized_mean_diff"] is None:
+                not_evaluated.append(cov)
+            elif abs(info["standardized_mean_diff"]) >= 0.1:
                 imbalanced.append(cov)
 
     balance["_summary"] = {
         "n_covariates": len(covariates),
         "n_imbalanced": len(imbalanced),
         "imbalanced_covariates": imbalanced,
+        "n_not_evaluated": len(not_evaluated),
+        "not_evaluated_covariates": not_evaluated,
     }
 
     return balance

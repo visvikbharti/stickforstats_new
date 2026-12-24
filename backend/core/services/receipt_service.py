@@ -1,6 +1,6 @@
 """Issue and verify signed reproducibility receipts.
 
-A receipt binds an artifact's hash to the StickForStats verdict about it,
+A receipt binds an artifact's hash to what the checks of StickForStats found in it,
 stamps it with a server-issued time + code versions, and RS256-signs a
 canonical serialization so a third party can verify it independently.
 
@@ -20,11 +20,12 @@ from django.core.exceptions import ValidationError
 from django.utils import timezone
 
 from core.crypto import canonical, receipt_signing
+from stickforstats.version import VERSION as SOFTWARE_VERSION
 from core.models import ReproducibilityReceipt
 
 logger = logging.getLogger(__name__)
 
-PLATFORM_VERSION = getattr(settings, "PLATFORM_VERSION", "1.0.0")
+PLATFORM_VERSION = getattr(settings, "PLATFORM_VERSION", SOFTWARE_VERSION)
 RECEIPT_GENERATOR_VERSION = "1.0.0"
 
 
@@ -74,7 +75,8 @@ def issue_manuscript_receipt(
 
     verdict = {
         "sqs_score": _num(submission.sqs_score),
-        "sqs_grade": submission.sqs_grade or "",
+        # no grade of a manuscript is given: the key stays in the signed body and holds an empty text
+        "sqs_grade": "",
         "claims_found": submission.claims_found,
         "claims_consistent": submission.claims_consistent,
         "claims_inconsistent": submission.claims_inconsistent,

@@ -74,7 +74,7 @@ const AdvancedStatistics = ({ data, setData, onComplete }) => {
     {
       id: 'repeated-measures',
       name: 'Repeated Measures ANOVA',
-      description: 'Within-subjects design analysis for measurements taken at multiple time points',
+      description: 'Computed on the ANOVA page (/modules/anova), by the server; this tab points there',
       icon: AutoGraphIcon,
       component: RepeatedMeasuresANOVA,
       available: true,

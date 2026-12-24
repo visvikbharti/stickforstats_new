@@ -5,6 +5,7 @@
 import React from 'react';
 import '@testing-library/jest-dom';
 import { render, screen, fireEvent } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import TTestRealBackend from '../TTestRealBackend';
 
 jest.mock('../../services/HighPrecisionStatisticalService', () => ({
@@ -21,15 +22,14 @@ jest.mock('../../services/HighPrecisionStatisticalService', () => ({
     }
   },
 }));
-jest.mock('../../components/Guardian', () => ({ GuardianReportDisplay: () => null, GuardianBadge: () => null }));
-jest.mock('../../hooks/useGuardianReport', () => () => ({ hasGuardianContext: false }));
+jest.mock('../../components/Guardian/GuardiansAnswer', () => () => null);
 // The page frame needs the app's dark-mode context; it is not under test.
 jest.mock('../../components/common/ProfessionalContainer', () => ({ children }) => <div>{children}</div>);
 
 test('the p-value prints with significant figures', async () => {
-  render(<TTestRealBackend />);
+  render(<MemoryRouter><TTestRealBackend /></MemoryRouter>);
   fireEvent.click(screen.getByRole('button', { name: 'Load Example' }));
-  fireEvent.click(screen.getByRole('button', { name: /Calculate \(Real Backend\)/ }));
+  fireEvent.click(screen.getByRole('button', { name: /^Calculate$/ }));
   expect(await screen.findByText('7.76e-8')).toBeInTheDocument();
   expect(screen.queryByText(/7\.7615315650003952552146497347420289454645218856193E-8/)).not.toBeInTheDocument();
 });

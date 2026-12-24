@@ -21,7 +21,8 @@ Date: September 2025
 Version: 1.0.0
 """
 
-from decimal import Decimal, getcontext
+import math
+from decimal import Decimal, getcontext, localcontext
 from typing import Dict, List, Tuple, Optional, Union, Any
 from dataclasses import dataclass
 from enum import Enum
@@ -29,8 +30,29 @@ import numpy as np
 from scipy import stats
 import logging
 
+from core.guardian.p_values import p_clause
+
 # Configure high precision
 getcontext().prec = 50
+
+#: The alternatives of Fisher's exact test. "greater": the odds ratio is above 1 (the first cell holds
+#: more than the margins lead to expect); "less": below 1.
+FISHER_ALTERNATIVES = ("two-sided", "greater", "less")
+#: Fisher's exact test counts every table that has the margins of the observed one, in whole numbers.
+#: The work grows with the number of such tables and with the length of the numbers that are added.
+#: The count is made while the number of tables times the binary digits of the number of ways to fill
+#: the margins is at most this.
+FISHER_COUNTED_UP_TO = 10 ** 9
+#: What the result says of its p-value.
+FISHER_METHOD = ("exact: every table with the margins of this one is counted in whole numbers; only the "
+                 "final division is rounded")
+#: The level of the interval of the odds ratio, whatever the level of the test is.
+ODDS_RATIO_INTERVAL_LEVEL = 0.95
+
+
+class TooLargeToCount(ValueError):
+    """A table whose Fisher's exact test is not counted here. The sentence says how large the count would be."""
+
 
 logger = logging.getLogger(__name__)
 
@@ -92,7 +114,8 @@ class CategoricalResult:
     # Interpretation
     interpretation: Optional[str] = None
     recommendations: Optional[List[str]] = None
-    assumptions_met: Optional[Dict[str, bool]] = None
+    # True or False for an assumption that the code checks; None for one that it does not check
+    assumptions_met: Optional[Dict[str, Optional[bool]]] = None
 
     def to_dict(self) -> Dict[str, Any]:
         """Convert result to JSON-serializable dictionary"""
@@ -293,11 +316,13 @@ class HighPrecisionCategorical:
             risk_difference = None
             risk_difference_ci = None
 
-        # Check assumptions
+        # The one assumption that is checked here is the size of the expected counts. Nothing in a
+        # table of counts says whether its observations are independent or how they were sampled:
+        # the two are not assessed, and they read None. They used to read True ("assumed").
         assumptions_met = {
             "expected_frequencies_ge_5": low_expected == 0,
-            "independence": True,  # Assumed unless proven otherwise
-            "random_sampling": True,  # Assumed
+            "independence": None,
+            "random_sampling": None,
         }
 
         # Create result
@@ -385,10 +410,11 @@ class HighPrecisionCategorical:
 
         # Check assumptions
         low_expected = np.sum(expected < 5)
+        # as for the test of independence above: the two that nothing checks read None
         assumptions_met = {
             "expected_frequencies_ge_5": low_expected == 0,
-            "independence": True,
-            "random_sampling": True,
+            "independence": None,
+            "random_sampling": None,
         }
 
         # Create result
@@ -412,78 +438,111 @@ class HighPrecisionCategorical:
         self, observed: Union[List[List], np.ndarray], alternative: str = "two-sided"
     ) -> CategoricalResult:
         """
-        High-precision Fisher's exact test.
+        Fisher's exact test of a 2 x 2 table of counts.
 
-        Exact test for 2x2 contingency tables, especially useful for small samples.
+        The p-value is counted. Every table that has the margins of the observed one is weighted by the
+        number of ways in which it can arise, a whole number, and the weights are compared and added
+        without rounding. The two-sided p-value is the share of the tables that are as likely as the
+        observed one or less likely, as in R's fisher.test and in SciPy's fisher_exact. Only the final
+        division is rounded, to the precision of this calculator, whatever the precision of the thread is
+        that calls it.
 
         Args:
-            observed: 2x2 contingency table
-            alternative: 'two-sided', 'greater', or 'less'
+            observed: the table, two rows of two counts
+            alternative: "two-sided", "greater" (the odds ratio is above 1) or "less"
 
         Returns:
-            CategoricalResult with exact p-value
+            CategoricalResult with the p-value, the sample odds ratio (the test statistic) and, when no
+            cell is zero, its Wald interval at the level ODDS_RATIO_INTERVAL_LEVEL.
+
+        Raises:
+            ValueError: the table is not 2 x 2; a cell is not a whole number or is negative; a row or a
+                column holds no observations (there is then one table only, and nothing to test); the
+                alternative is not one of the three.
+            TooLargeToCount: the count would be longer than FISHER_COUNTED_UP_TO allows.
         """
-        observed = np.array(observed)
-
-        if observed.shape != (2, 2):
+        if alternative not in FISHER_ALTERNATIVES:
+            raise ValueError('The alternative of Fisher\'s exact test is "two-sided", "greater" or "less".')
+        # The cells are read one by one, as they were sent: an array of numpy would take True for the count 1.
+        rows = observed.tolist() if isinstance(observed, np.ndarray) else observed
+        if (not isinstance(rows, (list, tuple)) or len(rows) != 2
+                or any(not isinstance(row, (list, tuple)) or len(row) != 2 for row in rows)):
             raise ValueError("Fisher's exact test requires a 2x2 table")
+        counts = []
+        for value in (cell for row in rows for cell in row):
+            if isinstance(value, np.generic):
+                value = value.item()
+            if (isinstance(value, bool) or not isinstance(value, (int, float)) or value != value
+                    or value in (float("inf"), float("-inf")) or value < 0 or value != int(value)):
+                raise ValueError("Fisher's exact test needs counts: whole numbers that are not negative.")
+            counts.append(int(value))
+        a, b, c, d = counts
+        observed = np.array([[a, b], [c, d]], dtype=object)
+        first_row, second_row, first_column = a + b, c + d, a + c
+        if 0 in (first_row, second_row, first_column, b + d):
+            raise ValueError("A row or a column of the table holds no observations: there is one table only with "
+                             "these margins, and nothing to test.")
+        # Fisher's exact test of a table and of the same table with its rows written as columns is one test:
+        # the first cell is the same, and so are the tables that share the margins. The count is made the way
+        # round in which its numbers are smaller, with the smallest margin as the margin of a column: a few
+        # cases among millions of controls are then counted with small numbers, whichever way round the table
+        # was sent.
+        if min(first_row, second_row) < min(first_column, b + d):
+            first_row, second_row, first_column = first_column, b + d, first_row
 
-        # Extract cell values
-        a, b = observed[0, 0], observed[0, 1]
-        c, d = observed[1, 0], observed[1, 1]
-        a + b + c + d
+        # The tables with these margins differ in their first cell, which runs from `lowest` to `highest`.
+        lowest, highest = max(0, first_column - second_row), min(first_row, first_column)
+        tables = highest - lowest + 1
+        total = first_row + second_row
+        binary_digits = (math.lgamma(total + 1) - math.lgamma(first_column + 1)
+                         - math.lgamma(total - first_column + 1)) / math.log(2)
+        if tables * binary_digits > FISHER_COUNTED_UP_TO:
+            raise TooLargeToCount(
+                f"Fisher's exact test is computed here by counting every table that has the margins of this one, in "
+                f"whole numbers. This table has {tables:,} of them, and the number of ways to fill its margins has about "
+                f"{int(binary_digits * math.log10(2)) + 1:,} digits. That is more than is counted here. The count is made "
+                f"while the number of tables, times the binary digits of the number of ways, is at most "
+                f"{FISHER_COUNTED_UP_TO:,}; for this table it is {int(tables * binary_digits):,}."
+            )
 
-        # Calculate exact p-value using hypergeometric distribution
-        # P(X = a) = C(a+b, a) * C(c+d, c) / C(n, a+c)
+        # The number of ways in which a table with x in its first cell arises is C(first_row, x) times
+        # C(second_row, first_column - x). From one x to the next it changes by a ratio of whole numbers,
+        # and the division leaves no remainder.
+        ways_of_the_observed = math.comb(first_row, a) * math.comb(second_row, first_column - a)
+        ways = math.comb(first_row, lowest) * math.comb(second_row, first_column - lowest)
+        every, as_unlikely, at_most, at_least = 0, 0, 0, 0
+        for x in range(lowest, highest + 1):
+            every += ways
+            if ways <= ways_of_the_observed:
+                as_unlikely += ways
+            if x <= a:
+                at_most += ways
+            if x >= a:
+                at_least += ways
+            if x < highest:
+                ways = ways * (first_row - x) * (first_column - x) // ((x + 1) * (second_row - first_column + x + 1))
+        counted = {"two-sided": as_unlikely, "greater": at_least, "less": at_most}[alternative]
 
-        # Calculate odds ratio
-        if b * c == 0:
-            if a * d == 0:
-                odds_ratio = self._to_decimal("nan")
-            else:
+        with localcontext() as context:
+            context.prec = self.precision
+            p_value = Decimal(counted) / Decimal(every)
+            # Mid-P value (less conservative): half of the probability of the observed table is taken off
+            mid_p = Decimal(2 * counted - ways_of_the_observed) / Decimal(2 * every)
+
+            # The sample odds ratio. A row or a column without observations was refused above, so the
+            # two products are not both zero.
+            if b * c == 0:
                 odds_ratio = self._to_decimal("inf")
-        else:
-            odds_ratio = self._to_decimal(a * d) / self._to_decimal(b * c)
+            else:
+                odds_ratio = Decimal(a * d) / Decimal(b * c)
 
-        # Calculate exact p-value
-        if alternative == "two-sided":
-            # Sum probabilities of tables as or more extreme
-            p_value = self._to_decimal(0)
-            p_observed = self._hypergeometric_pmf(a, a + b, c + d, a + c)
-
-            for x in range(min(a + b, a + c) + 1):
-                p_x = self._hypergeometric_pmf(x, a + b, c + d, a + c)
-                if p_x <= p_observed + self._to_decimal("1e-10"):
-                    p_value += p_x
-
-        elif alternative == "greater":
-            # P(X >= a)
-            p_value = self._to_decimal(0)
-            for x in range(a, min(a + b, a + c) + 1):
-                p_value += self._hypergeometric_pmf(x, a + b, c + d, a + c)
-
-        else:  # less
-            # P(X <= a)
-            p_value = self._to_decimal(0)
-            for x in range(a + 1):
-                p_value += self._hypergeometric_pmf(x, a + b, c + d, a + c)
-
-        # Calculate mid-P value (less conservative)
-        mid_p = p_value - self._hypergeometric_pmf(a, a + b, c + d, a + c) / 2
-
-        # Calculate confidence interval for odds ratio
-        if odds_ratio != self._to_decimal("inf") and odds_ratio != self._to_decimal("nan"):
-            log_or = odds_ratio.ln()
-            se_log_or = (
-                1 / self._to_decimal(a) + 1 / self._to_decimal(b) + 1 / self._to_decimal(c) + 1 / self._to_decimal(d)
-            ).sqrt()
-            z_alpha = self._to_decimal(stats.norm.ppf(0.975))
-
-            ci_lower = (log_or - z_alpha * se_log_or).exp()
-            ci_upper = (log_or + z_alpha * se_log_or).exp()
-            odds_ratio_ci = (ci_lower, ci_upper)
-        else:
+            # The Wald interval of the odds ratio is defined when no cell is zero.
             odds_ratio_ci = None
+            if 0 not in (a, b, c, d):
+                log_or = odds_ratio.ln()
+                se_log_or = (1 / Decimal(a) + 1 / Decimal(b) + 1 / Decimal(c) + 1 / Decimal(d)).sqrt()
+                z_alpha = self._to_decimal(stats.norm.ppf(1 - (1 - ODDS_RATIO_INTERVAL_LEVEL) / 2))
+                odds_ratio_ci = ((log_or - z_alpha * se_log_or).exp(), (log_or + z_alpha * se_log_or).exp())
 
         # Create result
         result = CategoricalResult(
@@ -1289,13 +1348,16 @@ class HighPrecisionCategorical:
         sig = "statistically significant" if p_value < self._to_decimal(str(self.alpha)) else "not statistically significant"
 
         if odds_ratio == self._to_decimal("inf"):
-            or_text = "infinite (perfect association)"
+            # A cell of zero beside the first cell. The association is not thereby perfect: the table
+            # 5, 0 / 5, 5 has an infinite sample odds ratio as well.
+            or_text = "infinite: a cell of the table is zero"
         elif odds_ratio == self._to_decimal("nan"):
             or_text = "undefined"
         else:
             or_text = f"{odds_ratio:.2f}"
 
-        return f"Fisher's exact test is {sig} (OR = {or_text}, p = {p_value:.4f})"
+        # Written as the site writes a p-value: with four decimals a p-value of 3.0e-15 read "0.0000".
+        return f"Fisher's exact test is {sig} (OR = {or_text}, {p_clause(p_value)})"
 
     def _interpret_mcnemar(self, chi2: Decimal, p_value: Decimal, b: int, c: int) -> str:
         """Generate interpretation for McNemar's test"""

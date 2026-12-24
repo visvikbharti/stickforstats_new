@@ -12,18 +12,36 @@ statistic exceeded — producing a categorical p in {0.15, 0.10, 0.05,
 appearance of a precise decimal misled downstream severity logic that
 compared p-values to non-table thresholds.
 
-This module replaces those stepwise lookups with the standard
-D'Agostino & Stephens (1986) closed-form approximation. The formula is
-piecewise in the bias-corrected statistic A* = A^2 * (1 + 0.75/n + 2.25/n^2),
-covers the full distribution to four-decimal accuracy, and is the same
-approximation used by R's nortest::ad.test, statsmodels'
-diagnostic.lillifors-style helpers, and most contemporary stats
-textbooks (e.g., Razali & Wah 2011 J Stat Model Anal).
+This module replaces those stepwise lookups with the closed-form
+approximation of D'Agostino & Stephens (1986). It is piecewise in the
+statistic modified for the sample size, A* = A^2 * (1 + 0.75/n + 2.25/n^2):
+
+    A* < 0.2            p = 1 - exp(-13.436 + 101.14 A* - 223.73 A*^2)
+    0.2 <= A* < 0.34    p = 1 - exp(-8.318 + 42.796 A* - 59.938 A*^2)
+    0.34 <= A* < 0.6    p = exp(0.9177 - 4.279 A* - 1.38 A*^2)
+    0.6 <= A*           p = exp(1.2937 - 5.709 A* + 0.0186 A*^2)
+
+What the function returns at the joints and at the two ends
+(tests/test_anderson_darling_in_one_place.py holds these numbers):
+
+- The pieces do not meet exactly. At A* = 0.2 and at A* = 0.34 the
+  p-value steps down by 0.0001 and by 0.0033. At A* = 0.6 it steps up
+  by 0.0025: just there, a slightly larger statistic gets a slightly
+  larger p-value.
+- The largest value returned is 0.9999985, at A* = 0.
+- Nothing below 1e-12 is returned. The last piece falls below 1e-12
+  just above A* = 5.153; from there on the function returns 1e-12,
+  which is then a bound and not a value. Callers go through
+  core.utils.normality_statistic.anderson_darling, which says so.
+- A statistic that is not a number has no p-value: the function
+  returns NaN for it.
+- For fewer than 8 values the statistic is used as it is, without the
+  modification for the sample size.
 
 References
 ----------
 D'Agostino, R. B., & Stephens, M. A. (1986). *Goodness-of-Fit Techniques*.
-    Marcel Dekker. (Anderson-Darling p-value formulas: pp. 123-126.)
+    Marcel Dekker.
 Stephens, M. A. (1974). EDF statistics for goodness of fit and some
     comparisons. *J Am Stat Assoc*, 69(347), 730-737.
 """
@@ -42,32 +60,24 @@ def anderson_pvalue_continuous(statistic: float, n: int) -> float:
     statistic
         The A^2 test statistic from ``scipy.stats.anderson(arr, dist="norm").statistic``.
     n
-        Sample size (used for the bias correction).
+        Sample size (used for the modification of the statistic).
 
     Returns
     -------
     float
-        Approximate two-sided p-value in [0, 1]. The approximation is
-        accurate to about 4 decimal places across the full range of A*;
-        it is clamped to [1e-12, 1.0] to avoid numerical zero or
-        negative values that would break downstream log/comparison
-        operations.
-
-    Notes
-    -----
-    This is the D'Agostino & Stephens (1986) approximation (their
-    Section 4.3, table 4.7). The same formula is implemented in R's
-    ``nortest::ad.test`` and is the de-facto standard for continuous
-    AD p-values. Returns 1.0 for very small statistics (extremely
-    consistent with normal) and approaches 0 for large statistics.
+        The approximate p-value, between 1e-12 and 0.9999985; NaN when the
+        statistic is not a number. A returned 1e-12 is a bound: the p-value
+        lies below it. See the module's documentation for the pieces, their
+        joints and the two ends.
     """
+    if statistic != statistic:
+        # A statistic that is not a number has no p-value. Every comparison below is false for it,
+        # so it fell through to the last branch and came back as the smallest p-value there is.
+        return float("nan")
+
     if n < 8:
-        # The D'Agostino-Stephens formula is calibrated for n >= 8;
-        # for very small samples Anderson-Darling itself is
-        # under-powered and the table-based 5%/10% jumps are arguably
-        # the most honest available — but we still need *some* value.
-        # Fall back to the bias-corrected statistic without any
-        # additional small-n adjustment.
+        # Fewer than 8 values: the statistic as it is, without the
+        # modification for the sample size.
         a_star = float(statistic)
     else:
         a_star = float(statistic) * (1.0 + 0.75 / n + 2.25 / (n * n))
@@ -83,8 +93,8 @@ def anderson_pvalue_continuous(statistic: float, n: int) -> float:
     else:
         p = 0.0  # statistic is well into the tail; effectively zero
 
-    # Clamp away from exact 0 / 1 to avoid breaking log/comparison ops
-    # downstream while still preserving meaningful relative ordering.
+    # Nothing below 1e-12 is returned (a logarithm or a comparison downstream
+    # would break on 0). At that value the result is a bound, not a value.
     if p < 1e-12:
         p = 1e-12
     if p > 1.0:

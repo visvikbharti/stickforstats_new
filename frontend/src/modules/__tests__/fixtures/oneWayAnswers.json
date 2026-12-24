@@ -1,0 +1,610 @@
+{
+  "welch": {
+    "request": {
+      "anova_type": "one_way",
+      "groups": [
+        [
+          5.1,
+          4.8,
+          6.0,
+          5.5,
+          4.9,
+          5.7,
+          6.2,
+          5.0
+        ],
+        [
+          5.6,
+          5.9,
+          6.4,
+          5.2,
+          6.1,
+          5.8,
+          6.6,
+          5.4
+        ],
+        [
+          7.9,
+          9.4,
+          6.6,
+          10.8,
+          8.1,
+          7.2,
+          11.5,
+          9.0
+        ]
+      ],
+      "post_hoc": "bonferroni",
+      "options": {
+        "check_assumptions": true,
+        "calculate_effect_sizes": true,
+        "generate_visualizations": false
+      }
+    },
+    "answer": {
+      "anova_type": "one_way",
+      "high_precision_result": {
+        "f_statistic": "14.105723452027835",
+        "p_value": "0.000588603619902096",
+        "df_between": 2,
+        "df_within": 12.739530576861515,
+        "df_total": 23,
+        "ss_between": "54.665833333333333333333333333333333333333333333334",
+        "ss_within": "23.963749999999999999999999999999999999999999999998",
+        "ss_total": "78.629583333333333333333333333333333333333333333332",
+        "ms_between": "27.332916666666666666666666666666666666666666666667",
+        "ms_within": "1.1411309523809523809523809523809523809523809523809",
+        "eta_squared": "0.69523239238836103883716370534838986598555463115560",
+        "partial_eta_squared": "0.69523239238836103883716370534838986598555463115560",
+        "omega_squared": "0.65667672525721039765757214874775024848001862480862",
+        "cohen_f": "1.5103604208393675305163879049954102534691033107961",
+        "effect_sizes_note": "Eta squared, omega squared and Cohen's f are computed from the sums of squares of the classical one-way table, whichever F test ran.",
+        "observed_power": null,
+        "observed_power_note": "Observed power belongs to the classical F test. It is not reported with Welch's ANOVA.",
+        "table_note": "The sums of squares and the mean squares are those of the classical one-way table. Welch's F is not their ratio: it weights each group by its size over its variance, and its second degrees of freedom are estimated from the data."
+      },
+      "assumptions": {
+        "normality": {
+          "procedure": "welch_anova",
+          "assumption": "normality",
+          "reported_as": "assumption",
+          "reason": "Small-sample F distribution of the statistic.",
+          "status": "satisfied",
+          "is_met": true,
+          "severity": null,
+          "test_name": "Shapiro-Wilk",
+          "test_statistic": 0.9163807024192627,
+          "p_value": 0.4011896588233118,
+          "message": null,
+          "recommendation": null,
+          "details": {
+            "per_sample": {
+              "group 1": {
+                "status": "assessed",
+                "test": "Shapiro-Wilk",
+                "p_value": 0.4011896588233118,
+                "statistic": 0.9163807024192627,
+                "n": 8
+              },
+              "group 2": {
+                "status": "assessed",
+                "test": "Shapiro-Wilk",
+                "p_value": 0.9507684610069141,
+                "statistic": 0.9777223920299518,
+                "n": 8
+              },
+              "group 3": {
+                "status": "assessed",
+                "test": "Shapiro-Wilk",
+                "p_value": 0.7800091154388866,
+                "statistic": 0.9568899800654277,
+                "n": 8
+              }
+            },
+            "n_min": 8
+          }
+        },
+        "homogeneity": {
+          "procedure": "welch_anova",
+          "reported_as": "information",
+          "reason": "Not an assumption of Welch's ANOVA.",
+          "counterpart": null,
+          "status": "violated",
+          "is_met": null,
+          "severity": null,
+          "test_name": "Brown-Forsythe (median-centred Levene)",
+          "test_statistic": 7.249866143137609,
+          "p_value": 0.00403588958770411,
+          "message": "Variances differ (ratio 12.62, p = 0.0040)."
+        },
+        "sample_sizes": {
+          "group_1": 8,
+          "group_2": 8,
+          "group_3": 8
+        },
+        "outliers": {
+          "procedure": "welch_anova",
+          "reported_as": "assumption",
+          "reason": "Means and variances are not resistant.",
+          "status": "satisfied",
+          "is_met": true,
+          "severity": null,
+          "test_name": "Largest studentized residual (Grubbs' test)",
+          "test_statistic": 1.574715827332802,
+          "p_value": 1.0,
+          "message": null,
+          "recommendation": null,
+          "details": {
+            "per_sample": {
+              "group 1": {
+                "status": "assessed",
+                "p_value": 0.8612190662137458,
+                "distance_in_sd": 1.5118578920369083,
+                "place": 7,
+                "value": 6.2,
+                "n": 8
+              },
+              "group 2": {
+                "status": "assessed",
+                "p_value": 0.867113313081524,
+                "distance_in_sd": 1.5093875493039575,
+                "place": 7,
+                "value": 6.6,
+                "n": 8
+              },
+              "group 3": {
+                "status": "assessed",
+                "p_value": 0.7189179624669944,
+                "distance_in_sd": 1.574715827332802,
+                "place": 7,
+                "value": 11.5,
+                "n": 8
+              }
+            },
+            "level": 0.05,
+            "samples_assessed": 3
+          }
+        }
+      },
+      "post_hoc_results": {
+        "Group_1_vs_Group_2": {
+          "mean_difference": "0.475",
+          "t_statistic": "0.88931550163424971367464376611406689293849151895891",
+          "p_value": "0.38390796808607175",
+          "adjusted_p_value": "1.15172390425821525",
+          "significant": false
+        },
+        "Group_1_vs_Group_3": {
+          "mean_difference": "3.4125",
+          "t_statistic": "6.3890297880565834692941512670826384676896890704153",
+          "p_value": "0.000002471708842884452",
+          "adjusted_p_value": "0.000007415126528653356",
+          "significant": true
+        },
+        "Group_2_vs_Group_3": {
+          "mean_difference": "2.9375",
+          "t_statistic": "5.4997142864223337556195075009685715747511975514564",
+          "p_value": "0.000018605490159751867",
+          "adjusted_p_value": "0.000055816470479255601",
+          "significant": true
+        }
+      },
+      "effect_sizes": {
+        "eta_squared": "0.69523239238836103883716370534838986598555463115560",
+        "partial_eta_squared": "0.69523239238836103883716370534838986598555463115560",
+        "omega_squared": "0.65667672525721039765757214874775024848001862480862",
+        "cohen_f": "1.5103604208393675305163879049954102534691033107961",
+        "note": "Eta squared, omega squared and Cohen's f are computed from the sums of squares of the classical one-way table, whichever F test ran."
+      },
+      "visualization_data": null,
+      "standard_comparison": null,
+      "metadata": {
+        "version": "1.0.0",
+        "f_statistic_and_p_value": {
+          "precision": "double precision (float64)",
+          "algorithm": "Welch's ANOVA"
+        },
+        "sums_of_squares_mean_squares_and_effect_sizes": {
+          "precision": 50,
+          "algorithm": "high_precision_decimal"
+        }
+      },
+      "procedure": "welch_anova",
+      "test_name": "Welch's ANOVA",
+      "post_hoc": {
+        "name": "bonferroni",
+        "assumes_equal_variances": true,
+        "note": "This post-hoc test assumes equal variances: its error term is the pooled mean square of the classical one-way table. Welch's ANOVA does not assume them. Two requests are consistent: Welch's ANOVA with the Games-Howell test (\"post_hoc\": \"games_howell\"), or the classical one-way ANOVA (\"anova_type\": \"one_way_anova\") with this post-hoc test."
+      },
+      "recommendations": []
+    }
+  },
+  "classical": {
+    "request": {
+      "anova_type": "one_way_anova",
+      "groups": [
+        [
+          5.1,
+          4.8,
+          6.0,
+          5.5,
+          4.9,
+          5.7,
+          6.2,
+          5.0
+        ],
+        [
+          5.6,
+          5.9,
+          6.4,
+          5.2,
+          6.1,
+          5.8,
+          6.6,
+          5.4
+        ],
+        [
+          7.9,
+          9.4,
+          6.6,
+          10.8,
+          8.1,
+          7.2,
+          11.5,
+          9.0
+        ]
+      ],
+      "post_hoc": "bonferroni",
+      "options": {
+        "check_assumptions": true,
+        "calculate_effect_sizes": true,
+        "generate_visualizations": false
+      }
+    },
+    "answer": {
+      "anova_type": "one_way_anova",
+      "high_precision_result": {
+        "f_statistic": "23.952480308799749621824630953001929998435136403945",
+        "p_value": "0.0000038165632307976918369412777625151764037749703096583",
+        "df_between": 2,
+        "df_within": 21,
+        "df_total": 23,
+        "ss_between": "54.665833333333333333333333333333333333333333333334",
+        "ss_within": "23.963749999999999999999999999999999999999999999998",
+        "ss_total": "78.629583333333333333333333333333333333333333333332",
+        "ms_between": "27.332916666666666666666666666666666666666666666667",
+        "ms_within": "1.1411309523809523809523809523809523809523809523809",
+        "eta_squared": "0.69523239238836103883716370534838986598555463115560",
+        "partial_eta_squared": "0.69523239238836103883716370534838986598555463115560",
+        "omega_squared": "0.65667672525721039765757214874775024848001862480862",
+        "cohen_f": "1.5103604208393675305163879049954102534691033107961",
+        "effect_sizes_note": "Eta squared, omega squared and Cohen's f are computed from the sums of squares of the classical one-way table, whichever F test ran.",
+        "observed_power": "0.9999968082063717",
+        "observed_power_note": "Observed (post-hoc) power via the non-central F distribution; it is a monotone transform of the p-value and is not a substitute for an a-priori power analysis."
+      },
+      "assumptions": {
+        "normality": {
+          "procedure": "one_way_anova",
+          "assumption": "normality",
+          "reported_as": "assumption",
+          "reason": "Small-sample F distribution of the statistic.",
+          "status": "satisfied",
+          "is_met": true,
+          "severity": null,
+          "test_name": "Shapiro-Wilk",
+          "test_statistic": 0.9163807024192627,
+          "p_value": 0.4011896588233118,
+          "message": null,
+          "recommendation": null,
+          "details": {
+            "per_sample": {
+              "group 1": {
+                "status": "assessed",
+                "test": "Shapiro-Wilk",
+                "p_value": 0.4011896588233118,
+                "statistic": 0.9163807024192627,
+                "n": 8
+              },
+              "group 2": {
+                "status": "assessed",
+                "test": "Shapiro-Wilk",
+                "p_value": 0.9507684610069141,
+                "statistic": 0.9777223920299518,
+                "n": 8
+              },
+              "group 3": {
+                "status": "assessed",
+                "test": "Shapiro-Wilk",
+                "p_value": 0.7800091154388866,
+                "statistic": 0.9568899800654277,
+                "n": 8
+              }
+            },
+            "n_min": 8
+          }
+        },
+        "homogeneity": {
+          "procedure": "one_way_anova",
+          "reported_as": "assumption",
+          "reason": "The pooled error variance is wrong when variances differ. Kruskal-Wallis does not fix that.",
+          "counterpart": "welch_anova",
+          "status": "violated",
+          "is_met": false,
+          "severity": "warning",
+          "test_name": "Brown-Forsythe (median-centred Levene)",
+          "test_statistic": 7.249866143137609,
+          "p_value": 0.00403588958770411,
+          "message": "Variances differ (ratio 12.62, p = 0.0040)."
+        },
+        "sample_sizes": {
+          "group_1": 8,
+          "group_2": 8,
+          "group_3": 8
+        },
+        "outliers": {
+          "procedure": "one_way_anova",
+          "reported_as": "assumption",
+          "reason": "Means and variances are not resistant.",
+          "status": "satisfied",
+          "is_met": true,
+          "severity": null,
+          "test_name": "Largest studentized residual (Grubbs' test)",
+          "test_statistic": 1.574715827332802,
+          "p_value": 1.0,
+          "message": null,
+          "recommendation": null,
+          "details": {
+            "per_sample": {
+              "group 1": {
+                "status": "assessed",
+                "p_value": 0.8612190662137458,
+                "distance_in_sd": 1.5118578920369083,
+                "place": 7,
+                "value": 6.2,
+                "n": 8
+              },
+              "group 2": {
+                "status": "assessed",
+                "p_value": 0.867113313081524,
+                "distance_in_sd": 1.5093875493039575,
+                "place": 7,
+                "value": 6.6,
+                "n": 8
+              },
+              "group 3": {
+                "status": "assessed",
+                "p_value": 0.7189179624669944,
+                "distance_in_sd": 1.574715827332802,
+                "place": 7,
+                "value": 11.5,
+                "n": 8
+              }
+            },
+            "level": 0.05,
+            "samples_assessed": 3
+          }
+        }
+      },
+      "post_hoc_results": {
+        "Group_1_vs_Group_2": {
+          "mean_difference": "0.475",
+          "t_statistic": "0.88931550163424971367464376611406689293849151895891",
+          "p_value": "0.38390796808607175",
+          "adjusted_p_value": "1.15172390425821525",
+          "significant": false
+        },
+        "Group_1_vs_Group_3": {
+          "mean_difference": "3.4125",
+          "t_statistic": "6.3890297880565834692941512670826384676896890704153",
+          "p_value": "0.000002471708842884452",
+          "adjusted_p_value": "0.000007415126528653356",
+          "significant": true
+        },
+        "Group_2_vs_Group_3": {
+          "mean_difference": "2.9375",
+          "t_statistic": "5.4997142864223337556195075009685715747511975514564",
+          "p_value": "0.000018605490159751867",
+          "adjusted_p_value": "0.000055816470479255601",
+          "significant": true
+        }
+      },
+      "effect_sizes": {
+        "eta_squared": "0.69523239238836103883716370534838986598555463115560",
+        "partial_eta_squared": "0.69523239238836103883716370534838986598555463115560",
+        "omega_squared": "0.65667672525721039765757214874775024848001862480862",
+        "cohen_f": "1.5103604208393675305163879049954102534691033107961",
+        "note": "Eta squared, omega squared and Cohen's f are computed from the sums of squares of the classical one-way table, whichever F test ran."
+      },
+      "visualization_data": null,
+      "standard_comparison": {
+        "f_statistic": "23.952480308799764",
+        "p_value": "3.816563230797677e-06",
+        "precision_info": "scipy float64 (~15 decimals)"
+      },
+      "metadata": {
+        "precision": 50,
+        "algorithm": "high_precision_decimal",
+        "version": "1.0.0"
+      },
+      "procedure": "one_way_anova",
+      "test_name": "One-way ANOVA (equal variances)",
+      "post_hoc": {
+        "name": "bonferroni",
+        "assumes_equal_variances": true
+      },
+      "comparison": {
+        "absolute_difference": "1.4378175369046998070001564863596055E-14",
+        "relative_difference": "6.0027918544054424726998061474504505930722687239744E-16",
+        "decimal_places_gained": 33
+      },
+      "recommendations": []
+    }
+  },
+  "not_defined": {
+    "request": {
+      "anova_type": "one_way",
+      "groups": [
+        [
+          5.1,
+          4.8,
+          6.0,
+          5.5,
+          4.9,
+          5.7,
+          6.2,
+          5.0
+        ],
+        [
+          6.0,
+          6.0,
+          6.0,
+          6.0,
+          6.0,
+          6.0,
+          6.0,
+          6.0
+        ],
+        [
+          7.9,
+          9.4,
+          6.6,
+          10.8,
+          8.1,
+          7.2,
+          11.5,
+          9.0
+        ]
+      ],
+      "post_hoc": "bonferroni",
+      "options": {
+        "check_assumptions": true,
+        "calculate_effect_sizes": true,
+        "generate_visualizations": false
+      }
+    },
+    "answer": {
+      "anova_type": "one_way",
+      "high_precision_result": {
+        "f_statistic": null,
+        "p_value": null,
+        "df_between": 2,
+        "df_within": null,
+        "df_total": 23,
+        "ss_between": "53.10750000",
+        "ss_within": "22.34875000",
+        "ss_total": "75.45625000",
+        "ms_between": "26.55375000",
+        "ms_within": "1.0642261904761904761904761904761904761904761904762",
+        "eta_squared": "0.70381843783649465750020707363538474281454485214942",
+        "partial_eta_squared": "0.70381843783649465750020707363538474281454485214942",
+        "omega_squared": "0.66621445862607580915161208017773020604506730224715",
+        "cohen_f": "1.5415276188712010608241571302202823101790108034860",
+        "effect_sizes_note": "Eta squared, omega squared and Cohen's f are computed from the sums of squares of the classical one-way table, whichever F test ran.",
+        "observed_power": null,
+        "observed_power_note": "Observed power belongs to the classical F test. It is not reported with Welch's ANOVA.",
+        "table_note": "The sums of squares and the mean squares are those of the classical one-way table. Welch's F is not their ratio: it weights each group by its size over its variance, and its second degrees of freedom are estimated from the data.",
+        "not_defined": "Welch's ANOVA does not run: group 2 has no variation, and Welch's ANOVA weights every group by the inverse of its variance."
+      },
+      "assumptions": {
+        "normality": {
+          "procedure": "welch_anova",
+          "assumption": "normality",
+          "reported_as": "assumption",
+          "reason": "Small-sample F distribution of the statistic.",
+          "status": "not_evaluated",
+          "is_met": null,
+          "severity": null,
+          "test_name": null,
+          "test_statistic": null,
+          "p_value": null,
+          "message": "The check was not made: Welch's ANOVA does not run: group 2 has no variation, and Welch's ANOVA weights every group by the inverse of its variance.",
+          "recommendation": null,
+          "details": null
+        },
+        "homogeneity": {
+          "procedure": "welch_anova",
+          "reported_as": "information",
+          "reason": "Not an assumption of Welch's ANOVA.",
+          "counterpart": null,
+          "status": "not_evaluated",
+          "is_met": null,
+          "severity": null,
+          "test_name": null,
+          "test_statistic": null,
+          "p_value": null,
+          "message": "The check was not made: Welch's ANOVA does not run: group 2 has no variation, and Welch's ANOVA weights every group by the inverse of its variance."
+        },
+        "sample_sizes": {
+          "group_1": 8,
+          "group_2": 8,
+          "group_3": 8
+        },
+        "outliers": {
+          "procedure": "welch_anova",
+          "reported_as": "assumption",
+          "reason": "Means and variances are not resistant.",
+          "status": "not_evaluated",
+          "is_met": null,
+          "severity": null,
+          "test_name": null,
+          "test_statistic": null,
+          "p_value": null,
+          "message": "The check was not made: Welch's ANOVA does not run: group 2 has no variation, and Welch's ANOVA weights every group by the inverse of its variance.",
+          "recommendation": null,
+          "details": null
+        }
+      },
+      "post_hoc_results": {
+        "Group_1_vs_Group_2": {
+          "mean_difference": "0.6",
+          "t_statistic": "1.1632264657957492211559652828278979914530785091853",
+          "p_value": "0.25778537425772247",
+          "adjusted_p_value": "0.77335612277316741",
+          "significant": false
+        },
+        "Group_1_vs_Group_3": {
+          "mean_difference": "3.4125",
+          "t_statistic": "6.6158505242133236953245525460836698263893840209912",
+          "p_value": "0.0000014997183743897836",
+          "adjusted_p_value": "0.0000044991551231693508",
+          "significant": true
+        },
+        "Group_2_vs_Group_3": {
+          "mean_difference": "2.8125",
+          "t_statistic": "5.4526240584175744741685872632557718349363055118059",
+          "p_value": "0.000020754082385588333",
+          "adjusted_p_value": "0.000062262247156764999",
+          "significant": true
+        }
+      },
+      "effect_sizes": {
+        "eta_squared": "0.70381843783649465750020707363538474281454485214942",
+        "partial_eta_squared": "0.70381843783649465750020707363538474281454485214942",
+        "omega_squared": "0.66621445862607580915161208017773020604506730224715",
+        "cohen_f": "1.5415276188712010608241571302202823101790108034860",
+        "note": "Eta squared, omega squared and Cohen's f are computed from the sums of squares of the classical one-way table, whichever F test ran."
+      },
+      "visualization_data": null,
+      "standard_comparison": null,
+      "metadata": {
+        "version": "1.0.0",
+        "f_statistic_and_p_value": {
+          "precision": "double precision (float64)",
+          "algorithm": "Welch's ANOVA"
+        },
+        "sums_of_squares_mean_squares_and_effect_sizes": {
+          "precision": 50,
+          "algorithm": "high_precision_decimal"
+        }
+      },
+      "procedure": "welch_anova",
+      "test_name": "Welch's ANOVA",
+      "post_hoc": {
+        "name": "bonferroni",
+        "assumes_equal_variances": true,
+        "note": "This post-hoc test assumes equal variances: its error term is the pooled mean square of the classical one-way table. Welch's ANOVA does not assume them. Two requests are consistent: Welch's ANOVA with the Games-Howell test (\"post_hoc\": \"games_howell\"), or the classical one-way ANOVA (\"anova_type\": \"one_way_anova\") with this post-hoc test."
+      },
+      "recommendations": []
+    }
+  }
+}

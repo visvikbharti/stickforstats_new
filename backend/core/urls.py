@@ -12,8 +12,6 @@ from django.urls import path, include
 urlpatterns = [
     # Guardian System URLs (The Statistical Guardian - Protector of Scientific Integrity)
     path("guardian/", include("core.guardian.urls")),
-    # API URLs - temporarily commented out due to import errors
-    # path('api/', include('stickforstats.core.api.urls')),
     # View URLs - temporarily commented out until views are fixed
     # path('', DashboardView.as_view(), name='dashboard'),
     # # Dataset URLs

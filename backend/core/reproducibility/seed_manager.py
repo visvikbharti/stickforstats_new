@@ -323,7 +323,7 @@ class SeedManager:
                 logger.warning(f"Reproducibility check failed for {func.__name__}")
                 return False
 
-        logger.info(f"Reproducibility verified for {func.__name__}")
+        logger.info(f"Reproducibility check passed for {func.__name__}")
         return True
 
     def _compare_results(self, result1: Any, result2: Any) -> bool:

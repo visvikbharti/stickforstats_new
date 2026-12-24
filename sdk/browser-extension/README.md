@@ -67,8 +67,8 @@ When validation runs, claims are re-colored:
 
 | Color | Meaning |
 |-------|---------|
-| Blue dotted underline | Detected, not yet validated |
-| Green solid underline | Validated as consistent |
+| Blue dotted underline | Detected, not yet checked |
+| Green solid underline | Checked: the reported numbers agree with each other |
 | Orange dashed underline | Minor issue / warning |
 | Red solid underline | Inconsistency detected |
 

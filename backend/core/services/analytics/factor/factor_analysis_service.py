@@ -390,7 +390,7 @@ class FactorAnalysisService:
         if n_factors is None:
             factor_selection = self.determine_n_factors(numeric_data, methods=["kaiser"])
             n_factors = factor_selection["methods"]["kaiser"]["n_factors_recommended"]
-            logger.info(f"Automatically selected {n_factors} factors using Kaiser criterion")
+            logger.info(f"No number of factors was given; the Kaiser criterion gives {n_factors}")
 
         # Validate n_factors
         if n_factors < 1:

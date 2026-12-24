@@ -1,7 +1,7 @@
 """
 Tests for Guardian Statistical Protection System validators.
 Tests: NormalityValidator, VarianceHomogeneityValidator, IndependenceValidator,
-OutlierDetector, SampleSizeValidator, ModalityDetector, LinearityValidator,
+OutlierDetector, LinearityValidator,
 HomoscedasticityValidator, GuardianCore integration, confidence scoring.
 """
 
@@ -10,18 +10,39 @@ from django.test import TestCase
 
 from core.guardian.guardian_core import (
     GuardianCore,
+    GuardianInputError,
     NormalityValidator,
     VarianceHomogeneityValidator,
     IndependenceValidator,
     OutlierDetector,
-    SampleSizeValidator,
-    ModalityDetector,
     LinearityValidator,
     HomoscedasticityValidator,
     SEVERITY_WEIGHTS,
     AssumptionViolation,
     UnknownTestTypeError,
 )
+
+
+class OnlyChecksThatATestUsesTest(TestCase):
+    """Two validators, one of the size of the sample and one of the number of modes, were registered
+    and run for no test. They are gone, from the registration and from the code."""
+
+    def test_every_registered_validator_stands_for_a_check_that_a_procedure_has(self):
+        guardian = GuardianCore()
+        used = set().union(*guardian.test_requirements.values())
+        self.assertEqual(set(guardian.validators) - used, set())
+        self.assertEqual(len(guardian.validators), 7)
+
+    def test_the_two_are_gone_from_the_code(self):
+        import core.guardian as package
+        from core.guardian import guardian_core
+
+        for name in ("SampleSizeValidator", "ModalityDetector"):
+            self.assertFalse(hasattr(guardian_core, name), name)
+            self.assertFalse(hasattr(package, name), name)
+            self.assertNotIn(name, package.__all__)
+        for check in ("sample_size", "modality"):
+            self.assertIsNone(GuardianCore._get_citation_for_assumption(check))
 
 
 class NormalityValidatorTests(TestCase):
@@ -42,12 +63,16 @@ class NormalityValidatorTests(TestCase):
         self.assertTrue(result["violated"])
         self.assertIn("Normality", result["message"])
 
-    def test_small_sample_critical(self):
-        """Samples with n < 3 should be flagged as critical."""
+    def test_small_sample_is_not_evaluable(self):
+        """n < 3: Shapiro-Wilk is undefined, so normality is not assessed. That is not a violation.
+
+        Until v1.3.0 this was reported as a critical violation named "Sample Size Check".
+        """
         data = [np.array([1.0, 2.0])]
         result = self.validator.validate(data)
-        self.assertTrue(result["violated"])
-        self.assertEqual(result["severity"], "critical")
+        self.assertFalse(result["violated"])
+        self.assertTrue(result["not_evaluable"])
+        self.assertEqual(result["reason"], "too_few_observations")
 
     def test_multiple_groups(self):
         """If one group is non-normal, the result should be violated."""
@@ -142,11 +167,16 @@ class IndependenceValidatorTests(TestCase):
         self.assertIsNotNone(result.get("p_value"))
         self.assertLess(result["p_value"], 0.05)
 
-    def test_small_sample_skipped(self):
-        """Samples < 10 should be skipped (not enough data for autocorrelation)."""
+    def test_small_sample_is_not_evaluable(self):
+        """Fewer than 10 observations: the lag-1 check is not made, and that is not a pass.
+
+        Until v1.3.0 it answered "No significant lag-1 autocorrelation detected".
+        """
         data = [np.array([1.0, 2.0, 3.0, 4.0, 5.0])]
         result = self.validator.validate(data)
         self.assertFalse(result["violated"])
+        self.assertTrue(result["not_evaluable"])
+        self.assertEqual(result["reason"], "too_few_observations")
 
     def test_critical_severity_for_strong_autocorrelation(self):
         """Autocorrelation > 0.5 should be critical."""
@@ -233,67 +263,6 @@ class OutlierDetectorTests(TestCase):
             self.assertIn("outliers", result["visual_data"])
 
 
-class SampleSizeValidatorTests(TestCase):
-    """Test the SampleSizeValidator."""
-
-    def setUp(self):
-        self.validator = SampleSizeValidator()
-
-    def test_adequate_sample_passes(self):
-        data = [np.random.normal(0, 1, 50)]
-        result = self.validator.validate(data)
-        self.assertFalse(result["violated"])
-
-    def test_tiny_sample_critical(self):
-        """n < 3 should be a critical violation."""
-        data = [np.array([1.0, 2.0])]
-        result = self.validator.validate(data)
-        self.assertTrue(result["violated"])
-        self.assertEqual(result["severity"], "critical")
-
-    def test_small_sample_warning(self):
-        """3 <= n < 20 should be a warning."""
-        data = [np.random.normal(0, 1, 10)]
-        result = self.validator.validate(data)
-        self.assertTrue(result["violated"])
-        self.assertEqual(result["severity"], "warning")
-
-    def test_multiple_groups_uses_min(self):
-        """The smallest group determines the violation."""
-        data = [np.random.normal(0, 1, 100), np.array([1.0, 2.0])]
-        result = self.validator.validate(data)
-        self.assertTrue(result["violated"])
-        self.assertEqual(result["severity"], "critical")
-
-
-class ModalityDetectorTests(TestCase):
-    """Test the ModalityDetector."""
-
-    def setUp(self):
-        self.validator = ModalityDetector()
-        np.random.seed(42)
-
-    def test_unimodal_data_passes(self):
-        data = [np.random.normal(0, 1, 200)]
-        result = self.validator.validate(data)
-        self.assertFalse(result["violated"])
-
-    def test_bimodal_data_detected(self):
-        """A mixture of two well-separated normals should be flagged."""
-        group1 = np.random.normal(-5, 0.5, 200)
-        group2 = np.random.normal(5, 0.5, 200)
-        bimodal = np.concatenate([group1, group2])
-        result = self.validator.validate([bimodal])
-        self.assertTrue(result["violated"])
-        self.assertIn("multimodal", result["message"])
-
-    def test_small_sample_skipped(self):
-        """Samples < 20 should be skipped."""
-        data = [np.random.normal(0, 1, 10)]
-        result = self.validator.validate(data)
-        self.assertFalse(result["violated"])
-
-
 class LinearityValidatorTests(TestCase):
     """Test the LinearityValidator."""
 
@@ -314,18 +283,28 @@ class LinearityValidatorTests(TestCase):
         result = self.validator.validate([x, y])
         self.assertTrue(result["violated"])
 
-    def test_single_array_not_applicable(self):
-        """Linearity check needs exactly 2 arrays."""
-        result = self.validator.validate([np.random.normal(0, 1, 50)])
-        self.assertFalse(result["violated"])
+    def test_any_other_number_of_arrays_is_an_input_error(self):
+        """The linearity check needs exactly 2 arrays. One or three is an error, not a pass.
 
-    def test_too_few_points_critical(self):
-        """n < 3 should be critical."""
+        Until v1.3.0 it returned a bare {"violated": False}, which the report recorded as a
+        passed check.
+        """
+        for n_arrays in (1, 3):
+            with self.assertRaises(GuardianInputError) as caught:
+                self.validator.validate([np.random.normal(0, 1, 50) for _ in range(n_arrays)])
+            self.assertIn(f"given {n_arrays} array", str(caught.exception))
+
+    def test_too_few_points_is_not_evaluable(self):
+        """n < 3: a line fits two points exactly, so there is nothing to assess.
+
+        Until v1.3.0 this was graded a critical violation.
+        """
         x = np.array([1.0, 2.0])
         y = np.array([3.0, 4.0])
         result = self.validator.validate([x, y])
-        self.assertTrue(result["violated"])
-        self.assertEqual(result["severity"], "critical")
+        self.assertFalse(result["violated"])
+        self.assertTrue(result["not_evaluable"])
+        self.assertEqual(result["reason"], "too_few_observations")
 
 
 class HomoscedasticityValidatorTests(TestCase):
@@ -349,16 +328,24 @@ class HomoscedasticityValidatorTests(TestCase):
         self.assertTrue(result["violated"])
         self.assertEqual(result["test_name"], "Breusch-Pagan Test")
 
-    def test_single_array_not_applicable(self):
-        result = self.validator.validate([np.random.normal(0, 1, 50)])
-        self.assertFalse(result["violated"])
+    def test_any_other_number_of_arrays_is_an_input_error(self):
+        for n_arrays in (1, 3):
+            with self.assertRaises(GuardianInputError) as caught:
+                self.validator.validate([np.random.normal(0, 1, 50) for _ in range(n_arrays)])
+            self.assertIn(f"given {n_arrays} array", str(caught.exception))
 
-    def test_small_sample_skipped(self):
-        """n < 10 should be skipped."""
+    def test_small_sample_is_not_evaluable(self):
+        """n < 10: the Breusch-Pagan test is not run, and that is not a pass.
+
+        Until v1.3.0 it returned a bare {"violated": False}, which the report recorded as a
+        passed check.
+        """
         x = np.array([1.0, 2.0, 3.0, 4.0, 5.0])
         y = np.array([2.0, 4.0, 6.0, 8.0, 10.0])
         result = self.validator.validate([x, y])
         self.assertFalse(result["violated"])
+        self.assertTrue(result["not_evaluable"])
+        self.assertEqual(result["reason"], "too_few_observations")
 
 
 class GuardianCoreIntegrationTests(TestCase):
@@ -374,13 +361,19 @@ class GuardianCoreIntegrationTests(TestCase):
             "group1": np.random.normal(0, 1, 50).tolist(),
             "group2": np.random.normal(0, 1, 50).tolist(),
         }
-        report = self.guardian.check(data, "t_test")
-        self.assertEqual(report.test_type, "t_test")
+        report = self.guardian.check(data, "student_t", declared_independent=True, outcome_type="continuous")
+        self.assertEqual(report.test_type, "student_t")
+        self.assertTrue(report.can_proceed)
         self.assertIsInstance(report.confidence_score, float)
         self.assertGreater(report.confidence_score, 0)
         self.assertLessEqual(report.confidence_score, 1.0)
         self.assertIn("normality", report.assumptions_checked)
         self.assertIn("variance_homogeneity", report.assumptions_checked)
+        # The same data with nothing declared about the design: the checks that ran are listed,
+        # and there is no score, because the unit of analysis was not assessed.
+        undeclared = self.guardian.check(data, "student_t")
+        self.assertIsNone(undeclared.confidence_score)
+        self.assertNotIn("independence", undeclared.assumptions_checked)
 
     def test_t_test_non_normal_data(self):
         """Highly skewed data should produce violations."""
@@ -394,14 +387,23 @@ class GuardianCoreIntegrationTests(TestCase):
         self.assertIn("normality", violated_assumptions)
 
     def test_alternatives_suggested_for_violations(self):
-        """When normality is violated for t_test, non-parametric alternatives should be suggested."""
-        data = {
+        """A critical normality finding names the rank test; a lesser one names nothing."""
+        small = {
+            "group1": np.random.lognormal(0, 1.5, 15).tolist(),
+            "group2": np.random.lognormal(0, 1.5, 15).tolist(),
+        }
+        report = self.guardian.check(small, "t_test", declared_independent=True, outcome_type="continuous")
+        self.assertEqual({v.assumption: v.severity for v in report.violations}["normality"], "critical")
+        self.assertEqual(report.alternative_tests, ["mann_whitney"])
+        self.assertTrue(report.can_proceed)          # the finding is reported; it does not stop the test
+        # At n = 100 the same kind of data is graded a warning, and no other test is named.
+        large = {
             "group1": np.random.exponential(1, 100).tolist(),
             "group2": np.random.exponential(1, 100).tolist(),
         }
-        report = self.guardian.check(data, "t_test")
-        if report.violations:
-            self.assertGreater(len(report.alternative_tests), 0)
+        report = self.guardian.check(large, "t_test", declared_independent=True, outcome_type="continuous")
+        self.assertEqual({v.assumption: v.severity for v in report.violations}["normality"], "warning")
+        self.assertEqual(report.alternative_tests, [])
 
     def test_data_summary_present(self):
         data = [np.random.normal(5, 2, 50).tolist()]
@@ -464,26 +466,35 @@ class GuardianCoreIntegrationTests(TestCase):
         return {"group1": ar1(), "group2": ar1()}
 
     def test_independence_referred_to_study_design_by_default(self):
-        """Without an observation_order declaration, the independence check is
-        referred to study design and never contributes a violation, even for
-        strongly autocorrelated data (which would flag if lag-1 ran)."""
+        """Independence is a matter of the design: nothing is computed from the row order, even
+        for strongly autocorrelated data (which would flag if lag-1 ran). With nothing declared
+        it is not assessed, and the report says so; it is not listed as checked."""
         data = self._ar1_groups()
         report = self.guardian.check(data, "t_test")
-        self.assertIn("independence", report.assumptions_checked)
+        self.assertNotIn("independence", report.assumptions_checked)
+        self.assertIn(("independence", "design_not_declared"), [(e["assumption"], e["reason"]) for e in report.not_evaluable])
         violated = {v.assumption for v in report.violations}
         self.assertNotIn("independence", violated)
-        # audit trail records it as not_applicable rather than pass/violation
         indep = [e for e in report.audit_trail if e.assumption == "independence"]
         self.assertTrue(indep)
-        self.assertEqual(indep[0].result, "not_applicable")
+        self.assertEqual(indep[0].result, "not_evaluable")
+        # Declared, it is settled by the declaration and reported as such.
+        declared = self.guardian.check(data, "t_test", declared_independent=True)
+        self.assertIn("independence", declared.assumptions_checked)
+        self.assertEqual([d["basis"] for d in declared.design if d["assumption"] == "unit_independence"], ["declared"])
 
-    def test_independence_checked_when_sequential_declared(self):
-        """Declaring observation_order='sequential' re-enables the lag-1 check,
-        which flags the autocorrelated data."""
+    def test_a_sequential_declaration_is_not_used_by_a_t_test(self):
+        """Independence of the units is a matter of the design: it is not tested from the row
+        order. Until v1.3.0 declaring observation_order='sequential' ran the lag-1 check under
+        "independence" for a t-test, which flagged these autocorrelated data. The declaration is
+        now reported as not used; the lag-1 check belongs to linear regression."""
         data = self._ar1_groups()
         report = self.guardian.check(data, "t_test", observation_order="sequential")
         violated = {v.assumption for v in report.violations}
-        self.assertIn("independence", violated)
+        self.assertNotIn("independence", violated)
+        self.assertIn("serial_independence", [i["assumption"] for i in report.information])
+        indep = [e for e in report.audit_trail if e.assumption == "independence"]
+        self.assertEqual(indep[0].result, "not_evaluable")
 
 
 class ConfidenceScoreTests(TestCase):

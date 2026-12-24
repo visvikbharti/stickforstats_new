@@ -1506,8 +1506,7 @@ const AutomotivePistonRingCase = ({ onComplete }) => {
       </Typography>
 
       <Typography variant="body1" paragraph>
-        Use real SciPy/NumPy statistical calculations to analyze the 100 automotive measurements
-        with production-grade capability analysis software.
+        Use the backend's SciPy/NumPy calculations to analyze the 100 automotive measurements.
       </Typography>
 
       {/* Backend Integration Button */}
@@ -1666,10 +1665,9 @@ const AutomotivePistonRingCase = ({ onComplete }) => {
       {/* Comparison: Client-Side vs Backend */}
       <Alert severity="info">
         <Typography variant="body2">
-          <strong>Why Backend Integration Matters:</strong> The backend uses SciPy's proven statistical
-          algorithms (same as Minitab, JMP) for precise normal distribution calculations, ensuring
-          accurate ppm estimates and capability indices. Client-side JavaScript calculations are shown
-          for educational purposes; backend provides production-grade accuracy for IATF 16949 compliance.
+          <strong>Backend and client:</strong> The backend uses SciPy's normal distribution functions
+          for the ppm estimates and the capability indices. The client-side JavaScript calculations are shown
+          for educational purposes.
         </Typography>
       </Alert>
     </Box>

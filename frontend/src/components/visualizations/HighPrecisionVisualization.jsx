@@ -164,12 +164,6 @@ export const TTestVisualization = ({ results, displayPrecision = 10 }) => {
         <Box sx={{ mb: 3, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <Typography variant="h6" gutterBottom>
             T-Test Results Visualization
-            <Chip
-              label="50-Decimal Precision"
-              color="secondary"
-              size="small"
-              sx={{ ml: 2 }}
-            />
           </Typography>
 
           <Box sx={{ display: 'flex', gap: 2, alignItems: 'center' }}>
@@ -538,8 +532,6 @@ const HighPrecisionVisualization = ({
   yData,
   displayPrecision = 10
 }) => {
-  const theme = useTheme();
-  const isDarkMode = theme.palette.mode === 'dark';
   const renderVisualization = () => {
     switch(testType) {
       case 'ttest':
@@ -558,7 +550,7 @@ const HighPrecisionVisualization = ({
           <Card>
             <CardContent>
               <Typography>
-                Select a test to visualize results with 50-decimal precision
+                Select a test to visualize its results
               </Typography>
             </CardContent>
           </Card>
@@ -569,13 +561,6 @@ const HighPrecisionVisualization = ({
   return (
     <Box sx={{ width: '100%' }}>
       {renderVisualization()}
-
-      {/* Footer with precision info */}
-      <Box sx={{ mt: 2, p: 2, bgcolor: isDarkMode ? theme.palette.grey[800] : theme.palette.grey[100], borderRadius: 1 }}>
-        <Typography variant="caption" color="textSecondary">
-          🔬 StickForStats v1.0 - Visualizing statistical results with up to 50 decimal places of precision
-        </Typography>
-      </Box>
     </Box>
   );
 };

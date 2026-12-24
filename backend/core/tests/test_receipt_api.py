@@ -55,7 +55,7 @@ class ReceiptAPITests(APITestCase):
         self.assertTrue(v.data["valid"])
         self.assertTrue(v.data["signature_ok"])
         self.assertTrue(v.data["payload_hash_ok"])
-        self.assertEqual(v.data["verdict"]["sqs_grade"], "B")
+        self.assertEqual(v.data["verdict"]["sqs_grade"], "")      # no grade of a manuscript is given since version 1.3.0
 
         # Download (token-gated): self-contained signed artifact
         d = self.client.get(

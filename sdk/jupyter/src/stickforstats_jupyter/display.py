@@ -622,7 +622,7 @@ def display_manuscript_report(report: Any, file_path: str = "") -> str:
             issue = getattr(claim, "issue", None)
 
             if verified is True:
-                status = _badge("Verified", COLOR_PASS)
+                status = _badge("Consistent", COLOR_PASS)
             elif verified is False:
                 status = _badge("Issue", COLOR_FAIL)
             else:
@@ -655,7 +655,7 @@ def display_manuscript_report(report: Any, file_path: str = "") -> str:
             )
 
         verified_count = sum(1 for c in claims if getattr(c, "verified", None) is True)
-        claims_title = f"Statistical Claims ({verified_count}/{len(claims)} verified)"
+        claims_title = f"Statistical Claims ({verified_count}/{len(claims)} consistent)"
         parts.append(_section(claims_title, "".join(claims_rows)))
 
     # Issues

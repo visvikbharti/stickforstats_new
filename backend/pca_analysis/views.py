@@ -5,6 +5,7 @@ PCA Analysis API Views - Both project-based and simplified interfaces
 from rest_framework import viewsets, status
 from rest_framework.decorators import action
 from rest_framework.views import APIView
+from core.guardian import scope as guardian_scope
 from rest_framework.response import Response
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from django.shortcuts import get_object_or_404
@@ -160,6 +161,7 @@ class PCAProjectViewSet(viewsets.ModelViewSet):
             return Response({"error": str(e)}, status=status.HTTP_400_BAD_REQUEST)
 
     @action(detail=True, methods=["post"])
+    @guardian_scope.not_assessed_action("principal_component_analysis")
     def run_pca(self, request, pk=None):
         """Run PCA analysis on the project."""
         project = self.get_object()
@@ -188,6 +190,7 @@ class PCAProjectViewSet(viewsets.ModelViewSet):
             )
 
     @action(detail=True, methods=["get"])
+    @guardian_scope.not_assessed_action("principal_component_analysis")
     def latest_result(self, request, pk=None):
         """Get the latest PCA result for the project."""
         project = self.get_object()
@@ -244,8 +247,10 @@ class GeneViewSet(viewsets.ModelViewSet):
         return Gene.objects.none()
 
 
-class PCAResultViewSet(viewsets.ModelViewSet):
+class PCAResultViewSet(guardian_scope.NotAssessedByGuardianMixin, viewsets.ModelViewSet):
     """ViewSet for PCA results."""
+
+    guardian_analysis = "principal_component_analysis"
 
     serializer_class = PCAResultSerializer
     permission_classes = [IsAuthenticated]
@@ -346,8 +351,10 @@ class PCAResultViewSet(viewsets.ModelViewSet):
         return Response(report_data)
 
 
-class PCAVisualizationViewSet(viewsets.ModelViewSet):
+class PCAVisualizationViewSet(guardian_scope.NotAssessedByGuardianMixin, viewsets.ModelViewSet):
     """ViewSet for PCA visualizations."""
+
+    guardian_analysis = "principal_component_analysis"
 
     serializer_class = PCAVisualizationSerializer
     permission_classes = [IsAuthenticated]
@@ -415,8 +422,10 @@ class _QuickPCAResult:
         self.explained_variance_ratio = explained_variance_ratio
 
 
-class QuickPCAView(APIView):
+class QuickPCAView(guardian_scope.NotAssessedByGuardianMixin, APIView):
     """Quick PCA analysis without project setup"""
+
+    guardian_analysis = "principal_component_analysis"
 
     permission_classes = [AllowAny]
 
@@ -525,8 +534,10 @@ class QuickPCAView(APIView):
             )
 
 
-class InteractivePCAView(APIView):
+class InteractivePCAView(guardian_scope.NotAssessedByGuardianMixin, APIView):
     """Interactive PCA with real-time parameter updates"""
+
+    guardian_analysis = "principal_component_analysis"
 
     permission_classes = [AllowAny]
 
@@ -583,8 +594,10 @@ class InteractivePCAView(APIView):
             )
 
 
-class GeneContributionView(APIView):
+class GeneContributionView(guardian_scope.NotAssessedByGuardianMixin, APIView):
     """Analyze gene contributions to principal components"""
+
+    guardian_analysis = "principal_component_analysis"
 
     permission_classes = [AllowAny]
 
@@ -642,8 +655,10 @@ class GeneContributionView(APIView):
             )
 
 
-class PCAComparisonView(APIView):
+class PCAComparisonView(guardian_scope.NotAssessedByGuardianMixin, APIView):
     """Compare multiple PCA analyses"""
+
+    guardian_analysis = "principal_component_analysis"
 
     permission_classes = [AllowAny]
 

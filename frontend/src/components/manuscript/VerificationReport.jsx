@@ -56,6 +56,9 @@ import {
   Gavel,
 } from '@mui/icons-material';
 
+import { STATISTIC_REPRODUCED, STATISTIC_REPRODUCED_MEANS } from './names';
+import WhyNotComputed from './WhyNotComputed';
+
 // ---------------------------------------------------------------------------
 // Verdict taxonomy (mirrors backend core/manuscript/verdicts.py:Verdict)
 // ---------------------------------------------------------------------------
@@ -66,10 +69,9 @@ import {
  */
 export const VERDICT_META = {
   VERIFIED: {
-    label: 'Verified',
+    label: STATISTIC_REPRODUCED,
     color: 'success',
-    description:
-      'Data were found and re-running the authors’ test reproduced the reported statistic within tolerance.',
+    description: STATISTIC_REPRODUCED_MEANS,
   },
   DISCREPANT: {
     label: 'Discrepant',
@@ -97,7 +99,7 @@ export const VERDICT_META = {
     label: 'Insufficient data',
     color: 'default',
     description:
-      'The underlying data were unavailable or not linkable, so the claim could not be verified. This is a normal, honest outcome — not a failure.',
+      'The claim was not computed again. The report says why, and what can be done.',
   },
   UNVERIFIABLE_EXTRACTION: {
     label: 'Unverifiable extraction',
@@ -170,6 +172,23 @@ export function isConflictClaim(claim) {
   return (claim.notes || []).some((n) => String(n).toLowerCase().includes('conflict'));
 }
 
+/**
+ * For a t statistic whose sentence does not say which t-test it is, the answer says how the test
+ * was told: one of the t-tests that the printed degrees of freedom allow reproduces the statistic
+ * ("reproduction"), or more than one does, or none ("not determined": no test is named, and the
+ * claim has no verdict on assumptions). The sentence is the answer's own. Null for every other
+ * claim, and for a claim without a table: nothing was recomputed for it, as its verdict says.
+ */
+export function howTheTestWasTold(claim) {
+  const by = claim && claim.recomputed && claim.recomputed.determined_by;
+  if (by !== 'reproduction' && by !== 'not determined') return null;
+  const said = (claim.notes || []).find((note) =>
+    /^the (sentence does not say which t-test|test is not determined)/.test(String(note))
+  );
+  if (said) return String(said);
+  return by === 'not determined' && claim.data_available ? 'which t-test: not determined' : null;
+}
+
 /** Resolve a verdict color name to a concrete theme palette value (for the bar). */
 function verdictColorValue(colorName, theme) {
   if (!colorName || colorName === 'default') {
@@ -200,7 +219,7 @@ function VerdictDistribution({ distribution, total, theme }) {
   if (total === 0) {
     return (
       <Typography variant="body2" color="text.secondary">
-        No verifiable statistical claims were extracted from this bundle.
+        No statistical claim was found in the text.
       </Typography>
     );
   }
@@ -250,6 +269,11 @@ function VerdictDistribution({ distribution, total, theme }) {
           );
         })}
       </Box>
+      {(distribution.VERIFIED || 0) > 0 && (
+        <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5 }} data-testid="what-reproduced-means">
+          <strong>{STATISTIC_REPRODUCED}.</strong> {STATISTIC_REPRODUCED_MEANS}
+        </Typography>
+      )}
     </Box>
   );
 }
@@ -302,9 +326,13 @@ function SummaryCard({ report, theme }) {
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 2 }}>
         <VerifiedUser color="primary" />
         <Typography variant="h6" sx={{ fontWeight: 700 }}>
-          Verification Summary
+          Summary of the Verifier's report
         </Typography>
       </Box>
+
+      <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }} data-testid="claims-read">
+        The Verifier read {total} {total === 1 ? 'claim' : 'claims'} in the text. It cannot know how many it missed.
+      </Typography>
 
       <Grid container spacing={2} sx={{ mb: 3 }}>
         <Grid item xs={6} sm={3}>
@@ -317,14 +345,8 @@ function SummaryCard({ report, theme }) {
             hint="claims we could attempt"
           />
         </Grid>
-        <Grid item xs={6} sm={3}>
-          <StatTile
-            label="Coverage"
-            value={formatPercent(report.coverage)}
-            hint={report.low_coverage ? 'low — read with care' : 'extraction recall'}
-            accent={report.low_coverage ? theme.palette.warning.main : undefined}
-          />
-        </Grid>
+        {/* A tile "Coverage" stood here: the share of the p-values that a pattern finds in the text which were read as a claim.
+            It is no share of the results of the manuscript, which the Verifier cannot count, and a reader took it for one. */}
         <Grid item xs={6} sm={3}>
           <StatTile label="Recomputable" value={report.n_checkable || 0} hint="internal-consistency denominator" />
         </Grid>
@@ -357,7 +379,7 @@ function SummaryCard({ report, theme }) {
       </Box>
 
       <Typography variant="subtitle2" sx={{ fontWeight: 600, mb: 1 }}>
-        Verdict distribution
+        The claims by their result
       </Typography>
       <VerdictDistribution distribution={distribution} total={total} theme={theme} />
     </Paper>
@@ -372,9 +394,10 @@ function SummaryCard({ report, theme }) {
 // honest-framing disclaimer is shown UNCONDITIONALLY even if a payload omits it.
 const DEFAULT_CERTIFY_NOTE =
   'This report checks the internal consistency of the reported statistics and, where raw data were ' +
-  'available, re-runs the authors’ tests and audits their assumptions. It does NOT certify the ' +
-  'scientific validity, design, or conclusions of the study. Claims marked INSUFFICIENT_DATA could ' +
-  'not be verified because the underlying data were unavailable or not linkable.';
+  'available, computes the reported test statistics again from them. It does NOT certify the ' +
+  `scientific validity, design, or conclusions of the study. "${STATISTIC_REPRODUCED}": ` +
+  `${STATISTIC_REPRODUCED_MEANS[0].toLowerCase()}${STATISTIC_REPRODUCED_MEANS.slice(1)} ` +
+  'A claim that was not computed again says why, and what can be done.';
 
 function CertifyNote({ note }) {
   return (
@@ -616,17 +639,18 @@ function ProvenanceCell({ claim }) {
 // Sub-component: claims table
 // ---------------------------------------------------------------------------
 
-function ClaimsTable({ claims, theme }) {
+function ClaimsTable({ claims, notComputed, theme }) {
+  const whatHappened = (claim) => (notComputed || []).find((each) => each.case === claim.not_computed)?.message;
   if (!claims || claims.length === 0) {
     return <Alert severity="info">No claims to display for the selected filter.</Alert>;
   }
 
   return (
     <TableContainer component={Paper} variant="outlined" data-testid="claims-table">
-      <Table size="small" aria-label="Per-claim verdicts">
+      <Table size="small" aria-label="The claims, each with its result">
         <TableHead>
           <TableRow>
-            <TableCell sx={{ fontWeight: 600 }}>Verdict</TableCell>
+            <TableCell sx={{ fontWeight: 600 }}>Result</TableCell>
             <TableCell sx={{ fontWeight: 600 }}>Claim</TableCell>
             <TableCell sx={{ fontWeight: 600 }}>Reported p</TableCell>
             <TableCell sx={{ fontWeight: 600 }}>Recomputed p</TableCell>
@@ -669,15 +693,30 @@ function ClaimsTable({ claims, theme }) {
                   )}
                 </TableCell>
                 <TableCell sx={{ maxWidth: 360 }}>
-                  <Typography variant="body2" sx={{ mb: claim.recomputed && claim.recomputed.test ? 0.25 : 0 }}>
+                  <Typography variant="body2" sx={{ mb: 0.25 }}>
                     {claim.claim_text || '—'}
                   </Typography>
-                  {claim.recomputed && claim.recomputed.test && (
+                  {/* An answer names the test of a claim also where it was not run: it is shown as re-run only with a statistic. */}
+                  {claim.recomputed && claim.recomputed.test && claim.recomputed.statistic != null && (
                     <Typography variant="caption" color="text.secondary">
-                      re-ran: {claim.recomputed.test}
-                      {claim.recomputed.statistic != null
-                        ? `, stat ${formatStat(claim.recomputed.statistic)}`
-                        : ''}
+                      re-ran: {claim.recomputed.test}, stat {formatStat(claim.recomputed.statistic)}
+                    </Typography>
+                  )}
+                  {/* A t statistic whose sentence does not say which t-test it is: how the test was
+                      told, or that it was not determined, in the sentence of the answer. */}
+                  {howTheTestWasTold(claim) && (
+                    <Typography
+                      variant="caption"
+                      color="text.secondary"
+                      sx={{ display: 'block' }}
+                      data-testid={`how-the-test-was-told-${claim.claim_id}`}
+                    >
+                      {howTheTestWasTold(claim)}
+                    </Typography>
+                  )}
+                  {whatHappened(claim) && (
+                    <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+                      {whatHappened(claim)}
                     </Typography>
                   )}
                   {claim.test_failed && claim.test_failure_reason && (
@@ -742,10 +781,12 @@ function VerificationReport({ report }) {
     <Box data-testid="verification-report">
       <SummaryCard report={report} theme={theme} />
 
+      <WhyNotComputed cases={report.not_computed} />
+
       <CertifyNote note={report.certify_note} />
 
-      {/* Conflicts surfaced first (highest-value output) */}
-      <ConflictPanel conflicts={conflicts} />
+      {/* Conflicts surfaced first (highest-value output). Where nothing was computed again there is nothing to say of them. */}
+      {(conflicts.length > 0 || claims.some((claim) => !claim.not_computed)) && <ConflictPanel conflicts={conflicts} />}
 
       <IngestionReport ingestion={report.ingestion} />
 
@@ -753,17 +794,17 @@ function VerificationReport({ report }) {
 
       <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 2, gap: 2, flexWrap: 'wrap' }}>
         <Typography variant="h6" sx={{ fontWeight: 700 }}>
-          Per-claim verdicts ({claims.length})
+          The claims, each with its result ({claims.length})
         </Typography>
         <FormControl size="small" sx={{ minWidth: 220 }}>
-          <InputLabel id="verdict-filter-label">Filter by verdict</InputLabel>
+          <InputLabel id="verdict-filter-label">Filter by result</InputLabel>
           <Select
             labelId="verdict-filter-label"
             value={verdictFilter}
-            label="Filter by verdict"
+            label="Filter by result"
             onChange={(e) => setVerdictFilter(e.target.value)}
           >
-            <MenuItem value="ALL">All verdicts ({claims.length})</MenuItem>
+            <MenuItem value="ALL">All results ({claims.length})</MenuItem>
             {presentVerdicts.map((v) => (
               <MenuItem key={v} value={v}>
                 {verdictMeta(v).label} ({report.verdict_distribution[v]})
@@ -773,7 +814,7 @@ function VerificationReport({ report }) {
         </FormControl>
       </Box>
 
-      <ClaimsTable claims={filteredClaims} theme={theme} />
+      {claims.length > 0 && <ClaimsTable claims={filteredClaims} notComputed={report.not_computed} theme={theme} />}
     </Box>
   );
 }

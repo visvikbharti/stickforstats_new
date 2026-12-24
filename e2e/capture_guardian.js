@@ -1,5 +1,5 @@
-// Capture the Guardian Assumption Report screenshot used as manuscript Fig. 3
-// (numbered Fig. 7 in the PLOS-era draft, hence the output filename).
+// Capture the picture of Guardian's panel in the web interface: Fig. 2 of the manuscript
+// (paper/bmc_bioinformatics/figures/Fig2.png).
 //
 // TARGET IT AT THE BUILD THE PAPER DESCRIBES, not at whatever is deployed. On
 // 2026-08-05 the live beta was several commits behind: it still returned no
@@ -17,7 +17,8 @@
 //   SFS_BASE      base URL            (default http://localhost:3000)
 //   SFS_USER      basic-auth user     (default 'beta'; ignored when no password)
 //   SFS_BETA_PW   basic-auth password (omit entirely for a local server)
-//   OUT_DIR       where to write the PNGs
+//   OUT_DIR       where to write the PNGs (default: paper/bmc_bioinformatics/figures)
+//   PW_EXECUTABLE path of a Chromium or Chrome binary to drive instead
 //   PW_CHANNEL    browser channel, e.g. 'chrome', to drive an already-installed
 //                 Chrome instead of Playwright's bundled Chromium. Without it
 //                 you need `npx playwright install chromium` first.
@@ -25,11 +26,12 @@ const { chromium } = require('playwright');
 const BASE = process.env.SFS_BASE || 'http://localhost:3000';
 const PW = process.env.SFS_BETA_PW;
 const USER = process.env.SFS_USER || 'beta';
-const OUT = process.env.OUT_DIR || '/Users/vishalbharti/StickForStats_v1.0_Production/paper/plos_compbio/figures';
+const OUT = process.env.OUT_DIR || require('path').join(__dirname, '..', 'paper', 'bmc_bioinformatics', 'figures');
 
 (async () => {
   const browser = await chromium.launch(
-    process.env.PW_CHANNEL ? { channel: process.env.PW_CHANNEL } : {}
+    process.env.PW_EXECUTABLE ? { executablePath: process.env.PW_EXECUTABLE }
+      : process.env.PW_CHANNEL ? { channel: process.env.PW_CHANNEL } : {}
   );
   const ctx = await browser.newContext({
     // Only send credentials when a password is supplied; a local dev server has
@@ -77,29 +79,34 @@ const OUT = process.env.OUT_DIR || '/Users/vishalbharti/StickForStats_v1.0_Produ
   try { await page.getByRole('button', { name: /Calculate/i }).first().click({ timeout: 12000 }); }
   catch (e) { console.log('Calculate err:', e.message.slice(0, 110)); }
 
-  try { await page.getByText(/Assumption Checks/i).first().waitFor({ timeout: 35000 }); }
-  catch (e) { console.log('AssumptionChecks wait err:', e.message.slice(0, 110)); }
+  // Guardian's panel, once the answer is there: it shows the status of the answer. (Until version 1.3.0 the page
+  // showed checks of its own under the heading "Assumption Checks".)
+  const panel = page.getByTestId('guardians-answer');
+  try { await page.getByTestId('guardian-status').waitFor({ timeout: 35000 }); }
+  catch (e) { console.log('Guardian wait err:', e.message.slice(0, 110)); }
   await page.waitForTimeout(2500);
 
-  const body = (await page.locator('body').innerText()).replace(/\s+/g, ' ');
-  const idx = body.search(/Assumption Checks/i);
-  console.log('REPORT_PRESENT:', /Assumption Checks/i.test(body));
-  console.log('VIOLATION_KEYWORDS:', /Violated|Warning|Recommend|Alternative|Mann-?Whitney|Check design|Normality|Equal Variance/i.test(body));
-  console.log('REPORT_TEXT:', idx >= 0 ? body.slice(idx, idx + 600) : '(not found)');
+  const shown = (await panel.count()) ? (await panel.innerText()).replace(/\s+/g, ' ') : '';
+  // What the picture shows, as text, beside the picture: a test of the backend holds the caption of the figure to it.
+  const page_says = (await page.locator('body').innerText()).split('\n').map((line) => line.trim()).filter(Boolean).join('\n');
+  require('fs').writeFileSync(OUT + '/Fig2_what_the_page_says.txt', page_says + '\n');
+  console.log('REPORT_PRESENT:', shown !== '');
+  console.log('REPORT_TEXT:', shown ? shown.slice(0, 600) : '(not found)');
 
   await page.screenshot({ path: OUT + '/_guardian_fullpage.png', fullPage: true });
-  // Clean clip: from the "T-Test Analysis" title down through the green real-backend confirmation,
-  // so the figure shows input data -> 50-decimal results -> assumption violations in one frame.
+  // Clean clip: from the "T-Test Analysis" title down through the last line of the result (the effect size),
+  // so the figure shows the request, Guardian's panel and the result of the test in one frame.
   try {
     const top = await page.getByText(/T-Test Analysis/i).first().boundingBox();
-    let bottomEl = page.getByText(/REAL backend API/i).first();
-    let bottom = await bottomEl.boundingBox().catch(() => null);
-    if (!bottom) bottom = await page.getByText(/Assumption Checks/i).first().boundingBox();
+    // The value of the effect size stands under its label: the clip ends one line below the label.
+    const lastLabel = await page.getByText(/Effect Size \(Cohen's d\)/).first().boundingBox().catch(() => null);
+    let bottom = lastLabel ? { ...lastLabel, height: lastLabel.height + 64 } : null;
+    if (!bottom) { console.log('THE RESULT WAS NOT FOUND: the clip ends at the panel'); bottom = await panel.boundingBox(); }
     const x = 36, width = 1208;
     const y = Math.max(0, top.y - 16);
     const height = (bottom.y + bottom.height + 18) - y;
-    await page.screenshot({ path: OUT + '/fig7_guardian_report.png', clip: { x, y, width, height } });
-    console.log('SAVED fig7_guardian_report.png  clip h=', Math.round(height));
+    await page.screenshot({ path: OUT + '/Fig2.png', clip: { x, y, width, height } });
+    console.log('SAVED Fig2.png  clip h=', Math.round(height));
   } catch (e) { console.log('clip screenshot err:', e.message.slice(0, 140)); }
 
   if (errs.length) { console.log('console errors:'); [...new Set(errs)].slice(0, 6).forEach((e) => console.log('  -', e)); }

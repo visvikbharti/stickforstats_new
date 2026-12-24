@@ -28,6 +28,7 @@ from typing import Dict, Any, Optional
 import numpy as np
 import pandas as pd
 from scipy import stats
+from core.utils.normality_statistic import shapiro_wilk
 
 
 @dataclass
@@ -424,7 +425,7 @@ def random_effects_qq_plot(lmm_result, effect: str = "intercept") -> Dict[str, A
 
     # Shapiro-Wilk test
     if n >= 3:
-        shapiro_stat, shapiro_p = stats.shapiro(values)
+        shapiro_stat, shapiro_p = shapiro_wilk(values)
     else:
         shapiro_stat, shapiro_p = None, None
 

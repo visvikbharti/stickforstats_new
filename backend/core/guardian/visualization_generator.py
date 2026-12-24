@@ -105,7 +105,10 @@ class VisualizationGenerator:
 
     def _facet_labels(self, test_type: str, count: int) -> List[str]:
         """Label the arrays for faceted diagnostics."""
-        if test_type in ("pearson", "regression") and count == 2:
+        if test_type == "regression" and count == 2:
+            # A regression request holds the outcome first and the predictor second.
+            return ["Outcome (column 1)", "Predictor (column 2)"]
+        if test_type == "pearson" and count == 2:
             return ["X", "Y"]
         return [f"Group {i + 1}" for i in range(count)]
 

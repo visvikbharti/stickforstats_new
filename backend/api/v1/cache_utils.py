@@ -35,7 +35,25 @@ logger = logging.getLogger(__name__)
 # `confidence_level` given as a percentage produced ci_lower = ci_upper = "NaN"
 # and now produces the correct interval, so 99 and 0.99 finally agree. Without
 # this bump, a cached pre-fix entry would keep serving the fabricated interval.
-CACHE_SCHEMA_VERSION = 6
+# v7 (version 1.3.0): two cached answers changed for unchanged request bodies. The repeated-measures
+# ANOVA reports the Greenhouse-Geisser corrected p-value as `p_value` in every case; it used to
+# report the uncorrected one there, and a "recommended" one chosen by Mauchly's test beside it.
+# And a regression request that asks for plots is answered `visualizations: null` with a note.
+# v8 (version 1.3.0): a two-sample t-test request that does not ask for equal variances is
+# answered with Welch's t-test; it used to be Student's. The answer names the test, and its block on
+# equal variances has another shape. And the interval of Cohen's d in that answer is another one:
+# the cached one was searched for d as if it were the t statistic.
+# v9 (version 1.3.0): a one-way ANOVA request ("anova_type": "one_way") is answered with Welch's
+# ANOVA; it used to be the classical F test. The answer names the test and the post-hoc test.
+# v10 (version 1.3.0): the t-test and the one-way ANOVA report a value that lies far from the others
+# as the engine's check finds it, under "assumptions.outliers", and no longer by an interquartile
+# rule of the route ("outliers_data1", "outliers_group_1", ...). The sentence that advised a robust
+# alternative or a transformation because of that rule is gone from "recommendations".
+# v11 (version 1.3.0): the results of rank tests can change. A rank test reads a value as it is
+# written with 12 significant digits, on every route, and stops where the values it would rank are one
+# value so read; whole numbers of 13 digits or more are no longer one rank; and the Kruskal-Wallis and
+# the Friedman statistic of the engine come from the ranks in whole numbers.
+CACHE_SCHEMA_VERSION = 11
 
 
 def generate_cache_key(prefix, data_dict, version=CACHE_SCHEMA_VERSION):

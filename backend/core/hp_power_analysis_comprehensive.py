@@ -20,6 +20,7 @@ License: MIT
 import math
 
 import numpy as np
+from core import precision_of_an_answer
 from decimal import getcontext
 from mpmath import mp, mpf, sqrt, exp, erf, erfinv, log
 from mpmath import power as mp_power
@@ -1910,8 +1911,8 @@ def create_api_interface():
             "/api/power/report/",
         ],
         "documentation": {
-            "description": "High-precision power analysis with 50 decimal places",
-            "precision": "50 decimal places",
+            "description": "Power analysis for t-tests, ANOVA, correlation and chi-square tests",
+            "precision": precision_of_an_answer.POWER_ROUTES,
             "methods": [
                 "calculate_power_t_test",
                 "calculate_sample_size_t_test",
@@ -1943,7 +1944,7 @@ if __name__ == "__main__":
     print("\nT-Test Power Calculation:")
     print(f"Effect Size (d): {result['effect_size']}")
     print(f"Sample Size: {result['sample_size']}")
-    print(f"Power (50 decimals): {result['power']}")
+    print(f"Power (all digits): {result['power']}")
     print(f"Power (float): {result['power_float']:.4f}")
     print(f"Interpretation: {result['interpretation']}")
 
@@ -1954,4 +1955,4 @@ if __name__ == "__main__":
     print(f"Required Sample Size: {ss_result['required_sample_size']}")
     print(f"Actual Power: {ss_result['actual_power_float']:.4f}")
 
-    print("\n✓ Power Analysis Calculator initialized with 50 decimal precision")
+    print("\nDone.")

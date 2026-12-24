@@ -14,7 +14,7 @@
  *
  * ---
  *
- * Complete UI for performing categorical data analysis with 50 decimal precision
+ * The page for categorical data analysis; the server computes the tests
  * Tests for independence, association, and goodness of fit
  *
  * Features:
@@ -25,7 +25,7 @@
  * - Binomial test
  * - Contingency table analysis
  * - Cramer's V and other effect sizes
- * - 50 decimal precision display
+ * - Numbers shown with six significant digits
  * - Export to publication-ready formats
  */
 
@@ -81,8 +81,6 @@ import {
   Calculate as CalculateIcon,
   ContentCopy as ContentCopyIcon,
   Refresh as RefreshIcon,
-  Visibility as VisibilityIcon,
-  VisibilityOff as VisibilityOffIcon,
   PictureAsPdf as PictureAsPdfIcon,
   TableChart as TableChartIcon,
   CheckCircle as CheckCircleIcon,
@@ -93,7 +91,6 @@ import {
 } from '@mui/icons-material';
 
 // Import utilities
-import Decimal from 'decimal.js';
 import Papa from 'papaparse';
 import jsPDF from 'jspdf';
 import 'jspdf-autotable';
@@ -101,9 +98,8 @@ import { saveAs } from 'file-saver';
 
 // Import service
 import { CategoricalAnalysisService } from '../../services/CategoricalAnalysisService';
+import { formatPValue, formatSixSignificant } from '../../utils/formatStats';
 
-// Configure Decimal precision
-Decimal.set({ precision: 50, rounding: Decimal.ROUND_HALF_UP });
 
 const CategoricalTests = () => {
   // State management
@@ -136,8 +132,6 @@ const CategoricalTests = () => {
   const [results, setResults] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
-  const [showFullPrecision, setShowFullPrecision] = useState(false);
-  const [displayPrecision, setDisplayPrecision] = useState(6);
   const [helpDialogOpen, setHelpDialogOpen] = useState(false);
   const [exportDialogOpen, setExportDialogOpen] = useState(false);
   const [interpretationOpen, setInterpretationOpen] = useState(false);
@@ -271,18 +265,11 @@ const CategoricalTests = () => {
   const categoricalService = useMemo(() => new CategoricalAnalysisService(), []);
 
   // Helper functions
-  const formatNumber = useCallback((value, precision = displayPrecision) => {
+  // A number as the page shows it: six significant digits.
+  const formatNumber = useCallback((value) => {
     if (value === null || value === undefined) return 'N/A';
-    try {
-      const decimal = new Decimal(value.toString());
-      if (showFullPrecision) {
-        return decimal.toString();
-      }
-      return decimal.toFixed(precision);
-    } catch (e) {
-      return value.toString();
-    }
-  }, [displayPrecision, showFullPrecision]);
+    return formatSixSignificant(typeof value === 'number' ? value : String(value));
+  }, []);
 
   const updateTableDimensions = useCallback((rows, cols) => {
     const newTable = Array(rows).fill(null).map((_, i) =>
@@ -524,14 +511,14 @@ const CategoricalTests = () => {
 
       doc.setFontSize(10);
       if (results.chi_square !== undefined) {
-        doc.text(`Chi-square: ${formatNumber(results.chi_square, 6)}`, 25, yPosition);
+        doc.text(`Chi-square: ${formatNumber(results.chi_square)}`, 25, yPosition);
         yPosition += 5;
       }
       if (results.statistic !== undefined) {
-        doc.text(`Test statistic: ${formatNumber(results.statistic, 6)}`, 25, yPosition);
+        doc.text(`Test statistic: ${formatNumber(results.statistic)}`, 25, yPosition);
         yPosition += 5;
       }
-      doc.text(`p-value: ${formatNumber(results.p_value, 6)}`, 25, yPosition);
+      doc.text(`p-value: ${formatPValue(results.p_value)}`, 25, yPosition);
       yPosition += 5;
       if (results.degrees_of_freedom !== undefined) {
         doc.text(`Degrees of freedom: ${results.degrees_of_freedom}`, 25, yPosition);
@@ -543,9 +530,9 @@ const CategoricalTests = () => {
         yPosition += 5;
         doc.text('Effect Sizes:', 20, yPosition);
         yPosition += 5;
-        doc.text(`Phi: ${formatNumber(results.effectSizes.phi, 4)}`, 25, yPosition);
+        doc.text(`Phi: ${formatNumber(results.effectSizes.phi)}`, 25, yPosition);
         yPosition += 5;
-        doc.text(`Cramer's V: ${formatNumber(results.effectSizes.cramers_v, 4)}`, 25, yPosition);
+        doc.text(`Cramer's V: ${formatNumber(results.effectSizes.cramers_v)}`, 25, yPosition);
         yPosition += 5;
       }
 
@@ -575,7 +562,7 @@ const CategoricalTests = () => {
         yPosition += 5;
 
         const expectedData = results.expected_frequencies.map((row, i) =>
-          [`Row ${i + 1}`, ...row.map(v => formatNumber(v, 2))]
+          [`Row ${i + 1}`, ...row.map(v => formatNumber(v))]
         );
 
         doc.autoTable({
@@ -975,27 +962,6 @@ const CategoricalTests = () => {
               <AssessmentIcon sx={{ mr: 1, verticalAlign: 'middle' }} />
               Test Results: {results.testName}
             </Typography>
-            <Box sx={{ display: 'flex', gap: 1 }}>
-              <FormControl size="small">
-                <Select
-                  value={displayPrecision}
-                  onChange={(e) => setDisplayPrecision(e.target.value)}
-                >
-                  <MenuItem value={4}>4 decimals</MenuItem>
-                  <MenuItem value={6}>6 decimals</MenuItem>
-                  <MenuItem value={10}>10 decimals</MenuItem>
-                  <MenuItem value={20}>20 decimals</MenuItem>
-                  <MenuItem value={30}>30 decimals</MenuItem>
-                  <MenuItem value={50}>50 decimals</MenuItem>
-                </Select>
-              </FormControl>
-              <IconButton
-                onClick={() => setShowFullPrecision(!showFullPrecision)}
-                color={showFullPrecision ? 'primary' : 'default'}
-              >
-                {showFullPrecision ? <VisibilityIcon /> : <VisibilityOffIcon />}
-              </IconButton>
-            </Box>
           </Box>
 
           <Tabs value={activeTab} onChange={(e, v) => setActiveTab(v)} sx={{ mb: 2 }}>
@@ -1029,7 +995,7 @@ const CategoricalTests = () => {
                       Statistical Significance
                     </Typography>
                     <Typography variant="body1">
-                      p-value: <strong>{formatNumber(results.p_value)}</strong>
+                      p-value: <strong>{formatPValue(results.p_value)}</strong>
                     </Typography>
                     <Alert
                       severity={results.p_value < 0.05 ? 'success' : 'info'}
@@ -1068,19 +1034,19 @@ const CategoricalTests = () => {
                         <ListItem>
                           <ListItemText
                             primary="Cramer's V"
-                            secondary={`${formatNumber(results.effectSizes.cramers_v, 3)} (${getEffectSizeInterpretation(results.effectSizes.cramers_v, 'cramers_v')})`}
+                            secondary={`${formatNumber(results.effectSizes.cramers_v)} (${getEffectSizeInterpretation(results.effectSizes.cramers_v, 'cramers_v')})`}
                           />
                         </ListItem>
                         <ListItem>
                           <ListItemText
                             primary="Phi coefficient"
-                            secondary={formatNumber(results.effectSizes.phi, 3)}
+                            secondary={formatNumber(results.effectSizes.phi)}
                           />
                         </ListItem>
                         <ListItem>
                           <ListItemText
                             primary="Contingency coefficient"
-                            secondary={formatNumber(results.effectSizes.contingency_coefficient, 3)}
+                            secondary={formatNumber(results.effectSizes.contingency_coefficient)}
                           />
                         </ListItem>
                       </List>
@@ -1095,12 +1061,12 @@ const CategoricalTests = () => {
                         Odds Ratio
                       </Typography>
                       <Typography variant="h4">
-                        {formatNumber(results.odds_ratio, 3)}
+                        {formatNumber(results.odds_ratio)}
                       </Typography>
                       {results.odds_ratio_ci && (
                         <Typography variant="body2" sx={{ mt: 1 }}>
-                          95% CI: [{formatNumber(results.odds_ratio_ci[0], 3)},
-                          {formatNumber(results.odds_ratio_ci[1], 3)}]
+                          95% CI: [{formatNumber(results.odds_ratio_ci[0])},
+                          {formatNumber(results.odds_ratio_ci[1])}]
                         </Typography>
                       )}
                     </Paper>
@@ -1114,7 +1080,7 @@ const CategoricalTests = () => {
                         Critical Value
                       </Typography>
                       <Typography variant="body1">
-                        χ²({results.degrees_of_freedom}, α={1 - testOptions.confidenceLevel}) = {formatNumber(results.critical_value, 4)}
+                        χ²({results.degrees_of_freedom}, α={1 - testOptions.confidenceLevel}) = {formatNumber(results.critical_value)}
                       </Typography>
                       <Typography variant="caption" color="text.secondary">
                         {(results.chi_square || results.statistic) > results.critical_value
@@ -1175,7 +1141,7 @@ const CategoricalTests = () => {
                       {row.map((cell, j) => (
                         <TableCell key={j} align="center">
                           <Box>
-                            <Typography>{formatNumber(cell, 2)}</Typography>
+                            <Typography>{formatNumber(cell)}</Typography>
                             <Typography variant="caption" color="text.secondary">
                               (O: {dataInput.contingencyTable[i][j]})
                             </Typography>
@@ -1221,7 +1187,7 @@ const CategoricalTests = () => {
                                 color={absValue > 2 ? 'error' : absValue > 1 ? 'warning.main' : 'text.primary'}
                                 fontWeight={absValue > 2 ? 'bold' : 'normal'}
                               >
-                                {formatNumber(cell, 3)}
+                                {formatNumber(cell)}
                               </Typography>
                             </TableCell>
                           );
@@ -1258,7 +1224,7 @@ const CategoricalTests = () => {
                     Effect Size Interpretation
                   </Typography>
                   <Typography variant="body2" paragraph>
-                    Cramer's V = {formatNumber(results.effectSizes.cramers_v, 3)} indicates a{' '}
+                    Cramer's V = {formatNumber(results.effectSizes.cramers_v)} indicates a{' '}
                     <strong>{getEffectSizeInterpretation(results.effectSizes.cramers_v, 'cramers_v').toLowerCase()}</strong>{' '}
                     association between the variables.
                   </Typography>
@@ -1369,7 +1335,7 @@ const CategoricalTests = () => {
       </Typography>
 
       <Typography variant="body1" color="text.secondary" paragraph>
-        Perform categorical data analysis with 50 decimal precision.
+        Tests for categorical data. The server computes them.
         Test for independence, association, and goodness of fit.
       </Typography>
 

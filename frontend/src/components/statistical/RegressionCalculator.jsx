@@ -1,7 +1,7 @@
 /**
  * Regression Calculator Component
  * ================================
- * Complete UI for performing various types of regression analysis with 50 decimal precision
+ * The page for regression analysis; the server fits the model
  * Supports linear, multiple, polynomial, logistic, and robust regression
  *
  * Features:
@@ -9,7 +9,7 @@
  * - Interactive data input with validation
  * - Model diagnostics and assumption checking
  * - Residual analysis and visualization
- * - 50 decimal precision display
+ * - Numbers shown with six significant digits
  * - Model comparison and selection
  * - Prediction interface
  * - Export to publication-ready formats
@@ -17,9 +17,7 @@
 
 import React, { useState, useCallback, useMemo, useEffect } from 'react';
 
-// Import settings context for Expert Mode
-import { useSettings } from '../../context/SettingsContext';
-import { significanceStars, formatPValue, formatPClause } from '../../utils/formatStats';
+import { significanceStars, formatPValue, formatPClause, formatSixSignificant } from '../../utils/formatStats';
 import {
   Box,
   Card,
@@ -71,8 +69,6 @@ import {
   Functions as FunctionsIcon,
   ScatterPlot as ScatterPlotIcon,
   TableChart as TableChartIcon,
-  Visibility as VisibilityIcon,
-  VisibilityOff as VisibilityOffIcon,
   Calculate as CalculateIcon,
   ContentCopy as ContentCopyIcon,
   Refresh as RefreshIcon,
@@ -81,7 +77,6 @@ import {
 } from '@mui/icons-material';
 
 // Import utilities
-import Decimal from 'decimal.js';
 import Papa from 'papaparse';
 import jsPDF from 'jspdf';
 import 'jspdf-autotable';
@@ -91,14 +86,11 @@ import { saveAs } from 'file-saver';
 import { RegressionAnalysisService } from '../../services/RegressionAnalysisService';
 import GuardianService from '../../services/GuardianService';
 import GuardianWarning from '../Guardian/GuardianWarning';
+import TheTestDoesNotRun from '../Guardian/TheTestDoesNotRun';
+import { doesNotRun } from '../Guardian/theAnswer';
 
-// Configure Decimal precision
-Decimal.set({ precision: 50, rounding: Decimal.ROUND_HALF_UP });
 
 const RegressionCalculator = () => {
-  // Get Expert Mode setting - allows bypassing Guardian blocking
-  const { shouldBlockTest, expertMode } = useSettings();
-
   // State management
   const [activeTab, setActiveTab] = useState(0);
   const [regressionType, setRegressionType] = useState('linear');
@@ -143,8 +135,6 @@ const RegressionCalculator = () => {
   const [results, setResults] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
-  const [showFullPrecision, setShowFullPrecision] = useState(false);
-  const [displayPrecision, setDisplayPrecision] = useState(6);
   const [helpDialogOpen, setHelpDialogOpen] = useState(false);
   const [exportDialogOpen, setExportDialogOpen] = useState(false);
   const [modelComparison, setModelComparison] = useState([]);
@@ -153,7 +143,8 @@ const RegressionCalculator = () => {
   // Guardian Integration State
   const [guardianResult, setGuardianResult] = useState(null);
   const [isCheckingAssumptions, setIsCheckingAssumptions] = useState(false);
-  const [isTestBlocked, setIsTestBlocked] = useState(false);
+  // True only when the answer says that the test does not run. A finding stops nothing.
+  const stopped = doesNotRun(guardianResult);
 
   // Regression types configuration
   const regressionTypes = {
@@ -225,7 +216,6 @@ const RegressionCalculator = () => {
       // Skip polynomial, logistic, ridge, lasso, elasticnet, robust (different assumptions or robust to violations)
       if (!['linear', 'multiple'].includes(regressionType)) {
         setGuardianResult(null);
-        setIsTestBlocked(false);
         return;
       }
 
@@ -233,30 +223,18 @@ const RegressionCalculator = () => {
       if (!dataPoints.y || dataPoints.y.length < 3 ||
           !dataPoints.X || dataPoints.X.length < 3) {
         setGuardianResult(null);
-        setIsTestBlocked(false);
         return;
       }
 
       try {
         setIsCheckingAssumptions(true);
 
-        // For Guardian API, we need to format the data appropriately
-        // Linear regression: single X variable
-        // Multiple regression: multiple X variables
-        let formattedData;
-        if (regressionType === 'linear') {
-          // Simple linear: extract first X variable
-          formattedData = [
-            dataPoints.X.map(row => row[0]), // X values (first column)
-            dataPoints.y  // Y values
-          ];
-        } else {
-          // Multiple regression: all X variables + Y
-          const xTransposed = dataPoints.X[0].map((_, colIndex) =>
-            dataPoints.X.map(row => row[colIndex])
-          );
-          formattedData = [...xTransposed, dataPoints.y];
-        }
+        // Guardian reads the first column as the outcome and the others as the predictors. (The outcome
+        // used to be sent last, so the checks were those of a regression of the predictor on it.)
+        const predictors = regressionType === 'linear'
+          ? [dataPoints.X.map(row => row[0])]
+          : dataPoints.X[0].map((_, colIndex) => dataPoints.X.map(row => row[colIndex]));
+        const formattedData = [dataPoints.y, ...predictors];
 
         // Call Guardian API for linear regression validation. The backend key
         // is 'regression'; 'linear_regression' matched no requirement map, so
@@ -269,23 +247,11 @@ const RegressionCalculator = () => {
 
         setGuardianResult(result);
 
-        // Block test if critical violations detected (respects Expert Mode setting).
-        // Backend returns snake_case `violations`/`can_proceed`; the old camelCase
-        // keys never existed so the block never fired in normal mode.
-        const violations = result.violations || [];
-        const hasCritical =
-          violations.some(v => v.severity === 'critical') || result.can_proceed === false;
-        setIsTestBlocked(
-          shouldBlockTest(violations.length > 0, hasCritical)
-        );
-
         // Guardian validation result received
 
       } catch (error) {
         console.error('[RegressionCalculator] Guardian validation error:', error);
-        // Don't block on Guardian errors - allow test to proceed
         setGuardianResult(null);
-        setIsTestBlocked(false);
       } finally {
         setIsCheckingAssumptions(false);
       }
@@ -295,18 +261,11 @@ const RegressionCalculator = () => {
   }, [dataPoints.y, dataPoints.X, regressionType, modelOptions.confidenceLevel]);
 
   // Helper functions
-  const formatNumber = useCallback((value, precision = displayPrecision) => {
+  // A number as the page shows it: six significant digits.
+  const formatNumber = useCallback((value) => {
     if (value === null || value === undefined) return 'N/A';
-    try {
-      const decimal = new Decimal(value.toString());
-      if (showFullPrecision) {
-        return decimal.toString();
-      }
-      return decimal.toFixed(precision);
-    } catch (e) {
-      return value.toString();
-    }
-  }, [displayPrecision, showFullPrecision]);
+    return formatSixSignificant(typeof value === 'number' ? value : String(value));
+  }, []);
 
   const parseDataInput = useCallback(() => {
     try {
@@ -546,9 +505,9 @@ const RegressionCalculator = () => {
 
         const coeffData = results.coefficients.map(coef => [
           coef.name,
-          formatNumber(coef.value, 6),
-          formatNumber(coef.std_error, 6),
-          formatNumber(coef.t_statistic, 4),
+          formatNumber(coef.value),
+          formatNumber(coef.std_error),
+          formatNumber(coef.t_statistic),
           formatPValue(coef.p_value)
         ]);
 
@@ -567,15 +526,15 @@ const RegressionCalculator = () => {
       doc.text('Model Statistics:', 20, yPosition);
       yPosition += 7;
       doc.setFontSize(10);
-      doc.text(`R-squared: ${formatNumber(results.r_squared, 6)}`, 25, yPosition);
+      doc.text(`R-squared: ${formatNumber(results.r_squared)}`, 25, yPosition);
       yPosition += 5;
-      doc.text(`Adjusted R-squared: ${formatNumber(results.adjusted_r_squared, 6)}`, 25, yPosition);
+      doc.text(`Adjusted R-squared: ${formatNumber(results.adjusted_r_squared)}`, 25, yPosition);
       yPosition += 5;
-      doc.text(`F-statistic: ${formatNumber(results.f_statistic, 4)}`, 25, yPosition);
+      doc.text(`F-statistic: ${formatNumber(results.f_statistic)}`, 25, yPosition);
       yPosition += 5;
       doc.text(`p-value: ${formatPValue(results.f_p_value)}`, 25, yPosition);
       yPosition += 5;
-      doc.text(`RMSE: ${formatNumber(results.rmse, 6)}`, 25, yPosition);
+      doc.text(`RMSE: ${formatNumber(results.rmse)}`, 25, yPosition);
 
       // ANOVA table if available
       if (results.anova_table) {
@@ -585,12 +544,12 @@ const RegressionCalculator = () => {
         yPosition += 5;
 
         const anovaData = [
-          ['Regression', formatNumber(results.anova_table.ss_regression, 4),
-           results.anova_table.df_regression, formatNumber(results.anova_table.ms_regression, 4),
-           formatNumber(results.anova_table.f_statistic, 4), formatPValue(results.anova_table.p_value)],
-          ['Residual', formatNumber(results.anova_table.ss_residual, 4),
-           results.anova_table.df_residual, formatNumber(results.anova_table.ms_residual, 4), '', ''],
-          ['Total', formatNumber(results.anova_table.ss_total, 4),
+          ['Regression', formatNumber(results.anova_table.ss_regression),
+           results.anova_table.df_regression, formatNumber(results.anova_table.ms_regression),
+           formatNumber(results.anova_table.f_statistic), formatPValue(results.anova_table.p_value)],
+          ['Residual', formatNumber(results.anova_table.ss_residual),
+           results.anova_table.df_residual, formatNumber(results.anova_table.ms_residual), '', ''],
+          ['Total', formatNumber(results.anova_table.ss_total),
            results.anova_table.df_total, '', '', '']
         ];
 
@@ -889,7 +848,7 @@ const RegressionCalculator = () => {
             <Button
               variant="contained"
               onClick={performRegression}
-              disabled={loading || isCheckingAssumptions || isTestBlocked || dataPoints.y.length < 3}
+              disabled={loading || isCheckingAssumptions || stopped || dataPoints.y.length < 3}
               startIcon={
                 loading || isCheckingAssumptions ? (
                   <CircularProgress size={20} color="inherit" />
@@ -902,8 +861,8 @@ const RegressionCalculator = () => {
                 ? 'Validating Assumptions...'
                 : loading
                 ? 'Calculating...'
-                : isTestBlocked
-                ? '⛔ Test Blocked - Fix Violations'
+                : stopped
+                ? 'This regression does not run'
                 : 'Perform Regression'}
             </Button>
             <Button
@@ -915,24 +874,7 @@ const RegressionCalculator = () => {
             </Button>
           </Box>
 
-          {isTestBlocked && (
-            <Alert severity="error">
-              <AlertTitle>⛔ Test Execution Blocked</AlertTitle>
-              Critical assumption violations detected for linear regression. Please address the
-              violations above using the "Fix Data" button, or switch to a robust regression method
-              (Ridge, Lasso, or Robust Regression).
-              <Typography variant="caption" display="block" sx={{ mt: 1, fontStyle: 'italic' }}>
-                Tip: Enable "Expert Mode" in settings to proceed with caution despite violations.
-              </Typography>
-            </Alert>
-          )}
-          {expertMode && guardianResult?.violations?.some(v => v.severity === 'critical') && !isTestBlocked && (
-            <Alert severity="warning">
-              <AlertTitle>⚠️ Expert Mode Active</AlertTitle>
-              Critical violations detected but Expert Mode is enabled. Proceeding with caution.
-              Results may be unreliable due to assumption violations.
-            </Alert>
-          )}
+          <TheTestDoesNotRun report={guardianResult} />
         </Box>
       </CardContent>
     </Card>
@@ -949,26 +891,6 @@ const RegressionCalculator = () => {
               <AssessmentIcon sx={{ mr: 1, verticalAlign: 'middle' }} />
               Regression Results
             </Typography>
-            <Box sx={{ display: 'flex', gap: 1 }}>
-              <FormControl size="small">
-                <Select
-                  value={displayPrecision}
-                  onChange={(e) => setDisplayPrecision(e.target.value)}
-                >
-                  <MenuItem value={6}>6 decimals</MenuItem>
-                  <MenuItem value={10}>10 decimals</MenuItem>
-                  <MenuItem value={20}>20 decimals</MenuItem>
-                  <MenuItem value={30}>30 decimals</MenuItem>
-                  <MenuItem value={50}>50 decimals</MenuItem>
-                </Select>
-              </FormControl>
-              <IconButton
-                onClick={() => setShowFullPrecision(!showFullPrecision)}
-                color={showFullPrecision ? 'primary' : 'default'}
-              >
-                {showFullPrecision ? <VisibilityIcon /> : <VisibilityOffIcon />}
-              </IconButton>
-            </Box>
           </Box>
 
           <Tabs value={activeTab} onChange={(e, v) => setActiveTab(v)} sx={{ mb: 2 }}>
@@ -1203,7 +1125,7 @@ const RegressionCalculator = () => {
                             sx={{ mt: 1 }}
                           >
                             <Typography variant="body2">
-                              Shapiro-Wilk Test: W = {formatNumber(results.assumptions.normality.statistic, 4)}
+                              Shapiro-Wilk Test: W = {formatNumber(results.assumptions.normality.statistic)}
                             </Typography>
                             <Typography variant="body2">
                               {formatPClause(results.assumptions.normality.p_value, 'p-value')}
@@ -1229,7 +1151,7 @@ const RegressionCalculator = () => {
                             sx={{ mt: 1 }}
                           >
                             <Typography variant="body2">
-                              Breusch-Pagan Test: χ² = {formatNumber(results.assumptions.homoscedasticity.statistic, 4)}
+                              Breusch-Pagan Test: χ² = {formatNumber(results.assumptions.homoscedasticity.statistic)}
                             </Typography>
                             <Typography variant="body2">
                               {formatPClause(results.assumptions.homoscedasticity.p_value, 'p-value')}
@@ -1256,7 +1178,7 @@ const RegressionCalculator = () => {
                             sx={{ mt: 1 }}
                           >
                             <Typography variant="body2">
-                              Durbin-Watson: {formatNumber(results.assumptions.independence.statistic, 4)}
+                              Durbin-Watson: {formatNumber(results.assumptions.independence.statistic)}
                             </Typography>
                             <Typography variant="caption" display="block" sx={{ mt: 1 }}>
                               {results.assumptions.independence.statistic >= 1.5 &&
@@ -1288,7 +1210,7 @@ const RegressionCalculator = () => {
                                 {Object.entries(results.assumptions.multicollinearity.vif_values).map(([variable, vif]) => (
                                   <TableRow key={variable}>
                                     <TableCell>{variable}</TableCell>
-                                    <TableCell align="right">{formatNumber(vif, 3)}</TableCell>
+                                    <TableCell align="right">{formatNumber(vif)}</TableCell>
                                     <TableCell align="center">
                                       <Chip
                                         size="small"
@@ -1506,11 +1428,11 @@ const RegressionCalculator = () => {
                 {modelComparison.map((model, index) => (
                   <TableRow key={index}>
                     <TableCell>{model.name}</TableCell>
-                    <TableCell align="right">{formatNumber(model.r_squared, 4)}</TableCell>
-                    <TableCell align="right">{formatNumber(model.adjusted_r_squared, 4)}</TableCell>
-                    <TableCell align="right">{formatNumber(model.rmse, 4)}</TableCell>
-                    <TableCell align="right">{formatNumber(model.aic, 2)}</TableCell>
-                    <TableCell align="right">{formatNumber(model.bic, 2)}</TableCell>
+                    <TableCell align="right">{formatNumber(model.r_squared)}</TableCell>
+                    <TableCell align="right">{formatNumber(model.adjusted_r_squared)}</TableCell>
+                    <TableCell align="right">{formatNumber(model.rmse)}</TableCell>
+                    <TableCell align="right">{formatNumber(model.aic)}</TableCell>
+                    <TableCell align="right">{formatNumber(model.bic)}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -1529,8 +1451,7 @@ const RegressionCalculator = () => {
       </Typography>
 
       <Typography variant="body1" color="text.secondary" paragraph>
-        Perform comprehensive regression analysis with 50 decimal precision. Supports multiple regression types
-        including linear, polynomial, logistic, and regularized methods.
+        Regression analysis: linear, polynomial, logistic and regularized fits. The server fits the model.
       </Typography>
 
       {error && (
@@ -1545,24 +1466,6 @@ const RegressionCalculator = () => {
         <Box sx={{ mb: 2 }}>
           <GuardianWarning
             guardianReport={guardianResult}
-            onProceed={() => setIsTestBlocked(false)}
-            onSelectAlternative={(test) => {
-              // Route the Guardian's regression alternatives to the nearest
-              // method this calculator can actually run. The backend returns
-              // robust_regression / quantile_regression / gam; quantile and GAM
-              // have no dedicated type here, so map them to their closest
-              // runnable analogue (robust for outlier/heavy-tail violations,
-              // polynomial for a non-linearity violation) instead of silently
-              // doing nothing.
-              const t = String(test).toLowerCase();
-              if (t.includes('robust') || t.includes('quantile')) {
-                setRegressionType('robust');
-              } else if (t.includes('ridge')) {
-                setRegressionType('ridge');
-              } else if (t.includes('gam') || t.includes('polynomial') || t.includes('spline')) {
-                setRegressionType('polynomial');
-              }
-            }}
             onViewEvidence={() => {
               // Visual evidence requested
             }}
@@ -1637,7 +1540,7 @@ const RegressionCalculator = () => {
           <Typography paragraph>
             Regression analysis is a statistical method for modeling the relationship between a dependent
             variable and one or more independent variables. This calculator supports various regression
-            techniques with 50 decimal precision.
+            techniques.
           </Typography>
 
           <Typography variant="h6" gutterBottom>Regression Types</Typography>

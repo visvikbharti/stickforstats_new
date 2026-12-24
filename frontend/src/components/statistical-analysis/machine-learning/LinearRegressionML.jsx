@@ -50,6 +50,9 @@ import TrendingUpIcon from '@mui/icons-material/TrendingUp';
 import PlayArrowIcon from '@mui/icons-material/PlayArrow';
 import guardianService from '../../../services/GuardianService';
 import GuardianWarning from '../../Guardian/GuardianWarning';
+import TheTestDoesNotRun from '../../Guardian/TheTestDoesNotRun';
+import { doesNotRun } from '../../Guardian/theAnswer';
+import { formatSixSignificant } from '../../../utils/formatStats';
 
 /**
  * Main Linear Regression Component
@@ -117,7 +120,8 @@ const LinearRegressionML = ({ data }) => {
   const [guardianReport, setGuardianReport] = useState(null);
   const [guardianLoading, setGuardianLoading] = useState(false);
   const [guardianError, setGuardianError] = useState(null);
-  const [isTestBlocked, setIsTestBlocked] = useState(false);
+  // True only when the answer says that the test does not run. A finding stops nothing.
+  const stopped = doesNotRun(guardianReport);
 
   /**
    * Detect numeric columns
@@ -325,7 +329,6 @@ const LinearRegressionML = ({ data }) => {
       // Reset previous Guardian state
       setGuardianReport(null);
       setGuardianError(null);
-      setIsTestBlocked(false);
 
       // Only check if we have target variable, features, and prepared data
       if (!targetVariable || features.length === 0 || !preparedData || !data || data.length === 0) {
@@ -361,15 +364,12 @@ const LinearRegressionML = ({ data }) => {
         );
 
         setGuardianReport(report);
-        setIsTestBlocked(!report.can_proceed);
         setGuardianLoading(false);
 
       } catch (error) {
         console.error('Guardian check failed:', error);
         setGuardianError(error.message || 'Failed to validate assumptions');
         setGuardianLoading(false);
-        // Don't block test if Guardian service fails
-        setIsTestBlocked(false);
       }
     };
 
@@ -503,7 +503,7 @@ const LinearRegressionML = ({ data }) => {
               size="large"
               startIcon={<PlayArrowIcon />}
               onClick={handleTrain}
-              disabled={modelTrained || isTestBlocked}
+              disabled={modelTrained || stopped}
             >
               {modelTrained ? 'Model Trained' : 'Train Model'}
             </Button>
@@ -536,23 +536,11 @@ const LinearRegressionML = ({ data }) => {
       {/* Guardian Warning Display */}
       {guardianReport && <GuardianWarning guardianReport={guardianReport} />}
 
-      {/* Test Blocked Notice */}
-      {isTestBlocked && (
-        <Paper elevation={3} sx={{ p: 3, mb: 3, bgcolor: isDarkMode ? theme.palette.warning.dark + '20' : '#fff3e0', border: `2px solid ${theme.palette.warning.main}` }}>
-          <Typography variant="h6" gutterBottom sx={{ color: theme.palette.warning.dark, display: 'flex', alignItems: 'center', gap: 1 }}>
-            🚫 Model Training Blocked
-          </Typography>
-          <Typography variant="body2" paragraph>
-            Linear regression cannot proceed due to critical assumption violations detected by the Guardian system.
-          </Typography>
-          <Typography variant="body2">
-            <strong>Recommendation:</strong> Review the violations above and use the suggested alternative methods or address the data issues.
-          </Typography>
-        </Paper>
-      )}
+      {/* In the place of a result whose test does not run: the answer's own reason */}
+      <TheTestDoesNotRun report={guardianReport} />
 
       {/* Model Results */}
-      {modelResults && !modelResults.error && !isTestBlocked && (
+      {modelResults && !modelResults.error && !stopped && (
         <>
           {/* Performance Metrics */}
           <Grid container spacing={2} sx={{ mb: 3 }}>
@@ -565,19 +553,19 @@ const LinearRegressionML = ({ data }) => {
                   <Grid container spacing={1}>
                     <Grid item xs={6}>
                       <Typography variant="caption" color="text.secondary">R² Score</Typography>
-                      <Typography variant="h6">{modelResults.trainMetrics.r2.toFixed(4)}</Typography>
+                      <Typography variant="h6">{formatSixSignificant(modelResults.trainMetrics.r2)}</Typography>
                     </Grid>
                     <Grid item xs={6}>
                       <Typography variant="caption" color="text.secondary">RMSE</Typography>
-                      <Typography variant="h6">{modelResults.trainMetrics.rmse.toFixed(4)}</Typography>
+                      <Typography variant="h6">{formatSixSignificant(modelResults.trainMetrics.rmse)}</Typography>
                     </Grid>
                     <Grid item xs={6}>
                       <Typography variant="caption" color="text.secondary">MSE</Typography>
-                      <Typography variant="body2">{modelResults.trainMetrics.mse.toFixed(4)}</Typography>
+                      <Typography variant="body2">{formatSixSignificant(modelResults.trainMetrics.mse)}</Typography>
                     </Grid>
                     <Grid item xs={6}>
                       <Typography variant="caption" color="text.secondary">MAE</Typography>
-                      <Typography variant="body2">{modelResults.trainMetrics.mae.toFixed(4)}</Typography>
+                      <Typography variant="body2">{formatSixSignificant(modelResults.trainMetrics.mae)}</Typography>
                     </Grid>
                   </Grid>
                 </CardContent>
@@ -593,19 +581,19 @@ const LinearRegressionML = ({ data }) => {
                   <Grid container spacing={1}>
                     <Grid item xs={6}>
                       <Typography variant="caption" color="text.secondary">R² Score</Typography>
-                      <Typography variant="h6">{modelResults.testMetrics.r2.toFixed(4)}</Typography>
+                      <Typography variant="h6">{formatSixSignificant(modelResults.testMetrics.r2)}</Typography>
                     </Grid>
                     <Grid item xs={6}>
                       <Typography variant="caption" color="text.secondary">RMSE</Typography>
-                      <Typography variant="h6">{modelResults.testMetrics.rmse.toFixed(4)}</Typography>
+                      <Typography variant="h6">{formatSixSignificant(modelResults.testMetrics.rmse)}</Typography>
                     </Grid>
                     <Grid item xs={6}>
                       <Typography variant="caption" color="text.secondary">MSE</Typography>
-                      <Typography variant="body2">{modelResults.testMetrics.mse.toFixed(4)}</Typography>
+                      <Typography variant="body2">{formatSixSignificant(modelResults.testMetrics.mse)}</Typography>
                     </Grid>
                     <Grid item xs={6}>
                       <Typography variant="caption" color="text.secondary">MAE</Typography>
-                      <Typography variant="body2">{modelResults.testMetrics.mae.toFixed(4)}</Typography>
+                      <Typography variant="body2">{formatSixSignificant(modelResults.testMetrics.mae)}</Typography>
                     </Grid>
                   </Grid>
                 </CardContent>
@@ -630,7 +618,7 @@ const LinearRegressionML = ({ data }) => {
                 <TableBody>
                   <TableRow>
                     <TableCell>Intercept</TableCell>
-                    <TableCell align="right">{modelResults.intercept.toFixed(4)}</TableCell>
+                    <TableCell align="right">{formatSixSignificant(modelResults.intercept)}</TableCell>
                     <TableCell align="right">-</TableCell>
                   </TableRow>
                   {features.map((feature) => {
@@ -639,7 +627,7 @@ const LinearRegressionML = ({ data }) => {
                     return (
                       <TableRow key={feature}>
                         <TableCell>{feature}</TableCell>
-                        <TableCell align="right">{coef.toFixed(4)}</TableCell>
+                        <TableCell align="right">{formatSixSignificant(coef)}</TableCell>
                         <TableCell align="right">
                           <Chip
                             label={absCoef > 1 ? 'High' : absCoef > 0.5 ? 'Medium' : 'Low'}

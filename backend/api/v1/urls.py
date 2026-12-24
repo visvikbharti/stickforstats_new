@@ -14,7 +14,7 @@ from .views import (
 from .ancova_view import HighPrecisionANCOVAView
 from .descriptive_view import DescriptiveStatisticsView
 from .normality_view import NormalityTestView
-from .correlation_views import HighPrecisionCorrelationView, AutomaticTestSelectorView
+from .correlation_views import HighPrecisionCorrelationView
 from .power_views import (
     calculate_power_t_test,
     calculate_sample_size_anova,
@@ -217,7 +217,7 @@ from . import lms_views
 from . import certification_views
 from . import sso_views
 from . import site_license_views, plugin_runtime_views
-from .genomics_views import differential_expression, volcano_plot_data
+from .genomics_views import count_model_job, count_models
 
 app_name = "api-v1"
 
@@ -228,8 +228,9 @@ urlpatterns = [
     path("stats/ttest/", HighPrecisionTTestView.as_view(), name="hp-ttest"),
     path("stats/anova/", HighPrecisionANOVAView.as_view(), name="hp-anova"),
     # Alias routes for MANOVA and Repeated Measures ANOVA (use same view with anova_type parameter)
-    path("multivariate/manova/", HighPrecisionANOVAView.as_view(), name="hp-manova"),
-    path("anova/repeated-measures/", HighPrecisionANOVAView.as_view(), name="hp-repeated-measures"),
+    path("multivariate/manova/", HighPrecisionANOVAView.as_view(route_anova_type="manova"), name="hp-manova"),
+    path("anova/repeated-measures/", HighPrecisionANOVAView.as_view(route_anova_type="repeated_measures"),
+         name="hp-repeated-measures"),
     path("stats/ancova/", HighPrecisionANCOVAView.as_view(), name="hp-ancova"),
     path("stats/correlation/", HighPrecisionCorrelationView.as_view(), name="hp-correlation"),
     path(
@@ -244,8 +245,6 @@ urlpatterns = [
     # Normality. The frontend used to compute this itself, with an invented Shapiro-Wilk.
     path("stats/normality/", NormalityTestView.as_view(), name="normality-tests"),
     path("stats/comparison/", ComparisonView.as_view(), name="comparison"),
-    # Automatic test selection
-    path("stats/recommend/", AutomaticTestSelectorView.as_view(), name="test-recommendation"),
     # Data management
     path("data/import/", DataImportView.as_view(), name="data-import"),
     path("data/universal-import/", UniversalDataImportView.as_view(), name="universal-data-import"),
@@ -527,8 +526,8 @@ urlpatterns = [
         name="plugin-config",
     ),
     # Genomics analysis
-    path("genomics/differential-expression/", differential_expression, name="genomics-de"),
-    path("genomics/volcano-plot/", volcano_plot_data, name="genomics-volcano"),
+    path("genomics/count-models/", count_models, name="genomics-count-models"),
+    path("genomics/count-models/jobs/<str:job_id>/", count_model_job, name="genomics-count-model-job"),
     # OpenAPI Schema & Documentation
     path("schema/", OpenAPISchemaView.as_view(), name="openapi-schema"),
     path("schema/swagger/", SwaggerUIView.as_view(), name="swagger-ui"),

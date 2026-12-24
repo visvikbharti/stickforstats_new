@@ -6,7 +6,7 @@ set -e
 
 echo "Starting StickForStats Frontend..."
 echo "Environment: ${REACT_APP_ENVIRONMENT:-production}"
-echo "Version: ${REACT_APP_VERSION:-1.0.0}"
+echo "Version: ${REACT_APP_VERSION:-1.3.0}"
 
 # Runtime environment variable injection
 # React apps need env vars at build time, but we can inject runtime config
@@ -26,7 +26,7 @@ window._env_ = {
   API_URL: "${RUNTIME_API_URL:-http://localhost:8000/api}",
   WS_URL: "${RUNTIME_WS_URL:-ws://localhost:8000/ws}",
   ENVIRONMENT: "${REACT_APP_ENVIRONMENT:-production}",
-  VERSION: "${REACT_APP_VERSION:-1.0.0}",
+  VERSION: "${REACT_APP_VERSION:-1.3.0}",
   ENABLE_ANALYTICS: "${ENABLE_ANALYTICS:-false}",
   ENABLE_DEBUG: "${ENABLE_DEBUG:-false}",
   VALIDATION_ENABLED: "${VALIDATION_ENABLED:-true}",
@@ -46,7 +46,7 @@ cat > /usr/share/nginx/html/health <<EOF
 {
   "status": "healthy",
   "timestamp": "$(date -Iseconds)",
-  "version": "${REACT_APP_VERSION:-1.0.0}",
+  "version": "${REACT_APP_VERSION:-1.3.0}",
   "environment": "${REACT_APP_ENVIRONMENT:-production}"
 }
 EOF

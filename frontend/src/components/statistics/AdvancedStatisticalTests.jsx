@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   Box,
   Paper,
@@ -52,32 +53,132 @@ import ScienceIcon from '@mui/icons-material/Science';
 // Guardian Integration - Step 1: Import Dependencies
 import GuardianService from '../../services/GuardianService';
 import GuardianWarning from '../Guardian/GuardianWarning';
-import { formatPValue } from '../../utils/formatStats';
+import TheTestDoesNotRun from '../Guardian/TheTestDoesNotRun';
+import { doesNotRun } from '../Guardian/theAnswer';
+import { RANK_TESTS_PAGE, handOverTo } from '../Guardian/whereATestRuns';
+import { formatPValue, formatSixSignificant } from '../../utils/formatStats';
+import { endpoints, getApiUrl } from '../../config/apiConfig';
+import { A_P_VALUE_IS, typedPValue } from '../../utils/typedNumber';
+
+/**
+ * The tests of the menu, in its order, each with the name under which Guardian is asked about it. For two
+ * independent samples Welch's test stands first and is the one that the page opens with; Student's t-test and
+ * the classical F test stand beside it under their names in the registry of procedures.
+ */
+export const TESTS_OF_THE_PAGE = [
+  { value: 'welch-t-test', name: "Welch's t-test", guardian: 'welch_t_test' },
+  { value: 't-test', name: "Student's t-test (equal variances)", guardian: 'student_t' },
+  { value: 'mann-whitney', name: 'Mann-Whitney U Test', guardian: null },
+  { value: 'welch-anova', name: "Welch's ANOVA", guardian: 'welch_anova' },
+  { value: 'anova', name: 'One-way ANOVA (equal variances)', guardian: 'one_way_anova' },
+  { value: 'chi-square', name: 'Chi-Square Test', guardian: null },
+];
+const theTest = (value) => TESTS_OF_THE_PAGE.find((test) => test.value === value);
+// Beside a finding on Student's t-test or the classical F test an answer may name Welch's test: it runs here.
+const WELCH_IN_PLACE_OF = {
+  't-test': { named: 'welch_t_test', value: 'welch-t-test' },
+  anova: { named: 'welch_anova', value: 'welch-anova' },
+};
+
+/**
+ * Welch's t-test of two samples. The variances are not pooled: the standard error is
+ * sqrt(s1^2/n1 + s2^2/n2), and the degrees of freedom are those of Welch and Satterthwaite.
+ */
+export const welchTTest = (data1, data2, hypothesisType = 'two-sided', alpha = 0.05) => {
+  const n1 = data1.length;
+  const n2 = data2.length;
+  const mean1 = jStat.mean(data1);
+  const mean2 = jStat.mean(data2);
+  const var1 = jStat.variance(data1, true);
+  const var2 = jStat.variance(data2, true);
+  const q1 = var1 / n1;
+  const q2 = var2 / n2;
+  const se = Math.sqrt(q1 + q2);
+  const t = (mean1 - mean2) / se;
+  const df = Math.pow(q1 + q2, 2) / (q1 * q1 / (n1 - 1) + q2 * q2 / (n2 - 1));
+
+  let pValue;
+  if (hypothesisType === 'two-sided') {
+    pValue = 2 * (1 - jStat.studentt.cdf(Math.abs(t), df));
+  } else if (hypothesisType === 'greater') {
+    pValue = 1 - jStat.studentt.cdf(t, df);
+  } else {
+    pValue = jStat.studentt.cdf(t, df);
+  }
+
+  // Cohen's d is a description of the two samples, with their pooled standard deviation
+  const pooledVar = ((n1 - 1) * var1 + (n2 - 1) * var2) / (n1 + n2 - 2);
+  const half = jStat.studentt.inv(1 - alpha / 2, df) * se;
+
+  return {
+    testStatistic: t,
+    pValue,
+    degreesOfFreedom: df,
+    mean1,
+    mean2,
+    difference: mean1 - mean2,
+    standardError: se,
+    confidenceInterval: [(mean1 - mean2) - half, (mean1 - mean2) + half],
+    effectSize: (mean1 - mean2) / Math.sqrt(pooledVar),
+    sampleSize1: n1,
+    sampleSize2: n2,
+  };
+};
+
+/**
+ * Welch's ANOVA of two or more groups (Welch 1951): each group is weighted by its size over its
+ * variance, and the second degrees of freedom are estimated from the data.
+ */
+export const welchAnova = (groups) => {
+  const k = groups.length;
+  const sizes = groups.map((group) => group.length);
+  const means = groups.map((group) => jStat.mean(group));
+  const weights = groups.map((group, i) => sizes[i] / jStat.variance(group, true));
+  const total = weights.reduce((sum, w) => sum + w, 0);
+  const weightedMean = weights.reduce((sum, w, i) => sum + w * means[i], 0) / total;
+  const between = weights.reduce((sum, w, i) => sum + w * Math.pow(means[i] - weightedMean, 2), 0) / (k - 1);
+  const lambda = weights.reduce((sum, w, i) => sum + Math.pow(1 - w / total, 2) / (sizes[i] - 1), 0);
+  const F = between / (1 + (2 * (k - 2) / (k * k - 1)) * lambda);
+  const dfBetween = k - 1;
+  const dfWithin = (k * k - 1) / (3 * lambda);
+
+  return {
+    testStatistic: F,
+    pValue: 1 - jStat.centralF.cdf(F, dfBetween, dfWithin),
+    dfBetween,
+    dfWithin,
+    groupMeans: means,
+  };
+};
 
 const AdvancedStatisticalTests = () => {
   const [activeTab, setActiveTab] = useState(0);
-  const [testType, setTestType] = useState('t-test');
+  const [testType, setTestType] = useState('welch-t-test');
   const [data1, setData1] = useState('5.1, 5.5, 4.9, 5.0, 5.2, 5.3, 4.8, 5.4, 5.1, 5.2');
   const [data2, setData2] = useState('5.7, 5.9, 6.1, 5.8, 6.0, 5.9, 6.2, 5.8, 6.1, 5.9');
   const [hypothesisType, setHypothesisType] = useState('two-sided');
   const [alpha, setAlpha] = useState(0.05);
   const [testResults, setTestResults] = useState(null);
+  const [testError, setTestError] = useState(null);
 
   // Guardian Integration - Step 2: State Variables
   const [guardianResult, setGuardianResult] = useState(null);
   const [isCheckingAssumptions, setIsCheckingAssumptions] = useState(false);
-  const [isTestBlocked, setIsTestBlocked] = useState(false);
+  // True only when the answer says that the test does not run. A finding stops nothing.
+  const stopped = doesNotRun(guardianResult);
   
   // Multiple testing state
+  // Each field of a p-value holds what was typed. An empty field is no p-value: it is not corrected as a 0.
   const [multipleTests, setMultipleTests] = useState([
-    { name: 'Test 1', pValue: 0.012 },
-    { name: 'Test 2', pValue: 0.045 },
-    { name: 'Test 3', pValue: 0.089 },
-    { name: 'Test 4', pValue: 0.003 },
-    { name: 'Test 5', pValue: 0.023 }
+    { name: 'Test 1', pValue: '0.012' },
+    { name: 'Test 2', pValue: '0.045' },
+    { name: 'Test 3', pValue: '0.089' },
+    { name: 'Test 4', pValue: '0.003' },
+    { name: 'Test 5', pValue: '0.023' }
   ]);
   const [correctionMethod, setCorrectionMethod] = useState('bonferroni');
   const [adjustedResults, setAdjustedResults] = useState(null);
+  const [correctionRefused, setCorrectionRefused] = useState(null);
 
   // Power analysis state
   const [powerCurve, setPowerCurve] = useState([]);
@@ -97,14 +198,16 @@ const AdvancedStatisticalTests = () => {
     return dataString.split(',').map(x => parseFloat(x.trim())).filter(x => !isNaN(x));
   };
 
+  // A rank test that Guardian's answer names runs on the page of the rank tests, on the two samples.
+  const navigate = useNavigate();
+  const handOver = (test) => handOverTo(test, { groups: { 'Sample 1': parseData(data1), 'Sample 2': parseData(data2) } }, 'test');
+
   // Guardian Integration - Step 3: Validation Logic
   useEffect(() => {
     const validateTestData = async () => {
-      // Only validate for parametric tests (t-test, ANOVA)
-      const parametricTests = ['t-test', 'anova'];
-      if (!parametricTests.includes(testType)) {
+      // Only the four tests that are Guardian procedures are asked about
+      if (!theTest(testType)?.guardian) {
         setGuardianResult(null);
-        setIsTestBlocked(false);
         return;
       }
 
@@ -114,45 +217,26 @@ const AdvancedStatisticalTests = () => {
       // Need valid data to validate
       if (arr1.length < 3 || arr2.length < 3) {
         setGuardianResult(null);
-        setIsTestBlocked(false);
         return;
       }
 
       try {
         setIsCheckingAssumptions(true);
 
-        let result;
-        if (testType === 't-test') {
-          // Validate for two-sample t-test
-          result = await GuardianService.checkAssumptions(
-            [arr1, arr2],
-            't_test',
-            alpha
-          );
-        } else if (testType === 'anova') {
-          // Validate for ANOVA
-          result = await GuardianService.checkAssumptions(
-            [arr1, arr2],
-            'anova',
-            alpha
-          );
-        }
+        // Guardian is asked about the test that the page computes, by that test's own name.
+        const result = await GuardianService.checkAssumptions(
+          [arr1, arr2],
+          theTest(testType).guardian,
+          alpha
+        );
 
         setGuardianResult(result);
-
-        // Block test if critical violations detected. Backend returns
-        // snake_case `violations`/`can_proceed`; the old camelCase keys never
-        // existed so this never blocked.
-        setIsTestBlocked(
-          (result.violations || []).some(v => v.severity === 'critical') || result.can_proceed === false
-        );
 
         // Guardian validation result received
 
       } catch (error) {
         console.error('[AdvancedStatisticalTests] Guardian validation error:', error);
         setGuardianResult(null);
-        setIsTestBlocked(false);
       } finally {
         setIsCheckingAssumptions(false);
       }
@@ -162,7 +246,7 @@ const AdvancedStatisticalTests = () => {
   }, [data1, data2, testType, alpha]);
 
   // Perform statistical test
-  const performTest = () => {
+  const performTest = async () => {
     const arr1 = parseData(data1);
     const arr2 = parseData(data2);
     
@@ -170,15 +254,30 @@ const AdvancedStatisticalTests = () => {
       alert('Please enter valid data');
       return;
     }
+    setTestError(null);
+
+    if (testType === 'mann-whitney') {
+      setTestResults(null);
+      try {
+        const answered = await askTheServerForMannWhitney(arr1, arr2);
+        setTestResults({ ...answered, testName: theTest(testType)?.name });
+      } catch (error) {
+        setTestError(`The Mann-Whitney U test was not computed: ${error.message || 'the server did not answer.'} Nothing is computed in the browser in its place.`);
+      }
+      return;
+    }
 
     let results = {};
     
     switch (testType) {
+      case 'welch-t-test':
+        results = welchTTest(arr1, arr2, hypothesisType, alpha);
+        break;
       case 't-test':
         results = performTTest(arr1, arr2);
         break;
-      case 'mann-whitney':
-        results = performMannWhitney(arr1, arr2);
+      case 'welch-anova':
+        results = welchAnova([arr1, arr2]);
         break;
       case 'anova':
         results = performANOVA([arr1, arr2]);
@@ -190,10 +289,11 @@ const AdvancedStatisticalTests = () => {
         break;
     }
     
-    setTestResults(results);
+    // the result carries the name of the test that was computed
+    setTestResults({ ...results, testName: theTest(testType)?.name });
   };
 
-  // T-test implementation
+  // Student's t-test, with the pooled variance
   const performTTest = (data1, data2) => {
     const n1 = data1.length;
     const n2 = data2.length;
@@ -238,58 +338,29 @@ const AdvancedStatisticalTests = () => {
     };
   };
 
-  // Mann-Whitney U test
-  const performMannWhitney = (data1, data2) => {
-    // Combine and rank data
-    const combined = [...data1.map(x => ({value: x, group: 1})), 
-                     ...data2.map(x => ({value: x, group: 2}))];
-    combined.sort((a, b) => a.value - b.value);
-    
-    // Assign ranks
-    for (let i = 0; i < combined.length; i++) {
-      combined[i].rank = i + 1;
+  // The Mann-Whitney U test is computed by the server, as on the analysis hub: its route gives the exact p-value where
+  // it can be counted and the normal approximation with the correction for ties where it cannot, and it names its method.
+  // (Until version 1.3.0 this page computed U and a p-value itself, by a normal approximation without a correction for ties.)
+  const askTheServerForMannWhitney = async (group1, group2) => {
+    const response = await fetch(getApiUrl(endpoints.nonparametric.mannWhitney), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ group1, group2, alternative: 'two-sided', use_continuity: true, calculate_effect_size: true }),
+    });
+    const payload = await response.json().catch(() => null);
+    if (!response.ok) {
+      throw new Error(payload?.error || payload?.detail || `The server answered ${response.status}.`);
     }
-    
-    // Handle ties
-    let i = 0;
-    while (i < combined.length) {
-      let j = i;
-      while (j < combined.length - 1 && combined[j].value === combined[j + 1].value) {
-        j++;
-      }
-      if (j > i) {
-        const avgRank = (combined[i].rank + combined[j].rank) / 2;
-        for (let k = i; k <= j; k++) {
-          combined[k].rank = avgRank;
-        }
-      }
-      i = j + 1;
-    }
-    
-    // Calculate U statistics
-    const R1 = combined.filter(x => x.group === 1).reduce((sum, x) => sum + x.rank, 0);
-    const R2 = combined.filter(x => x.group === 2).reduce((sum, x) => sum + x.rank, 0);
-    
-    const n1 = data1.length;
-    const n2 = data2.length;
-    const U1 = R1 - n1 * (n1 + 1) / 2;
-    const U2 = R2 - n2 * (n2 + 1) / 2;
-    const U = Math.min(U1, U2);
-    
-    // Normal approximation for large samples
-    const mU = n1 * n2 / 2;
-    const sU = Math.sqrt(n1 * n2 * (n1 + n2 + 1) / 12);
-    const z = (U - mU) / sU;
-    const pValue = 2 * (1 - jStat.normal.cdf(Math.abs(z), 0, 1));
-    
+    const inner = payload?.high_precision_result || payload?.results;
+    if (!inner) throw new Error('The server returned no result for this test.');
+    const number = (value) => (value === null || value === undefined || value === '' || !Number.isFinite(Number(value)) ? null : Number(value));
     return {
-      testStatistic: U,
-      zScore: z,
-      pValue,
-      rankSum1: R1,
-      rankSum2: R2,
-      sampleSize1: n1,
-      sampleSize2: n2
+      testStatistic: number(inner.u_statistic) ?? number(inner.test_statistic),
+      zScore: number(inner.z_score),
+      pValue: number(inner.exact_p_value) ?? number(inner.p_value),
+      method: inner.method || null,
+      sampleSize1: group1.length,
+      sampleSize2: group2.length,
     };
   };
 
@@ -350,7 +421,17 @@ const AdvancedStatisticalTests = () => {
 
   // Apply multiple testing corrections
   const applyMultipleTestingCorrection = () => {
-    const pValues = multipleTests.map(t => t.pValue);
+    // The fields are read here. A field that holds no p-value stops the correction: the page names it.
+    const read = multipleTests.map(t => typedPValue(t.pValue));
+    const without = multipleTests.filter((_, i) => read[i] === null).map(t => `"${t.name}"`);
+    if (without.length > 0) {
+      const named = without.length === 1 ? without[0] : `${without.slice(0, -1).join(', ')} and ${without[without.length - 1]}`;
+      setCorrectionRefused(`${named} ${without.length === 1 ? 'holds' : 'hold'} no p-value. ${A_P_VALUE_IS} No correction was applied.`);
+      setAdjustedResults(null);
+      return;
+    }
+    setCorrectionRefused(null);
+    const pValues = read;
     let results;
     
     switch (correctionMethod) {
@@ -367,7 +448,8 @@ const AdvancedStatisticalTests = () => {
         results = { adjustedPValues: pValues, rejected: pValues.map(p => p < alpha) };
     }
     
-    setAdjustedResults(results);
+    // The table of results shows the tests that were corrected, not the fields as they stand later.
+    setAdjustedResults({ ...results, tests: multipleTests.map((t, i) => ({ name: t.name, pValue: read[i] })) });
   };
 
   /**
@@ -519,10 +601,9 @@ const AdvancedStatisticalTests = () => {
                     value={testType}
                     onChange={(e) => setTestType(e.target.value)}
                   >
-                    <MenuItem value="t-test">Two-Sample T-Test</MenuItem>
-                    <MenuItem value="mann-whitney">Mann-Whitney U Test</MenuItem>
-                    <MenuItem value="anova">One-Way ANOVA</MenuItem>
-                    <MenuItem value="chi-square">Chi-Square Test</MenuItem>
+                    {TESTS_OF_THE_PAGE.map(({ value, name }) => (
+                      <MenuItem key={value} value={value}>{name}</MenuItem>
+                    ))}
                   </Select>
                 </FormControl>
 
@@ -571,17 +652,17 @@ const AdvancedStatisticalTests = () => {
                 />
 
                 {/* Guardian Integration - Step 4: GuardianWarning Component */}
-                {guardianResult && ['t-test', 'anova'].includes(testType) && (
+                {guardianResult && theTest(testType)?.guardian && (
                   <Box sx={{ mb: 2 }}>
                     <GuardianWarning
                       guardianReport={guardianResult}
-                      onProceed={() => setIsTestBlocked(false)}
                       onSelectAlternative={(test) => {
-                        // Alternative suggested
-                        if (test.toLowerCase().includes('mann-whitney') || test.toLowerCase().includes('kruskal')) {
-                          setTestType(test.toLowerCase().includes('mann') ? 'mann-whitney' : 'anova');
-                        }
+                        // Welch's tests run here; a rank test runs on the page of the rank tests
+                        const here = WELCH_IN_PLACE_OF[testType];
+                        if (here && here.named === test) setTestType(here.value);
+                        else navigate(RANK_TESTS_PAGE, { state: handOver(test) });
                       }}
+                      runsHere={(test) => WELCH_IN_PLACE_OF[testType]?.named === test || Boolean(handOver(test))}
                       onViewEvidence={() => {
                         // Visual evidence requested
                       }}
@@ -605,30 +686,29 @@ const AdvancedStatisticalTests = () => {
                   fullWidth
                   startIcon={<PlayArrowIcon />}
                   onClick={performTest}
-                  disabled={isCheckingAssumptions || isTestBlocked}
+                  disabled={isCheckingAssumptions || stopped}
                 >
                   {isCheckingAssumptions
                     ? 'Validating Assumptions...'
-                    : isTestBlocked
-                    ? '⛔ Test Blocked - Fix Violations'
+                    : stopped
+                    ? 'This test does not run'
                     : 'Perform Test'}
                 </Button>
 
-                {isTestBlocked && (
-                  <Alert severity="error" sx={{ mt: 2 }}>
-                    Critical assumption violations detected. Please fix the issues above or switch to a non-parametric test.
-                  </Alert>
-                )}
+                <TheTestDoesNotRun report={guardianResult} sx={{ mt: 2 }} />
               </CardContent>
             </Card>
           </Grid>
 
           <Grid item xs={12} md={6}>
+            {testError && (
+              <Alert severity="error" sx={{ mb: 2 }} data-testid="the-test-was-not-computed">{testError}</Alert>
+            )}
             {testResults && (
               <Card>
                 <CardContent>
-                  <Typography variant="h6" gutterBottom>
-                    Test Results
+                  <Typography variant="h6" gutterBottom data-testid="title-of-the-result">
+                    {testResults.testName ? `${testResults.testName}: results` : 'Test Results'}
                   </Typography>
 
                   <TableContainer>
@@ -636,7 +716,7 @@ const AdvancedStatisticalTests = () => {
                       <TableBody>
                         <TableRow>
                           <TableCell>Test Statistic</TableCell>
-                          <TableCell align="right">{testResults.testStatistic?.toFixed(4)}</TableCell>
+                          <TableCell align="right">{formatSixSignificant(testResults.testStatistic)}</TableCell>
                         </TableRow>
                         <TableRow>
                           <TableCell>p-value</TableCell>
@@ -648,23 +728,33 @@ const AdvancedStatisticalTests = () => {
                             />
                           </TableCell>
                         </TableRow>
+                        {testResults.method && (
+                          <TableRow>
+                            <TableCell>Method</TableCell>
+                            <TableCell align="right" data-testid="method-of-the-result">{testResults.method}</TableCell>
+                          </TableRow>
+                        )}
                         {testResults.degreesOfFreedom && (
                           <TableRow>
                             <TableCell>Degrees of Freedom</TableCell>
-                            <TableCell align="right">{testResults.degreesOfFreedom}</TableCell>
+                            <TableCell align="right">
+                              {Number.isInteger(testResults.degreesOfFreedom)
+                                ? testResults.degreesOfFreedom
+                                : testResults.degreesOfFreedom.toFixed(4)}
+                            </TableCell>
                           </TableRow>
                         )}
                         {testResults.effectSize && (
                           <TableRow>
                             <TableCell>Effect Size (Cohen's d)</TableCell>
-                            <TableCell align="right">{testResults.effectSize.toFixed(3)}</TableCell>
+                            <TableCell align="right">{formatSixSignificant(testResults.effectSize)}</TableCell>
                           </TableRow>
                         )}
                         {testResults.confidenceInterval && (
                           <TableRow>
                             <TableCell>95% CI</TableCell>
                             <TableCell align="right">
-                              [{testResults.confidenceInterval[0].toFixed(3)}, {testResults.confidenceInterval[1].toFixed(3)}]
+                              [{formatSixSignificant(testResults.confidenceInterval[0])}, {formatSixSignificant(testResults.confidenceInterval[1])}]
                             </TableCell>
                           </TableRow>
                         )}
@@ -687,13 +777,13 @@ const AdvancedStatisticalTests = () => {
                         Group Statistics
                       </Typography>
                       <Typography variant="body2">
-                        Group 1 Mean: {testResults.mean1.toFixed(3)} (n = {testResults.sampleSize1})
+                        Group 1 Mean: {formatSixSignificant(testResults.mean1)} (n = {testResults.sampleSize1})
                       </Typography>
                       <Typography variant="body2">
-                        Group 2 Mean: {testResults.mean2.toFixed(3)} (n = {testResults.sampleSize2})
+                        Group 2 Mean: {formatSixSignificant(testResults.mean2)} (n = {testResults.sampleSize2})
                       </Typography>
                       <Typography variant="body2">
-                        Difference: {testResults.difference.toFixed(3)} ± {testResults.standardError.toFixed(3)}
+                        Difference: {formatSixSignificant(testResults.difference)} ± {formatSixSignificant(testResults.standardError)}
                       </Typography>
                     </Box>
                   )}
@@ -736,13 +826,12 @@ const AdvancedStatisticalTests = () => {
                       value={test.pValue}
                       onChange={(e) => {
                         const newTests = [...multipleTests];
-                        newTests[index].pValue = parseFloat(e.target.value) || 0;
+                        newTests[index] = { ...test, pValue: e.target.value };
                         setMultipleTests(newTests);
                       }}
-                      type="number"
                       size="small"
                       sx={{ mr: 1 }}
-                      inputProps={{ min: 0, max: 1, step: 0.001 }}
+                      inputProps={{ inputMode: 'decimal' }}
                     />
                     <Button
                       size="small"
@@ -761,7 +850,7 @@ const AdvancedStatisticalTests = () => {
                   onClick={() => {
                     setMultipleTests([...multipleTests, { 
                       name: `Test ${multipleTests.length + 1}`, 
-                      pValue: 0.05 
+                      pValue: '0.05'
                     }]);
                   }}
                   sx={{ mb: 2 }}
@@ -786,6 +875,12 @@ const AdvancedStatisticalTests = () => {
                 >
                   Apply Correction
                 </Button>
+
+                {correctionRefused && (
+                  <Alert severity="error" sx={{ mt: 2 }} data-testid="correction-refused">
+                    {correctionRefused}
+                  </Alert>
+                )}
               </CardContent>
             </Card>
           </Grid>
@@ -809,7 +904,7 @@ const AdvancedStatisticalTests = () => {
                         </TableRow>
                       </TableHead>
                       <TableBody>
-                        {multipleTests.map((test, index) => (
+                        {adjustedResults.tests.map((test, index) => (
                           <TableRow key={index}>
                             <TableCell>{test.name}</TableCell>
                             <TableCell>{formatPValue(test.pValue)}</TableCell>
@@ -829,7 +924,7 @@ const AdvancedStatisticalTests = () => {
 
                   <Alert severity="info" sx={{ mt: 2 }}>
                     {correctionMethod === 'bonferroni' && (
-                      <span>Bonferroni: Adjusted α = {(alpha / multipleTests.length).toFixed(4)}</span>
+                      <span>Bonferroni: Adjusted α = {(alpha / adjustedResults.tests.length).toFixed(4)}</span>
                     )}
                     {correctionMethod === 'fdr' && (
                       <span>FDR control at {alpha * 100}%</span>

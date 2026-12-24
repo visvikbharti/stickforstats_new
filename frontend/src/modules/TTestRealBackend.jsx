@@ -1,8 +1,8 @@
 /**
- * T-Test Module with REAL Backend Integration - PROFESSIONAL UI
- * ==============================================================
- * This module uses actual backend calculations with 50-decimal precision
- * Now with Professional UI featuring dark mode, gradients, and glass effects
+ * T-Test Analysis
+ * ===============
+ * The page sends the samples to the server and shows the answer: a statistic, an estimate and
+ * the ends of an interval with six significant digits, a p-value as Guardian's panel prints one.
  */
 
 import React, { useState } from 'react';
@@ -10,7 +10,7 @@ import {
   Paper, Typography, TextField, Button, Grid,
   Card, CardContent, Alert, CircularProgress, Box,
   FormControl, InputLabel, Select, MenuItem, Divider,
-  Chip, Fade, Zoom, Grow
+  Chip, Fade, Zoom
 } from '@mui/material';
 import {
   Calculate, Clear,
@@ -19,44 +19,50 @@ import {
 } from '@mui/icons-material';
 import { HighPrecisionStatisticalService } from '../services/HighPrecisionStatisticalService';
 import ProfessionalContainer from '../components/common/ProfessionalContainer';
-import { getApiUrl, endpoints } from '../config/apiConfig';
+import { useNavigate } from 'react-router-dom';
 
-// Guardian Design Contract compliance
-// "No statistical result may exist without an explicit, traceable assumption context."
-import useGuardianReport from '../hooks/useGuardianReport';
-import { GuardianReportDisplay, GuardianBadge } from '../components/Guardian';
-import { isSignificant, formatPValue } from '../utils/formatStats';
+import GuardiansAnswer from '../components/Guardian/GuardiansAnswer';
+import TheTestDoesNotRun from '../components/Guardian/TheTestDoesNotRun';
+import { doesNotRun } from '../components/Guardian/theAnswer';
+import { RANK_TESTS_PAGE, handOverTo } from '../components/Guardian/whereATestRuns';
+import { isSignificant, formatPValue, formatSixSignificant } from '../utils/formatStats';
+import { formatDegreesOfFreedom } from '../utils/degreesOfFreedom';
 import { pairedRows, leftOutSentence } from './pairedRows';
-
-/**
- * "N decimal places" for a 50-digit decimal STRING from the backend -- and an em dash when there
- * is no statistic. This used to be `results.t_statistic.split('.')[1]?.length || 0`, which throws
- * on null: a white screen the moment the backend honestly reported that t did not exist.
- */
-const decimalPlacesLabel = (value) => {
-  if (value === null || value === undefined) return 'no statistic';
-  const decimals = String(value).split('.')[1]?.length || 0;
-  return `${decimals} decimal places`;
-};
 
 /**
  * `null < 0.05` is TRUE in JavaScript, so a missing p-value used to render as "Significant".
  */
 const significanceLabel = (pValue) => {
-  const verdict = isSignificant(Number(pValue));
-  if (pValue === null || pValue === undefined || verdict === null) return 'No p-value';
-  return verdict ? 'Significant' : 'Not Significant';
+  const significant = isSignificant(Number(pValue));
+  if (pValue === null || pValue === undefined || significant === null) return 'No p-value';
+  return significant ? 'Significant' : 'Not Significant';
+};
+
+/**
+ * What Guardian is asked: the test that the route computes for this page, by its name, on the columns
+ * it is computed on. For two samples that is Welch's t-test; one sample is compared with 0, because
+ * the page sends no other value.
+ */
+export const guardianRequestOfThePage = (testType, data1, data2) => {
+  if (testType === 'one_sample') return { data: data1, testType: 'one_sample_t', alpha: 0.05, options: { mu0: 0 } };
+  if (testType === 'paired') return { data: [data1, data2], testType: 'paired_t', alpha: 0.05, options: { design: 'paired' } };
+  return { data: { 'Sample 1': data1, 'Sample 2': data2 }, testType: 'welch_t_test', alpha: 0.05, options: { design: 'independent' } };
 };
 
 const TTestRealBackend = () => {
+  const navigate = useNavigate();
   // Data state
   const [sample1, setSample1] = useState('');
   const [sample2, setSample2] = useState('');
   const [testType, setTestType] = useState('two_sample');
   const [loading, setLoading] = useState(false);
   const [results, setResults] = useState(null);
+  const [testName, setTestName] = useState(null);
   const [error, setError] = useState(null);
-  const [assumptions, setAssumptions] = useState(null);
+  // What Guardian is asked about the submitted samples, and its answer to it.
+  const [guardianRequest, setGuardianRequest] = useState(null);
+  const [guardianReport, setGuardianReport] = useState(null);
+  // The sentence on the rows of a paired test that were left out, when some were.
   const [rowsNote, setRowsNote] = useState(null);
   const [animationKey, setAnimationKey] = useState(0);
 
@@ -65,9 +71,6 @@ const TTestRealBackend = () => {
     const saved = localStorage.getItem('professionalDarkMode');
     return saved ? JSON.parse(saved) : false;
   });
-
-  // Guardian context for Design Contract compliance
-  const resultsGuardian = useGuardianReport(results);
 
   // Service instance
   const service = new HighPrecisionStatisticalService();
@@ -81,7 +84,7 @@ const TTestRealBackend = () => {
       .filter(val => !isNaN(val));
   };
 
-  // Load example data (REAL data, not simulated)
+  // Load example data
   const loadExampleData = () => {
     // Medical study: Blood pressure control vs treatment
     setSample1('120, 125, 130, 128, 132, 127, 131, 129, 126, 133');
@@ -89,12 +92,13 @@ const TTestRealBackend = () => {
     setAnimationKey(prev => prev + 1); // Trigger re-animation
   };
 
-  // Perform REAL calculation using backend
+  // Send the samples to the server and read its answer
   const performRealCalculation = async () => {
     setLoading(true);
     setError(null);
     setResults(null);
-    setAssumptions(null);
+    setTestName(null);
+    setGuardianRequest(null);
     setRowsNote(null);
 
     try {
@@ -110,11 +114,12 @@ const TTestRealBackend = () => {
       if (!data1 || data1.length < 2) {
         throw new Error('Sample 1 must have at least 2 values');
       }
-      if (testType === 'two_sample' && (!data2 || data2.length < 2)) {
+      if (testType !== 'one_sample' && (!data2 || data2.length < 2)) {
         throw new Error('Sample 2 must have at least 2 values');
       }
+      setGuardianRequest(guardianRequestOfThePage(testType, data1, data2));
 
-      // Call REAL backend API with 50 decimal precision
+      // The request to the server
       const response = await service.performTTest({
         data1: data1,
         data2: data2,
@@ -126,13 +131,10 @@ const TTestRealBackend = () => {
         }
       });
 
-      // Extract high-precision results
       setResults(response.high_precision_result);
-      setAssumptions(response.assumptions);
+      // the answer names the test that ran: Welch's for two samples, unless it was asked otherwise
+      setTestName(typeof response.test_name === 'string' ? response.test_name : null);
       setRowsNote(paired ? leftOutSentence(paired) : null);
-
-      // Show precision achieved
-      // High precision results achieved
 
     } catch (err) {
       setError(err.message || 'Calculation failed');
@@ -141,31 +143,9 @@ const TTestRealBackend = () => {
     }
   };
 
-  // Check assumptions using backend
-  const checkAssumptions = async () => {
-    if (!results) return;
-
-    try {
-      const response = await fetch(getApiUrl(endpoints.assumptions.checkAll), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          data1: testType === 'paired' ? pairedRows(sample1, sample2).data1 : parseData(sample1),
-          data2: testType === 'paired' ? pairedRows(sample1, sample2).data2 : parseData(sample2),
-          test: 't-test'
-        })
-      });
-
-      const assumptionResults = await response.json();
-      setAssumptions(assumptionResults);
-    } catch (err) {
-      console.error('Assumption check failed:', err);
-    }
-  };
-
-  // Render results with 50 decimal precision
+  // The results, rounded by the rule of the result pages
   const renderResults = () => {
-    if (!results) return null;
+    if (!results || doesNotRun(guardianReport)) return null;
 
     return (
       <Fade in timeout={800}>
@@ -175,15 +155,13 @@ const TTestRealBackend = () => {
               <Box sx={{ display: 'flex', alignItems: 'center' }}>
                 <AssessmentIcon sx={{ mr: 1, color: 'primary.main' }} />
                 <Typography variant="h6">
-                  Results (50 Decimal Precision)
+                  Results
                 </Typography>
               </Box>
-              {resultsGuardian.hasGuardianContext && (
-                <GuardianBadge
-                  confidenceScore={resultsGuardian.confidenceScore}
-                  violations={resultsGuardian.violations}
-                  canProceed={resultsGuardian.canProceed}
-                />
+              {testName && (
+                <Typography variant="body2" color="textSecondary" data-testid="test-that-ran">
+                  Test: {testName}
+                </Typography>
               )}
             </Box>
             <Divider sx={{ mb: 2 }} />
@@ -201,17 +179,8 @@ const TTestRealBackend = () => {
                     color: 'primary.main',
                     fontWeight: 700
                   }}>
-                    {results.t_statistic ?? '\u2014'}
+                    {formatSixSignificant(results.t_statistic)}
                   </Typography>
-                  {/* `results.t_statistic.split(...)` threw a TypeError -- a white screen -- the
-                      moment the backend honestly reported a null statistic (identical constant
-                      groups: t = 0/0). */}
-                  <Chip
-                    label={decimalPlacesLabel(results.t_statistic)}
-                    color="success"
-                    size="small"
-                    sx={{ mt: 1 }}
-                  />
                 </Paper>
               </Zoom>
             </Grid>
@@ -246,7 +215,7 @@ const TTestRealBackend = () => {
                 Mean Difference
               </Typography>
               <Typography variant="body1">
-                {results.mean_difference || 'N/A'}
+                {formatSixSignificant(results.mean_difference)}
               </Typography>
             </Grid>
 
@@ -255,7 +224,7 @@ const TTestRealBackend = () => {
                 Degrees of Freedom
               </Typography>
               <Typography variant="body1">
-                {results.degrees_of_freedom || results.df}
+                {formatDegreesOfFreedom(results.degrees_of_freedom ?? results.df)}
               </Typography>
             </Grid>
 
@@ -264,7 +233,7 @@ const TTestRealBackend = () => {
                 Confidence Interval (95%)
               </Typography>
               <Typography variant="body1">
-                [{results.ci_lower || 'N/A'}, {results.ci_upper || 'N/A'}]
+                [{formatSixSignificant(results.ci_lower)}, {formatSixSignificant(results.ci_upper)}]
               </Typography>
             </Grid>
 
@@ -273,97 +242,21 @@ const TTestRealBackend = () => {
                 Effect Size (Cohen's d)
               </Typography>
               <Typography variant="body1">
-                {results.effect_size || 'N/A'}
+                {formatSixSignificant(results.effect_size)}
               </Typography>
             </Grid>
           </Grid>
-
-          {/* Show comparison with standard precision */}
-          {results.comparison && (
-            <Alert severity="info" sx={{ mt: 2 }}>
-              <Typography variant="body2">
-                <strong>Precision Improvement:</strong> {results.comparison.decimal_places_gained} additional decimal places
-                compared to standard double precision
-              </Typography>
-            </Alert>
-          )}
         </CardContent>
       </Card>
     </Fade>
     );
   };
 
-  // Render assumption checks
-  const renderAssumptions = () => {
-    if (!assumptions) return null;
-
-    // The backend keys each assumption as normality_data1 / normality_data2 /
-    // equal_variance with an { is_met, p_value } shape. The module previously
-    // read .normality.passed / .equal_variance.passed / .independence.passed --
-    // none of which exist -- so every run showed "⚠️ Violated" (and printed the
-    // real high equal-variance p-value right next to a "Violated" label).
-    const norm1 = assumptions.normality_data1;
-    const norm2 = assumptions.normality_data2;
-    const normalityMet = norm1 ? norm1.is_met && (norm2 ? norm2.is_met : true) : undefined;
-    const normalityP = norm2
-      ? `${formatPValue(norm1?.p_value)}, ${formatPValue(norm2?.p_value)}`
-      : formatPValue(norm1?.p_value);
-    const eqVar = assumptions.equal_variance;
-
-    return (
-      <Card sx={{ mt: 3 }}>
-        <CardContent>
-          <Typography variant="h6" gutterBottom color="primary">
-            ✅ Assumption Checks
-          </Typography>
-          <Divider sx={{ mb: 2 }} />
-
-          <Grid container spacing={2}>
-            <Grid item xs={12} md={4}>
-              <Alert severity={normalityMet ? "success" : "warning"}>
-                <Typography variant="body2">
-                  <strong>Normality:</strong> {normalityMet ? "✅ Met" : "⚠️ Violated"}
-                </Typography>
-                <Typography variant="caption">
-                  p-value: {normalityP}
-                </Typography>
-              </Alert>
-            </Grid>
-
-            {eqVar && (
-              <Grid item xs={12} md={4}>
-                <Alert severity={eqVar.is_met ? "success" : "warning"}>
-                  <Typography variant="body2">
-                    <strong>Equal Variance:</strong> {eqVar.is_met ? "✅ Met" : "⚠️ Violated"}
-                  </Typography>
-                  <Typography variant="caption">
-                    p-value: {formatPValue(eqVar.p_value)}
-                  </Typography>
-                </Alert>
-              </Grid>
-            )}
-
-            <Grid item xs={12} md={4}>
-              <Alert severity="info">
-                <Typography variant="body2">
-                  <strong>Independence:</strong> ℹ️ Based on study design
-                </Typography>
-              </Alert>
-            </Grid>
-          </Grid>
-
-          {/* Recommendations based on assumptions */}
-          {assumptions.recommendations && (
-            <Alert severity="info" sx={{ mt: 2 }}>
-              <Typography variant="body2">
-                <strong>Recommendation:</strong> {assumptions.recommendations}
-              </Typography>
-            </Alert>
-          )}
-        </CardContent>
-      </Card>
-    );
-  };
+  // A rank test that Guardian's answer names runs on the page of the rank tests, on the submitted samples.
+  const handOver = (test) => handOverTo(test, {
+    groups: guardianRequest && !Array.isArray(guardianRequest.data) ? guardianRequest.data : {},
+    pairs: guardianRequest?.testType === 'paired_t' ? guardianRequest.data : null,
+  }, 't-test');
 
   return (
     <ProfessionalContainer
@@ -375,19 +268,13 @@ const TTestRealBackend = () => {
         }}>
           <TrendingUpIcon sx={{ mr: 2, fontSize: 40 }} />
           T-Test Analysis
-          <Chip
-            label="50-decimal precision"
-            color="success"
-            size="small"
-            sx={{ ml: 2 }}
-          />
         </Typography>
       }
       gradient="primary"
       enableGlassMorphism={true}
     >
       <Typography variant="body1" color="text.secondary" paragraph align="center">
-        Using actual backend calculations, NOT simulations
+        The server computes the test on the samples you enter.
       </Typography>
 
         <Grid container spacing={3}>
@@ -441,7 +328,7 @@ const TTestRealBackend = () => {
                 disabled={loading || !sample1}
                 size="large"
               >
-                Calculate (Real Backend)
+                Calculate
               </Button>
               <Button
                 variant="outlined"
@@ -456,8 +343,9 @@ const TTestRealBackend = () => {
                   setSample1('');
                   setSample2('');
                   setResults(null);
+                  setTestName(null);
                   setError(null);
-                  setAssumptions(null);
+                  setGuardianRequest(null);
                   setRowsNote(null);
                 }}
                 sx={{
@@ -480,7 +368,7 @@ const TTestRealBackend = () => {
           <Box sx={{ textAlign: 'center', mt: 3 }}>
             <CircularProgress />
             <Typography variant="body2" sx={{ mt: 2 }}>
-              Calculating with 50 decimal precision...
+              Calculating...
             </Typography>
           </Box>
         )}
@@ -498,28 +386,22 @@ const TTestRealBackend = () => {
           </Alert>
         )}
 
-        {/* Guardian Report - Design Contract Compliance */}
-        {results && resultsGuardian.hasGuardianContext && (
-          <Box sx={{ mt: 3 }}>
-            <GuardianReportDisplay {...resultsGuardian.guardianProps} />
-          </Box>
+        {/* Guardian's answer about the test that this page computes */}
+        {guardianRequest && (
+          <>
+            <GuardiansAnswer
+              sx={{ mt: 3 }}
+              request={guardianRequest}
+              onAnswer={setGuardianReport}
+              onSelectAlternative={(test) => navigate(RANK_TESTS_PAGE, { state: handOver(test) })}
+              runsHere={(test) => Boolean(handOver(test))}
+            />
+            <TheTestDoesNotRun report={guardianReport} />
+          </>
         )}
 
         {/* Results display */}
         {renderResults()}
-        {renderAssumptions()}
-
-        {/* Proof of real backend */}
-        {results && (
-          <Grow in timeout={1200}>
-            <Alert severity="success" sx={{ mt: 3 }}>
-              <Typography variant="body2">
-                ✅ This calculation used the REAL backend API with 50 decimal precision.
-                No Math.random() or simulations were used.
-              </Typography>
-            </Alert>
-          </Grow>
-        )}
     </ProfessionalContainer>
   );
 };

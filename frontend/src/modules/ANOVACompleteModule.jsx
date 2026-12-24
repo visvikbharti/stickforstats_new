@@ -38,9 +38,11 @@ import {
 import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import { getApiUrl, endpoints } from '../config/apiConfig';
-import guardianService from '../services/GuardianService';
-import GuardianFallbackCard from '../components/Guardian/GuardianFallbackCard';
-import { GuardianReportDisplay } from '../components/Guardian';
+import GuardiansAnswer from '../components/Guardian/GuardiansAnswer';
+import TheTestDoesNotRun from '../components/Guardian/TheTestDoesNotRun';
+import { doesNotRun } from '../components/Guardian/theAnswer';
+import { RANK_TESTS_PAGE, handOverTo } from '../components/Guardian/whereATestRuns';
+import NotAssessedByGuardian from '../components/Guardian/NotAssessedByGuardian';
 import {
   adaptAnovaResponse,
   adaptTwoWayResponse,
@@ -50,6 +52,8 @@ import {
   formatPValue,
   formatPClause
 } from './anovaResultAdapter';
+import { formatDegreesOfFreedom } from '../utils/degreesOfFreedom';
+import { formatSixSignificant } from '../utils/formatStats';
 
 // Import shared components
 import {
@@ -63,8 +67,9 @@ import {
 } from '../components/statistical';
 
 // The three designs this module can actually run. Each maps to a real backend
-// `anova_type` and a real Guardian `design`, so picking one changes the test that runs,
-// the assumptions that are checked, and the results that come back.
+// `anova_type`, and Guardian is asked about the test that the route computes for it, by that test's
+// name: so picking one changes the test that runs, the assumptions that are checked, and the results
+// that come back. A two-way ANOVA is not one of Guardian's procedures, and nothing is asked about it.
 //
 // These used to be three decorative <Chip>s -- one filled, two outlined -- which looked
 // exactly like a toggle group with two broken options. They were not controls at all; the
@@ -74,20 +79,21 @@ const DESIGNS = {
   one_way: {
     label: 'One-Way',
     anovaType: 'one_way',
+    guardianTest: 'welch_anova',
     guardianDesign: 'independent',
     description: 'One factor, independent groups. Compares the means of 3+ separate samples.',
   },
   repeated_measures: {
     label: 'Repeated Measures',
     anovaType: 'repeated_measures',
+    guardianTest: 'repeated_measures_anova',
     guardianDesign: 'repeated_measures',
     description:
-      'One factor measured on the SAME subjects under every condition. Adds Mauchly’s test of sphericity and the Greenhouse-Geisser correction.',
+      'One factor measured on the SAME subjects under every condition. The p-value is Greenhouse-Geisser corrected in every case.',
   },
   two_way: {
     label: 'Two-Way',
     anovaType: 'two_way',
-    guardianDesign: 'independent',
     description:
       'Two factors and their interaction. Needs one row per observation with a level for each factor.',
   },
@@ -123,7 +129,7 @@ const TwoWayResults = ({ results, names }) => {
             <Chip size="small" variant="outlined" label={`Type ${results.sumOfSquaresType} sum of squares`} />
             <Chip size="small" variant="outlined" label={`n = ${results.nTotal}`} />
             {typeof results.modelRSquared === 'number' && (
-              <Chip size="small" variant="outlined" label={`Model R² = ${formatStat(results.modelRSquared, 3)}`} />
+              <Chip size="small" variant="outlined" label={`Model R² = ${formatSixSignificant(results.modelRSquared)}`} />
             )}
           </Box>
 
@@ -148,13 +154,13 @@ const TwoWayResults = ({ results, names }) => {
                         <Chip size="small" color="primary" label="significant" sx={{ ml: 1 }} />
                       )}
                     </TableCell>
-                    <TableCell align="right">{formatStat(effect.f_statistic, 4)}</TableCell>
+                    <TableCell align="right">{formatSixSignificant(effect.f_statistic)}</TableCell>
                     <TableCell align="right">
                       {formatStat(effect.df, 0)}, {formatStat(effect.df_residual, 0)}
                     </TableCell>
                     <TableCell align="right">{formatPValue(effect.p_value)}</TableCell>
-                    <TableCell align="right">{formatStat(effect.partial_eta_squared, 3)}</TableCell>
-                    <TableCell align="right">{formatStat(effect.sum_of_squares, 2)}</TableCell>
+                    <TableCell align="right">{formatSixSignificant(effect.partial_eta_squared)}</TableCell>
+                    <TableCell align="right">{formatSixSignificant(effect.sum_of_squares)}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -185,87 +191,72 @@ const TwoWayResults = ({ results, names }) => {
   );
 };
 
-// Repeated measures adds Mauchly's test of sphericity and the Greenhouse-Geisser
-// correction. Reporting the uncorrected F when sphericity is violated inflates the Type I
-// error rate, so the recommended p-value is shown first and the basis for it is named.
-const RepeatedMeasuresResults = ({ results }) => {
-  const spherical = results.sphericity.assumption_met;
+// Repeated measures: the p-value is the Greenhouse-Geisser corrected one, in every case. No test of
+// sphericity chooses between a corrected and an uncorrected p-value; the uncorrected one is shown
+// for the record.
+const RepeatedMeasuresResults = ({ results }) => (
+  <>
+    <Grid item xs={12}>
+      <MuiPaper sx={{ p: 3 }}>
+        <Typography variant="h6" gutterBottom>
+          Repeated-Measures ANOVA
+        </Typography>
+        <Box sx={{ display: 'flex', gap: 1, mb: 2, flexWrap: 'wrap' }}>
+          <Chip size="small" variant="outlined" label={`${results.n_subjects} subjects`} />
+          <Chip size="small" variant="outlined" label={`${results.n_conditions} conditions`} />
+        </Box>
 
-  return (
-    <>
-      <Grid item xs={12}>
-        <MuiPaper sx={{ p: 3 }}>
-          <Typography variant="h6" gutterBottom>
-            Repeated-Measures ANOVA
-          </Typography>
-          <Box sx={{ display: 'flex', gap: 1, mb: 2, flexWrap: 'wrap' }}>
-            <Chip size="small" variant="outlined" label={`${results.n_subjects} subjects`} />
-            <Chip size="small" variant="outlined" label={`${results.n_conditions} conditions`} />
-          </Box>
+        <TableContainer>
+          <Table size="small">
+            <TableBody>
+              <TableRow>
+                <TableCell><strong>F</strong></TableCell>
+                <TableCell align="right">{formatSixSignificant(results.f_statistic)}</TableCell>
+              </TableRow>
+              <TableRow>
+                <TableCell><strong>df</strong></TableCell>
+                <TableCell align="right">
+                  {formatStat(results.degrees_of_freedom_between, 0)},{' '}
+                  {formatStat(results.degrees_of_freedom_within, 0)}
+                </TableCell>
+              </TableRow>
+              <TableRow data-testid="rm-p-value">
+                <TableCell>
+                  <strong>p</strong>
+                  <Typography variant="caption" display="block" color="text.secondary">
+                    {results.p_value_method}
+                    {' '}(ε = {formatSixSignificant(results.greenhouse_geisser.epsilon)}; df{' '}
+                    {formatStat(results.greenhouse_geisser.df_between, 2)},{' '}
+                    {formatStat(results.greenhouse_geisser.df_within, 2)})
+                  </Typography>
+                </TableCell>
+                <TableCell align="right">
+                  <strong>{formatPValue(results.p_value)}</strong>
+                </TableCell>
+              </TableRow>
+              <TableRow data-testid="rm-p-value-without-correction">
+                <TableCell>p without the correction (for the record)</TableCell>
+                <TableCell align="right">{formatPValue(results.p_value_without_correction)}</TableCell>
+              </TableRow>
+              <TableRow data-testid="rm-effect-size">
+                <TableCell>Generalized η²</TableCell>
+                <TableCell align="right">{formatSixSignificant(results.generalized_eta_squared)}</TableCell>
+              </TableRow>
+            </TableBody>
+          </Table>
+        </TableContainer>
+      </MuiPaper>
+    </Grid>
 
-          <TableContainer>
-            <Table size="small">
-              <TableBody>
-                <TableRow>
-                  <TableCell><strong>F</strong></TableCell>
-                  <TableCell align="right">{formatStat(results.f_statistic, 4)}</TableCell>
-                </TableRow>
-                <TableRow>
-                  <TableCell><strong>df</strong></TableCell>
-                  <TableCell align="right">
-                    {formatStat(results.degrees_of_freedom_between, 0)},{' '}
-                    {formatStat(results.degrees_of_freedom_within, 0)}
-                  </TableCell>
-                </TableRow>
-                <TableRow>
-                  <TableCell>
-                    <strong>p (recommended)</strong>
-                    <Typography variant="caption" display="block" color="text.secondary">
-                      {results.recommended_p_basis === 'greenhouse_geisser'
-                        ? 'Greenhouse-Geisser corrected — sphericity is violated'
-                        : 'Uncorrected — sphericity holds'}
-                    </Typography>
-                  </TableCell>
-                  <TableCell align="right">
-                    <strong>{formatPValue(results.recommended_p_value)}</strong>
-                  </TableCell>
-                </TableRow>
-                <TableRow>
-                  <TableCell>p (uncorrected)</TableCell>
-                  <TableCell align="right">{formatPValue(results.p_value)}</TableCell>
-                </TableRow>
-                <TableRow>
-                  <TableCell>Partial η²</TableCell>
-                  <TableCell align="right">{formatStat(results.partial_eta_squared, 3)}</TableCell>
-                </TableRow>
-              </TableBody>
-            </Table>
-          </TableContainer>
-        </MuiPaper>
-      </Grid>
-
-      <Grid item xs={12}>
-        <Alert severity={spherical ? 'success' : 'warning'}>
-          <strong>Mauchly’s test of sphericity: {spherical ? 'passed' : 'violated'}</strong>
-          {typeof results.sphericity.p_value === 'number' && (
-            <> (W = {formatStat(results.sphericity.mauchly_w, 3)}, {formatPClause(results.sphericity.p_value)})</>
-          )}
-          .{' '}
-          {spherical ? (
-            <>The uncorrected F-test is valid; that is the p-value reported above.</>
-          ) : (
-            <>
-              The variances of the differences between conditions are not equal, which inflates the Type I
-              error rate of the uncorrected test. The Greenhouse-Geisser correction (ε ={' '}
-              {formatStat(results.greenhouse_geisser.epsilon, 3)}) has been applied, giving p ={' '}
-              {formatPValue(results.greenhouse_geisser.p_value)} — that is the p-value reported above.
-            </>
-          )}
-        </Alert>
-      </Grid>
-    </>
-  );
-};
+    <Grid item xs={12}>
+      <Alert severity="info" data-testid="rm-correction-note">
+        The p-value is the Greenhouse-Geisser corrected one, whatever the data look like. No test of
+        sphericity is made: a test that chose between the corrected and the uncorrected p-value would
+        itself decide the result. With ε = 1 the two p-values are equal.
+      </Alert>
+    </Grid>
+  </>
+);
 
 const ANOVACompleteModule = () => {
   const navigate = useNavigate();
@@ -275,6 +266,8 @@ const ANOVACompleteModule = () => {
   const [anovaResults, setAnovaResults] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
+  // What Guardian is asked about the submitted groups, and its answer to it.
+  const [guardianRequest, setGuardianRequest] = useState(null);
   const [guardianReport, setGuardianReport] = useState(null);
   const [factorNames, setFactorNames] = useState(null);
 
@@ -290,24 +283,14 @@ const ANOVACompleteModule = () => {
     setDesign(nextDesign);
     setAnovaData(null);
     setAnovaResults(null);
-    setGuardianReport(null);
+    setGuardianRequest(null);
     setError(null);
   };
 
-  // Hand the user's groups to the Non-Parametric module and auto-run
-  // Kruskal-Wallis (the distribution-free one-way ANOVA alternative).
-  const runNonParametricFallback = () => {
-    if (!anovaData || !anovaData.length) return;
-    navigate('/modules/nonparametric-real', {
-      state: {
-        fromGuardian: true,
-        selectedTest: 'kruskal-wallis',
-        autoRun: true,
-        datasetLabel: 'Imported from your ANOVA',
-        dataGroups: anovaData.map((values, i) => ({ name: `Group ${i + 1}`, values })),
-      },
-    });
-  };
+  // A rank test that Guardian's answer names runs on the page of the rank tests, on the submitted groups.
+  const handOver = (test) => handOverTo(test, {
+    groups: Object.fromEntries((anovaData || []).map((values, i) => [`${design === 'repeated_measures' ? 'Condition' : 'Group'} ${i + 1}`, values])),
+  }, 'ANOVA');
 
   // One-way and repeated-measures take the same k-group shape: one column per group
   // (one-way) or per condition (repeated measures, rows aligned by subject).
@@ -315,7 +298,7 @@ const ANOVACompleteModule = () => {
     const spec = DESIGNS[design];
     setAnovaData(data);
     setError(null);
-    setGuardianReport(null);
+    setGuardianRequest(null);
 
     if (design === 'repeated_measures') {
       const sizes = new Set(data.map((group) => group.length));
@@ -327,14 +310,8 @@ const ANOVACompleteModule = () => {
       }
     }
 
-    // Backend Guardian assumption check (non-blocking): runs on the real submitted groups
-    // regardless of whether the ANOVA call itself succeeds. The design matters: for a
-    // repeated-measures design the Guardian checks normality of the DIFFERENCES and drops
-    // the between-groups variance test, which is why it is passed through explicitly.
-    guardianService
-      .checkAssumptions(data, 'anova', 0.05, { design: spec.guardianDesign })
-      .then(setGuardianReport)
-      .catch(() => setGuardianReport(null));
+    // Guardian is asked about the submitted groups whether or not the ANOVA call itself succeeds.
+    setGuardianRequest({ data, testType: spec.guardianTest, alpha: 0.05, options: { design: spec.guardianDesign } });
 
     // Perform ANOVA analysis
     try {
@@ -376,7 +353,7 @@ const ANOVACompleteModule = () => {
   // express -- hence the separate long-format input.
   const handleTwoWaySubmit = async ({ rows, names }) => {
     setError(null);
-    setGuardianReport(null);
+    setGuardianRequest(null);
     setAnovaResults(null);
 
     let cells;
@@ -392,10 +369,9 @@ const ANOVACompleteModule = () => {
     setAnovaData(cells);
     setFactorNames(names);
 
-    guardianService
-      .checkAssumptions(cells, 'anova', 0.05, { design: 'independent' })
-      .then(setGuardianReport)
-      .catch(() => setGuardianReport(null));
+    // No Guardian check: a two-way ANOVA is not one of Guardian's procedures. The cells of the
+    // design used to be sent as the groups of a one-way ANOVA, and the answer shown above a result
+    // it was not about.
 
     try {
       setLoading(true);
@@ -634,63 +610,76 @@ MS = Mean Square`}
           was |skewness| < 2 and whose "equal variances" test was a max/min variance ratio
           < 3. Neither is a statistical test, both were invented thresholds, and they could
           (and did) contradict the Guardian card directly below them on the same screen. */}
-      {/* /api/guardian/check/ reports confidence_score as a fraction in [0, 1];
-          GuardianReportDisplay and its gauge work in percent (0-100). Passed through as a
-          fraction, 0.722 and a clean 1.0 both read "1%", in red, and the gauge's tooltip
-          said "Critical - Results may be unreliable". */}
-      {guardianReport && (
+      {guardianRequest && (
         <Grid item xs={12}>
-          <GuardianReportDisplay
-            guardianReport={guardianReport}
-            assumptionsChecked={guardianReport.assumptions_checked || []}
-            violations={guardianReport.violations || []}
-            confidenceScore={(guardianReport.confidence_score ?? 0) * 100}
-            canProceed={guardianReport.can_proceed ?? true}
-            alternativeTests={guardianReport.alternative_tests || []}
+          <GuardiansAnswer
+            request={guardianRequest}
+            onAnswer={setGuardianReport}
+            onSelectAlternative={(test) => navigate(RANK_TESTS_PAGE, { state: handOver(test) })}
+            runsHere={(test) => Boolean(handOver(test))}
           />
+          <TheTestDoesNotRun report={guardianReport} />
         </Grid>
       )}
 
-      {guardianReport && (
+      {anovaResults?.design === 'two_way' && (
         <Grid item xs={12}>
-          <GuardianFallbackCard
-            report={guardianReport}
-            actionLabel="Run Kruskal-Wallis instead"
-            onRun={runNonParametricFallback}
-          />
+          <NotAssessedByGuardian analysis="A two-way ANOVA" sx={{ mb: 0 }} />
         </Grid>
       )}
 
       {anovaResults?.design === 'two_way' && <TwoWayResults results={anovaResults} names={factorNames} />}
 
-      {anovaResults?.design === 'repeated_measures' && <RepeatedMeasuresResults results={anovaResults} />}
+      {anovaResults?.design === 'repeated_measures' && !doesNotRun(guardianReport) && <RepeatedMeasuresResults results={anovaResults} />}
 
-      {anovaResults?.design === 'one_way' && (
+      {anovaResults?.design === 'one_way' && !doesNotRun(guardianReport) && (
         <>
+          {/* The test that ran, by the name the answer gives it. A one-way request gets Welch's ANOVA,
+              whose second degrees of freedom are fractional and whose F is not the ratio of the table's
+              mean squares; the answer's own sentences say so. An answer without an F (Welch's ANOVA is
+              not defined for a group without variation) shows its reason and nothing of a result: the
+              sentences on the table and the effect sizes belong to numbers that are then not shown. */}
+          <Grid item xs={12}>
+            <Alert severity={anovaResults.f_statistic === null ? 'warning' : 'info'} data-testid="test-that-ran">
+              <strong>{anovaResults.test_name || 'One-Way ANOVA'}</strong>
+              {anovaResults.f_statistic !== null && (
+                <>
+                  : F({formatDegreesOfFreedom(anovaResults.degrees_of_freedom_between)},{' '}
+                  {formatDegreesOfFreedom(anovaResults.degrees_of_freedom_within)}) = {formatSixSignificant(anovaResults.f_statistic)},{' '}
+                  {formatPClause(anovaResults.p_value)}
+                  {anovaResults.table_note && <div data-testid="table-note">{anovaResults.table_note}</div>}
+                  {anovaResults.effect_sizes_note && <div data-testid="effect-sizes-note">{anovaResults.effect_sizes_note}</div>}
+                </>
+              )}
+              {anovaResults.f_statistic === null && (
+                <div data-testid="not-defined">{anovaResults.not_defined || 'The answer holds no F statistic.'}</div>
+              )}
+            </Alert>
+          </Grid>
+
+          {anovaResults.f_statistic !== null && (
+          <>
           <Grid item xs={12}>
             <ResultDisplay
               results={{
                 test_statistic: anovaResults.f_statistic,
                 p_value: anovaResults.p_value,
-                degrees_of_freedom: `Between: ${anovaResults.degrees_of_freedom_between}, Within: ${anovaResults.degrees_of_freedom_within}`,
+                degrees_of_freedom: `Between: ${formatDegreesOfFreedom(anovaResults.degrees_of_freedom_between)}, Within: ${formatDegreesOfFreedom(anovaResults.degrees_of_freedom_within)}`,
                 effect_size: anovaResults.eta_squared
               }}
-              testName="One-Way ANOVA"
+              testName={anovaResults.test_name || 'One-Way ANOVA'}
               customMetrics={[
                 {
                   label: 'Sum of Squares (Between)',
-                  value: anovaResults.sum_of_squares_between,
-                  precision: 2
+                  value: anovaResults.sum_of_squares_between
                 },
                 {
                   label: 'Sum of Squares (Within)',
-                  value: anovaResults.sum_of_squares_within,
-                  precision: 2
+                  value: anovaResults.sum_of_squares_within
                 },
                 {
                   label: 'Omega Squared (ω²)',
                   value: anovaResults.omega_squared,
-                  precision: 3,
                   description: 'Less biased effect size estimate'
                 }
               ]}
@@ -700,7 +689,7 @@ MS = Mean Square`}
           <Grid item xs={12}>
             <InterpretationPanel
               results={anovaResults}
-              testType="One-Way ANOVA"
+              testType={anovaResults.test_name || 'One-Way ANOVA'}
               context="research"
               customInterpretations={[
                 {
@@ -712,7 +701,7 @@ MS = Mean Square`}
                 },
                 {
                   type: 'effect',
-                  text: `Effect size (η² = ${formatStat(anovaResults.eta_squared, 3)}) indicates ${
+                  text: `Effect size (η² = ${formatSixSignificant(anovaResults.eta_squared)}) indicates ${
                     anovaResults.eta_squared < 0.01 ? 'negligible' :
                     anovaResults.eta_squared < 0.06 ? 'small' :
                     anovaResults.eta_squared < 0.14 ? 'medium' : 'large'
@@ -725,10 +714,16 @@ MS = Mean Square`}
 
           {anovaResults.post_hoc && anovaResults.p_value < 0.05 && (
             <Grid item xs={12}>
-              <Paper sx={{ p: 3 }}>
+              <Paper sx={{ p: 3 }} data-testid="post-hoc-comparisons">
                 <Typography variant="h6" gutterBottom>
                   Post-Hoc Comparisons (Bonferroni-corrected pairwise t-tests)
                 </Typography>
+                {/* The answer's sentence when the post-hoc test assumes equal variances and Welch's ANOVA ran. */}
+                {anovaResults.post_hoc_test?.note && (
+                  <Alert severity="info" sx={{ mb: 2 }} data-testid="post-hoc-note">
+                    {anovaResults.post_hoc_test.note}
+                  </Alert>
+                )}
                 <Box sx={{ overflowX: 'auto' }}>
                   <table style={{ width: '100%', borderCollapse: 'collapse' }}>
                     <thead>
@@ -746,10 +741,10 @@ MS = Mean Square`}
                             {comparison.group1} vs {comparison.group2}
                           </td>
                           <td style={{ padding: '8px', borderBottom: '1px solid var(--divider-color, #eee)', textAlign: 'center' }}>
-                            {formatStat(comparison.mean_diff, 3)}
+                            {formatSixSignificant(comparison.mean_diff)}
                           </td>
                           <td style={{ padding: '8px', borderBottom: '1px solid var(--divider-color, #eee)', textAlign: 'center' }}>
-                            {formatPValue(comparison.p_value, 4)}
+                            {formatPValue(comparison.p_value)}
                           </td>
                           <td style={{ padding: '8px', borderBottom: '1px solid var(--divider-color, #eee)', textAlign: 'center' }}>
                             {comparison.significant ? (
@@ -765,6 +760,8 @@ MS = Mean Square`}
                 </Box>
               </Paper>
             </Grid>
+          )}
+          </>
           )}
 
           {anovaData && (
@@ -960,7 +957,9 @@ MS = Mean Square`}
 
       <Box sx={{ mt: 3 }}>
         {activeTab === 0 && <TheoryTab />}
-        {activeTab === 1 && <AnalysisTab />}
+        {/* Called, not mounted: it is made anew on every render, and as a component of its own it would be taken off and
+            put on again each time, with the text of its fields and with the question to Guardian. */}
+        {activeTab === 1 && AnalysisTab()}
         {activeTab === 2 && <SimulationsTab />}
       </Box>
     </Container>

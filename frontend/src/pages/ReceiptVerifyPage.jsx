@@ -24,6 +24,7 @@ import {
   ErrorOutline,
 } from '@mui/icons-material';
 import { verifyReceipt } from '../services/ManuscriptService';
+import { CHECKLIST_SCORE, CHECKLIST_SCORE_MEANS } from '../components/manuscript/names';
 
 // Public, no-auth page: paste a receipt ID (and optional download token) to
 // confirm a StickForStats reproducibility receipt is genuine and unmodified.
@@ -74,8 +75,8 @@ const ReceiptVerifyPage = () => {
     setError(null);
     setResult(null);
     try {
-      const verdict = await verifyReceipt(trimmed, (tok || '').trim() || undefined);
-      setResult(verdict);
+      const answer = await verifyReceipt(trimmed, (tok || '').trim() || undefined);
+      setResult(answer);
     } catch (err) {
       setError(err?.response?.data?.error || err?.message || 'Verification request failed.');
     } finally {
@@ -188,12 +189,13 @@ const ReceiptVerifyPage = () => {
                   <Row label="Signature alg" value={`${result.sig_alg} (key ${result.key_id})`} />
                   {result.verdict && (
                     <Row
-                      label="Attested verdict"
+                      label="What the checks found, as the receipt holds it"
                       value={
                         <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, fontFamily: 'inherit' }}>
-                          <Chip size="small" label={`SQS ${result.verdict.sqs_score ?? '—'} (${result.verdict.sqs_grade || '—'})`} />
+                          <Chip size="small" label={`${CHECKLIST_SCORE}: ${result.verdict.sqs_score ?? '—'}`} />
                           <Chip size="small" variant="outlined" label={`${result.verdict.claims_found ?? 0} claims`} />
                           <Chip size="small" variant="outlined" label={`${result.verdict.gross_errors ?? 0} gross errors`} />
+                          <Typography variant="caption" color="text.secondary">{CHECKLIST_SCORE_MEANS}</Typography>
                         </Box>
                       }
                     />

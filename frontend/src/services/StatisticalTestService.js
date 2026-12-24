@@ -376,15 +376,20 @@ class StatisticalTestService {
         warnings: response.data.warnings || [],
         suggestions: response.data.suggestions || [],
         assumptions: response.data.assumptions || {},
-        canProceed: response.data.can_proceed !== false,
+        // Only an answer that says so lets the test run. An answer without the field used to.
+        canProceed: response.data.can_proceed === true,
+        checked: true,
         alternativeTests: response.data.alternative_tests || []
       };
     } catch (error) {
-      console.warn('Guardian check failed, proceeding with caution:', error);
+      // A request that failed is no verdict. It used to be answered here with a verdict of true
+      // ("proceeding with caution"), and the test then ran as one Guardian had let through.
+      console.warn('Guardian could not be asked:', error);
       return {
         passed: false,
-        warnings: ['Guardian validation unavailable, results may be less reliable'],
-        canProceed: true
+        checked: false,
+        warnings: ['Guardian could not be asked, so the test was not run.'],
+        canProceed: false
       };
     }
   }
@@ -406,7 +411,7 @@ class StatisticalTestService {
       if (!guardianReport.canProceed) {
         return {
           success: false,
-          error: 'Guardian validation failed',
+          error: guardianReport.checked === false ? 'Guardian could not be asked' : 'Guardian validation failed',
           guardianReport: guardianReport,
           suggestions: guardianReport.alternativeTests
         };
@@ -437,19 +442,13 @@ class StatisticalTestService {
         statistics: response.data.statistics,
         assumptions: response.data.assumptions,
         guardian_report: guardianReport,
-        precision_info: {
-          decimal_places: 50,
-          method: 'Python Decimal Library',
-          verification: response.data.validation
-        },
         interpretation: response.data.interpretation,
         visualizations: response.data.visualizations,
         metadata: {
           test_type: testName,
           execution_time_ms: executionTime,
           timestamp: new Date().toISOString(),
-          api_version: 'v1',
-          precision_guarantee: '50-decimal'
+          api_version: 'v1'
         },
         comparison: response.data.comparison,
         additional_metrics: response.data.additional_metrics
@@ -618,7 +617,6 @@ class StatisticalTestService {
         results: response.data,
         metadata: {
           analysis_type: analysisType,
-          precision: '50-decimal',
           timestamp: new Date().toISOString()
         }
       };
@@ -656,31 +654,6 @@ class StatisticalTestService {
     };
 
     return this.executeTest('missingData', testName, params);
-  }
-
-  async getTestRecommendation(data, researchQuestion) {
-    try {
-      const response = await this.apiClient.post('/v1/stats/recommend/', {
-        data: data,
-        research_question: researchQuestion,
-        include_assumptions: true,
-        include_alternatives: true
-      });
-
-      return {
-        success: true,
-        primary_recommendation: response.data.primary_test,
-        alternatives: response.data.alternative_tests,
-        assumptions_check: response.data.assumptions,
-        data_characteristics: response.data.data_profile,
-        reasoning: response.data.reasoning
-      };
-    } catch (error) {
-      return {
-        success: false,
-        error: error.response?.data?.error || error.message
-      };
-    }
   }
 
   async uploadData(file) {

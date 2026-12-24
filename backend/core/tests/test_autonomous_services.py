@@ -310,7 +310,8 @@ class TestCascadeEngine(TestCase):
         rng = np.random.RandomState(42)
         pre = rng.normal(50, 10, 30)
         post = pre + rng.normal(5, 3, 30)  # systematic improvement
-        result = self.engine.execute_with_cascade([pre, post], "paired_t")
+        # The pairing is declared: a paired test does not assume its own pairing.
+        result = self.engine.execute_with_cascade([pre, post], "paired_t", matched=True)
 
         self.assertIsNotNone(result.result)
         self.assertIn("Paired", result.result.test_name)
@@ -605,8 +606,10 @@ class TestAutonomousQueryHandler(TestCase):
         # Should have translation
         self.assertIn("summary", result.translation)
         self.assertNotEqual(result.translation["summary"], "")
-        # Should have some confidence
-        self.assertGreater(result.confidence, 0)
+        # No score: the unit of analysis was not declared for this request, and nothing is scored
+        # unless every assumption was assessed. The handler says so in its warnings.
+        self.assertIsNone(result.confidence)
+        self.assertTrue(any("not assessed" in w.lower() for w in result.warnings), result.warnings)
         # Cascade result present
         self.assertIsNotNone(result.cascade_result)
         # Inferred questions present

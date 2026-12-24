@@ -8,8 +8,6 @@ const ISSUES_URL = 'https://github.com/visvikbharti/stickforstats_new/issues';
 // Sources, so the page can be re-checked when the code changes:
 //   result cache (1 hour; ANOVA keeps the groups)  backend/api/v1/cache_utils.py, views.py (visualization_data),
 //                                                  docker-compose.yml (redis --appendonly yes, --save)
-//   Test Recommender upload (1 hour, whole table)  backend/core/api_views.py (DataUploadView; read back by
-//                                                  AssumptionCheckView, TestRecommendationView, TestExecutionView)
 //   IP addresses in the cache                      core/middleware/rate_limit_middleware.py (60 s),
 //                                                  api/v1/verify_views.py (VERIFY_THROTTLES, 1 hour)
 //   data import keeps nothing                      api/v1/views.py (DataImportView),
@@ -74,9 +72,7 @@ const PrivacyPolicyPage = () => (
           <strong>Cached results, up to one hour.</strong> The t-test, ANOVA and regression tools
           keep their result in a cache for up to one hour, so that an identical request can be
           answered without recomputing it. For ANOVA the cached result can include the group
-          values you sent. The Test Recommender, which needs an account, keeps the whole table you
-          upload in the same cache for up to one hour, so that its later steps can use it. The
-          cache is also written to disk, where an expired entry can remain,
+          values you sent. The cache is also written to disk, where an expired entry can remain,
           for no fixed time, until the cache file is next rewritten. The cache also holds your IP
           address: for a minute after each request, to limit request rates, and for an hour,
           with the time of each check, when you use the data verifier.
@@ -85,14 +81,14 @@ const PrivacyPolicyPage = () => (
           <strong>Manuscript checks, kept until deleted.</strong> Manuscript review, the data
           verifier and reproducibility receipts keep a record of each check: the title and author
           names read from the manuscript; the file&rsquo;s name, type, size and word count; a
-          SHA-256 fingerprint of the file; the scores and verdicts; the statistical statements
+          SHA-256 fingerprint of the file; the scores and outcomes; the statistical statements
           found in the text, where each appears and the references cited with it, with their
           recomputed values; and, for data files, their names and numbers of rows and columns.
           We do not keep the manuscript file or the values in your data files. These records do
           not store your IP address (a receipt is linked to your account only if you were signed
           in), although our server logs record the IP address and time of each upload, and
           nothing deletes them automatically yet. Anyone who has a receipt&rsquo;s ID can look
-          up that receipt&rsquo;s title, verdict, issue date and the file&rsquo;s SHA-256
+          up that receipt&rsquo;s title, outcome, issue date and the file&rsquo;s SHA-256
           fingerprint.
         </Item>
         <Item>

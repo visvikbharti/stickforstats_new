@@ -1,8 +1,8 @@
 /**
- * Manuscript Review Page — Journal Integration (Pillar 2)
- * =======================================================
- * The "/manuscript-review" route. Hosts the ManuscriptAnalyzer component
- * that provides automated manuscript statistical quality review.
+ * The page of the Analyzer
+ * ========================
+ * The "/manuscript-review" route. Hosts the ManuscriptAnalyzer component, which checks the
+ * statistics that a manuscript reports.
  *
  * Created: February 2026
  */
@@ -31,19 +31,19 @@ function ManuscriptReviewPage() {
         <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 1, mb: 1 }}>
           <VerifiedUserIcon sx={{ fontSize: 36, color: theme.palette.primary.main }} />
           <Typography variant="h3" fontWeight={700}>
-            Manuscript Review
+            Analyzer: checks of the statistics that a manuscript reports
           </Typography>
         </Box>
         <Typography variant="h6" color="text.secondary" sx={{ maxWidth: 650, mx: 'auto' }}>
-          Upload your manuscript for automated statistical quality review.
-          Validates reported statistics, checks consistency, and scores reporting quality.
+          Reads the statistics that a manuscript reports, computes each p-value again from its reported statistic,
+          and counts the points of a reporting checklist.
         </Typography>
         <Typography variant="body2" color="text.secondary" sx={{ mt: 1.5 }}>
           Have the raw data too?{' '}
           <Link component={RouterLink} to="/manuscript-verifier">
-            Try the Manuscript Verifier
-          </Link>{' '}
-          to re-run the authors&apos; tests on it.
+            Use the Verifier
+          </Link>
+          , which computes a reported test statistic again from the data.
         </Typography>
       </Box>
 

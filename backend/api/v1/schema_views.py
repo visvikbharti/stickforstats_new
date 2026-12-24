@@ -20,9 +20,12 @@ Mount these in ``urls.py`` like::
 from django.utils.decorators import method_decorator
 from django.views.decorators.cache import cache_page
 from rest_framework.views import APIView
+from stickforstats.version import VERSION as SOFTWARE_VERSION
 from rest_framework.response import Response
 from rest_framework.permissions import AllowAny
 from django.http import HttpResponse
+
+from core.sqs_rules import CHECKLIST_SCORE, CHECKLIST_SCORE_MEANS
 
 
 # ---------------------------------------------------------------------------
@@ -110,7 +113,7 @@ COMPONENT_SCHEMAS = {
     },
     "HighPrecisionNumber": {
         "type": "string",
-        "description": "Numeric value represented as a string to preserve 50-digit precision.",
+        "description": "Numeric value as a string, so that JSON drops none of its digits.",
         "example": "0.04532681243907021452381560827103945619842571",
     },
     "PaginatedList": {
@@ -290,15 +293,21 @@ COMPONENT_SCHEMAS = {
     # -- categorical ----------------------------------------------------
     "ChiSquareRequest": {
         "type": "object",
-        "required": ["observed"],
+        "required": ["contingency_table"],
         "properties": {
-            "observed": {
+            "contingency_table": {
                 "type": "array",
                 "items": {"type": "array", "items": {"type": "number"}},
-                "description": "Contingency table as a 2-D array.",
+                "description": "Contingency table as a 2-D array of counts.",
                 "example": [[10, 20], [30, 40]],
             },
-            "correction": {"type": "boolean", "default": True, "description": "Apply Yates correction for 2x2 tables."},
+            "alpha": {"type": "number", "default": 0.05},
+            "yates_correction": {
+                "type": "boolean",
+                "default": False,
+                "description": "true applies Yates' continuity correction to a 2 x 2 table. Without it the test is "
+                               "Pearson's chi-square with no continuity correction. The answer names the method.",
+            },
         },
     },
     "ChiSquareResponse": {
@@ -468,7 +477,7 @@ COMPONENT_SCHEMAS = {
     # -- SQS ------------------------------------------------------------
     "SQSAnalyzeRequest": {
         "type": "object",
-        "description": "Upload a PDF manuscript for SQS analysis. Use multipart/form-data with a 'file' field.",
+        "description": "Upload a PDF manuscript for the reporting checklist score. Use multipart/form-data with a 'file' field.",
         "properties": {
             "file": {"type": "string", "format": "binary"},
             "field": {
@@ -481,7 +490,7 @@ COMPONENT_SCHEMAS = {
     "SQSAnalyzeResponse": {
         "type": "object",
         "properties": {
-            "score": {"type": "number", "example": 72.5, "description": "Overall SQS score (0-100)."},
+            "score": {"type": "number", "example": 72.5, "description": f"{CHECKLIST_SCORE}, 0-100. {CHECKLIST_SCORE_MEANS}"},
             "grade": {"type": "string", "enum": ["A", "B", "C", "D", "F"]},
             "categories": {
                 "type": "object",
@@ -580,9 +589,10 @@ def _build_paths() -> dict:  # noqa: C901  (intentionally large for completeness
             "operationId": "runTTest",
             "summary": "High-precision t-test (one-sample, two-sample, or paired)",
             "description": (
-                "Performs a t-test with 50-decimal-digit precision. "
-                "Includes automatic Guardian assumption checking, effect sizes, "
-                "and optional cross-validation against standard-precision results."
+                "Computes a one-sample, two-sample or paired t-test. "
+                "Guardian checks the assumptions of the requested test and reports each finding "
+                "with its severity beside the result. The answer holds effect sizes and, on request, "
+                "a comparison with the standard-precision result."
             ),
             "requestBody": _json_body(_ref("TTestRequest")),
             "responses": {
@@ -623,6 +633,14 @@ def _build_paths() -> dict:  # noqa: C901  (intentionally large for completeness
             "tags": [_tag],
             "operationId": "runCorrelation",
             "summary": "Pearson / Spearman / Kendall correlation with CI",
+            "description": (
+                "The interval of a coefficient c is computed on Fisher's scale, tanh(atanh(c) - z * se) to "
+                "tanh(atanh(c) + z * se), with n pairs. Pearson's r: se = sqrt(1 / (n - 3)), for n > 3. "
+                "Spearman's rho: se = sqrt((1 + rho^2 / 2) / (n - 3)), for n > 3 (Bonett and Wright, "
+                "Psychometrika 2000). Kendall's tau: se = sqrt(0.437 / (n - 4)), for n > 4 (Fieller, Hartley "
+                "and Pearson, Biometrika 1957). The two limits are null for fewer pairs and for a "
+                "coefficient of 1 or -1."
+            ),
             "requestBody": _json_body(_ref("CorrelationRequest")),
             "responses": {
                 "200": _json_response(
@@ -836,6 +854,11 @@ def _build_paths() -> dict:  # noqa: C901  (intentionally large for completeness
             "tags": [_tag],
             "operationId": "fisherExactTest",
             "summary": "Fisher's exact test for 2x2 tables",
+            "description": (
+                "The route puts the request to Guardian before it computes and returns the decision under "
+                "`guardian`. A table that is not 2 x 2, a table with a row or a column of zeros, and a table too "
+                "large for the exact count are answered 422."
+            ),
             "requestBody": _json_body(
                 {
                     "type": "object",
@@ -846,11 +869,15 @@ def _build_paths() -> dict:  # noqa: C901  (intentionally large for completeness
                             "items": {"type": "array", "items": {"type": "integer"}},
                             "example": [[10, 20], [30, 40]],
                         },
+                        "alternative": {"type": "string", "enum": ["two-sided", "greater", "less"], "default": "two-sided"},
+                        "alpha": {"type": "number", "default": 0.05},
+                        "declared_independent": {"type": "boolean"},
                     },
                 }
             ),
             "responses": {
                 "200": _json_response({"type": "object", "additionalProperties": True}),
+                "422": _json_response({"type": "object", "additionalProperties": True}, "The test does not run on this table"),
                 **_error_responses(),
             },
         },
@@ -1133,7 +1160,7 @@ def _build_paths() -> dict:  # noqa: C901  (intentionally large for completeness
         "post": {
             "tags": [_tag],
             "operationId": "multipleImputation",
-            "summary": "Multiple imputation with pooled estimates",
+            "summary": "Multiple imputation by chained equations: the completed tables, with no pooled estimates",
             "requestBody": _json_body({"type": "object", "additionalProperties": True}),
             "responses": {
                 "200": _json_response({"type": "object", "additionalProperties": True}),
@@ -1634,14 +1661,14 @@ def _build_paths() -> dict:  # noqa: C901  (intentionally large for completeness
     # ====================================================================
     # SQS (Statistical Quality Score)
     # ====================================================================
-    _tag = "SQS"
+    _tag = "Reporting checklist score"
 
     paths["/sqs/analyze/"] = {
         "post": {
             "tags": [_tag],
             "operationId": "sqsAnalyze",
             "summary": "Analyze a PDF manuscript for statistical quality",
-            "description": "Upload a PDF via multipart/form-data. Returns an SQS score and detailed findings.",
+            "description": "Upload a PDF via multipart/form-data. Returns the reporting checklist score and the finding of each rule.",
             "requestBody": {
                 "required": True,
                 "content": {
@@ -1675,7 +1702,7 @@ def _build_paths() -> dict:  # noqa: C901  (intentionally large for completeness
         "get": {
             "tags": [_tag],
             "operationId": "sqsRules",
-            "summary": "List all 45 SQS detection rules",
+            "summary": "List all 45 rules of the reporting checklist",
             "responses": {"200": _json_response({"type": "object", "additionalProperties": True})},
         },
     }
@@ -1693,7 +1720,7 @@ def _build_paths() -> dict:  # noqa: C901  (intentionally large for completeness
         "get": {
             "tags": [_tag],
             "operationId": "sqsCategories",
-            "summary": "List the 6 SQS scoring categories",
+            "summary": "List the 6 categories of the reporting checklist",
             "responses": {"200": _json_response({"type": "object", "additionalProperties": True})},
         },
     }
@@ -1702,7 +1729,7 @@ def _build_paths() -> dict:  # noqa: C901  (intentionally large for completeness
         "post": {
             "tags": [_tag],
             "operationId": "sqsQuickCheck",
-            "summary": "Quick SQS check for a single statistical claim",
+            "summary": "Which of 7 elements the words of a text report",
             "requestBody": _json_body({"type": "object", "additionalProperties": True}),
             "responses": {
                 "200": _json_response({"type": "object", "additionalProperties": True}),
@@ -2015,21 +2042,17 @@ def build_openapi_spec() -> dict:
         "openapi": "3.0.3",
         "info": {
             "title": "StickForStats API",
-            "version": "2.0.0",
+            "version": SOFTWARE_VERSION,
             "description": (
-                "High-precision statistical analysis REST API with Guardian "
-                "assumption protection.  All numeric results are computed to "
-                "50-decimal-digit precision using mpmath.  The API supports "
+                "REST API of StickForStats, a statistics web application.  The API offers "
                 "classical tests, power analysis, categorical / nonparametric "
                 "methods, survival analysis, factor analysis, meta-analysis, "
-                "causal inference, mixed models, AI-assisted guidance, "
-                "autonomous natural-language queries, SQS manuscript scoring, "
-                "and automated manuscript review.\n\n"
-                "**Guardian Statistical Protection System** automatically "
-                "validates assumptions (normality, homogeneity, sample size, "
-                "outliers, independence, multicollinearity, sphericity, "
-                "proportional hazards) before every test and returns a "
-                "confidence score with actionable violation details."
+                "causal inference, mixed models "
+                "and the reporting checklist score of a manuscript.\n\n"
+                "**Guardian** checks the assumptions of the requested test and reports each "
+                "finding with its severity beside the result; it names a test that fits and "
+                "runs none; it does not verify an analysis.  A result reads one of four words: "
+                "clear, caveats, unverified, blocked."
             ),
             "contact": {
                 "name": "StickForStats Team",
@@ -2053,7 +2076,7 @@ def build_openapi_spec() -> dict:
             },
             {
                 "name": "Power Analysis",
-                "description": "Power, sample size, and effect size calculations (50-digit precision)",
+                "description": "Power, sample size, and effect size calculations",
             },
             {
                 "name": "Categorical Analysis",
@@ -2083,11 +2106,11 @@ def build_openapi_spec() -> dict:
             },
             {
                 "name": "AI Advisor",
-                "description": "Claude-powered statistical guidance, NLP query parsing, APA report generation",
+                "description": "Statistical guidance and query parsing. A language model answers only where the operator sets a key; none is connected by default.",
             },
             {
-                "name": "SQS",
-                "description": "Statistical Quality Score — 45 rules across 6 categories for manuscript evaluation",
+                "name": "Reporting checklist score",
+                "description": f"{CHECKLIST_SCORE}. {CHECKLIST_SCORE_MEANS}",
             },
             {
                 "name": "Autonomous Intelligence",

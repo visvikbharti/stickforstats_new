@@ -30,7 +30,7 @@ pytest tests/
 
 ## Validation (for statistical features)
 If this PR includes statistical calculations:
-- [ ] Results validated against reference implementation (SciPy, R, etc.)
+- [ ] Results compared with a reference implementation (SciPy, R, etc.)
 - [ ] Edge cases tested (small samples, extreme values)
 - [ ] Documentation includes formula references
 

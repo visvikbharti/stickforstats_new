@@ -57,11 +57,11 @@ function exponentialFromDecimalString(text) {
 export function formatPValue(p) {
   if (typeof p === 'string') {
     const value = Number(p);
-    if (p.trim() === '' || Number.isNaN(value)) return MISSING;
+    if (p.trim() === '' || !Number.isFinite(value)) return MISSING;
     if (value === 0) return exponentialFromDecimalString(p) || BELOW_EPSILON;
     return formatPValue(value);
   }
-  if (isMissing(p)) return MISSING;
+  if (isMissing(p) || !Number.isFinite(p)) return MISSING;
   if (p === 0) return BELOW_EPSILON;
   return p < 0.001 ? p.toExponential(2) : p.toFixed(4);
 }
@@ -72,6 +72,26 @@ export function formatPValue(p) {
  */
 export function formatPClause(p, symbol = 'p') {
   const text = formatPValue(p);
+  return text.startsWith('<') ? `${symbol} ${text}` : `${symbol} = ${text}`;
+}
+
+/**
+ * A p-value that may be a bound. The Anderson-Darling p-value comes from an approximation with a
+ * smallest value (1e-12); the server then sends that value with a flag, and the p-value lies below
+ * it. It prints as "< 1e-12". Printed through formatPValue it read "1.00e-12", a value nobody computed.
+ */
+export function formatPValueOrBound(p, isUpperBound) {
+  if (isUpperBound === true && typeof p === 'number' && Number.isFinite(p) && p > 0) {
+    return `< ${p.toExponential()}`;
+  }
+  return formatPValue(p);
+}
+
+/**
+ * formatPValueOrBound as a clause for running text: "p = 0.0312", "p < 1e-12".
+ */
+export function formatPClauseOrBound(p, isUpperBound, symbol = 'p') {
+  const text = formatPValueOrBound(p, isUpperBound);
   return text.startsWith('<') ? `${symbol} ${text}` : `${symbol} = ${text}`;
 }
 
@@ -90,6 +110,31 @@ export function capPValue(p) {
 export function formatNumber(value, precision = 4) {
   if (isMissing(value)) return MISSING;
   return value.toFixed(precision);
+}
+
+/**
+ * The one rule of the result pages for a statistic, an estimate and the ends of an interval:
+ * six significant digits. Trailing zeros are not printed (2.5, not 2.50000), and a whole number
+ * stays whole (18). Below 1e-6 the number prints in scientific notation (1.23457e-7).
+ *
+ * Takes a number or a numeric string, such as the server's long decimal strings. The full value
+ * stays in what is exported; this is only how a page shows it. A p-value is not printed by this
+ * function: it goes through formatPValue.
+ *
+ * Returns an em dash for null / undefined / NaN, for an empty string and for a string that is
+ * not a number.
+ */
+export function formatSixSignificant(value) {
+  if (isMissing(value)) return MISSING;
+  if (typeof value === 'string') {
+    if (value.trim() === '') return MISSING;
+  } else if (typeof value !== 'number') {
+    return MISSING;
+  }
+  const number = Number(value);
+  if (Number.isNaN(number)) return MISSING;
+  if (!Number.isFinite(number)) return number > 0 ? '∞' : '-∞';
+  return String(Number(number.toPrecision(6)));
 }
 
 /**
@@ -121,9 +166,24 @@ export function compareWithMissingLast(a, b, dir = 'asc') {
  * is exactly what an honest backend sends.
  */
 export function isSignificant(pValue, alpha = 0.05) {
-  if (isMissing(pValue)) return null;
-  return pValue < alpha;
+  const p = aFinitePValue(pValue);
+  return p === null ? null : p < alpha;
 }
+
+/**
+ * The p-value as a finite number, or null where none came: null, undefined, NaN, an infinite
+ * value, an empty text, a text that is no number. The server sends some p-values as text.
+ */
+export function aFinitePValue(pValue) {
+  if (isMissing(pValue) || (typeof pValue === 'string' && pValue.trim() === '')) return null;
+  if (typeof pValue !== 'number' && typeof pValue !== 'string') return null;
+  const p = Number(pValue);
+  return Number.isFinite(p) ? p : null;
+}
+
+/** What a result page says where no p-value came. */
+export const NO_P_VALUE_CAME =
+  'No p-value came with this answer, so the result is called neither significant nor not significant.';
 
 /**
  * Significance stars, or an em dash when there is no p-value to star.

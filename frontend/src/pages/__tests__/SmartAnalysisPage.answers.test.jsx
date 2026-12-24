@@ -118,7 +118,7 @@ test('after a question the page shows the sentence of the server where the answe
   expect(box.compareDocumentPosition(shown) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(screen.getAllByRole('alert')).toHaveLength(1);
   expect(within(screen.getByRole('alert')).getByText(SENTENCE)).toBeInTheDocument();
-  for (const text of [/Analysis failed/, /Statistically Significant/i, /Guardian Confidence Score/i, /Why this test\?/i, /Suggested Next Steps/i]) {
+  for (const text of [/Analysis failed/, /Statistically Significant/i, /Score: /, /Why this test\?/i, /Suggested Next Steps/i]) {
     expect(screen.queryByText(text)).not.toBeInTheDocument();
   }
   // the question was sent with the file, once, and nothing else was asked of the server

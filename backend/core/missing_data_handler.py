@@ -971,7 +971,9 @@ class MissingDataHandler:
             "imputations": imputed_dfs,
             "n_imputations": n_imputations,
             "method": "MICE",
-            "converged": True,
+            # Nothing here checks whether the chained equations converged. It was reported as true.
+            "converged": None,
+            "convergence": "not evaluated: this code does not check whether the imputation converged",
             "iterations": max_iter,
         }
 

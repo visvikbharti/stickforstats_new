@@ -46,7 +46,6 @@ class TestGuardianEnrichedResult(TestCase):
             confidence_score=85.0,
             can_proceed=True,
             alternative_tests=["welch_t_test"],
-            expert_mode_override=False,
         )
 
         # Verify all required fields are present
@@ -68,7 +67,6 @@ class TestGuardianEnrichedResult(TestCase):
             confidence_score=75.0,
             can_proceed=True,
             alternative_tests=["mann_whitney"],
-            expert_mode_override=False,
         )
 
         result_dict = result.to_dict()
@@ -107,28 +105,11 @@ class TestGuardianEnrichedResult(TestCase):
             confidence_score=45.0,
             can_proceed=False,
             alternative_tests=["mann_whitney"],
-            expert_mode_override=False,
         )
 
         self.assertEqual(len(result.violations), 1)
         self.assertEqual(result.violations[0]["severity"], "critical")
         self.assertFalse(result.can_proceed)
-
-    def test_expert_mode_override(self):
-        """Verify expert mode allows proceeding despite violations."""
-        result = GuardianEnrichedResult(
-            statistical_results={},
-            guardian_report={},
-            assumptions_checked=["normality"],
-            violations=[{"severity": "critical"}],
-            confidence_score=45.0,
-            can_proceed=False,  # Would normally be blocked
-            alternative_tests=[],
-            expert_mode_override=True,  # Expert override
-        )
-
-        result_dict = result.to_dict()
-        self.assertTrue(result_dict["expert_mode_override"])
 
 
 class TestGuardianServiceWrapper(TestCase):
@@ -145,15 +126,19 @@ class TestGuardianServiceWrapper(TestCase):
 
     def test_execute_with_guardian_returns_enriched_result(self):
         """Verify execute_with_guardian returns GuardianEnrichedResult."""
-        # Create mock data with ONLY numeric values (no group column with strings)
-        data = np.random.normal(100, 15, 30)
+        # Thirty values that are as normal as thirty values can be, in a fixed order: the report
+        # is asserted to be clear below, and a random draw is not clear every time.
+        from scipy import stats
+
+        data = 100 + 15 * np.roll(stats.norm.ppf((np.arange(1, 31) - 0.5) / 30), 7)
 
         # Mock compute function
         def mock_compute(d):
             return {"t_statistic": 2.5, "p_value": 0.015}
 
         result = self.wrapper.execute_with_guardian(
-            test_type="t_test", data=data, compute_function=mock_compute, expert_mode=False
+            test_type="one_sample_t", data=data, compute_function=mock_compute,
+            declared_independent=True,
         )
 
         # Verify result type
@@ -161,8 +146,37 @@ class TestGuardianServiceWrapper(TestCase):
 
         # Verify Guardian context is present
         self.assertIsNotNone(result.guardian_report)
-        self.assertIsNotNone(result.assumptions_checked)
+        self.assertEqual(result.assumptions_checked, ["independence", "normality", "outliers"])
         self.assertIsInstance(result.confidence_score, (int, float))
+        self.assertEqual(result.statistical_results, {"t_statistic": 2.5, "p_value": 0.015})
+        self.assertEqual(result.guardian_report["status"], "clear")
+
+    def test_a_request_the_router_stopped_is_not_computed(self):
+        """One column under a two-sample name."""
+        calls = []
+        result = self.wrapper.execute_with_guardian(
+            test_type="t_test", data=np.random.normal(100, 15, 30),
+            compute_function=lambda d: calls.append(1) or {"p_value": 0.5},
+        )
+        self.assertFalse(result.can_proceed)
+        self.assertTrue(result.statistical_results["blocked"])
+        self.assertIn("needs two groups", result.statistical_results["reason"])
+        self.assertEqual(result.statistical_results["message"], "Request one_sample_t.")
+        self.assertEqual(result.guardian_report["status"], "blocked")
+        self.assertEqual(calls, [])
+
+    def test_a_critical_finding_does_not_stop_the_computation(self):
+        """Unequal variances under Student's t-test: reported as critical, computed all the same."""
+        rng = np.random.RandomState(4)
+        data = [rng.normal(0, 1, 25), rng.normal(0, 9, 25)]
+        result = self.wrapper.execute_with_guardian(
+            test_type="student_t", data=data, compute_function=lambda d: {"p_value": 0.5},
+            declared_independent=True, outcome_type="continuous",
+        )
+        self.assertTrue(result.can_proceed)
+        self.assertEqual(result.statistical_results, {"p_value": 0.5})
+        self.assertEqual(result.guardian_report["critical_findings"], ["variance_homogeneity"])
+        self.assertEqual(result.alternative_tests, ["welch_t_test"])
 
     def test_execute_with_guardian_calls_guardian_check(self):
         """Verify Guardian check is called before computation."""
@@ -178,7 +192,7 @@ class TestGuardianServiceWrapper(TestCase):
             )
 
             self.wrapper.execute_with_guardian(
-                test_type="t_test", data=data, compute_function=lambda d: {"result": 1}, expert_mode=False
+                test_type="t_test", data=data, compute_function=lambda d: {"result": 1}
             )
 
             # Verify check was called
@@ -189,12 +203,17 @@ class TestResolveTestType(TestCase):
     """Test test type resolution functionality."""
 
     def test_resolve_known_aliases(self):
-        """Verify known aliases resolve correctly."""
-        # Test aliases that ARE in TEST_TYPE_ALIASES
-        self.assertEqual(resolve_test_type("independent_t"), "t_test")
-        self.assertEqual(resolve_test_type("one_sample_t"), "t_test")
-        self.assertEqual(resolve_test_type("paired_t"), "t_test")
-        self.assertEqual(resolve_test_type("one_way_anova"), "anova")
+        """A name the engine knows is passed on as it is; the engine resolves it.
+
+        Until v1.3.0 a table in this layer collapsed the three t-tests to "t_test", which
+        lost the design: a paired t-test was then checked as two independent groups.
+        """
+        self.assertEqual(resolve_test_type("independent_t"), "independent_t")
+        self.assertEqual(resolve_test_type("one_sample_t"), "one_sample_t")
+        self.assertEqual(resolve_test_type("paired_t"), "paired_t")
+        self.assertEqual(resolve_test_type("one_way_anova"), "one_way_anova")
+        # the one name this layer still maps itself
+        self.assertEqual(resolve_test_type("logistic_regression"), "regression")
 
     def test_resolve_normalizes_hyphens_and_spaces(self):
         """Verify hyphens and spaces are normalized to underscores."""
@@ -288,57 +307,6 @@ class TestGuardianAPICompliance(APITestCase):
             self.assertIn(field, mock_response)
 
 
-class TestGuardianViolationSeverity(TestCase):
-    """Test violation severity handling."""
-
-    def test_critical_violation_blocks_by_default(self):
-        """Verify critical violations block analysis by default."""
-        result = GuardianEnrichedResult(
-            statistical_results={},
-            guardian_report={},
-            assumptions_checked=["normality"],
-            violations=[{"severity": "critical", "assumption": "normality"}],
-            confidence_score=30.0,
-            can_proceed=False,  # Blocked due to critical
-            alternative_tests=["mann_whitney"],
-            expert_mode_override=False,
-        )
-
-        self.assertFalse(result.can_proceed)
-
-    def test_warning_violation_allows_proceed(self):
-        """Verify warning violations allow proceeding."""
-        result = GuardianEnrichedResult(
-            statistical_results={},
-            guardian_report={},
-            assumptions_checked=["normality"],
-            violations=[{"severity": "warning", "assumption": "normality"}],
-            confidence_score=70.0,
-            can_proceed=True,  # Allowed with warning
-            alternative_tests=[],
-            expert_mode_override=False,
-        )
-
-        self.assertTrue(result.can_proceed)
-
-    def test_expert_mode_overrides_critical(self):
-        """Verify expert mode can override critical violations."""
-        # With expert_mode, can_proceed should be True even with critical
-        result = GuardianEnrichedResult(
-            statistical_results={},
-            guardian_report={},
-            assumptions_checked=["normality"],
-            violations=[{"severity": "critical"}],
-            confidence_score=30.0,
-            can_proceed=True,  # Expert override
-            alternative_tests=[],
-            expert_mode_override=True,
-        )
-
-        self.assertTrue(result.can_proceed)
-        self.assertTrue(result.expert_mode_override)
-
-
 class TestGuardianConfidenceScore(TestCase):
     """Test confidence score calculation."""
 
@@ -355,8 +323,7 @@ class TestGuardianConfidenceScore(TestCase):
                 confidence_score=score,
                 can_proceed=True,
                 alternative_tests=[],
-                expert_mode_override=False,
-            )
+                )
 
             self.assertGreaterEqual(result.confidence_score, 0)
             self.assertLessEqual(result.confidence_score, 100)
@@ -372,7 +339,6 @@ class TestGuardianConfidenceScore(TestCase):
             confidence_score=95.0,
             can_proceed=True,
             alternative_tests=[],
-            expert_mode_override=False,
         )
 
         # With violations = lower confidence
@@ -387,7 +353,6 @@ class TestGuardianConfidenceScore(TestCase):
             confidence_score=65.0,
             can_proceed=True,
             alternative_tests=["welch_t_test"],
-            expert_mode_override=False,
         )
 
         self.assertGreater(result_clean.confidence_score, result_violations.confidence_score)
@@ -418,7 +383,6 @@ class TestDesignContractCompliance(TestCase):
             confidence_score=90.0,
             can_proceed=True,
             alternative_tests=[],
-            expert_mode_override=False,
         )
 
         result_dict = result.to_dict()
@@ -436,7 +400,6 @@ class TestDesignContractCompliance(TestCase):
             confidence_score=0,
             can_proceed=True,
             alternative_tests=[],
-            expert_mode_override=False,
         )
 
         result_dict = result.to_dict()
@@ -454,7 +417,6 @@ class TestDesignContractCompliance(TestCase):
             confidence_score=0,
             can_proceed=True,
             alternative_tests=[],
-            expert_mode_override=False,
         )
 
         result_dict = result.to_dict()

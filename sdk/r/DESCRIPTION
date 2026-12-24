@@ -2,9 +2,9 @@ Package: stickforstats
 Title: R Client for StickForStats Statistical Analysis Platform
 Version: 0.1.0
 Authors@R: person("StickForStats", "Team", email = "dev@stickforstats.com", role = c("aut", "cre"))
-Description: R client for the StickForStats platform. Provides access to 40+ statistical
-    tests with Guardian assumption validation, autonomous analysis, manuscript review,
-    and 50-digit precision calculations.
+Description: R client for the StickForStats platform. Provides access to the statistical
+    tests with Guardian's checks of their assumptions, the analysis from a question,
+    and manuscript review.
 License: MIT + file LICENSE
 Encoding: UTF-8
 Roxygen: list(markdown = TRUE)

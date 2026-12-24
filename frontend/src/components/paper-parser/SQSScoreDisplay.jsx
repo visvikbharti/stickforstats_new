@@ -1,7 +1,6 @@
 /**
- * Statistical Quality Score (SQS) Display Component
+ * The reporting checklist score of a text, as the backend computes it.
  *
- * Displays the SQS analysis results from the backend API.
  * Shows score breakdown, recommendations, and journal-ready summary.
  *
  * @author StickForStats Team
@@ -47,19 +46,19 @@ import {
   TrendingUp as EconomicsIcon
 } from '@mui/icons-material';
 
+import { CHECKLIST_SCORE, CHECKLIST_SCORE_MEANS } from '../manuscript/names';
+
 // API configuration
 const API_BASE_URL = (process.env.REACT_APP_API_URL || 'http://localhost:8000/api') + '/v1';
 
 /**
- * Grade color mapping
+ * The colour in which the score is drawn. No letter is given to a manuscript.
  */
-const getGradeColors = (theme) => ({
-  'A': theme.palette.success.main,
-  'B': theme.palette.success.light,
-  'C': theme.palette.warning.main,
-  'D': theme.palette.warning.dark,
-  'F': theme.palette.error.main,
-});
+const colourOfTheScore = (score, theme) => (
+  score >= 80 ? theme.palette.success.main
+    : score >= 60 ? theme.palette.warning.main
+      : theme.palette.error.main
+);
 
 /**
  * Field icons mapping
@@ -76,10 +75,9 @@ const FIELD_ICONS = {
 /**
  * Circular Score Display Component
  */
-const ScoreCircle = ({ score, grade, size = 140 }) => {
+const ScoreCircle = ({ score, size = 140 }) => {
   const theme = useTheme();
-  const gradeColors = getGradeColors(theme);
-  const gradeColor = gradeColors[grade] || theme.palette.grey[600];
+  const scoreColor = colourOfTheScore(score, theme);
 
   return (
     <Box sx={{ position: 'relative', display: 'inline-flex' }}>
@@ -89,7 +87,7 @@ const ScoreCircle = ({ score, grade, size = 140 }) => {
         size={size}
         thickness={4}
         sx={{
-          color: gradeColor,
+          color: scoreColor,
           '& .MuiCircularProgress-circle': {
             strokeLinecap: 'round'
           }
@@ -111,12 +109,12 @@ const ScoreCircle = ({ score, grade, size = 140 }) => {
         <Typography
           variant="h2"
           component="div"
-          sx={{ fontWeight: 'bold', color: gradeColor, lineHeight: 1 }}
+          sx={{ fontWeight: 'bold', color: scoreColor, lineHeight: 1 }}
         >
-          {grade}
+          {Math.round(score)}
         </Typography>
         <Typography variant="body2" color="text.secondary">
-          {Math.round(score)}/100
+          of 100
         </Typography>
       </Box>
     </Box>
@@ -163,7 +161,7 @@ const CategoryScoreBar = ({ name, score, maxScore, percentage, status }) => {
 };
 
 /**
- * Main SQS Score Display Component
+ * Main component
  */
 const SQSScoreDisplay = ({ extractedText, paperData, onAnalysisComplete }) => {
   const theme = useTheme();
@@ -221,7 +219,7 @@ const SQSScoreDisplay = ({ extractedText, paperData, onAnalysisComplete }) => {
       }
 
     } catch (err) {
-      console.error('SQS Analysis error:', err);
+      console.error('The checklist score could not be computed:', err);
       setError(err.message || 'An error occurred during analysis');
     } finally {
       setIsAnalyzing(false);
@@ -238,7 +236,7 @@ const SQSScoreDisplay = ({ extractedText, paperData, onAnalysisComplete }) => {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `sqs_report_${paperData?.filename?.replace('.pdf', '') || 'manuscript'}.txt`;
+    a.download = `reporting_checklist_${paperData?.filename?.replace('.pdf', '') || 'manuscript'}.txt`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -270,18 +268,18 @@ const SQSScoreDisplay = ({ extractedText, paperData, onAnalysisComplete }) => {
             <AssessmentIcon sx={{ fontSize: 40, color: theme.palette.primary.main }} />
             <Box>
               <Typography variant="h5" sx={{ fontWeight: 'bold' }}>
-                Statistical Quality Score (SQS)
+                {CHECKLIST_SCORE}
               </Typography>
               <Typography variant="body2" color="text.secondary">
-                Journal-ready statistical reporting quality assessment
+                {CHECKLIST_SCORE_MEANS}
               </Typography>
             </Box>
           </Box>
 
           <Alert severity="info" sx={{ mb: 3 }}>
-            <AlertTitle>About SQS</AlertTitle>
-            The Statistical Quality Score evaluates your manuscript against 50+ criteria across 6 categories:
-            effect sizes, assumptions, sample/power, precision, reproducibility, and guideline compliance.
+            <AlertTitle>What the rules look for</AlertTitle>
+            Words and numbers in the text that report effect sizes, checks of assumptions, the sample and its power,
+            precision, reproducibility, and the guidelines that were followed.
           </Alert>
 
           <Grid container spacing={2} alignItems="center">
@@ -314,7 +312,7 @@ const SQSScoreDisplay = ({ extractedText, paperData, onAnalysisComplete }) => {
                 disabled={isAnalyzing || !extractedText}
                 startIcon={isAnalyzing ? <CircularProgress size={20} color="inherit" /> : <AssessmentIcon />}
               >
-                {isAnalyzing ? 'Analyzing...' : 'Calculate SQS Score'}
+                {isAnalyzing ? 'Analyzing...' : 'Calculate the checklist score'}
               </Button>
             </Grid>
           </Grid>
@@ -338,12 +336,14 @@ const SQSScoreDisplay = ({ extractedText, paperData, onAnalysisComplete }) => {
               <Card elevation={3}>
                 <CardContent sx={{ textAlign: 'center', py: 4 }}>
                   <Typography variant="subtitle2" color="text.secondary" gutterBottom>
-                    Statistical Quality Score
+                    {CHECKLIST_SCORE}
                   </Typography>
                   <ScoreCircle
                     score={analysisResult.percentage}
-                    grade={analysisResult.grade}
                   />
+                  <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>
+                    {CHECKLIST_SCORE_MEANS}
+                  </Typography>
                   <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
                     Field: {selectedField.charAt(0).toUpperCase() + selectedField.slice(1)}
                   </Typography>

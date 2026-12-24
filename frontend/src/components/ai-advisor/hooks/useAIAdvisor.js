@@ -82,7 +82,7 @@ const mockAIResponse = async (message, context) => {
     const warnings = context?.guardianContext?.warnings || [];
     const alternatives = context?.guardianContext?.alternativeTests || [];
 
-    let response = `**Guardian Statistical Protection Alert**\n\n`;
+    let response = `**Guardian: assumption checks**\n\n`;
     response += `The Guardian system has detected ${guardianStatus.violations} violation${guardianStatus.violations !== 1 ? 's' : ''} and ${guardianStatus.warnings} warning${guardianStatus.warnings !== 1 ? 's' : ''} in your data.\n\n`;
 
     if (violations.length > 0) {
@@ -116,7 +116,7 @@ const mockAIResponse = async (message, context) => {
     response += `2. Use Welch's correction if variance homogeneity is violated\n`;
     response += `3. Check for outliers that might be affecting your results\n`;
     response += `4. Consider data transformations (log, square root) if appropriate\n\n`;
-    response += `*Note: This is an offline response based on Guardian data. Connect to the backend for full AI-powered guidance.*`;
+    response += `*Note: This is an offline response based on Guardian data. No language model is connected.*`;
 
     return {
       success: true,
@@ -351,7 +351,7 @@ Based on your query, here are some things I can assist with:
 
 Please feel free to ask a more specific question, or tell me about your data and research question!
 
-*Note: This is an offline response. For full AI-powered analysis, ensure the backend is running with a valid API key.*`,
+*Note: This is an offline response. No language model is connected.*`,
     recommendations: []
   };
 };

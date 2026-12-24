@@ -1,0 +1,87 @@
+{
+  "what": "What POST /api/v1/stats/ttest/ (Welch's t-test, two-sided, 95% interval) and POST /api/v1/stats/anova/ (Welch's ANOVA) answer for these samples. Written by a script from the routes; a test of the backend compares.",
+  "cases": [
+    {
+      "name": "the samples that the page opens with",
+      "sample1": [
+        5.1,
+        5.5,
+        4.9,
+        5.0,
+        5.2,
+        5.3,
+        4.8,
+        5.4,
+        5.1,
+        5.2
+      ],
+      "sample2": [
+        5.7,
+        5.9,
+        6.1,
+        5.8,
+        6.0,
+        5.9,
+        6.2,
+        5.8,
+        6.1,
+        5.9
+      ],
+      "welch_t_test": {
+        "t_statistic": -9.303063762949487,
+        "df": 16.424577883111425,
+        "p_value": 5.941785387703893e-08,
+        "mean_diff": -0.79,
+        "se": 0.08491826135237998,
+        "ci_lower": -0.9696412083680804,
+        "ci_upper": -0.6103587916319195
+      },
+      "welch_anova": {
+        "f_statistic": 86.54699537750365,
+        "df_between": 1.0,
+        "df_within": 16.42457788311142,
+        "p_value": 5.941785387703993e-08
+      }
+    },
+    {
+      "name": "unlike sizes and unlike variances",
+      "sample1": [
+        12.1,
+        14.3,
+        11.2,
+        15.8,
+        13.4,
+        16.9,
+        12.7
+      ],
+      "sample2": [
+        18.0,
+        25.5,
+        9.7,
+        30.2,
+        21.4,
+        14.9,
+        27.3,
+        11.8,
+        23.6,
+        19.1,
+        16.4
+      ],
+      "welch_t_test": {
+        "t_statistic": -2.877284514153861,
+        "df": 12.833051720420265,
+        "p_value": 0.013105723535849509,
+        "mean_diff": -6.037662337662337,
+        "se": 2.0983890567519583,
+        "ci_lower": -10.576958547395877,
+        "ci_upper": -1.4983661279287976
+      },
+      "welch_anova": {
+        "f_statistic": 8.278766175389622,
+        "df_between": 1.0,
+        "df_within": 12.833051720420265,
+        "p_value": 0.013105723535849503
+      }
+    }
+  ]
+}

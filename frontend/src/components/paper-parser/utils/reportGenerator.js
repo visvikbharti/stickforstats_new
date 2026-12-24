@@ -86,8 +86,7 @@ export function generateReport(paperData, statisticalContent, detectedIssues) {
     // Quality Summary
     qualitySummary: {
       score: qualityScore.score,
-      grade: qualityScore.grade,
-      gradeColor: qualityScore.gradeColor,
+      scoreColor: qualityScore.scoreColor,
       totalIssues: qualityScore.totalIssues,
       breakdown: {
         critical: qualityScore.criticalCount,
@@ -287,7 +286,7 @@ export function generateTextReport(report) {
   // Quality Score
   lines.push('QUALITY ASSESSMENT');
   lines.push('─'.repeat(40));
-  lines.push(`Overall Score: ${report.qualitySummary.score}/100 (Grade: ${report.qualitySummary.grade})`);
+  lines.push(`Overall Score: ${report.qualitySummary.score}/100`);
   lines.push(`Total Issues Found: ${report.qualitySummary.totalIssues}`);
   lines.push(`  - Critical: ${report.qualitySummary.breakdown.critical}`);
   lines.push(`  - High: ${report.qualitySummary.breakdown.high}`);

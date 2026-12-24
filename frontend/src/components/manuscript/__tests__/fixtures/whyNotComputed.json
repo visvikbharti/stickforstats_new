@@ -1,0 +1,559 @@
+{
+ "computed_again": {
+  "n_claims": 1,
+  "verdict_distribution": {
+   "VERIFIED": 1
+  },
+  "verifiability_rate": 1.0,
+  "coverage": 1.0,
+  "low_coverage": false,
+  "n_inconsistent_reporting": 0,
+  "n_checkable": 1,
+  "n_decision_changing": 0,
+  "n_references_resolved": 0,
+  "n_citation_conflicts": 0,
+  "certify_note": "This report checks the internal consistency of the reported statistics and, where raw data were available, computes the reported test statistics again from them. It does NOT certify the scientific validity, design, or conclusions of the study. \"Statistic reproduced\": the reported test statistic was computed again from the uploaded data and agrees with the report, within its rounding or 2%; this does not say that the analysis was the right one, and the p-value and the effect size are not compared. A claim that was not computed again says why, and what can be done.",
+  "not_computed": [],
+  "claims": [
+   {
+    "claim_id": "C001",
+    "verdict": "VERIFIED",
+    "verdict_name": "Statistic reproduced",
+    "claim_text": "t(78) = 2.90, p = 0.004893",
+    "recomputed": {
+     "test": "independent_t",
+     "statistic": 2.8966050643107017,
+     "p_value": 0.004893107172537922,
+     "effect_size": 0.6477005827768878,
+     "effect_name": "Cohen's d",
+     "determined_by": "reproduction"
+    },
+    "claimed": {
+     "statistic": 2.9,
+     "p_value": 0.004893,
+     "effect_size": null
+    },
+    "match": {
+     "statistic": true,
+     "p_value": null,
+     "effect_size": null,
+     "deltas": {
+      "claimed": 2.9,
+      "recomputed": 2.8966050643107017
+     }
+    },
+    "assumptions": {
+     "checked": true,
+     "satisfied": true,
+     "violations": [],
+     "reported_in_text": null
+    },
+    "data_available": true,
+    "linked_dataset_id": "trial.csv",
+    "confidence": {
+     "uncalibrated_engine": null,
+     "calibrated": null
+    },
+    "test_failed": false,
+    "test_failure_reason": "",
+    "not_computed": null,
+    "provenance": {
+     "section": "Results",
+     "page": null,
+     "position": 126,
+     "source_file": "paper.txt",
+     "cited_references": [],
+     "resolved_reference": null,
+     "resolution_confidence": null,
+     "link_method": "content",
+     "extraction_method": "text"
+    },
+    "notes": [
+     "the sentence does not say which t-test; the printed degrees of freedom (78) allow Student's t-test alone, which reproduces the statistic"
+    ]
+   }
+  ],
+  "ingestion": {
+   "n_files": 2,
+   "n_manuscript_files": 1,
+   "n_data_files": 1,
+   "n_image_files": 0,
+   "n_unknown": 0,
+   "manuscript_chars": 153,
+   "ocr_used": false,
+   "files": [
+    {
+     "name": "paper.txt",
+     "kind": "manuscript",
+     "detail": "latex",
+     "ok": true,
+     "role": "manuscript_text",
+     "chars": 153,
+     "n_rows": 0,
+     "n_cols": 0,
+     "ocr_used": false,
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "name": "trial.csv",
+     "kind": "data",
+     "detail": ".csv",
+     "ok": true,
+     "role": "dataset",
+     "chars": 0,
+     "n_rows": 80,
+     "n_cols": 2,
+     "ocr_used": false,
+     "warnings": [],
+     "error": ""
+    }
+   ],
+   "warnings": []
+  }
+ },
+ "no_claim_found": {
+  "n_claims": 0,
+  "verdict_distribution": {},
+  "verifiability_rate": 0.0,
+  "coverage": 1.0,
+  "low_coverage": false,
+  "n_inconsistent_reporting": 0,
+  "n_checkable": 0,
+  "n_decision_changing": 0,
+  "n_references_resolved": 0,
+  "n_citation_conflicts": 0,
+  "certify_note": "This report checks the internal consistency of the reported statistics and, where raw data were available, computes the reported test statistics again from them. It does NOT certify the scientific validity, design, or conclusions of the study. \"Statistic reproduced\": the reported test statistic was computed again from the uploaded data and agrees with the report, within its rounding or 2%; this does not say that the analysis was the right one, and the p-value and the effect size are not compared. A claim that was not computed again says why, and what can be done.",
+  "not_computed": [
+   {
+    "case": "no_claim_found",
+    "message": "No statistical claim was found in the text.",
+    "what_to_do": "Check that the file holds the full text of the results, and that a result stands there with its test statistic, as in t(38) = 2.41, p = 0.021: a p-value without one is not read as a claim.",
+    "claims": []
+   }
+  ],
+  "claims": [],
+  "ingestion": {
+   "n_files": 2,
+   "n_manuscript_files": 1,
+   "n_data_files": 1,
+   "n_image_files": 0,
+   "n_unknown": 0,
+   "manuscript_chars": 59,
+   "ocr_used": false,
+   "files": [
+    {
+     "name": "paper.txt",
+     "kind": "manuscript",
+     "detail": "latex",
+     "ok": true,
+     "role": "manuscript_text",
+     "chars": 59,
+     "n_rows": 0,
+     "n_cols": 0,
+     "ocr_used": false,
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "name": "trial.csv",
+     "kind": "data",
+     "detail": ".csv",
+     "ok": true,
+     "role": "dataset",
+     "chars": 0,
+     "n_rows": 80,
+     "n_cols": 2,
+     "ocr_used": false,
+     "warnings": [],
+     "error": ""
+    }
+   ],
+   "warnings": []
+  }
+ },
+ "no_data_matched": {
+  "n_claims": 1,
+  "verdict_distribution": {
+   "INSUFFICIENT_DATA": 1
+  },
+  "verifiability_rate": 0.0,
+  "coverage": 1.0,
+  "low_coverage": false,
+  "n_inconsistent_reporting": 0,
+  "n_checkable": 1,
+  "n_decision_changing": 0,
+  "n_references_resolved": 0,
+  "n_citation_conflicts": 0,
+  "certify_note": "This report checks the internal consistency of the reported statistics and, where raw data were available, computes the reported test statistics again from them. It does NOT certify the scientific validity, design, or conclusions of the study. \"Statistic reproduced\": the reported test statistic was computed again from the uploaded data and agrees with the report, within its rounding or 2%; this does not say that the analysis was the right one, and the p-value and the effect size are not compared. A claim that was not computed again says why, and what can be done.",
+  "not_computed": [
+   {
+    "case": "no_data_matched",
+    "message": "A claim was found, and no uploaded data could be matched to it.",
+    "what_to_do": "Upload the table that the result was computed from, with one row for each observation and with the columns named as they are in the sentence of the claim. Of a workbook only the first sheet is read.",
+    "claims": [
+     "C001"
+    ]
+   }
+  ],
+  "claims": [
+   {
+    "claim_id": "C001",
+    "verdict": "INSUFFICIENT_DATA",
+    "verdict_name": "Insufficient data",
+    "claim_text": "t(78) = 2.90, p = 0.004893",
+    "recomputed": {
+     "test": null,
+     "statistic": null,
+     "p_value": null,
+     "effect_size": null,
+     "effect_name": null,
+     "determined_by": "not determined"
+    },
+    "claimed": {
+     "statistic": 2.9,
+     "p_value": 0.004893,
+     "effect_size": null
+    },
+    "match": {
+     "statistic": null,
+     "p_value": null,
+     "effect_size": null,
+     "deltas": {}
+    },
+    "assumptions": {
+     "checked": false,
+     "satisfied": null,
+     "violations": [],
+     "reported_in_text": null
+    },
+    "data_available": false,
+    "linked_dataset_id": null,
+    "confidence": {
+     "uncalibrated_engine": null,
+     "calibrated": null
+    },
+    "test_failed": false,
+    "test_failure_reason": "",
+    "not_computed": "no_data_matched",
+    "provenance": {
+     "section": "Results",
+     "page": null,
+     "position": 126,
+     "source_file": "paper.txt",
+     "cited_references": [],
+     "resolved_reference": null,
+     "resolution_confidence": null,
+     "link_method": null,
+     "extraction_method": "text"
+    },
+    "notes": [
+     "no linked dataset for this claim"
+    ]
+   }
+  ],
+  "ingestion": {
+   "n_files": 1,
+   "n_manuscript_files": 1,
+   "n_data_files": 0,
+   "n_image_files": 0,
+   "n_unknown": 0,
+   "manuscript_chars": 153,
+   "ocr_used": false,
+   "files": [
+    {
+     "name": "paper.txt",
+     "kind": "manuscript",
+     "detail": "latex",
+     "ok": true,
+     "role": "manuscript_text",
+     "chars": 153,
+     "n_rows": 0,
+     "n_cols": 0,
+     "ocr_used": false,
+     "warnings": [],
+     "error": ""
+    }
+   ],
+   "warnings": []
+  }
+ },
+ "analysis_not_supported": {
+  "n_claims": 1,
+  "verdict_distribution": {
+   "INSUFFICIENT_DATA": 1
+  },
+  "verifiability_rate": 0.0,
+  "coverage": 1.0,
+  "low_coverage": false,
+  "n_inconsistent_reporting": 0,
+  "n_checkable": 1,
+  "n_decision_changing": 0,
+  "n_references_resolved": 0,
+  "n_citation_conflicts": 0,
+  "certify_note": "This report checks the internal consistency of the reported statistics and, where raw data were available, computes the reported test statistics again from them. It does NOT certify the scientific validity, design, or conclusions of the study. \"Statistic reproduced\": the reported test statistic was computed again from the uploaded data and agrees with the report, within its rounding or 2%; this does not say that the analysis was the right one, and the p-value and the effect size are not compared. A claim that was not computed again says why, and what can be done.",
+  "not_computed": [
+   {
+    "case": "analysis_not_supported",
+    "message": "The claim is of a kind of analysis that the verifier does not support.",
+    "what_to_do": "Compute this result again in the software that the authors used: the verifier computes t-tests of two groups, the paired t-test, the Mann-Whitney test, one-way ANOVA, the Kruskal-Wallis test, and Pearson's, Spearman's and Kendall's correlations.",
+    "claims": [
+     "C001"
+    ]
+   }
+  ],
+  "claims": [
+   {
+    "claim_id": "C001",
+    "verdict": "INSUFFICIENT_DATA",
+    "verdict_name": "Insufficient data",
+    "claim_text": "chi-square(1) = 4.21, p = 0.040",
+    "recomputed": {
+     "test": "chi_square_independence",
+     "statistic": null,
+     "p_value": null,
+     "effect_size": null,
+     "effect_name": null,
+     "determined_by": null
+    },
+    "claimed": {
+     "statistic": 4.21,
+     "p_value": 0.04,
+     "effect_size": null
+    },
+    "match": {
+     "statistic": null,
+     "p_value": null,
+     "effect_size": null,
+     "deltas": {}
+    },
+    "assumptions": {
+     "checked": false,
+     "satisfied": null,
+     "violations": [],
+     "reported_in_text": null
+    },
+    "data_available": false,
+    "linked_dataset_id": null,
+    "confidence": {
+     "uncalibrated_engine": null,
+     "calibrated": null
+    },
+    "test_failed": false,
+    "test_failure_reason": "",
+    "not_computed": "analysis_not_supported",
+    "provenance": {
+     "section": "Results",
+     "page": null,
+     "position": 47,
+     "source_file": "paper.txt",
+     "cited_references": [],
+     "resolved_reference": null,
+     "resolution_confidence": null,
+     "link_method": null,
+     "extraction_method": "text"
+    },
+    "notes": [
+     "no linked dataset for this claim"
+    ]
+   }
+  ],
+  "ingestion": {
+   "n_files": 2,
+   "n_manuscript_files": 1,
+   "n_data_files": 1,
+   "n_image_files": 0,
+   "n_unknown": 0,
+   "manuscript_chars": 79,
+   "ocr_used": false,
+   "files": [
+    {
+     "name": "paper.txt",
+     "kind": "manuscript",
+     "detail": "latex",
+     "ok": true,
+     "role": "manuscript_text",
+     "chars": 79,
+     "n_rows": 0,
+     "n_cols": 0,
+     "ocr_used": false,
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "name": "trial.csv",
+     "kind": "data",
+     "detail": ".csv",
+     "ok": true,
+     "role": "dataset",
+     "chars": 0,
+     "n_rows": 80,
+     "n_cols": 2,
+     "ocr_used": false,
+     "warnings": [],
+     "error": ""
+    }
+   ],
+   "warnings": []
+  }
+ },
+ "processing_failed": {
+  "n_claims": 1,
+  "verdict_distribution": {
+   "INSUFFICIENT_DATA": 1
+  },
+  "verifiability_rate": 0.0,
+  "coverage": 1.0,
+  "low_coverage": false,
+  "n_inconsistent_reporting": 0,
+  "n_checkable": 1,
+  "n_decision_changing": 0,
+  "n_references_resolved": 0,
+  "n_citation_conflicts": 0,
+  "certify_note": "This report checks the internal consistency of the reported statistics and, where raw data were available, computes the reported test statistics again from them. It does NOT certify the scientific validity, design, or conclusions of the study. \"Statistic reproduced\": the reported test statistic was computed again from the uploaded data and agrees with the report, within its rounding or 2%; this does not say that the analysis was the right one, and the p-value and the effect size are not compared. A claim that was not computed again says why, and what can be done.",
+  "not_computed": [
+   {
+    "case": "processing_failed",
+    "message": "The processing failed.",
+    "what_to_do": "Correct what the reason names, and send the files again: a text is read most reliably as .docx or .txt, and a table as .csv.",
+    "claims": [
+     "C001"
+    ]
+   }
+  ],
+  "claims": [
+   {
+    "claim_id": "C001",
+    "verdict": "INSUFFICIENT_DATA",
+    "verdict_name": "Insufficient data",
+    "claim_text": "t(78) = 2.90, p = 0.004893",
+    "recomputed": {
+     "test": null,
+     "statistic": null,
+     "p_value": null,
+     "effect_size": null,
+     "effect_name": null,
+     "determined_by": "not determined"
+    },
+    "claimed": {
+     "statistic": 2.9,
+     "p_value": 0.004893,
+     "effect_size": null
+    },
+    "match": {
+     "statistic": null,
+     "p_value": null,
+     "effect_size": null,
+     "deltas": {}
+    },
+    "assumptions": {
+     "checked": false,
+     "satisfied": null,
+     "violations": [],
+     "reported_in_text": null
+    },
+    "data_available": true,
+    "linked_dataset_id": "trial.csv",
+    "confidence": {
+     "uncalibrated_engine": null,
+     "calibrated": null
+    },
+    "test_failed": true,
+    "test_failure_reason": "test not run: Student's t-test: every group is constant; there is no within-group variation to test",
+    "not_computed": "processing_failed",
+    "provenance": {
+     "section": "Results",
+     "page": null,
+     "position": 126,
+     "source_file": "paper.txt",
+     "cited_references": [],
+     "resolved_reference": null,
+     "resolution_confidence": null,
+     "link_method": "content",
+     "extraction_method": "text"
+    },
+    "notes": []
+   }
+  ],
+  "ingestion": {
+   "n_files": 2,
+   "n_manuscript_files": 1,
+   "n_data_files": 1,
+   "n_image_files": 0,
+   "n_unknown": 0,
+   "manuscript_chars": 153,
+   "ocr_used": false,
+   "files": [
+    {
+     "name": "paper.txt",
+     "kind": "manuscript",
+     "detail": "latex",
+     "ok": true,
+     "role": "manuscript_text",
+     "chars": 153,
+     "n_rows": 0,
+     "n_cols": 0,
+     "ocr_used": false,
+     "warnings": [],
+     "error": ""
+    },
+    {
+     "name": "trial.csv",
+     "kind": "data",
+     "detail": ".csv",
+     "ok": true,
+     "role": "dataset",
+     "chars": 0,
+     "n_rows": 80,
+     "n_cols": 2,
+     "ocr_used": false,
+     "warnings": [],
+     "error": ""
+    }
+   ],
+   "warnings": []
+  }
+ },
+ "request_failed": {
+  "error": "No manuscript text could be extracted from the bundle (no readable manuscript or OCR'able figure was found).",
+  "not_computed": [
+   {
+    "case": "processing_failed",
+    "message": "The processing failed.",
+    "what_to_do": "Correct what the reason names, and send the files again: a text is read most reliably as .docx or .txt, and a table as .csv.",
+    "claims": []
+   }
+  ],
+  "ingestion": {
+   "n_files": 1,
+   "n_manuscript_files": 0,
+   "n_data_files": 0,
+   "n_image_files": 0,
+   "n_unknown": 0,
+   "manuscript_chars": 0,
+   "ocr_used": false,
+   "files": [
+    {
+     "name": "paper.pdf",
+     "kind": "manuscript",
+     "detail": "pdf",
+     "ok": false,
+     "role": "",
+     "chars": 0,
+     "n_rows": 0,
+     "n_cols": 0,
+     "ocr_used": false,
+     "warnings": [
+      "pdfplumber extraction failed: No /Root object! - Is this really a PDF?",
+      "PyPDF2 extraction failed: EOF marker not found",
+      "No PDF extraction library available or extraction produced no text. Install pdfplumber or PyPDF2.",
+      "Extracted text is very short; parsing quality will be low.",
+      "Scanned-PDF OCR failed during rasterisation: Unable to get page count.\nSyntax Error: Couldn't find trailer dictionary\nSyntax Error: Couldn't find trailer dictionary\nSyntax Error: Couldn't read xref table\n"
+     ],
+     "error": "no text could be extracted"
+    }
+   ],
+   "warnings": []
+  }
+ }
+}

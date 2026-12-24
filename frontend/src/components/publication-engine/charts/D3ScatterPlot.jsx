@@ -9,6 +9,7 @@ import { getPaletteColors } from '../utils/colorPalettes';
 import { getMargins, styleXAxis, styleYAxis, renderAxisLabels, renderTitle, getDimensions } from '../utils/chartHelpers';
 import { polynomialCurve, loessSmooth } from '../utils/curveFitting';
 import { getSymbolGenerator, radiusToArea } from '../utils/pointShapes';
+import { classOfCell } from '../../statistical-analysis/utils/groupCells';
 
 const D3ScatterPlot = ({ svgRef, onScalesReady }) => {
   const { state } = usePlotConfig();
@@ -160,12 +161,14 @@ const D3ScatterPlot = ({ svgRef, onScalesReady }) => {
     }
 
     // Points — with configurable shapes
-    const groups = groupCol ? [...new Set(data.map(d => d[groupCol]))] : [null];
+    // A group coded 0 is a group like any other. The rows whose cell in the group column is empty are a
+    // class of their own, and the legend says what they are.
+    const groups = groupCol ? [...new Set(data.map(d => classOfCell(d[groupCol])))] : [null];
     const pointShape = state.scatter.pointShape || 'circle';
     const symbolArea = radiusToArea(state.scatter.pointSize);
 
     groups.forEach((grp, gi) => {
-      const pts = grp ? data.filter(d => d[groupCol] === grp) : data;
+      const pts = groupCol ? data.filter(d => classOfCell(d[groupCol]) === grp) : data;
       const color = colors[gi % colors.length];
 
       if (pointShape === 'circle') {

@@ -321,7 +321,7 @@ class HypothesisRegistry:
 
             method = recommend_correction_method(n_tests, study_type, dependence)
 
-            logger.info(f"Auto-selected correction method: {method.value}")
+            logger.info(f"No correction method was given; the recommended one is used: {method.value}")
 
         # Apply correction
         result = self.corrector.correct(p_values, method=method, alpha=self.session.alpha_level)

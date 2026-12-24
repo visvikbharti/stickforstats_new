@@ -312,51 +312,53 @@ class ThePairedDesignInTheGuardianCheckTest(APITestCase):
         complete = np.isfinite(self.first) & np.isfinite(self.second)
         response = self.post(self.first[np.isfinite(self.first)].tolist(), self.second[complete].tolist())
         self.assertEqual(response.status_code, 400, response.content)
-        self.assertIn("A paired design needs two columns of the same length", response.json()["error"])
-        self.assertIn("The columns hold 39 and 38 values.", response.json()["error"])
+        self.assertEqual(response.json()["error"], "a matched design needs two or more groups of equal length")
 
     def test_the_checks_run_on_the_differences_of_the_complete_pairs_and_the_report_says_so(self):
         from unittest import mock
 
+        from core.guardian import router
         from core.guardian.guardian_core import GuardianCore
 
-        guardian = GuardianCore()
         seen = []
-        real = guardian.validators["normality"].validate
-        with mock.patch.object(guardian.validators["normality"], "validate",
-                               side_effect=lambda arrays, alpha: (seen.append([np.asarray(a) for a in arrays]),
-                                                                  real(arrays, alpha))[1]):
-            report = guardian.check(data=[self.first, self.second], test_type="paired_t", design="paired")
+        real = router._shapiro
+        with mock.patch.object(router, "_shapiro", side_effect=lambda x: (seen.append(np.asarray(x)), real(x))[1]):
+            report = GuardianCore().check(data=[self.first, self.second], test_type="paired_t", design="paired")
         complete = np.isfinite(self.first) & np.isfinite(self.second)
         self.assertEqual(len(seen), 1)
-        (differences,) = seen[0]
-        self.assertEqual(differences.tolist(), (self.first[complete] - self.second[complete]).tolist())
-        self.assertEqual([i["message"] for i in report.information if i["assumption"] == "paired_design"],
-                         ["2 of 40 pairs have a missing value and were left out as pairs; the checks were run on the "
-                          "differences of the complete pairs."])
+        self.assertEqual(seen[0].tolist(), (self.first[complete] - self.second[complete]).tolist())
+        self.assertEqual(report.notes[0], "2 unit(s) with a missing value were removed")
+        self.assertEqual(report.data_summary["group_1"]["n"], 38)
+        # the design was read from the request for a paired test, and the report says so
+        self.assertEqual([d["basis"] for d in report.design if d["assumption"] == "matching_complete"],
+                         ["declared, read from the requested test, not verified"])
 
     def test_complete_columns_carry_no_such_note(self):
         complete = np.isfinite(self.first) & np.isfinite(self.second)
         response = self.post(self.first[complete].tolist(), self.second[complete].tolist())
         self.assertEqual(response.status_code, 200, response.content)
-        self.assertNotIn("paired_design", response.content.decode())
+        self.assertNotIn("with a missing value were removed", response.content.decode())
 
-    def test_too_few_complete_pairs_are_refused(self):
+    def test_too_few_complete_pairs_stop_the_test_and_the_answer_says_why(self):
+        # Each column holds two values of its own, so the request is read. One row is complete: the
+        # test does not run, and that is a decision with its reason, not an error of the request.
         response = self.post([1.0, None, 3.0, None], [None, 2.0, 3.5, None])
+        self.assertEqual(response.status_code, 200, response.content)
+        answer = response.json()
+        self.assertEqual((answer["status"], answer["can_proceed"], answer["selected"]), ("blocked", False, None))
+        self.assertEqual(answer["notes"], [
+            "3 unit(s) with a missing value were removed",
+            "Paired t-test does not run: This test needs at least 2 complete rows. 1 remained after the rows with a "
+            "missing value were removed."])
+        self.assertEqual(answer["data_summary"]["group_1"]["n"], 1)
+        # no complete row at all: the same decision
+        none = self.post([1.0, None, 3.0, None], [None, 2.0, None, 4.0]).json()
+        self.assertEqual(none["status"], "blocked")
+        self.assertIn("0 remained after the rows with a missing value were removed.", none["notes"][-1])
+        # a column with one value of its own is refused when the request is read
+        response = self.post([1.0, None, None, None], [1.5, 2.0, 3.5, 4.0])
         self.assertEqual(response.status_code, 400, response.content)
-        self.assertIn("1 of the 4 pairs have a value in both columns", response.json()["error"])
-
-
-class TheTestRecommenderPreparesPairsTest(SimpleTestCase):
-    def test_a_paired_request_is_prepared_from_complete_rows(self):
-        from core.api_views import TestExecutionView
-
-        df = forty_rows()
-        for test_type in ("paired", "Paired T-Test", "wilcoxon signed-rank"):
-            with self.subTest(test_type=test_type):
-                first, second = TestExecutionView()._prepare_guardian_data(df, test_type, "dose", ["response"])
-                self.assertEqual(set(zip(first, second)), rows_of(df, "dose", "response"))
-                self.assertEqual((len(first), len(second)), (38, 38))
+        self.assertEqual(response.json()["error"], "group 1 has 1 usable observation(s); at least 2 are required")
 
 
 @override_settings(RATE_LIMIT_ENABLED=False)

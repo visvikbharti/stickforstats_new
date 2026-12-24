@@ -947,7 +947,7 @@ const Clustering = ({ data }) => {
                   </Typography>
                   <Typography variant="caption" color="text.secondary">
                     {results.metrics.silhouette > 0.5 ? 'Good' :
-                      results.metrics.silhouette > 0.25 ? 'Fair' : 'Poor'}
+                      results.metrics.silhouette > 0.25 ? 'Fair' : 'Weak'}
                   </Typography>
                 </CardContent>
               </Card>

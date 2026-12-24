@@ -1,0 +1,56 @@
+# One step more for the local trial: count models for RNA-seq counts (edgeR, DESeq2, limma-voom).
+#
+#     docker compose -f docker-compose.local.yml -f docker-compose.local.count-models.yml up --build
+#
+# It adds one container to the four of docker-compose.local.yml: a worker that takes the jobs of the
+# genomics page and runs them in R. The image of the server holds R and the three packages already, in
+# the builds of its lock file, so nothing more is built. The server then hands a job to the worker
+# and no longer says that the analysis is not run here; the two share one folder, the folder of the jobs.
+#
+# Like the file that it is added to, this one reads no variable and holds no secret, and it is for a
+# trial on one machine. The worker runs one job at a time and is given at most 2,500 MB, as on a site.
+# On a machine whose processor is not x86-64 the image runs under emulation, and a model takes
+# several times as long.
+
+services:
+  backend:
+    environment:
+      - CELERY_TASK_ALWAYS_EAGER=False
+      - CELERY_BROKER_URL=redis://redis:6379/1
+      - CELERY_RESULT_BACKEND=redis://redis:6379/2
+      - COUNT_MODELS_RUN_HERE=true
+    volumes:
+      - local-count-model-jobs:/app/count_model_jobs
+
+  celery-count-models:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    platform: linux/amd64
+    command: celery -A stickforstats worker -Q count_models -n count-models@%h -l INFO --concurrency=1
+    mem_limit: 2500m
+    environment:
+      - DJANGO_DEBUG=True
+      - DATABASE_URL=postgresql://stickforstats:local-trial-only@postgres:5432/stickforstats
+      - REDIS_URL=redis://redis:6379/0
+      - CELERY_BROKER_URL=redis://redis:6379/1
+      - CELERY_RESULT_BACKEND=redis://redis:6379/2
+      - CELERY_TASK_ALWAYS_EAGER=False
+      - COUNT_MODELS_RUN_HERE=true
+      - DJANGO_SETTINGS_MODULE=stickforstats.settings
+    volumes:
+      - local-count-model-jobs:/app/count_model_jobs
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A stickforstats inspect ping -d count-models@$$HOSTNAME || exit 1"]
+      interval: 30s
+      timeout: 10s
+      start_period: 90s
+      retries: 3
+
+volumes:
+  local-count-model-jobs:

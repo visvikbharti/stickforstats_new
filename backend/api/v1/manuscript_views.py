@@ -29,7 +29,7 @@ from core.manuscript.parser import ManuscriptParser
 from core.manuscript.claim_extractor import StatisticalClaimExtractor
 from core.manuscript.consistency_validator import ConsistencyValidator
 from core.manuscript.manuscript_guardian import ManuscriptGuardian
-from ._upload_utils import file_too_large_error, manuscript_file_type
+from ._upload_utils import ACCEPTED_FORMS, file_too_large_error, manuscript_file_type
 
 try:
     from core.models import ManuscriptSubmission, ReviewReport
@@ -54,7 +54,7 @@ def _get_file_and_type(request):
 
     file_type = manuscript_file_type(uploaded.name)
     if file_type is None:
-        return None, None, (f"Unsupported file type: {uploaded.name}. " "Accepted: .pdf, .tex, .docx, .txt")
+        return None, None, f"Unsupported file type: {uploaded.name}. Accepted: {ACCEPTED_FORMS}"
 
     return uploaded, file_type, None
 
@@ -423,7 +423,8 @@ class SubmissionReportView(APIView):
                 "file_name": submission.file_name,
                 # A statistical-quality score of 0 is a real score, and a damning one. Not a missing one.
                 "sqs_score": float(submission.sqs_score) if submission.sqs_score is not None else None,
-                "sqs_grade": submission.sqs_grade,
+                # No grade of a manuscript is given: the field stays and holds null, also for a submission of an earlier version.
+                "sqs_grade": None,
                 "claims_found": submission.claims_found,
                 "claims_consistent": submission.claims_consistent,
                 "claims_inconsistent": submission.claims_inconsistent,
@@ -539,7 +540,8 @@ class JournalSubmitView(APIView):
                         submission=submission,
                         report_type="editor",
                         summary=f"Automated statistical review of {submission.title or submission.file_name}",
-                        overall_assessment=report.overall_assessment or "minor_issues",
+                        # no assessment of a manuscript is made: nothing is stored where "minor_issues" was the default
+                        overall_assessment=report.overall_assessment or "",
                         findings=report.findings if hasattr(report, "findings") else [],
                         positive_findings=report.positive_findings if hasattr(report, "positive_findings") else [],
                         sqs_score=report.sqs_score,

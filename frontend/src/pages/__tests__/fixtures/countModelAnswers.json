@@ -1,0 +1,743 @@
+{
+ "about": "The answers of POST /api/v1/genomics/count-models/ and of the address of a job, taken by backend/tests/test_genomics_count_model_jobs.py (ThePageAndTheServer), which compares them with the route again.",
+ "counts_csv": "gene,P1_control,P1_treated,P2_control,P2_treated,P3_control,P3_treated,P4_control,P4_treated,P5_control,P5_treated,P6_control,P6_treated\ngene001,143,131,428,565,593,314,1202,1516,722,686,221,421\ngene002,89,78,128,227,313,139,125,255,95,170,74,157\ngene003,443,816,1421,4032,981,766,511,1810,573,782,314,880\n",
+ "samples_csv": "sample,condition,subject\nP1_control,control,P1\nP1_treated,treated,P1\nP2_control,control,P2\nP2_treated,treated,P2\nP3_control,control,P3\nP3_treated,treated,P3\nP4_control,control,P4\nP4_treated,treated,P4\nP5_control,control,P5\nP5_treated,treated,P5\nP6_control,control,P6\nP6_treated,treated,P6\n",
+ "nothing_declared": {
+  "status": 422,
+  "answer": {
+   "status": "stopped",
+   "guardian": {
+    "design_check": {
+     "status": "design checked by Guardian",
+     "outcome": "stopped",
+     "stopped_by": "unit_of_analysis",
+     "checks": [
+      {
+       "check": "raw_counts",
+       "outcome": "passed",
+       "sentence": "The table holds raw counts: 300 genes by 12 samples, whole numbers of zero or more."
+      },
+      {
+       "check": "replicates",
+       "outcome": "passed",
+       "sentence": "Every condition has at least two samples: control 6, treated 6."
+      },
+      {
+       "check": "unit_of_analysis",
+       "outcome": "failed",
+       "sentence": "The unit of analysis is not declared, so no model is fitted. Send \"subjects\": the patient, animal or culture that each sample comes from, one for every sample, in the order of the samples. If every sample comes from another one, send \"declared_independent\": true instead."
+      },
+      {
+       "check": "design",
+       "outcome": "not_reached",
+       "sentence": null
+      },
+      {
+       "check": "estimable",
+       "outcome": "not_reached",
+       "sentence": null
+      }
+     ]
+    },
+    "count_model": {
+     "assessed": false,
+     "status": "not assessed by Guardian",
+     "message": "Guardian checked the design of this analysis and did not assess the count model itself. A count model is not one of the procedures Guardian has rules for, so none of the model's own assumptions was checked: how the variance of a count depends on its mean, how the dispersion is estimated, how the samples are normalised."
+    }
+   },
+   "stopped_by": "unit_of_analysis",
+   "sentence": "The unit of analysis is not declared, so no model is fitted. Send \"subjects\": the patient, animal or culture that each sample comes from, one for every sample, in the order of the samples. If every sample comes from another one, send \"declared_independent\": true instead.",
+   "caveats": [],
+   "design": null,
+   "contrast": {
+    "level": "treated",
+    "against": "control"
+   },
+   "alpha": 0.05,
+   "summary": null,
+   "results": null,
+   "diagnostics": null,
+   "versions": null,
+   "script": null,
+   "script_name": null,
+   "sample_sheet": null,
+   "sample_sheet_name": null,
+   "how_to_declare": "Send \"subjects\": the patient, animal or culture that each sample comes from, one for every sample, in the order of the samples. If every sample comes from another one, send \"declared_independent\": true instead."
+  }
+ },
+ "two_designs": {
+  "status": 422,
+  "answer": {
+   "status": "stopped",
+   "guardian": {
+    "design_check": {
+     "status": "design checked by Guardian",
+     "outcome": "stopped",
+     "stopped_by": "design",
+     "checks": [
+      {
+       "check": "raw_counts",
+       "outcome": "passed",
+       "sentence": "The table holds raw counts: 150 genes by 91 samples, whole numbers of zero or more."
+      },
+      {
+       "check": "replicates",
+       "outcome": "passed",
+       "sentence": "Every condition has at least two samples: Metastasis 36, Primary_tumor 55."
+      },
+      {
+       "check": "unit_of_analysis",
+       "outcome": "passed",
+       "sentence": "The subject of every sample is given: 55 subjects for 91 samples."
+      },
+      {
+       "check": "design",
+       "outcome": "failed",
+       "sentence": "Subjects gave unequal sets of samples, so the request names the design in \"design\". \"random_block\": all samples, with the subject as a random block (91 samples of 55 subjects). \"paired\": the samples of the subjects who gave every condition, with the subject and the condition in the model (35 samples of 10 subjects)."
+      },
+      {
+       "check": "estimable",
+       "outcome": "not_reached",
+       "sentence": null
+      }
+     ]
+    },
+    "count_model": {
+     "assessed": false,
+     "status": "not assessed by Guardian",
+     "message": "Guardian checked the design of this analysis and did not assess the count model itself. A count model is not one of the procedures Guardian has rules for, so none of the model's own assumptions was checked: how the variance of a count depends on its mean, how the dispersion is estimated, how the samples are normalised."
+    }
+   },
+   "stopped_by": "design",
+   "sentence": "Subjects gave unequal sets of samples, so the request names the design in \"design\". \"random_block\": all samples, with the subject as a random block (91 samples of 55 subjects). \"paired\": the samples of the subjects who gave every condition, with the subject and the condition in the model (35 samples of 10 subjects).",
+   "caveats": [],
+   "design": {
+    "design": null,
+    "offered": [
+     {
+      "design": "random_block",
+      "engine": "limma_voom",
+      "samples": 91,
+      "subjects": 55,
+      "what": "all samples, with the subject as a random block"
+     },
+     {
+      "design": "paired",
+      "engine": "edger_ql, deseq2 or limma_voom",
+      "samples": 35,
+      "subjects": 10,
+      "what": "the samples of the subjects who gave every condition, with the subject and the condition in the model"
+     }
+    ]
+   },
+   "contrast": {
+    "level": "Metastasis",
+    "against": "Primary_tumor"
+   },
+   "alpha": 0.05,
+   "summary": null,
+   "results": null,
+   "diagnostics": null,
+   "versions": null,
+   "script": null,
+   "script_name": null,
+   "sample_sheet": null,
+   "sample_sheet_name": null
+  }
+ },
+ "not_run_here": {
+  "status": 200,
+  "answer": {
+   "status": "not_run_here",
+   "guardian": {
+    "design_check": {
+     "status": "design checked by Guardian",
+     "outcome": "passed",
+     "stopped_by": null,
+     "checks": [
+      {
+       "check": "raw_counts",
+       "outcome": "passed",
+       "sentence": "The table holds raw counts: 300 genes by 12 samples, whole numbers of zero or more."
+      },
+      {
+       "check": "replicates",
+       "outcome": "passed",
+       "sentence": "Every condition has at least two samples: control 6, treated 6."
+      },
+      {
+       "check": "unit_of_analysis",
+       "outcome": "passed",
+       "sentence": "The subject of every sample is given: 6 subjects for 12 samples."
+      },
+      {
+       "check": "design",
+       "outcome": "passed",
+       "sentence": "Every subject gave every condition: the paired design, with the subject and the condition in the model."
+      },
+      {
+       "check": "estimable",
+       "outcome": "passed",
+       "sentence": "The design can be estimated: 7 coefficients for 12 samples."
+      }
+     ]
+    },
+    "count_model": {
+     "assessed": false,
+     "status": "not assessed by Guardian",
+     "message": "Guardian checked the design of this analysis and did not assess the count model itself. A count model is not one of the procedures Guardian has rules for, so none of the model's own assumptions was checked: how the variance of a count depends on its mean, how the dispersion is estimated, how the samples are normalised."
+    }
+   },
+   "stopped_by": null,
+   "sentence": "The analysis was not run here: count models are not run on this server. The script in this answer runs it outside the site, beside counts.csv and samples.csv.",
+   "caveats": [],
+   "design": {
+    "design": "paired",
+    "engine": "edger_ql",
+    "why": "Every subject gave every condition: the paired design, with the subject and the condition in the model.",
+    "samples": 12,
+    "subjects": 6,
+    "offered": null,
+    "terms": [
+     "subject",
+     "condition"
+    ],
+    "random_block": null
+   },
+   "contrast": {
+    "level": "treated",
+    "against": "control"
+   },
+   "alpha": 0.05,
+   "summary": null,
+   "results": null,
+   "diagnostics": null,
+   "versions": null,
+   "script": "# the script of the analysis\n",
+   "script_name": "count_model_analysis.R",
+   "sample_sheet": "sample,condition,subject\nP1_control,control,P1\nP1_treated,treated,P1\nP2_control,control,P2\nP2_treated,treated,P2\nP3_control,control,P3\nP3_treated,treated,P3\nP4_control,control,P4\nP4_treated,treated,P4\nP5_control,control,P5\nP5_treated,treated,P5\nP6_control,control,P6\nP6_treated,treated,P6\n",
+   "sample_sheet_name": "samples.csv"
+  }
+ },
+ "made": {
+  "status": 202,
+  "answer": {
+   "status": "waiting",
+   "guardian": {
+    "design_check": {
+     "status": "design checked by Guardian",
+     "outcome": "passed",
+     "stopped_by": null,
+     "checks": [
+      {
+       "check": "raw_counts",
+       "outcome": "passed",
+       "sentence": "The table holds raw counts: 300 genes by 12 samples, whole numbers of zero or more."
+      },
+      {
+       "check": "replicates",
+       "outcome": "passed",
+       "sentence": "Every condition has at least two samples: control 6, treated 6."
+      },
+      {
+       "check": "unit_of_analysis",
+       "outcome": "passed",
+       "sentence": "The subject of every sample is given: 6 subjects for 12 samples."
+      },
+      {
+       "check": "design",
+       "outcome": "passed",
+       "sentence": "Every subject gave every condition: the paired design, with the subject and the condition in the model."
+      },
+      {
+       "check": "estimable",
+       "outcome": "passed",
+       "sentence": "The design can be estimated: 7 coefficients for 12 samples."
+      }
+     ]
+    },
+    "count_model": {
+     "assessed": false,
+     "status": "not assessed by Guardian",
+     "message": "Guardian checked the design of this analysis and did not assess the count model itself. A count model is not one of the procedures Guardian has rules for, so none of the model's own assumptions was checked: how the variance of a count depends on its mean, how the dispersion is estimated, how the samples are normalised."
+    }
+   },
+   "stopped_by": null,
+   "sentence": null,
+   "caveats": [],
+   "design": {
+    "design": "paired",
+    "engine": "edger_ql",
+    "why": "Every subject gave every condition: the paired design, with the subject and the condition in the model.",
+    "samples": 12,
+    "subjects": 6,
+    "offered": null,
+    "terms": [
+     "subject",
+     "condition"
+    ],
+    "random_block": null
+   },
+   "contrast": {
+    "level": "treated",
+    "against": "control"
+   },
+   "alpha": 0.05,
+   "summary": null,
+   "results": null,
+   "diagnostics": null,
+   "versions": null,
+   "script": "# the script of the analysis\n",
+   "script_name": "count_model_analysis.R",
+   "sample_sheet": "sample,condition,subject\nP1_control,control,P1\nP1_treated,treated,P1\nP2_control,control,P2\nP2_treated,treated,P2\nP3_control,control,P3\nP3_treated,treated,P3\nP4_control,control,P4\nP4_treated,treated,P4\nP5_control,control,P5\nP5_treated,treated,P5\nP6_control,control,P6\nP6_treated,treated,P6\n",
+   "sample_sheet_name": "samples.csv",
+   "job": {
+    "id": "jjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjj",
+    "state": "waiting",
+    "address": "/api/v1/genomics/count-models/jobs/jjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjj/",
+    "kept_for": "The files and the results of a job are removed 24 hours after it ends."
+   }
+  }
+ },
+ "waiting": {
+  "status": 200,
+  "answer": {
+   "status": "waiting",
+   "job": {
+    "id": "jjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjj",
+    "state": "waiting",
+    "created": "2026-12-15T00:00:00+00:00",
+    "started": null,
+    "ended": null,
+    "removed_after": null,
+    "kept_for": "The files and the results of a job are removed 24 hours after it ends."
+   },
+   "sentence": null,
+   "refused_by_the_runner": null,
+   "guardian": {
+    "design_check": {
+     "status": "design checked by Guardian",
+     "outcome": "passed",
+     "stopped_by": null,
+     "checks": [
+      {
+       "check": "raw_counts",
+       "outcome": "passed",
+       "sentence": "The table holds raw counts: 300 genes by 12 samples, whole numbers of zero or more."
+      },
+      {
+       "check": "replicates",
+       "outcome": "passed",
+       "sentence": "Every condition has at least two samples: control 6, treated 6."
+      },
+      {
+       "check": "unit_of_analysis",
+       "outcome": "passed",
+       "sentence": "The subject of every sample is given: 6 subjects for 12 samples."
+      },
+      {
+       "check": "design",
+       "outcome": "passed",
+       "sentence": "Every subject gave every condition: the paired design, with the subject and the condition in the model."
+      },
+      {
+       "check": "estimable",
+       "outcome": "passed",
+       "sentence": "The design can be estimated: 7 coefficients for 12 samples."
+      }
+     ]
+    },
+    "count_model": {
+     "assessed": false,
+     "status": "not assessed by Guardian",
+     "message": "Guardian checked the design of this analysis and did not assess the count model itself. A count model is not one of the procedures Guardian has rules for, so none of the model's own assumptions was checked: how the variance of a count depends on its mean, how the dispersion is estimated, how the samples are normalised."
+    }
+   },
+   "caveats": [],
+   "design": {
+    "design": "paired",
+    "engine": "edger_ql",
+    "why": "Every subject gave every condition: the paired design, with the subject and the condition in the model.",
+    "samples": 12,
+    "subjects": 6,
+    "offered": null,
+    "terms": [
+     "subject",
+     "condition"
+    ],
+    "random_block": null
+   },
+   "contrast": {
+    "level": "treated",
+    "against": "control"
+   },
+   "alpha": 0.05,
+   "script": "# the script of the analysis\n",
+   "script_name": "count_model_analysis.R",
+   "sample_sheet": "sample,condition,subject\nP1_control,control,P1\nP1_treated,treated,P1\nP2_control,control,P2\nP2_treated,treated,P2\nP3_control,control,P3\nP3_treated,treated,P3\nP4_control,control,P4\nP4_treated,treated,P4\nP5_control,control,P5\nP5_treated,treated,P5\nP6_control,control,P6\nP6_treated,treated,P6\n",
+   "sample_sheet_name": "samples.csv",
+   "summary": null,
+   "results": null,
+   "diagnostics": null,
+   "versions": null
+  }
+ },
+ "running": {
+  "status": 200,
+  "answer": {
+   "status": "running",
+   "job": {
+    "id": "jjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjj",
+    "state": "running",
+    "created": "2026-12-15T00:00:00+00:00",
+    "started": "2026-12-15T00:00:05+00:00",
+    "ended": null,
+    "removed_after": null,
+    "kept_for": "The files and the results of a job are removed 24 hours after it ends."
+   },
+   "sentence": null,
+   "refused_by_the_runner": null,
+   "guardian": {
+    "design_check": {
+     "status": "design checked by Guardian",
+     "outcome": "passed",
+     "stopped_by": null,
+     "checks": [
+      {
+       "check": "raw_counts",
+       "outcome": "passed",
+       "sentence": "The table holds raw counts: 300 genes by 12 samples, whole numbers of zero or more."
+      },
+      {
+       "check": "replicates",
+       "outcome": "passed",
+       "sentence": "Every condition has at least two samples: control 6, treated 6."
+      },
+      {
+       "check": "unit_of_analysis",
+       "outcome": "passed",
+       "sentence": "The subject of every sample is given: 6 subjects for 12 samples."
+      },
+      {
+       "check": "design",
+       "outcome": "passed",
+       "sentence": "Every subject gave every condition: the paired design, with the subject and the condition in the model."
+      },
+      {
+       "check": "estimable",
+       "outcome": "passed",
+       "sentence": "The design can be estimated: 7 coefficients for 12 samples."
+      }
+     ]
+    },
+    "count_model": {
+     "assessed": false,
+     "status": "not assessed by Guardian",
+     "message": "Guardian checked the design of this analysis and did not assess the count model itself. A count model is not one of the procedures Guardian has rules for, so none of the model's own assumptions was checked: how the variance of a count depends on its mean, how the dispersion is estimated, how the samples are normalised."
+    }
+   },
+   "caveats": [],
+   "design": {
+    "design": "paired",
+    "engine": "edger_ql",
+    "why": "Every subject gave every condition: the paired design, with the subject and the condition in the model.",
+    "samples": 12,
+    "subjects": 6,
+    "offered": null,
+    "terms": [
+     "subject",
+     "condition"
+    ],
+    "random_block": null
+   },
+   "contrast": {
+    "level": "treated",
+    "against": "control"
+   },
+   "alpha": 0.05,
+   "script": "# the script of the analysis\n",
+   "script_name": "count_model_analysis.R",
+   "sample_sheet": "sample,condition,subject\nP1_control,control,P1\nP1_treated,treated,P1\nP2_control,control,P2\nP2_treated,treated,P2\nP3_control,control,P3\nP3_treated,treated,P3\nP4_control,control,P4\nP4_treated,treated,P4\nP5_control,control,P5\nP5_treated,treated,P5\nP6_control,control,P6\nP6_treated,treated,P6\n",
+   "sample_sheet_name": "samples.csv",
+   "summary": null,
+   "results": null,
+   "diagnostics": null,
+   "versions": null
+  }
+ },
+ "done": {
+  "status": 200,
+  "answer": {
+   "status": "done",
+   "job": {
+    "id": "jjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjj",
+    "state": "done",
+    "created": "2026-12-15T00:00:00+00:00",
+    "started": "2026-12-15T00:00:05+00:00",
+    "ended": "2026-12-15T00:01:00+00:00",
+    "removed_after": "2026-12-16T00:01:00+00:00",
+    "kept_for": "The files and the results of a job are removed 24 hours after it ends."
+   },
+   "sentence": null,
+   "refused_by_the_runner": null,
+   "guardian": {
+    "design_check": {
+     "status": "design checked by Guardian",
+     "outcome": "passed",
+     "stopped_by": null,
+     "checks": [
+      {
+       "check": "raw_counts",
+       "outcome": "passed",
+       "sentence": "The table holds raw counts: 300 genes by 12 samples, whole numbers of zero or more."
+      },
+      {
+       "check": "replicates",
+       "outcome": "passed",
+       "sentence": "Every condition has at least two samples: control 6, treated 6."
+      },
+      {
+       "check": "unit_of_analysis",
+       "outcome": "passed",
+       "sentence": "The subject of every sample is given: 6 subjects for 12 samples."
+      },
+      {
+       "check": "design",
+       "outcome": "passed",
+       "sentence": "Every subject gave every condition: the paired design, with the subject and the condition in the model."
+      },
+      {
+       "check": "estimable",
+       "outcome": "passed",
+       "sentence": "The design can be estimated: 7 coefficients for 12 samples."
+      }
+     ]
+    },
+    "count_model": {
+     "assessed": false,
+     "status": "not assessed by Guardian",
+     "message": "Guardian checked the design of this analysis and did not assess the count model itself. A count model is not one of the procedures Guardian has rules for, so none of the model's own assumptions was checked: how the variance of a count depends on its mean, how the dispersion is estimated, how the samples are normalised."
+    }
+   },
+   "caveats": [
+    "The packages said: -- note: the dispersion trend was not well captured",
+    "a note of the runner"
+   ],
+   "design": {
+    "design": "paired",
+    "engine": "edger_ql",
+    "why": "Every subject gave every condition: the paired design, with the subject and the condition in the model.",
+    "samples": 12,
+    "subjects": 6,
+    "offered": null,
+    "terms": [
+     "subject",
+     "condition"
+    ],
+    "random_block": null
+   },
+   "contrast": {
+    "level": "treated",
+    "against": "control"
+   },
+   "alpha": 0.05,
+   "script": "# the script of the analysis\n",
+   "script_name": "count_model_analysis.R",
+   "sample_sheet": "sample,condition,subject\nP1_control,control,P1\nP1_treated,treated,P1\nP2_control,control,P2\nP2_treated,treated,P2\nP3_control,control,P3\nP3_treated,treated,P3\nP4_control,control,P4\nP4_treated,treated,P4\nP5_control,control,P5\nP5_treated,treated,P5\nP6_control,control,P6\nP6_treated,treated,P6\n",
+   "sample_sheet_name": "samples.csv",
+   "summary": {
+    "genes_read": 3,
+    "genes_kept": 2,
+    "genes_with_a_p_value": 1,
+    "genes_without_a_p_value": 1,
+    "genes_called": 1
+   },
+   "results": [
+    {
+     "gene": "g1",
+     "log2_fold_change": 1.5,
+     "statistic": 9.0,
+     "p_value": 0.001,
+     "adjusted_p_value": 0.002,
+     "mean": 7.0
+    },
+    {
+     "gene": "g2",
+     "log2_fold_change": -0.1,
+     "statistic": 0.2,
+     "p_value": null,
+     "adjusted_p_value": null,
+     "mean": 3.0
+    }
+   ],
+   "diagnostics": {
+    "genes_read": 3,
+    "genes_kept": 2,
+    "genes_with_a_p_value": 1,
+    "genes_without_a_p_value": 1,
+    "genes_called": 1,
+    "notes": [
+     "a note of the runner"
+    ]
+   },
+   "versions": "R version 0.0.0 (a stand-in)"
+  }
+ },
+ "failed": {
+  "status": 200,
+  "answer": {
+   "status": "failed",
+   "job": {
+    "id": "jjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjj",
+    "state": "failed",
+    "created": "2026-12-15T00:00:00+00:00",
+    "started": "2026-12-15T00:00:05+00:00",
+    "ended": "2026-12-15T00:01:00+00:00",
+    "removed_after": "2026-12-16T00:01:00+00:00",
+    "kept_for": "The files and the results of a job are removed 24 hours after it ends."
+   },
+   "sentence": "No gene has enough reads to be tested.",
+   "refused_by_the_runner": "no_gene_kept",
+   "guardian": {
+    "design_check": {
+     "status": "design checked by Guardian",
+     "outcome": "passed",
+     "stopped_by": null,
+     "checks": [
+      {
+       "check": "raw_counts",
+       "outcome": "passed",
+       "sentence": "The table holds raw counts: 300 genes by 12 samples, whole numbers of zero or more."
+      },
+      {
+       "check": "replicates",
+       "outcome": "passed",
+       "sentence": "Every condition has at least two samples: control 6, treated 6."
+      },
+      {
+       "check": "unit_of_analysis",
+       "outcome": "passed",
+       "sentence": "The subject of every sample is given: 6 subjects for 12 samples."
+      },
+      {
+       "check": "design",
+       "outcome": "passed",
+       "sentence": "Every subject gave every condition: the paired design, with the subject and the condition in the model."
+      },
+      {
+       "check": "estimable",
+       "outcome": "passed",
+       "sentence": "The design can be estimated: 7 coefficients for 12 samples."
+      }
+     ]
+    },
+    "count_model": {
+     "assessed": false,
+     "status": "not assessed by Guardian",
+     "message": "Guardian checked the design of this analysis and did not assess the count model itself. A count model is not one of the procedures Guardian has rules for, so none of the model's own assumptions was checked: how the variance of a count depends on its mean, how the dispersion is estimated, how the samples are normalised."
+    }
+   },
+   "caveats": [],
+   "design": {
+    "design": "paired",
+    "engine": "edger_ql",
+    "why": "Every subject gave every condition: the paired design, with the subject and the condition in the model.",
+    "samples": 12,
+    "subjects": 6,
+    "offered": null,
+    "terms": [
+     "subject",
+     "condition"
+    ],
+    "random_block": null
+   },
+   "contrast": {
+    "level": "treated",
+    "against": "control"
+   },
+   "alpha": 0.05,
+   "script": "# the script of the analysis\n",
+   "script_name": "count_model_analysis.R",
+   "sample_sheet": "sample,condition,subject\nP1_control,control,P1\nP1_treated,treated,P1\nP2_control,control,P2\nP2_treated,treated,P2\nP3_control,control,P3\nP3_treated,treated,P3\nP4_control,control,P4\nP4_treated,treated,P4\nP5_control,control,P5\nP5_treated,treated,P5\nP6_control,control,P6\nP6_treated,treated,P6\n",
+   "sample_sheet_name": "samples.csv",
+   "summary": null,
+   "results": null,
+   "diagnostics": null,
+   "versions": null
+  }
+ },
+ "busy": {
+  "status": 503,
+  "answer": {
+   "status": "busy",
+   "guardian": {
+    "design_check": {
+     "status": "design checked by Guardian",
+     "outcome": "passed",
+     "stopped_by": null,
+     "checks": [
+      {
+       "check": "raw_counts",
+       "outcome": "passed",
+       "sentence": "The table holds raw counts: 300 genes by 12 samples, whole numbers of zero or more."
+      },
+      {
+       "check": "replicates",
+       "outcome": "passed",
+       "sentence": "Every condition has at least two samples: control 6, treated 6."
+      },
+      {
+       "check": "unit_of_analysis",
+       "outcome": "passed",
+       "sentence": "The subject of every sample is given: 6 subjects for 12 samples."
+      },
+      {
+       "check": "design",
+       "outcome": "passed",
+       "sentence": "Every subject gave every condition: the paired design, with the subject and the condition in the model."
+      },
+      {
+       "check": "estimable",
+       "outcome": "passed",
+       "sentence": "The design can be estimated: 7 coefficients for 12 samples."
+      }
+     ]
+    },
+    "count_model": {
+     "assessed": false,
+     "status": "not assessed by Guardian",
+     "message": "Guardian checked the design of this analysis and did not assess the count model itself. A count model is not one of the procedures Guardian has rules for, so none of the model's own assumptions was checked: how the variance of a count depends on its mean, how the dispersion is estimated, how the samples are normalised."
+    }
+   },
+   "stopped_by": null,
+   "sentence": "The site is busy: 0 analyses are waiting, and no more are taken. Send the request again in a few minutes. The script in this answer runs it outside the site, beside counts.csv and samples.csv.",
+   "caveats": [],
+   "design": {
+    "design": "paired",
+    "engine": "edger_ql",
+    "why": "Every subject gave every condition: the paired design, with the subject and the condition in the model.",
+    "samples": 12,
+    "subjects": 6,
+    "offered": null,
+    "terms": [
+     "subject",
+     "condition"
+    ],
+    "random_block": null
+   },
+   "contrast": {
+    "level": "treated",
+    "against": "control"
+   },
+   "alpha": 0.05,
+   "summary": null,
+   "results": null,
+   "diagnostics": null,
+   "versions": null,
+   "script": "# the script of the analysis\n",
+   "script_name": "count_model_analysis.R",
+   "sample_sheet": "sample,condition,subject\nP1_control,control,P1\nP1_treated,treated,P1\nP2_control,control,P2\nP2_treated,treated,P2\nP3_control,control,P3\nP3_treated,treated,P3\nP4_control,control,P4\nP4_treated,treated,P4\nP5_control,control,P5\nP5_treated,treated,P5\nP6_control,control,P6\nP6_treated,treated,P6\n",
+   "sample_sheet_name": "samples.csv"
+  }
+ }
+}

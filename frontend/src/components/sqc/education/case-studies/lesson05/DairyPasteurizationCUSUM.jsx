@@ -1277,7 +1277,7 @@ const DairyPasteurizationCUSUM = ({ onComplete }) => {
 
       <Typography variant="body1" paragraph>
         Click the button below to analyze the 100-hour pasteurization temperature dataset using the
-        production-grade SciPy backend API. The backend will calculate CUSUM statistics, detect
+        SciPy backend API. The backend will calculate CUSUM statistics, detect
         out-of-control signals, and compare performance against Shewhart charts.
       </Typography>
 

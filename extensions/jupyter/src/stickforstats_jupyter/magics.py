@@ -186,8 +186,11 @@ if HAS_IPYTHON:
                         break
 
                 if data is not None:
-                    result = client.autonomous.query(
-                        question=query, data=data
+                    # The Python client has no call for a question since its version
+                    # 1.3.0: the route reads none and answers 501 with one sentence. The
+                    # request is sent as it was, so that the sentence is what is shown.
+                    result = client.post(
+                        "autonomous/query/", json={"question": query, "data": data}
                     )
                     display(HTML(
                         "<div style='background:#f5f5f5;"

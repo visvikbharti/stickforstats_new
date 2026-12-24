@@ -31,7 +31,6 @@ import {
   Select,
   InputAdornment,
   Collapse,
-  Alert,
   Tooltip,
   LinearProgress
 } from '@mui/material';
@@ -502,15 +501,6 @@ const AuditLogViewer = ({ logs = [], onRefresh, loading = false }) => {
           setPage(0);
         }}
       />
-
-      {/* Compliance Notice */}
-      <Alert severity="info" sx={{ mt: 2 }}>
-        <Typography variant="caption">
-          This audit trail is maintained in compliance with FDA 21 CFR Part 11 requirements.
-          All entries are digitally signed and tamper-evident with blockchain-style linking.
-          Logs are retained for a minimum of 7 years as per regulatory requirements.
-        </Typography>
-      </Alert>
     </Paper>
   );
 };

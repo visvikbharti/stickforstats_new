@@ -139,7 +139,7 @@ Analyze an academic manuscript for statistical claim verification.
 ```
 
 Output: an overall integrity score, a list of extracted statistical claims
-with verified/issue badges, and expandable issue details.
+with consistent/issue badges, and expandable issue details.
 
 ## Interactive Widgets
 

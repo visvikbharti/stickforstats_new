@@ -146,18 +146,13 @@ class SuggestionsEngine:
                 },
             ],
         },
-        # Non-significant result
+        # Non-significant result. No power analysis is advised here: computed after the result,
+        # from the effect that was observed, power is a transform of the p-value, and a result that
+        # is not significant always comes out as "underpowered". The sentence that stood here told
+        # the reader to run a calculation that says what the p-value has said.
         {
             "condition": _is_not_significant,
             "suggestions": [
-                {
-                    "text": (
-                        "Run a power analysis -- you may lack statistical "
-                        "power to detect the effect"
-                    ),
-                    "action": "power_analysis",
-                    "priority": "high",
-                },
                 {
                     "text": (
                         "Consider equivalence testing (TOST) to test "
@@ -212,10 +207,15 @@ class SuggestionsEngine:
         suggestions = []
         seen_actions = set()
 
+        # Whatever a rule holds: a power analysis is advised after a significant result only.
+        after_significant = _is_significant(results)
+
         for rule in self.RULES:
             try:
                 if rule["condition"](results):
                     for s in rule["suggestions"]:
+                        if s["action"] == "power_analysis" and not after_significant:
+                            continue
                         if s["action"] not in seen_actions:
                             suggestions.append(s)
                             seen_actions.add(s["action"])

@@ -413,7 +413,9 @@ class FlexibleCovariatesField(serializers.Field):
 class ANOVARequestSerializer(serializers.Serializer):
     """Serializer for comprehensive ANOVA requests with flexible parameters"""
 
-    ANOVA_TYPES = ["one_way", "two_way", "repeated_measures", "manova"]
+    # "one_way" is a one-way design, computed as Welch's ANOVA. The two names of the Guardian registry
+    # ask for one test each: "welch_anova", and "one_way_anova" for the classical F test.
+    ANOVA_TYPES = ["one_way", "welch_anova", "one_way_anova", "two_way", "repeated_measures", "manova"]
     ANOVA_TYPE_ALIASES = {
         "one-way": "one_way",
         "oneway": "one_way",
@@ -426,7 +428,9 @@ class ANOVARequestSerializer(serializers.Serializer):
         "repeated-measures": "repeated_measures",
     }
 
-    POST_HOC_TESTS = ["tukey", "bonferroni", "scheffe", "games_howell", "dunnett", "sidak", "holm", "lsd"]
+    # The four the calculator computes. "dunnett", "sidak", "holm" and "lsd" were accepted here and
+    # then ended the whole request with status 422.
+    POST_HOC_TESTS = ["tukey", "bonferroni", "scheffe", "games_howell"]
     CORRECTIONS = ["bonferroni", "holm", "fdr_bh", "fdr_by", "sidak", "none"]
 
     anova_type = serializers.CharField(default="one_way")  # Changed for flexibility
@@ -443,7 +447,7 @@ class ANOVARequestSerializer(serializers.Serializer):
     )
 
     # Post-hoc tests
-    post_hoc = serializers.ChoiceField(choices=POST_HOC_TESTS, required=False, allow_null=True)
+    post_hoc = serializers.CharField(required=False, allow_null=True)
 
     # Multiple comparison correction
     correction = serializers.ChoiceField(choices=CORRECTIONS, default="none", required=False)
@@ -460,8 +464,12 @@ class ANOVARequestSerializer(serializers.Serializer):
         if anova_type in self.ANOVA_TYPE_ALIASES:
             data["anova_type"] = self.ANOVA_TYPE_ALIASES[anova_type]
         elif anova_type not in self.ANOVA_TYPES:
-            # Default to one_way if invalid
-            data["anova_type"] = "one_way"
+            # A type this route does not know is refused. It used to be answered with a one-way ANOVA
+            # of independent groups, under whatever name the request had used.
+            raise serializers.ValidationError({
+                "anova_type": f"{data.get('anova_type')!r} is not a type of ANOVA this route computes. It computes: "
+                              + ", ".join(self.ANOVA_TYPES) + "."
+            })
         else:
             data["anova_type"] = anova_type
 
@@ -529,6 +537,11 @@ class ANOVARequestSerializer(serializers.Serializer):
                     raise serializers.ValidationError("Dependent variables must match total observations")
 
         # Post-hoc test validation
+        if data.get("post_hoc") is not None and data["post_hoc"] not in self.POST_HOC_TESTS:
+            raise serializers.ValidationError({
+                "post_hoc": f"{data['post_hoc']!r} is not a post-hoc test this route computes. It computes: "
+                            + ", ".join(self.POST_HOC_TESTS) + "."
+            })
         if data.get("post_hoc") and len(groups) < 3:
             raise serializers.ValidationError("Post-hoc tests require at least 3 groups")
 

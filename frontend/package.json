@@ -1,6 +1,6 @@
 {
   "name": "stickforstats-frontend-v1",
-  "version": "1.0.0",
+  "version": "1.3.0",
   "description": "Frontend for StickForStats v1.0 Production - Statistical Analysis Platform",
   "private": true,
   "dependencies": {
@@ -62,7 +62,7 @@
     "build": "react-scripts build",
     "test": "react-scripts test",
     "eject": "react-scripts eject",
-    "lint": "eslint src/ --ext .js,.jsx,.ts,.tsx --max-warnings 1056"
+    "lint": "eslint src/ --ext .js,.jsx,.ts,.tsx --max-warnings 1004"
   },
   "eslintConfig": {
     "extends": [
@@ -118,6 +118,11 @@
     "@testing-library/react": "^13.4.0",
     "@testing-library/user-event": "^14.4.3",
     "typescript": "^5.3.3"
+  },
+  "overrides": {
+    "react-scripts": {
+      "typescript": "$typescript"
+    }
   },
   "proxy": "http://127.0.0.1:8000"
 }

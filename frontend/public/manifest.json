@@ -1,7 +1,7 @@
 {
   "name": "StickForStats — Statistical Analysis Platform",
   "short_name": "StickForStats",
-  "description": "The world's statistical analysis platform. Upload data, ask questions in plain English, get validated results.",
+  "description": "Statistical analysis in the browser. Upload data, choose a test, and read the result with the findings of its assumption checks.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
@@ -30,7 +30,7 @@
       "name": "Smart Analysis",
       "short_name": "Analyze",
       "url": "/smart-analysis",
-      "description": "AI-powered statistical analysis",
+      "description": "Statistical analysis of an uploaded dataset",
       "icons": [{ "src": "logo192.png", "sizes": "192x192" }]
     },
     {

@@ -142,18 +142,25 @@ class WhereTheRouteIsDescribedTest(SimpleTestCase):
         # Each of these documents says in so many places that a question in plain English is read. The promise
         # stays where it stood, and one sentence stands beside it.
         sentence = "This version does not read the question: the route answers that it cannot. See KNOWN_ISSUES.md."
-        places = {"README.md": 4, "sdk/python/README.md": 2, "sdk/r/README.md": 2, "docs/CLI_QUICKSTART.md": 1,
+        # The Python client of the repository has no call for a question since its version 1.3.0: its README and the
+        # quick start of its command line show none, and neither does the example of the Python client in the README.
+        # The README promises no question any more (it was written again for version 1.3.0), so the sentence left it too.
+        places = {"README.md": 0, "sdk/python/README.md": 0, "sdk/r/README.md": 2, "docs/CLI_QUICKSTART.md": 0,
                   "sdk/jupyter/README.md": 1, "mobile/README.md": 1}
         for name, count in places.items():
             text = (ROOT / name).read_text(encoding="utf-8")
             self.assertEqual(text.count(sentence), count, name)
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
-        for promise in ("describe your research question in plain English, and receive validated results",
-                        "ask a question in plain English -- get validated results and a report",
-                        "Intent detection parses your query, maps it to the appropriate statistical test",
-                        "# Autonomous analysis -- describe your question in plain English"):
-            after = readme[readme.index(promise):]
-            self.assertLess(after.index(sentence), 260, promise)
+        # two of the README's promises have left: its first paragraph asks for a test and no question, and the row of its
+        # table says what the page does with the data
+        for gone in ("describe your research question in plain English, and receive validated results",
+                     "ask a question in plain English -- get validated results and a report"):
+            self.assertNotIn(gone, readme)
+        for gone in ("Upload data and get a profile of its variables.", "Intent detection parses your query", "plain English"):
+            self.assertNotIn(gone, readme)
+        for gone in ("client.autonomous.query(", "sfs query"):
+            for name in ("README.md", "sdk/python/README.md", "docs/CLI_QUICKSTART.md"):
+                self.assertNotIn(gone, (ROOT / name).read_text(encoding="utf-8"), name)
         # and the sentence is what the route does
         self.assertIn("### The question box answers no question: this version cannot read one",
                       (ROOT / "KNOWN_ISSUES.md").read_text(encoding="utf-8"))

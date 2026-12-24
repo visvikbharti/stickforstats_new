@@ -15,6 +15,8 @@ import pandas as pd
 import numpy as np
 from scipy import stats
 from typing import Dict, Any, List
+
+from core.utils import rank_tests
 import logging
 
 # Guardian integration
@@ -399,8 +401,9 @@ class StatisticalTestService:
             group1_data = data[data[group] == unique_groups[0]][var].dropna()
             group2_data = data[data[group] == unique_groups[1]][var].dropna()
 
-            # Run Mann-Whitney U test
-            u_stat, p_value = stats.mannwhitneyu(group1_data, group2_data, alternative="two-sided")
+            # Run Mann-Whitney U test: computed in one place for the whole backend, which names the method
+            ranked = rank_tests.mann_whitney(group1_data, group2_data)
+            u_stat, p_value = ranked.statistic, ranked.pvalue
 
             # Calculate effect size (r = Z / sqrt(N))
             n1, n2 = len(group1_data), len(group2_data)
@@ -416,6 +419,7 @@ class StatisticalTestService:
                 "group2": str(unique_groups[1]),
                 "u_statistic": u_stat,
                 "p_value": p_value,
+                "p_value_method": ranked.method,
                 "effect_size": effect_size,
                 "effect_size_type": "r (Z / sqrt(N))",
                 "n1": n1,
@@ -439,8 +443,11 @@ class StatisticalTestService:
             if len(paired_data) == 0:
                 raise ValueError("No valid pairs found for Wilcoxon test")
 
-            # Run Wilcoxon test
-            w_stat, p_value = stats.wilcoxon(paired_data[var1], paired_data[var2])
+            # Run Wilcoxon test: on the pairs that differ, computed in one place for the whole backend.
+            # SciPy called on the two columns leaves the zero differences in what it is given, and
+            # then does not use its exact method.
+            ranked = rank_tests.signed_rank(paired_data[var1], paired_data[var2])
+            w_stat, p_value = ranked.statistic, ranked.pvalue
 
             # Calculate effect size (r = Z / sqrt(N))
             n = len(paired_data)
@@ -454,6 +461,8 @@ class StatisticalTestService:
                 "variable2": var2,
                 "w_statistic": w_stat,
                 "p_value": p_value,
+                "p_value_method": ranked.method,
+                "n_nonzero_differences": ranked.n_nonzero,
                 "effect_size": effect_size,
                 "effect_size_type": "r (Z / sqrt(N))",
                 "n_pairs": n,
@@ -532,13 +541,12 @@ class GuardianStatisticalTestService(GuardianIntegratedService):
             data=my_data,
             test_type='independent',
             variables={'variable': 'score', 'group': 'treatment'},
-            expert_mode=False  # Set True to override critical violations
         )
 
         # Result includes both statistical results AND Guardian report
         print(result.statistical_results)  # Test statistics
         print(result.guardian_report)       # Assumption validation
-        print(result.can_proceed)           # Whether analysis is valid
+        print(result.can_proceed)           # Whether the test ran: False for a request that does not fit it
     """
 
     def __init__(self):
@@ -551,7 +559,6 @@ class GuardianStatisticalTestService(GuardianIntegratedService):
         data: pd.DataFrame,
         test_type: str,
         variables: Dict[str, Any],
-        expert_mode: bool = False,
         alpha: float = 0.05,
         **kwargs,
     ) -> GuardianEnrichedResult:
@@ -562,7 +569,6 @@ class GuardianStatisticalTestService(GuardianIntegratedService):
             data: DataFrame containing the data
             test_type: Type of t-test ('one_sample', 'independent', 'paired')
             variables: Dictionary of variables to use
-            expert_mode: If True, proceed despite critical violations
             alpha: Significance level for assumption tests
             **kwargs: Additional test parameters
 
@@ -576,9 +582,18 @@ class GuardianStatisticalTestService(GuardianIntegratedService):
         def compute(d):
             return self._legacy_service.run_t_test(data, test_type, variables, **kwargs)
 
-        # Execute with Guardian protection
+        # The check is asked about the test that is computed, under that test's own name. (It was
+        # asked about "t_test" whatever was computed, and the design was guessed from the number
+        # of columns.) Choosing the paired test is read as the statement that the rows are pairs.
+        if test_type == "one_sample":
+            procedure, declared = "one_sample_t", {"mu0": float(kwargs.get("mu", 0))}
+        elif test_type == "paired":
+            procedure, declared = "paired_t", {"design": "paired"}
+        else:
+            procedure, declared = ("student_t" if kwargs.get("equal_var", True) else "welch_t"), {}
         return self.execute_with_guardian(
-            test_type="t_test", data=guardian_data, compute_function=compute, alpha=alpha, expert_mode=expert_mode
+            test_type=procedure, data=guardian_data, compute_function=compute, alpha=alpha,
+            **declared,
         )
 
     def run_correlation_guarded(
@@ -586,7 +601,6 @@ class GuardianStatisticalTestService(GuardianIntegratedService):
         data: pd.DataFrame,
         test_type: str,
         variables: Dict[str, Any],
-        expert_mode: bool = False,
         alpha: float = 0.05,
         **kwargs,
     ) -> GuardianEnrichedResult:
@@ -597,7 +611,6 @@ class GuardianStatisticalTestService(GuardianIntegratedService):
             data: DataFrame containing the data
             test_type: Type of correlation ('pearson', 'spearman', 'kendall')
             variables: Dictionary with 'x' and 'y' variable names
-            expert_mode: If True, proceed despite critical violations
             alpha: Significance level for assumption tests
             **kwargs: Additional test parameters
 
@@ -626,7 +639,6 @@ class GuardianStatisticalTestService(GuardianIntegratedService):
             data=guardian_data,
             compute_function=compute,
             alpha=alpha,
-            expert_mode=expert_mode,
         )
 
     def run_chi_square_guarded(
@@ -634,7 +646,6 @@ class GuardianStatisticalTestService(GuardianIntegratedService):
         data: pd.DataFrame,
         test_type: str,
         variables: Dict[str, Any],
-        expert_mode: bool = False,
         alpha: float = 0.05,
         **kwargs,
     ) -> GuardianEnrichedResult:
@@ -645,7 +656,6 @@ class GuardianStatisticalTestService(GuardianIntegratedService):
             data: DataFrame containing the data
             test_type: Type of chi-square test ('independence', 'goodness_of_fit')
             variables: Dictionary of variables to use
-            expert_mode: If True, proceed despite critical violations
             alpha: Significance level for assumption tests
             **kwargs: Additional test parameters
 
@@ -660,7 +670,7 @@ class GuardianStatisticalTestService(GuardianIntegratedService):
             return self._legacy_service.run_chi_square_test(data, test_type, variables, **kwargs)
 
         return self.execute_with_guardian(
-            test_type="chi_square", data=guardian_data, compute_function=compute, alpha=alpha, expert_mode=expert_mode
+            test_type="chi_square", data=guardian_data, compute_function=compute, alpha=alpha
         )
 
     def run_nonparametric_guarded(
@@ -668,7 +678,6 @@ class GuardianStatisticalTestService(GuardianIntegratedService):
         data: pd.DataFrame,
         test_type: str,
         variables: Dict[str, Any],
-        expert_mode: bool = False,
         alpha: float = 0.05,
         **kwargs,
     ) -> GuardianEnrichedResult:
@@ -679,7 +688,6 @@ class GuardianStatisticalTestService(GuardianIntegratedService):
             data: DataFrame containing the data
             test_type: Type of test ('mann_whitney', 'wilcoxon', 'kruskal')
             variables: Dictionary of variables to use
-            expert_mode: If True, proceed despite critical violations
             alpha: Significance level for assumption tests
             **kwargs: Additional test parameters
 
@@ -702,7 +710,6 @@ class GuardianStatisticalTestService(GuardianIntegratedService):
             data=guardian_data,
             compute_function=compute,
             alpha=alpha,
-            expert_mode=expert_mode,
         )
 
     def _prepare_data_for_guardian(

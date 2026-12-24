@@ -11,15 +11,19 @@ from rest_framework import viewsets, status
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.permissions import AllowAny
+from core.guardian import scope as guardian_scope
 import numpy as np
 
 from ..services.calculation_engine import ConfidenceIntervalCalculator
 from ..services.interpretation_engine import InterpretationEngine
 from ..services.error_handler import handle_api_exception, log_performance
 from ..services.logging_service import logging_service
+from core.utils.request_flags import read_optional_boolean
 
 
-class ConfidenceIntervalCalculationViewSet(viewsets.ViewSet):
+class ConfidenceIntervalCalculationViewSet(guardian_scope.NotAssessedByGuardianMixin, viewsets.ViewSet):
+    guardian_analysis = "confidence_interval"
+
     """
     Direct calculation endpoints for confidence intervals.
     These are the endpoints researchers actually need.
@@ -219,8 +223,13 @@ class ConfidenceIntervalCalculationViewSet(viewsets.ViewSet):
         group1 = request.data.get("group1", [])
         group2 = request.data.get("group2", [])
         confidence_level = request.data.get("confidence_level", 0.95)
-        paired = request.data.get("paired", False)
-        equal_variance = request.data.get("equal_variance", False)
+        # Read strictly: the text "false" is not a yes. A loose reading computed the paired
+        # interval for a request that said "paired": "false".
+        paired, unreadable = read_optional_boolean(request, "paired")
+        if unreadable is None:
+            equal_variance, unreadable = read_optional_boolean(request, "equal_variance")
+        if unreadable:
+            return Response({"error": unreadable}, status=status.HTTP_400_BAD_REQUEST)
 
         if not group1 or not group2:
             return Response({"error": "Both group1 and group2 are required"}, status=status.HTTP_400_BAD_REQUEST)
@@ -356,9 +365,9 @@ class ConfidenceIntervalCalculationViewSet(viewsets.ViewSet):
 
         # Check for normality (for mean CI)
         if calculation_type == "mean" and n >= 8:
-            from scipy import stats
+            from core.utils.normality_statistic import shapiro_wilk
 
-            _, p_value = stats.shapiro(data_array)
+            _, p_value = shapiro_wilk(data_array)
             validation_result["statistics"]["normality_p_value"] = float(p_value)
             if p_value < 0.05:
                 validation_result["warnings"].append(

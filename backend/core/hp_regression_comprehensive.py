@@ -284,8 +284,8 @@ class HighPrecisionRegression:
             confidence_intervals=ci_dict,
             r_squared=Decimal(str(r_squared)),
             adjusted_r_squared=Decimal(str(adj_r_squared)),
-            f_statistic=Decimal(str(f_stat)),
-            f_p_value=Decimal(str(f_p_value)),
+            f_statistic=None if f_stat is None else Decimal(str(f_stat)),
+            f_p_value=None if f_p_value is None else Decimal(str(f_p_value)),
             aic=Decimal(str(aic)),
             bic=Decimal(str(bic)),
             mse=Decimal(str(mse)),
@@ -1079,22 +1079,41 @@ class HighPrecisionRegression:
         else:
             return r_squared
 
-    def _calculate_f_statistic(self, r_squared: mp.mpf, n: int, p: int) -> Tuple[mp.mpf, mp.mpf]:
-        """Calculate F-statistic and p-value."""
-        if p > 0 and n - p - 1 > 0 and r_squared < 1:
-            f_stat = (r_squared / p) / ((1 - r_squared) / (n - p - 1))
-            # Calculate p-value using F-distribution
-            p_value = 1 - self._f_cdf(f_stat, p, n - p - 1)
-            return f_stat, p_value
-        else:
-            return mp.mpf("0"), mp.mpf("1")
+    def _calculate_f_statistic(self, r_squared: mp.mpf, n: int, p: int) -> Tuple[Optional[mp.mpf], Optional[mp.mpf]]:
+        """
+        The F statistic of the whole model and its p-value.
 
-    def _f_cdf(self, f: mp.mpf, df1: float, df2: float) -> mp.mpf:
-        """Calculate CDF of F-distribution."""
-        from scipy import special
+        (None, None) where the model has no F test: no predictor, no residual degrees of freedom,
+        or a fit without residual variation (R squared of 1), where the ratio divides by zero. That
+        case used to be reported as F = 0 with p = 1: the weakest possible result for a model that
+        reproduces the response exactly.
+        """
+        df1, df2 = p, n - p - 1
+        if df1 <= 0 or df2 <= 0 or r_squared >= 1:
+            return None, None
+        f_stat = (r_squared / df1) / ((1 - r_squared) / df2)
+        return f_stat, self._f_sf(f_stat, df1, df2)
 
-        x = df1 * float(f) / (df1 * float(f) + df2)
-        return mp.mpf(str(special.betainc(df1 / 2, df2 / 2, x)))
+    def _f_sf(self, f: mp.mpf, df1: float, df2: float) -> mp.mpf:
+        """
+        P(F > f) under the F distribution, computed on the upper tail.
+
+        This was `1 - cdf`, with the distribution function taken from SciPy in double precision and
+        wrapped in an mpf. Once the distribution function rounds to 1 the difference is exactly 0:
+        every model whose F test has a p-value below about 1e-16 was reported with p = 0, and below
+        about 1e-10 with only a few correct digits. A p-value of zero says the data are impossible
+        under the null hypothesis, which no finite sample shows. The regularized incomplete beta
+        function below is the upper tail itself, evaluated by mpmath at the working precision, so
+        nothing is subtracted. It is the same route the p-values of the coefficients take
+        (`_t_sf_two_sided`); with one predictor the two agree, as they must.
+        """
+        f, df1, df2 = mp.mpf(f), mp.mpf(df1), mp.mpf(df2)
+        if f < 0:
+            return mp.nan  # not an F statistic: no tail to report
+        if f == 0:
+            return mp.mpf(1)
+        # P(F > f) = I_x(df2 / 2, df1 / 2), with x = df2 / (df2 + df1 * f).
+        return mp.betainc(df2 / 2, df1 / 2, 0, df2 / (df2 + df1 * f), regularized=True)
 
     def _calculate_aic(self, residuals: np.ndarray, k: float) -> Decimal:
         """Calculate Akaike Information Criterion."""
@@ -1418,7 +1437,7 @@ class HighPrecisionRegression:
     def _check_assumptions(self, diagnostics: RegressionDiagnostics) -> Dict[str, bool]:
         """Check regression assumptions."""
         return {
-            "linearity": True,  # Would need residual plots to properly assess
+            "linearity": None,  # nothing here assesses it, so it is not reported as met
             "independence": not diagnostics.autocorrelation_detected,
             "homoscedasticity": not diagnostics.heteroscedasticity_detected,
             "normality": not diagnostics.normality_violated,
@@ -2425,7 +2444,6 @@ def demonstrate_regression():
     """Demonstrate high-precision regression capabilities."""
     print("=" * 80)
     print("HIGH-PRECISION REGRESSION ANALYSIS DEMONSTRATION")
-    print("Achieving 50 Decimal Places Precision")
     print("=" * 80)
 
     # Create sample data
@@ -2533,8 +2551,7 @@ def demonstrate_regression():
     print(f"Scikit-learn intercept: {sklearn_model.intercept_:.15f}")
     print(f"High-precision intercept: {str(result.intercept)[:50]}")
 
-    print("\n✅ All regression methods implemented with 50 decimal precision!")
-    print("✅ Comprehensive diagnostics and assumption checking included!")
+    print("\n✅ Comprehensive diagnostics and assumption checking included!")
     print("✅ Multiple regularization and robust methods available!")
 
 

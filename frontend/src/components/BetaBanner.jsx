@@ -25,7 +25,7 @@ function BetaBanner() {
       }}
     >
       <Typography variant="body2" component="span" sx={{ fontSize: '0.8125rem' }}>
-        <strong>Beta</strong> &mdash; results may change; please verify before relying on them in published work.
+        <strong>Beta</strong> &mdash; the software is under development: check a result before you rely on it in published work.
       </Typography>
       <Link
         href={ISSUES_URL}

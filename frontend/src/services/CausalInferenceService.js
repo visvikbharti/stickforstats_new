@@ -14,6 +14,7 @@
  */
 
 import axios from 'axios';
+import { flattenEnvelope } from './flattenEnvelope';
 
 class CausalInferenceService {
   constructor() {
@@ -55,10 +56,7 @@ class CausalInferenceService {
         // { success, method, results: {...} } envelope, but callers read the
         // fields directly (e.g. treatmentEffects.ate, didResults.did_estimate).
         // Flatten `results` into response.data so those reads resolve.
-        const d = response.data;
-        if (d && typeof d === 'object' && d.results && typeof d.results === 'object' && !Array.isArray(d.results)) {
-          response.data = { ...d.results, success: d.success, method: d.method };
-        }
+        response.data = flattenEnvelope(response.data);
         return response;
       },
       error => {

@@ -14,7 +14,7 @@
  *
  * ---
  *
- * Complete UI for performing various non-parametric statistical tests with 50 decimal precision
+ * The page for various non-parametric statistical tests; the server computes the tests
  * Distribution-free alternatives to parametric tests
  *
  * Features:
@@ -26,7 +26,7 @@
  * - Mood's median test
  * - Runs test for randomness
  * - Kolmogorov-Smirnov test
- * - 50 decimal precision display
+ * - Numbers shown with six significant digits
  * - Effect size calculations
  * - Export to publication-ready formats
  */
@@ -93,8 +93,6 @@ import {
   Calculate as CalculateIcon,
   ContentCopy as ContentCopyIcon,
   Refresh as RefreshIcon,
-  Visibility as VisibilityIcon,
-  VisibilityOff as VisibilityOffIcon,
   PictureAsPdf as PictureAsPdfIcon,
   TableChart as TableChartIcon,
   CheckCircle as CheckCircleIcon,
@@ -104,7 +102,6 @@ import {
 } from '@mui/icons-material';
 
 // Import utilities
-import Decimal from 'decimal.js';
 import Papa from 'papaparse';
 import jsPDF from 'jspdf';
 import 'jspdf-autotable';
@@ -112,9 +109,8 @@ import { saveAs } from 'file-saver';
 
 // Import service
 import { NonParametricTestsService } from '../../services/NonParametricTestsService';
+import { formatPValue, formatSixSignificant } from '../../utils/formatStats';
 
-// Configure Decimal precision
-Decimal.set({ precision: 50, rounding: Decimal.ROUND_HALF_UP });
 
 const NonParametricTests = () => {
   // State management
@@ -153,8 +149,6 @@ const NonParametricTests = () => {
   const [results, setResults] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
-  const [showFullPrecision, setShowFullPrecision] = useState(false);
-  const [displayPrecision, setDisplayPrecision] = useState(6);
   const [helpDialogOpen, setHelpDialogOpen] = useState(false);
   const [exportDialogOpen, setExportDialogOpen] = useState(false);
   const [testSelectorOpen, setTestSelectorOpen] = useState(false);
@@ -310,18 +304,11 @@ const NonParametricTests = () => {
   const nonParametricService = useMemo(() => new NonParametricTestsService(), []);
 
   // Helper functions
-  const formatNumber = useCallback((value, precision = displayPrecision) => {
+  // A number as the page shows it: six significant digits.
+  const formatNumber = useCallback((value) => {
     if (value === null || value === undefined) return 'N/A';
-    try {
-      const decimal = new Decimal(value.toString());
-      if (showFullPrecision) {
-        return decimal.toString();
-      }
-      return decimal.toFixed(precision);
-    } catch (e) {
-      return value.toString();
-    }
-  }, [displayPrecision, showFullPrecision]);
+    return formatSixSignificant(typeof value === 'number' ? value : String(value));
+  }, []);
 
   const parseDataInput = useCallback(() => {
     try {
@@ -578,15 +565,15 @@ const NonParametricTests = () => {
 
       doc.setFontSize(10);
       if (results.statistic !== undefined) {
-        doc.text(`Test statistic: ${formatNumber(results.statistic, 6)}`, 25, yPosition);
+        doc.text(`Test statistic: ${formatNumber(results.statistic)}`, 25, yPosition);
         yPosition += 5;
       }
       if (results.p_value !== undefined) {
-        doc.text(`p-value: ${formatNumber(results.p_value, 6)}`, 25, yPosition);
+        doc.text(`p-value: ${formatPValue(results.p_value)}`, 25, yPosition);
         yPosition += 5;
       }
       if (results.effect_size !== undefined) {
-        doc.text(`Effect size: ${formatNumber(results.effect_size, 4)}`, 25, yPosition);
+        doc.text(`Effect size: ${formatNumber(results.effect_size)}`, 25, yPosition);
         yPosition += 5;
       }
 
@@ -610,10 +597,10 @@ const NonParametricTests = () => {
 
         const descData = Object.entries(results.descriptives).map(([group, stats]) => [
           group,
-          formatNumber(stats.median, 4),
-          formatNumber(stats.mean, 4),
-          formatNumber(stats.std, 4),
-          formatNumber(stats.iqr, 4)
+          formatNumber(stats.median),
+          formatNumber(stats.mean),
+          formatNumber(stats.std),
+          formatNumber(stats.iqr)
         ]);
 
         doc.autoTable({
@@ -634,8 +621,8 @@ const NonParametricTests = () => {
 
         const postHocData = results.post_hoc.comparisons.map(comp => [
           `${comp.group1} vs ${comp.group2}`,
-          formatNumber(comp.statistic, 4),
-          formatNumber(comp.p_value, 6),
+          formatNumber(comp.statistic),
+          formatPValue(comp.p_value),
           comp.significant ? 'Yes' : 'No'
         ]);
 
@@ -945,27 +932,6 @@ const NonParametricTests = () => {
               <AssessmentIcon sx={{ mr: 1, verticalAlign: 'middle' }} />
               Test Results: {results.testName}
             </Typography>
-            <Box sx={{ display: 'flex', gap: 1 }}>
-              <FormControl size="small">
-                <Select
-                  value={displayPrecision}
-                  onChange={(e) => setDisplayPrecision(e.target.value)}
-                >
-                  <MenuItem value={4}>4 decimals</MenuItem>
-                  <MenuItem value={6}>6 decimals</MenuItem>
-                  <MenuItem value={10}>10 decimals</MenuItem>
-                  <MenuItem value={20}>20 decimals</MenuItem>
-                  <MenuItem value={30}>30 decimals</MenuItem>
-                  <MenuItem value={50}>50 decimals</MenuItem>
-                </Select>
-              </FormControl>
-              <IconButton
-                onClick={() => setShowFullPrecision(!showFullPrecision)}
-                color={showFullPrecision ? 'primary' : 'default'}
-              >
-                {showFullPrecision ? <VisibilityIcon /> : <VisibilityOffIcon />}
-              </IconButton>
-            </Box>
           </Box>
 
           <Tabs value={activeTab} onChange={(e, v) => setActiveTab(v)} sx={{ mb: 2 }}>
@@ -999,7 +965,7 @@ const NonParametricTests = () => {
                       Statistical Significance
                     </Typography>
                     <Typography variant="body1">
-                      p-value: <strong>{formatNumber(results.p_value)}</strong>
+                      p-value: <strong>{formatPValue(results.p_value)}</strong>
                     </Typography>
                     <Alert
                       severity={results.p_value < 0.05 ? 'success' : 'info'}
@@ -1019,7 +985,7 @@ const NonParametricTests = () => {
                         Effect Size
                       </Typography>
                       <Typography variant="h4">
-                        {formatNumber(results.effect_size, 3)}
+                        {formatNumber(results.effect_size)}
                       </Typography>
                       <Chip
                         label={
@@ -1095,8 +1061,8 @@ const NonParametricTests = () => {
                           {Object.entries(results.ranks).map(([group, rankInfo]) => (
                             <TableRow key={group}>
                               <TableCell>{group}</TableCell>
-                              <TableCell align="right">{formatNumber(rankInfo.mean_rank, 2)}</TableCell>
-                              <TableCell align="right">{formatNumber(rankInfo.sum_ranks, 0)}</TableCell>
+                              <TableCell align="right">{formatNumber(rankInfo.mean_rank)}</TableCell>
+                              <TableCell align="right">{formatNumber(rankInfo.sum_ranks)}</TableCell>
                             </TableRow>
                           ))}
                         </TableBody>
@@ -1167,10 +1133,10 @@ const NonParametricTests = () => {
                     {results.post_hoc.comparisons.map((comp, index) => (
                       <TableRow key={index}>
                         <TableCell>{comp.group1} vs {comp.group2}</TableCell>
-                        <TableCell align="right">{formatNumber(comp.statistic, 4)}</TableCell>
-                        <TableCell align="right">{formatNumber(comp.p_value, 6)}</TableCell>
+                        <TableCell align="right">{formatNumber(comp.statistic)}</TableCell>
+                        <TableCell align="right">{formatPValue(comp.p_value)}</TableCell>
                         {comp.adjusted_p_value !== undefined && (
-                          <TableCell align="right">{formatNumber(comp.adjusted_p_value, 6)}</TableCell>
+                          <TableCell align="right">{formatPValue(comp.adjusted_p_value)}</TableCell>
                         )}
                         <TableCell align="center">
                           {comp.significant ? (
@@ -1341,7 +1307,7 @@ const NonParametricTests = () => {
       </Typography>
 
       <Typography variant="body1" color="text.secondary" paragraph>
-        Perform distribution-free statistical tests with 50 decimal precision.
+        Distribution-free statistical tests. The server computes them.
         These tests make fewer assumptions about your data than parametric tests.
       </Typography>
 

@@ -21,15 +21,34 @@ from core.missing_data_handler import MissingDataHandler, ImputationMethod
 from .serializers import RegressionRequestSerializer, MissingDataRequestSerializer
 from .parameter_adapter import parameter_adapter
 from .cache_utils import cache_statistical_result
+from core.guardian import scope as guardian_scope
+from .views import NORMALITY_ASSUMPTIONS, _json_safe, a_check_as_the_engine_reports_it, the_decision_of_the_engine
 
 
-class HighPrecisionRegressionView(APIView):
+# What a request for plots is told. No plotting for regression results exists on the server.
+NO_PLOT_IS_MADE = (
+    "No plot was made: this route has no plotting for regression results. "
+    "Every other field is what it is without the option."
+)
+
+
+class HighPrecisionRegressionView(guardian_scope.MarksItsOtherAnalysesMixin, APIView):
     """
     API endpoint for high-precision regression analysis.
     Supports multiple regression types with comprehensive diagnostics.
     """
 
     permission_classes = [AllowAny]
+
+    # Ordinary least squares, with one predictor or with several, is the procedure of the Guardian
+    # registry. Every other kind of regression this view fits is not, and an answer to a request for
+    # one of them says so.
+    guardian_other_analyses = {kind: f"{kind}_regression" for kind in RegressionRequestSerializer.REGRESSION_TYPES
+                               if kind not in ("simple_linear", "multiple_linear")}
+
+    def guardian_named(self, request):
+        """The kind of regression a request asks for, read as the handler reads it."""
+        return parameter_adapter.adapt_parameters("regression", request.data).get("type")
 
     @cache_statistical_result(timeout=3600)  # Cache for 1 hour
     def post(self, request):
@@ -55,10 +74,13 @@ class HighPrecisionRegressionView(APIView):
             },
             "options": {
                 "include_diagnostics": true,
-                "include_visualization": true,
+                "include_visualization": false,
                 "compare_with_standard": true
             }
         }
+
+        No plot is made by this route. A request with "include_visualization": true is answered with
+        the regression, "visualizations": null and the reason in "visualizations_note".
         """
         # Apply parameter adapter for flexibility
         adapted_data = parameter_adapter.adapt_parameters("regression", request.data)
@@ -270,6 +292,9 @@ class HighPrecisionRegressionView(APIView):
             if hasattr(result, "feature_importance") and result.feature_importance:
                 response_data["feature_importance"] = {k: _s(v) for k, v in result.feature_importance.items()}
 
+            # Ordinary least squares is the procedure of Guardian's registry; its assumptions are graded by the registry's checks.
+            of_the_registry = regression_type in ("simple_linear", "multiple_linear")
+
             # Add diagnostics if requested
             if options.get("include_diagnostics", True):
                 diagnostics = result.diagnostics
@@ -278,16 +303,19 @@ class HighPrecisionRegressionView(APIView):
                         "detected": diagnostics.multicollinearity_detected,
                         "vif": {k: str(v) for k, v in diagnostics.vif.items()} if diagnostics.vif else {},
                     },
+                    # (for ordinary least squares the three flags that this route set by rules of its own are null: the
+                    # equal spread, the serial independence and the normality of the residuals are graded by the checks
+                    # of the registry, under "assumptions"; the numbers stay)
                     "heteroscedasticity": {
-                        "detected": diagnostics.heteroscedasticity_detected,
+                        "detected": None if of_the_registry else diagnostics.heteroscedasticity_detected,
                         "breusch_pagan": {k: str(v) for k, v in diagnostics.breusch_pagan.items()},
                     },
                     "autocorrelation": {
-                        "detected": diagnostics.autocorrelation_detected,
+                        "detected": None if of_the_registry else diagnostics.autocorrelation_detected,
                         "durbin_watson": str(diagnostics.durbin_watson),
                     },
                     "normality": {
-                        "violated": diagnostics.normality_violated,
+                        "violated": None if of_the_registry else diagnostics.normality_violated,
                         "jarque_bera": {k: str(v) for k, v in diagnostics.jarque_bera.items()},
                     },
                     "outliers": diagnostics.outliers,
@@ -295,33 +323,49 @@ class HighPrecisionRegressionView(APIView):
                     "condition_number": str(diagnostics.condition_number),
                 }
 
-            # Add visualizations if requested
+            # Plots were asked for. This route makes none: the class this branch called was never
+            # written, so every such request ended in a server error. The regression is returned
+            # with the statement that no plot was made.
             if options.get("include_visualization", False):
-                viz_system = StatisticalVisualizationSystem()
-
-                # Generate regression plots
-                plots = {}
-
-                # Residual plots
-                plots["residual_plot"] = viz_system.create_regression_diagnostics(
-                    y, result.predictions, result.residuals, result.diagnostics.leverage
-                )
-
-                # Q-Q plot
-                plots["qq_plot"] = viz_system.create_qq_plot(result.residuals)
-
-                # Feature importance plot if available
-                if hasattr(result, "feature_importance") and result.feature_importance:
-                    plots["feature_importance"] = viz_system.create_feature_importance_plot(result.feature_importance)
-
-                response_data["visualizations"] = plots
+                response_data["visualizations"] = None
+                response_data["visualizations_note"] = NO_PLOT_IS_MADE
 
             # Add interpretation
             if hasattr(result, "interpretation") and result.interpretation:
-                response_data["interpretation"] = result.interpretation
+                interpretation = dict(result.interpretation)
+                if of_the_registry and interpretation.get("warnings"):
+                    # the three warnings that rest on rules of this route leave with its flags
+                    kept = [warning for warning in str(interpretation["warnings"]).split("; ")
+                            if not warning.startswith(("Heteroscedasticity detected", "Autocorrelation detected", "Residuals may not be normally"))]
+                    if kept:
+                        interpretation["warnings"] = "; ".join(kept)
+                    else:
+                        del interpretation["warnings"]
+                response_data["interpretation"] = interpretation
 
-            # Add assumptions check
-            if hasattr(result, "assumptions_met") and result.assumptions_met:
+            # The assumptions. For ordinary least squares, which is the procedure of the registry, they
+            # are the checks of the registry as the engine's decision reports them, on the fit that the
+            # request names (the outcome on its predictors): "assumptions" holds each check with its
+            # grade, and "assumptions_met" says of each whether it is met, with null where it was not
+            # evaluated. (Until v1.3.0 "assumptions_met" held "linearity": true for every request,
+            # which nothing computed, and graded the others by rules of this route: the Durbin-Watson
+            # statistic outside 1.5 to 2.5, a Breusch-Pagan p-value below 0.05, a Jarque-Bera p-value
+            # below 0.05, a variance inflation factor above 10 and Cook's distance above 4/n. Those
+            # quantities stay under "diagnostics", as numbers.) The other kinds of regression are no
+            # procedure of the registry and keep the flags of this route, without one for linearity.
+            if of_the_registry:
+                columns = [[float(value) for value in y]] + [[float(value) for value in X[:, j]] for j in range(X.shape[1])]
+                decided = the_decision_of_the_engine("linear_regression", columns, 0.05)
+                checks = {}
+                for name, names in (("independence", ("independence",)), ("linearity", ("linearity",)),
+                                    ("homoscedasticity", ("homoscedasticity",)), ("residual_normality", NORMALITY_ASSUMPTIONS),
+                                    ("serial_independence", ("serial_independence",))):
+                    reported = a_check_as_the_engine_reports_it("linear_regression", columns, 0.05, names, decision=decided)
+                    if reported is not None:
+                        checks[name] = reported
+                response_data["assumptions"] = _json_safe(checks)
+                response_data["assumptions_met"] = {name: check["is_met"] for name, check in checks.items()}
+            elif hasattr(result, "assumptions_met") and result.assumptions_met:
                 response_data["assumptions_met"] = result.assumptions_met
 
             # Add warnings

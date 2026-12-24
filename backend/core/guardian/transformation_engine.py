@@ -10,8 +10,8 @@ Date: October 2025
 
 import numpy as np
 from scipy import stats
+from core.utils.normality_statistic import normality_statistic, shapiro_wilk
 
-from core.utils.anderson_darling import anderson_pvalue_continuous
 from typing import Dict, Any, Optional
 import warnings
 
@@ -79,17 +79,10 @@ class TransformationEngine:
         skewness = stats.skew(data_clean)
         kurtosis = stats.kurtosis(data_clean)
 
-        # Test current normality. For n > 5000 Shapiro-Wilk is not applicable, so we fall
-        # back to Anderson-Darling -- but AD returns a statistic and a critical-value table,
-        # not a p-value. The old code invented one (exactly 0.001 or exactly 0.10) and used
-        # it to decide which transformation to recommend and whether to claim it worked.
-        # anderson_pvalue_continuous is the real thing (Stephens' fitted curves), and it is
-        # already what guardian_core uses.
-        if len(data_clean) <= 5000:
-            _, current_p = stats.shapiro(data_clean)
-        else:
-            anderson_result = stats.anderson(data_clean)
-            current_p = anderson_pvalue_continuous(float(anderson_result.statistic), len(data_clean))
+        # The normality test of the data as they are: Shapiro-Wilk up to 5,000 values, the
+        # Anderson-Darling statistic above (core.utils.normality_statistic). The answer names it.
+        current = normality_statistic(data_clean)
+        current_p = current.pvalue
 
         # Check for negative values
         has_negative = np.any(data_clean < 0)
@@ -179,7 +172,10 @@ class TransformationEngine:
             "alternatives": alternatives,
             "reason": reason,
             "expected_improvement": round(improvement, 1),
+            "normality_test": current.test,
             "current_p_value": float(current_p),
+            # True: the Anderson-Darling approximation returned its smallest value; p lies below it.
+            "current_p_value_is_upper_bound": current.p_is_upper_bound,
             "estimated_p_value": float(estimated_p),
             "current_skewness": round(skewness, 3),
             "current_kurtosis": round(kurtosis, 3),
@@ -317,7 +313,7 @@ class TransformationEngine:
                 best_p = 0
                 for test_lambda in [0, 0.5, 1.0, -0.5, -1.0]:
                     test_transformed = self._boxcox_transform(data_shifted, test_lambda)
-                    _, p = stats.shapiro(test_transformed)
+                    _, p = shapiro_wilk(test_transformed)
                     if p > best_p:
                         best_p = p
                         best_lambda = test_lambda
@@ -415,27 +411,11 @@ class TransformationEngine:
         if len(orig_clean) < 3 or len(trans_clean) < 3:
             return {"improvement": False, "message": "Insufficient data for validation"}
 
-        # Both branches report a real p-value from the test that was actually run, and name
-        # the test. The old code additionally reported `anderson.statistic / 10` as if it
-        # were a Shapiro-Wilk W -- an Anderson-Darling A^2 divided by ten is not a statistic
-        # of any kind.
-        if len(orig_clean) <= 5000:
-            orig_test = "Shapiro-Wilk"
-            orig_stat, orig_p = stats.shapiro(orig_clean)
-        else:
-            orig_test = "Anderson-Darling"
-            anderson_orig = stats.anderson(orig_clean)
-            orig_stat = float(anderson_orig.statistic)
-            orig_p = anderson_pvalue_continuous(orig_stat, len(orig_clean))
-
-        if len(trans_clean) <= 5000:
-            trans_test = "Shapiro-Wilk"
-            trans_stat, trans_p = stats.shapiro(trans_clean)
-        else:
-            trans_test = "Anderson-Darling"
-            anderson_trans = stats.anderson(trans_clean)
-            trans_stat = float(anderson_trans.statistic)
-            trans_p = anderson_pvalue_continuous(trans_stat, len(trans_clean))
+        # Each side reports the test that was run on it, by name, with its statistic and p-value.
+        before = normality_statistic(orig_clean)
+        after = normality_statistic(trans_clean)
+        orig_test, orig_stat, orig_p = before.test, before.statistic, before.pvalue
+        trans_test, trans_stat, trans_p = after.test, after.statistic, after.pvalue
 
         # Calculate skewness
         orig_skew = stats.skew(orig_clean)
@@ -458,6 +438,9 @@ class TransformationEngine:
         return {
             "original_p_value": float(orig_p),
             "transformed_p_value": float(trans_p),
+            # True: the Anderson-Darling approximation returned its smallest value; p lies below it.
+            "original_p_value_is_upper_bound": before.p_is_upper_bound,
+            "transformed_p_value_is_upper_bound": after.p_is_upper_bound,
             "improvement": improved,
             "improvement_score": round(improvement_score, 1),
             "still_violated": still_violated,

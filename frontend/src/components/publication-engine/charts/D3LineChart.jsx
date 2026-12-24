@@ -6,6 +6,7 @@ import * as d3 from 'd3';
 import { usePlotConfig } from '../context/PlotConfigContext';
 import { getPaletteColors } from '../utils/colorPalettes';
 import { getMargins, styleXAxis, styleYAxis, renderAxisLabels, renderTitle, getDimensions } from '../utils/chartHelpers';
+import { classOfCell } from '../../statistical-analysis/utils/groupCells';
 
 const D3LineChart = ({ svgRef, onScalesReady }) => {
   const { state } = usePlotConfig();
@@ -52,10 +53,12 @@ const D3LineChart = ({ svgRef, onScalesReady }) => {
     const curveType = state.line.interpolation === 'monotone' ? d3.curveMonotoneX
       : state.line.interpolation === 'step' ? d3.curveStep : d3.curveLinear;
 
-    const groups = groupCol ? [...new Set(data.map(d => d[groupCol]))] : [null];
+    // A group coded 0 is a group like any other. The rows whose cell in the group column is empty are a
+    // class of their own, and the legend says what they are.
+    const groups = groupCol ? [...new Set(data.map(d => classOfCell(d[groupCol])))] : [null];
 
     groups.forEach((grp, gi) => {
-      const pts = (grp ? data.filter(d => d[groupCol] === grp) : data)
+      const pts = (groupCol ? data.filter(d => classOfCell(d[groupCol]) === grp) : data)
         .sort((a, b) => (a[xCol] > b[xCol] ? 1 : -1));
       const color = colors[gi % colors.length];
 

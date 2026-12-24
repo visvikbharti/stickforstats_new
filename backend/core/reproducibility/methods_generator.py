@@ -13,6 +13,8 @@ from typing import Dict, List, Any, Optional
 from dataclasses import dataclass
 import logging
 
+from stickforstats.version import VERSION as SOFTWARE_VERSION
+
 logger = logging.getLogger(__name__)
 
 
@@ -202,8 +204,7 @@ class MethodsGenerator:
             if env.sklearn_version:
                 text += f"Scikit-learn {env.sklearn_version} was used for machine learning components. "
 
-        text += "The StickForStats v1.5.0 framework was used to ensure reproducibility "
-        text += "and statistical rigor throughout the analysis pipeline. "
+        text += f"The analyses were run with StickForStats version {SOFTWARE_VERSION}. "
 
         if bundle.master_seed is not None:
             text += f"Random number generation was controlled using a master seed value of {bundle.master_seed} "
@@ -227,7 +228,7 @@ class MethodsGenerator:
                 self.citations_used.append(self.STANDARD_CITATIONS["levene_test"])
 
         if assumption_tests:
-            text += "Prior to hypothesis testing, the following assumptions were verified: "
+            text += "Prior to hypothesis testing, the following assumptions were checked: "
             text += f"{', '.join(assumption_tests)}. "
 
             text += "Normality was assessed using the Shapiro-Wilk test "
@@ -429,7 +430,7 @@ class MethodsGenerator:
             text += "which provides a unique identifier for this analysis session. "
 
         if bundle.checksum:
-            text += "Data integrity was verified using SHA-256 checksums. "
+            text += "A SHA-256 checksum of the bundle was recorded. "
 
         text += "The complete analysis pipeline, including all parameters, "
         text += "random seeds, and intermediate results, has been captured "

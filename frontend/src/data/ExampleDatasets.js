@@ -23,7 +23,7 @@ export const ExampleDatasets = {
         hypothesizedMean: 500,
         data: [498.2, 501.5, 499.8, 502.1, 497.9, 500.3, 501.2, 499.5, 498.7, 500.8, 502.3, 497.6, 501.1, 499.2, 500.5],
         expectedOutcome: "No significant deviation from 500g specification",
-        context: "Industrial QC ensuring products meet specifications"
+        context: "Industrial QC of products against a specification"
       }
     },
     paired: {

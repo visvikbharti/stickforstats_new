@@ -48,6 +48,8 @@ from .discipline_profiles import (
     ChecklistResult,
 )
 
+from core.sqs_rules import CHECKLIST_SCORE, CHECKLIST_SCORE_MEANS
+
 try:
     from core.sqs_scoring import SQSScorer
 
@@ -138,7 +140,8 @@ class ManuscriptReviewReport:
     checklist_missing_required: List[str] = field(default_factory=list)
 
     # Overall assessment
-    overall_assessment: str = "pass"  # pass, minor_issues, major_issues, critical
+    # No assessment of a manuscript is made: the field stays in the answer and holds null.
+    overall_assessment: Optional[str] = None
 
     # Processing metadata
     processing_time_ms: int = 0
@@ -152,6 +155,8 @@ class ManuscriptReviewReport:
             "word_count": self.word_count,
             "sections_found": self.sections_found,
             "sqs_score": self.sqs_score,
+            "sqs_score_name": CHECKLIST_SCORE,
+            "sqs_score_means": CHECKLIST_SCORE_MEANS,
             "sqs_grade": self.sqs_grade,
             "consistency_rate": self.consistency_rate,
             "claims_found": self.claims_found,
@@ -241,23 +246,30 @@ class ManuscriptReviewReport:
         }
 
     def generate_editor_summary(self) -> str:
-        """Generate a concise summary for journal editors."""
+        """A short summary of what the checks found, for an editor. It gives no verdict on the manuscript: no
+        assessment, no grade and no word on its quality. (`overall_assessment` and `sqs_grade` are fields of the
+        answer still, and hold null.)"""
         lines = [
-            f"STATISTICAL QUALITY REVIEW — {self.title or 'Untitled'}",
+            f"REPORT OF THE AUTOMATED CHECKS — {self.title or 'Untitled'}",
             "=" * 60,
             "",
         ]
 
         if self.sqs_score is not None:
-            lines.append(f"Statistical Quality Score: {self.sqs_score:.1f}/100 " f"(Grade: {self.sqs_grade})")
+            lines.append(f"{CHECKLIST_SCORE}: {self.sqs_score:.1f}/100")
+            lines.append(f"  {CHECKLIST_SCORE_MEANS}")
 
         lines.append(f"Statistical Claims Found: {self.claims_found}")
 
         if self.claims_found > 0:
-            lines.append(
-                f"Consistency Rate: {(self.consistency_rate or 0) * 100:.1f}% "
-                f"({self.claims_consistent}/{self.claims_found} consistent)"
-            )
+            if self.consistency_rate is None:
+                # No rate where nothing was computed again: 0 of 0 is no rate of 0%.
+                lines.append("Consistency Rate: none. No claim could be computed again.")
+            else:
+                lines.append(
+                    f"Consistency Rate: {self.consistency_rate * 100:.1f}% "
+                    f"({self.claims_consistent}/{self.claims_found} consistent)"
+                )
             if self.decision_errors > 0:
                 lines.append(
                     f"** DECISION ERRORS: {self.decision_errors} claim(s) "
@@ -267,24 +279,25 @@ class ManuscriptReviewReport:
                 lines.append(f"** GROSS ERRORS: {self.gross_errors} claim(s) with " f"large p-value discrepancies **")
 
         lines.append("")
-        lines.append(f"Overall Assessment: {self.overall_assessment.upper()}")
-        lines.append("")
 
-        # Major findings
+        # The findings of the two highest severities, each under the severity that its rule gives it
         blocking = [f for f in self.findings if f.severity == "blocking"]
         major = [f for f in self.findings if f.severity == "major"]
 
         if blocking:
-            lines.append("BLOCKING ISSUES:")
+            lines.append("FINDINGS OF SEVERITY BLOCKING:")
             for f in blocking:
                 lines.append(f"  - {f.title}: {f.description}")
         if major:
-            lines.append("MAJOR ISSUES:")
+            lines.append("FINDINGS OF SEVERITY MAJOR:")
             for f in major:
                 lines.append(f"  - {f.title}: {f.description}")
 
         if not blocking and not major:
-            lines.append("No blocking or major issues identified.")
+            lines.append("No finding of severity blocking or major.")
+        lines.append("")
+        lines.append("A finding is a rule of the checks that matched the text, or a reported number that the other "
+                     "reported numbers do not reproduce. The findings are no verdict on the manuscript.")
 
         return "\n".join(lines)
 
@@ -418,7 +431,7 @@ class ManuscriptGuardian:
                 gross_errors=0,
                 could_not_check=len(checkable_claims),
                 results=[],
-                overall_consistency_rate=0.0,
+                overall_consistency_rate=None,
                 severity_counts={
                     "none": 0,
                     "minor": 0,
@@ -439,10 +452,10 @@ class ManuscriptGuardian:
                     title=parsed.metadata.title,
                 )
                 sqs_score = sqs_report.percentage
-                sqs_grade = sqs_report.grade
+                # No grade of a manuscript is given: the field stays in the answer and holds null.
             except Exception as exc:
                 logger.warning("SQS scoring failed: %s", exc)
-                warnings.append(f"SQS scoring issue: {exc}")
+                warnings.append(f"The reporting checklist score could not be computed: {exc}")
 
         # ---- Stage 5: Advanced validators (7 manuscript-level validators) ----
         advanced_findings: List[ValidatorFinding] = []
@@ -488,13 +501,6 @@ class ManuscriptGuardian:
         if profile is not None:
             findings = apply_discipline_weights(profile, findings)
 
-        # ---- Determine overall assessment ----
-        overall = self._determine_assessment(
-            findings=findings,
-            consistency_summary=consistency_summary,
-            sqs_score=sqs_score,
-        )
-
         # Checklist summary metrics
         checklist_completion_pct: Optional[float] = None
         missing_required: List[str] = []
@@ -530,7 +536,7 @@ class ManuscriptGuardian:
             checklist_results=checklist_results,
             checklist_completion_pct=checklist_completion_pct,
             checklist_missing_required=missing_required,
-            overall_assessment=overall,
+            overall_assessment=None,
             processing_time_ms=processing_time_ms,
             warnings=warnings,
         )
@@ -748,9 +754,9 @@ class ManuscriptGuardian:
                         ReviewFinding(
                             severity="major",
                             category="sqs",
-                            title=f"Poor {name} score ({pct:.0f}%)",
+                            title=f"{name}: {cat_data.get('score', 0):g} of {cat_data.get('max_score', 0):g} points ({pct:.0f}%)",
                             description=(
-                                f"The manuscript scores {pct:.0f}% in the " f'"{name}" category of statistical quality.'
+                                f"The manuscript scores {pct:.0f}% in the " f'"{name}" category of the reporting checklist.'
                             ),
                             recommendation=f"Improve {name.lower()} reporting.",
                         )
@@ -760,8 +766,8 @@ class ManuscriptGuardian:
                         ReviewFinding(
                             severity="positive",
                             category="sqs",
-                            title=f"Strong {name} ({pct:.0f}%)",
-                            description=(f'Excellent score in the "{name}" category.'),
+                            title=f"{name}: {cat_data.get('score', 0):g} of {cat_data.get('max_score', 0):g} points ({pct:.0f}%)",
+                            description=(f'The manuscript scores {pct:.0f}% in the "{name}" category of the reporting checklist.'),
                         )
                     )
 
@@ -825,36 +831,3 @@ class ManuscriptGuardian:
     # Assessment determination
     # -----------------------------------------------------------------
 
-    def _determine_assessment(
-        self,
-        findings: List[ReviewFinding],
-        consistency_summary: ValidationSummary,
-        sqs_score: Optional[float],
-    ) -> str:
-        """
-        Determine overall assessment from findings.
-
-        Returns one of:
-            'pass', 'minor_issues', 'major_issues', 'critical'
-        """
-        blocking_count = sum(1 for f in findings if f.severity == "blocking")
-        major_count = sum(1 for f in findings if f.severity == "major")
-        moderate_count = sum(1 for f in findings if f.severity == "moderate")
-
-        # Critical: any blocking issues or gross errors
-        if blocking_count > 0 or consistency_summary.gross_errors > 0:
-            return "critical"
-
-        # Major: multiple decision errors or many major findings
-        if consistency_summary.decision_errors >= 2 or major_count >= 3:
-            return "major_issues"
-
-        # Major: single decision error or some major findings
-        if consistency_summary.decision_errors >= 1 or major_count >= 1:
-            return "major_issues"
-
-        # Minor: some moderate findings or low SQS
-        if moderate_count >= 2 or (sqs_score is not None and sqs_score < 50):
-            return "minor_issues"
-
-        return "pass"

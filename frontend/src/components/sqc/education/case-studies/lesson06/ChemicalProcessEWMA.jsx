@@ -1568,7 +1568,7 @@ const ChemicalProcessEWMA = () => {
                   Production Backend Analysis
                 </Typography>
                 <Typography variant="body2" paragraph>
-                  Click below to analyze this pharmaceutical batch dataset using the production-grade
+                  Click below to analyze this pharmaceutical batch dataset using the
                   SciPy-based backend API (Python statistical engine).
                 </Typography>
                 <Button
@@ -2216,7 +2216,7 @@ const ChemicalProcessEWMA = () => {
               </Typography>
               <Typography variant="body2" component="div" sx={{ ml: 2, mb: 2 }}>
                 ✅ <strong>Real-time monitoring:</strong> In-line pH measurement every batch (continuous CQA monitoring)<br />
-                ✅ <strong>Statistical rigor:</strong> EWMA algorithm with mathematically derived control limits (ARL-optimized)<br />
+                ✅ <strong>Statistical basis:</strong> EWMA algorithm with mathematically derived control limits (ARL-optimized)<br />
                 ✅ <strong>Process understanding:</strong> Root cause analysis linking sensor drift to yield loss<br />
                 ✅ <strong>Risk mitigation:</strong> Early detection prevents quality excursions (proactive vs. reactive)<br />
                 ✅ <strong>Continuous improvement:</strong> Data-driven calibration schedule optimization<br />

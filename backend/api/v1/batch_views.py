@@ -365,7 +365,8 @@ class BatchStatusView(APIView):
                     "status": sub.status,
                     "title": sub.title,
                     "sqs_score": float(sub.sqs_score) if sub.sqs_score is not None else None,
-                    "sqs_grade": sub.sqs_grade,
+                    # no grade of a manuscript is given: the field stays and holds null
+                    "sqs_grade": None,
                     "claims_found": sub.claims_found,
                     "consistency_rate": (float(sub.consistency_rate) if sub.consistency_rate is not None else None),
                     "decision_errors": sub.decision_errors,

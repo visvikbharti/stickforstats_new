@@ -445,12 +445,6 @@ const StatisticalModuleTemplate = ({
         <Grid item xs={12} md={4}>
           <Box sx={{ display: 'flex', gap: 1, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
             <Chip
-              icon={<StarIcon />}
-              label="50-Decimal Precision"
-              color="primary"
-              variant="outlined"
-            />
-            <Chip
               icon={<TrophyIcon />}
               label={`${completedSections.length}/${tabs.length} Complete`}
               color="secondary"

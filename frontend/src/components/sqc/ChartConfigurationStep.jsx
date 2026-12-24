@@ -35,6 +35,8 @@ import {
   Info
 } from '@mui/icons-material';
 import { motion } from 'framer-motion';
+// A field of a limit shows the limit it holds, 0 included, and holds what was typed.
+import TypedNumberField from '../common/TypedNumberField';
 
 // Styled components
 const ChartTypeCard = styled(Card)(({ theme, selected }) => ({
@@ -552,31 +554,28 @@ const ChartConfigurationStep = ({
                     {configuration.useCustomLimits && (
                       <Grid container spacing={2} sx={{ mt: 1 }}>
                         <Grid item xs={12} sm={6}>
-                          <TextField
+                          <TypedNumberField
                             label="Upper Control Limit"
-                            type="number"
-                            value={configuration.upperControlLimit || ''}
-                            onChange={(e) => handleFormChange('upperControlLimit', parseFloat(e.target.value))}
+                            value={configuration.upperControlLimit}
+                            onNumber={(number) => handleFormChange('upperControlLimit', number)}
                             fullWidth
                             size="small"
                           />
                         </Grid>
                         <Grid item xs={12} sm={6}>
-                          <TextField
+                          <TypedNumberField
                             label="Lower Control Limit"
-                            type="number"
-                            value={configuration.lowerControlLimit || ''}
-                            onChange={(e) => handleFormChange('lowerControlLimit', parseFloat(e.target.value))}
+                            value={configuration.lowerControlLimit}
+                            onNumber={(number) => handleFormChange('lowerControlLimit', number)}
                             fullWidth
                             size="small"
                           />
                         </Grid>
                         <Grid item xs={12} sm={6}>
-                          <TextField
+                          <TypedNumberField
                             label="Center Line"
-                            type="number"
-                            value={configuration.centerLine || ''}
-                            onChange={(e) => handleFormChange('centerLine', parseFloat(e.target.value))}
+                            value={configuration.centerLine}
+                            onNumber={(number) => handleFormChange('centerLine', number)}
                             fullWidth
                             size="small"
                           />

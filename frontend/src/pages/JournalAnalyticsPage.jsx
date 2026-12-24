@@ -2,7 +2,7 @@
  * Journal Analytics Page
  * ======================
  * Comprehensive analytics dashboard for journal editors/admins.
- * Displays aggregate submission metrics, SQS score trends,
+ * Displays aggregate submission metrics, trends of the checklist score,
  * common statistical issues, and period-over-period comparisons.
  *
  * Route: /journal-analytics
@@ -52,6 +52,7 @@ import TimelineIcon from '@mui/icons-material/Timeline';
 import CompareArrowsIcon from '@mui/icons-material/CompareArrows';
 import ArticleIcon from '@mui/icons-material/Article';
 import { apiClient } from '../services/api';
+import { CHECKLIST_SCORE, CHECKLIST_SCORE_MEANS } from '../components/manuscript/names';
 
 // ---------- Helper sub-components ----------
 
@@ -224,7 +225,10 @@ function JournalAnalyticsPage() {
           Journal Analytics Dashboard
         </Typography>
         <Typography variant="body1" color="text.secondary">
-          Aggregate submission metrics, SQS score trends, and statistical quality insights.
+          Aggregate submission metrics, and trends of the {CHECKLIST_SCORE[0].toLowerCase() + CHECKLIST_SCORE.slice(1)}.
+        </Typography>
+        <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+          {CHECKLIST_SCORE_MEANS}
         </Typography>
       </Box>
 
@@ -284,7 +288,7 @@ function JournalAnalyticsPage() {
           </Typography>
           <Typography variant="body2" color="text.disabled" sx={{ mt: 1 }}>
             Choose a journal from the dropdown above to load submission metrics,
-            SQS score distributions, trend data, and period comparisons.
+            distributions of the checklist score, trend data, and period comparisons.
           </Typography>
         </Card>
       )}
@@ -320,7 +324,7 @@ function JournalAnalyticsPage() {
                   </Grid>
                   <Grid item xs={12} sm={6} md={3}>
                     <StatCard
-                      title="Average SQS Score"
+                      title="Average Checklist Score"
                       value={overview.sqs_scores.average != null ? overview.sqs_scores.average : '--'}
                       subtitle={`${overview.sqs_scores.scored_count} scored`}
                       icon={<AssessmentIcon />}
@@ -331,7 +335,7 @@ function JournalAnalyticsPage() {
                     <StatCard
                       title="Excellent Scores"
                       value={overview.sqs_scores.distribution.excellent_80_plus}
-                      subtitle="SQS >= 80"
+                      subtitle="Checklist score >= 80"
                       icon={<TrendingUpIcon />}
                       color="success.main"
                     />
@@ -340,7 +344,7 @@ function JournalAnalyticsPage() {
                     <StatCard
                       title="Needs Attention"
                       value={overview.sqs_scores.distribution.poor_below_40}
-                      subtitle="SQS < 40"
+                      subtitle="Checklist score < 40"
                       icon={<WarningAmberIcon />}
                       color="error.main"
                     />
@@ -349,12 +353,12 @@ function JournalAnalyticsPage() {
 
                 {/* Charts row */}
                 <Grid container spacing={3}>
-                  {/* SQS Distribution Pie */}
+                  {/* The distribution of the score */}
                   <Grid item xs={12} md={6}>
                     <Card elevation={2}>
                       <CardContent>
                         <Typography variant="h6" gutterBottom>
-                          SQS Score Distribution
+                          Distribution of the Checklist Score
                         </Typography>
                         {pieData.length > 0 ? (
                           <ResponsiveContainer width="100%" height={320}>
@@ -451,10 +455,10 @@ function JournalAnalyticsPage() {
               <Card elevation={2}>
                 <CardContent>
                   <Typography variant="h6" gutterBottom>
-                    Weekly SQS Score Trends
+                    Weekly Trend of the Checklist Score
                   </Typography>
                   <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-                    Average SQS score and submission count per week over the last {trends.period_days} days.
+                    Average checklist score and submission count per week over the last {trends.period_days} days.
                   </Typography>
                   <ResponsiveContainer width="100%" height={400}>
                     <LineChart
@@ -477,7 +481,7 @@ function JournalAnalyticsPage() {
                         domain={[0, 100]}
                         tick={{ fill: chartColors.textSecondary, fontSize: 12 }}
                         label={{
-                          value: 'Avg SQS Score',
+                          value: 'Average checklist score',
                           angle: -90,
                           position: 'insideLeft',
                           fill: chartColors.textSecondary,
@@ -510,7 +514,7 @@ function JournalAnalyticsPage() {
                         yAxisId="score"
                         type="monotone"
                         dataKey="avg_sqs_score"
-                        name="Avg SQS Score"
+                        name="Average checklist score"
                         stroke={chartColors.primary}
                         strokeWidth={2}
                         dot={{ fill: chartColors.primary, r: 4 }}
@@ -639,7 +643,7 @@ function JournalAnalyticsPage() {
                 {/* Delta indicators */}
                 <Box sx={{ display: 'flex', gap: 2, mb: 3, flexWrap: 'wrap' }}>
                   <DeltaChip value={comparison.changes.submissions_pct} label="Submissions" />
-                  <DeltaChip value={comparison.changes.avg_score_pct} label="Avg SQS" />
+                  <DeltaChip value={comparison.changes.avg_score_pct} label="Average checklist score" />
                 </Box>
 
                 <Grid container spacing={3}>
@@ -670,7 +674,7 @@ function JournalAnalyticsPage() {
                           </Box>
                           <Box>
                             <Typography variant="subtitle2" color="text.secondary">
-                              Average SQS Score
+                              Average Checklist Score
                             </Typography>
                             <Typography variant="h4" fontWeight="bold" color="primary.main">
                               {comparison.current_period.avg_sqs_score}
@@ -709,7 +713,7 @@ function JournalAnalyticsPage() {
                           </Box>
                           <Box>
                             <Typography variant="subtitle2" color="text.secondary">
-                              Average SQS Score
+                              Average Checklist Score
                             </Typography>
                             <Typography variant="h4" fontWeight="bold">
                               {comparison.previous_period.avg_sqs_score}

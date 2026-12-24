@@ -31,7 +31,7 @@ const TEST_CATEGORIES = {
       { id: 't_test', name: 'T-Test', endpoint: '/api/v1/stats/ttest/', precision: 50, guardian: true },
       { id: 'paired_t', name: 'Paired T-Test', endpoint: '/api/v1/stats/ttest/', precision: 50, guardian: true },
       { id: 'anova', name: 'One-Way ANOVA', endpoint: '/api/v1/stats/anova/', precision: 50, guardian: true },
-      { id: 'ancova', name: 'ANCOVA', endpoint: '/api/v1/stats/ancova/', precision: 50, guardian: true },
+      { id: 'ancova', name: 'ANCOVA', endpoint: '/api/v1/stats/ancova/', precision: 50, guardian: false },
       { id: 'manova', name: 'MANOVA', endpoint: '/api/v1/multivariate/manova/', precision: 50, guardian: false },
       { id: 'repeated_anova', name: 'Repeated Measures ANOVA', endpoint: '/api/v1/stats/anova/', precision: 50, guardian: true }
     ]
@@ -73,7 +73,7 @@ const TEST_CATEGORIES = {
     color: '#9C27B0',
     tests: [
       { id: 'chi_square', name: 'Chi-Square Independence', endpoint: '/api/v1/categorical/chi-square/independence/', precision: 50, guardian: true },
-      { id: 'chi_goodness', name: 'Chi-Square Goodness of Fit', endpoint: '/api/v1/categorical/chi-square/goodness/', precision: 50, guardian: true },
+      { id: 'chi_goodness', name: 'Chi-Square Goodness of Fit', endpoint: '/api/v1/categorical/chi-square/goodness/', precision: 50, guardian: false },
       { id: 'fisher', name: "Fisher's Exact", endpoint: '/api/v1/categorical/fishers/', precision: 50, guardian: true },
       { id: 'mcnemar', name: 'McNemar Test', endpoint: '/api/v1/categorical/mcnemar/', precision: 50, guardian: false },
       { id: 'cochran', name: "Cochran's Q", endpoint: '/api/v1/categorical/cochran-q/', precision: 50, guardian: false },
@@ -122,21 +122,19 @@ const TestSelectionDashboard = ({ onSelectTest }) => {
   const [expandedCategory, setExpandedCategory] = useState('parametric');
   const [stats, setStats] = useState({
     totalTests: 0,
-    guardianProtected: 0,
-    precisionTests: 0
+    guardianProtected: 0
   });
 
   useEffect(() => {
     // Calculate statistics
-    let total = 0, guardian = 0, precision = 0;
+    let total = 0, guardian = 0;
     Object.values(TEST_CATEGORIES).forEach(category => {
       category.tests.forEach(test => {
         total++;
         if (test.guardian) guardian++;
-        if (test.precision === 50) precision++;
       });
     });
-    setStats({ totalTests: total, guardianProtected: guardian, precisionTests: precision });
+    setStats({ totalTests: total, guardianProtected: guardian });
 
     // Check Guardian system status
     checkGuardianStatus();
@@ -206,14 +204,14 @@ const TestSelectionDashboard = ({ onSelectTest }) => {
               fontWeight: 'bold'
             }}
           >
-            Statistical Test Universe
+            Statistical Tests
           </Typography>
           <Typography variant="subtitle1" sx={{
             textAlign: 'center',
             mb: 3,
             color: 'text.secondary'
           }}>
-            Choose from {stats.totalTests} advanced statistical tests • {stats.guardianProtected} Guardian Protected • {stats.precisionTests} with 50-decimal precision
+            Choose a test from the list. For the tests marked with a shield, Guardian is asked to check the assumptions.
           </Typography>
         </motion.div>
 
@@ -228,42 +226,26 @@ const TestSelectionDashboard = ({ onSelectTest }) => {
             }}
           >
           {guardianStatus === 'active'
-            ? '🛡️ Guardian System Active - Protecting against statistical malpractice'
-            : '⚠️ Guardian System Checking - Some protections may be unavailable'}
+            ? 'Guardian answers: it checks the assumptions of a requested test and reports each finding with its severity.'
+            : 'Guardian has not answered yet: the assumptions of a test may not be checked.'}
         </Alert>
       </Fade>
 
       {/* Statistics Cards */}
       <Grid container spacing={2} sx={{ mb: 3 }}>
-        <Grid item xs={12} md={3}>
+        <Grid item xs={12} md={6}>
           <Card sx={{ backgroundColor: 'primary.main', color: 'primary.contrastText' }}>
             <CardContent>
               <Typography variant="h4">{stats.totalTests}</Typography>
-              <Typography variant="body2">Total Tests Available</Typography>
+              <Typography variant="body2">Tests in this list</Typography>
             </CardContent>
           </Card>
         </Grid>
-        <Grid item xs={12} md={3}>
+        <Grid item xs={12} md={6}>
           <Card sx={{ backgroundColor: 'error.main', color: 'error.contrastText' }}>
             <CardContent>
               <Typography variant="h4">{stats.guardianProtected}</Typography>
-              <Typography variant="body2">Guardian Protected</Typography>
-            </CardContent>
-          </Card>
-        </Grid>
-        <Grid item xs={12} md={3}>
-          <Card sx={{ backgroundColor: 'info.main', color: 'info.contrastText' }}>
-            <CardContent>
-              <Typography variant="h4">{stats.precisionTests}</Typography>
-              <Typography variant="body2">50-Decimal Precision</Typography>
-            </CardContent>
-          </Card>
-        </Grid>
-        <Grid item xs={12} md={3}>
-          <Card sx={{ backgroundColor: 'success.main', color: 'success.contrastText' }}>
-            <CardContent>
-              <Typography variant="h4">φ</Typography>
-              <Typography variant="body2">Golden Ratio: {PHI.toFixed(3)}</Typography>
+              <Typography variant="body2">Marked with a shield</Typography>
             </CardContent>
           </Card>
         </Grid>
@@ -341,15 +323,8 @@ const TestSelectionDashboard = ({ onSelectTest }) => {
                           </Typography>
                           <Box sx={{ display: 'flex', gap: 0.5 }}>
                             {test.guardian && (
-                              <Tooltip title="Guardian Protected">
+                              <Tooltip title="Guardian is asked to check the assumptions">
                                 <ShieldIcon sx={{ color: '#FFD700', fontSize: 20 }} />
-                              </Tooltip>
-                            )}
-                            {test.precision === 50 && (
-                              <Tooltip title="50-Decimal Precision">
-                                <Typography sx={{ color: '#4CAF50', fontSize: 12, fontWeight: 'bold' }}>
-                                  50D
-                                </Typography>
                               </Tooltip>
                             )}
                           </Box>
@@ -372,22 +347,21 @@ const TestSelectionDashboard = ({ onSelectTest }) => {
         <DialogTitle sx={{ bgcolor: '#FFD700', color: '#000' }}>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
             <ShieldIcon />
-            Guardian Pre-Flight Check
+            Guardian's Assumption Checks
           </Box>
         </DialogTitle>
         <DialogContent sx={{ mt: 2 }}>
           <Alert severity="info" sx={{ mb: 2 }}>
-            The Guardian System will check all statistical assumptions before running {selectedTest?.name}.
+            Guardian checks the assumptions of {selectedTest?.name} and reports each finding with its severity. It names a test that fits and runs none.
           </Alert>
           <Typography variant="body1" sx={{ mb: 2 }}>
-            Assumptions to be checked:
+            Kinds of check, where the test has them:
           </Typography>
           <Box sx={{ pl: 2 }}>
-            <Typography variant="body2">✓ Normality of distributions</Typography>
-            <Typography variant="body2">✓ Homogeneity of variance</Typography>
-            <Typography variant="body2">✓ Independence of observations</Typography>
-            <Typography variant="body2">✓ Outlier detection</Typography>
-            <Typography variant="body2">✓ Sample size adequacy</Typography>
+            <Typography variant="body2">Normality</Typography>
+            <Typography variant="body2">Equal variances</Typography>
+            <Typography variant="body2">Independent units or rows, as the request declares them</Typography>
+            <Typography variant="body2">Outliers</Typography>
           </Box>
         </DialogContent>
         <DialogActions>
@@ -400,7 +374,7 @@ const TestSelectionDashboard = ({ onSelectTest }) => {
               if (onSelectTest) onSelectTest(selectedTest, selectedTest.category);
             }}
           >
-            Proceed with Guardian Check
+            Continue
           </Button>
         </DialogActions>
       </Dialog>

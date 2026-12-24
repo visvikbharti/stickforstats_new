@@ -48,6 +48,7 @@ import {
 } from 'recharts';
 
 import { runSampleSizeCalculation, runPowerCurve, isPowerTestSupported } from '../../utils/hubTestService';
+import { typedNumber } from '../../../../utils/typedNumber';
 
 /**
  * Cohen's effect size benchmarks
@@ -144,6 +145,15 @@ const PowerAnalysisStep = ({ data, updateData, errors }) => {
 
   // Local state for immediate UI updates
   const [localEffectSize, setLocalEffectSize] = useState(powerAnalysis.effectSize);
+  // The field of the effect size holds what was typed. An empty field is no effect size: nothing
+  // is calculated for an effect of 0 that nobody entered.
+  const [effectSizeText, setEffectSizeText] = useState(String(powerAnalysis.effectSize));
+  const typedEffectSize = typedNumber(effectSizeText);
+  const effectSizeGiven = typedEffectSize !== null && typedEffectSize > 0;
+  const takeEffectSize = (value) => {
+    setLocalEffectSize(value);
+    setEffectSizeText(String(value));
+  };
   const [localAlpha, setLocalAlpha] = useState(powerAnalysis.alpha);
   const [localPower, setLocalPower] = useState(powerAnalysis.power);
   const [isCalculating, setIsCalculating] = useState(false);
@@ -229,7 +239,7 @@ const PowerAnalysisStep = ({ data, updateData, errors }) => {
    */
   useEffect(() => {
     let cancelled = false;
-    if (!testSupported) {
+    if (!testSupported || !effectSizeGiven) {
       setPowerCurveData([]);
       return undefined;
     }
@@ -256,14 +266,14 @@ const PowerAnalysisStep = ({ data, updateData, errors }) => {
     return () => {
       cancelled = true;
     };
-  }, [localEffectSize, localAlpha, numGroups, alternative, testSelection.selectedTest, testSupported]);
+  }, [localEffectSize, localAlpha, numGroups, alternative, testSelection.selectedTest, testSupported, effectSizeGiven]);
 
   /**
    * Handle effect size preset click
    */
   const handleEffectSizePreset = (size) => {
     const value = effectSizeBenchmark[size];
-    setLocalEffectSize(value);
+    takeEffectSize(value);
   };
 
   return (
@@ -328,7 +338,7 @@ const PowerAnalysisStep = ({ data, updateData, errors }) => {
 
               <Slider
                 value={localEffectSize}
-                onChange={(e, value) => setLocalEffectSize(value)}
+                onChange={(e, value) => takeEffectSize(value)}
                 min={0.01}
                 max={effectSizeType === 'd' ? 2.0 : effectSizeType === 'r' ? 0.9 : 1.5}
                 step={0.01}
@@ -343,17 +353,23 @@ const PowerAnalysisStep = ({ data, updateData, errors }) => {
 
               <TextField
                 fullWidth
-                type="number"
                 label={`${effectSizeBenchmark.name} Value`}
-                value={localEffectSize}
-                onChange={(e) => setLocalEffectSize(parseFloat(e.target.value) || 0)}
-                inputProps={{ step: 0.01, min: 0.01, max: 2 }}
+                value={effectSizeText}
+                onChange={(e) => {
+                  setEffectSizeText(e.target.value);
+                  const typed = typedNumber(e.target.value);
+                  if (typed !== null && typed > 0) setLocalEffectSize(typed);
+                }}
+                error={!effectSizeGiven}
+                helperText={effectSizeGiven ? ' ' : 'Enter an effect size above 0. Nothing is calculated without it.'}
+                inputProps={{ inputMode: 'decimal' }}
                 size="small"
                 sx={{ mt: 1 }}
               />
             </Box>
 
             {/* Effect Size Interpretation */}
+            {effectSizeGiven && (
             <Alert
               severity={
                 localEffectSize >= effectSizeBenchmark.large ? 'success' :
@@ -372,6 +388,7 @@ const PowerAnalysisStep = ({ data, updateData, errors }) => {
                 )}
               </Typography>
             </Alert>
+            )}
           </Paper>
         </Grid>
 
@@ -449,7 +466,7 @@ const PowerAnalysisStep = ({ data, updateData, errors }) => {
               size="large"
               startIcon={<CalculateIcon />}
               onClick={calculateSampleSize}
-              disabled={isCalculating || !testSupported}
+              disabled={isCalculating || !testSupported || !effectSizeGiven}
               sx={{ px: 4, py: 1.5 }}
             >
               {isCalculating ? 'Calculating...' : 'Calculate Required Sample Size'}
@@ -599,9 +616,8 @@ const PowerAnalysisStep = ({ data, updateData, errors }) => {
       <Alert severity="info" sx={{ mt: 3 }} icon={<InfoIcon />}>
         <Typography variant="caption">
           <strong>Reference:</strong> Cohen, J. (1988). Statistical Power Analysis for the
-          Behavioral Sciences (2nd ed.). Computed from the exact non-central t and F distributions
-          and verified against statsmodels. (We have not run G*Power itself, so we no longer claim
-          to have been validated against it.)
+          Behavioral Sciences (2nd ed.). Computed from the exact non-central t and F distributions.
+          The numbers were compared with statsmodels. G*Power itself was not run.
         </Typography>
       </Alert>
     </Box>

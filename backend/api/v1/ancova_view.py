@@ -5,6 +5,8 @@ Analysis of Covariance implementation
 """
 
 from rest_framework.views import APIView
+from core import precision_of_an_answer
+from core.guardian import scope as guardian_scope
 from rest_framework.response import Response
 from rest_framework import status
 from rest_framework.permissions import AllowAny
@@ -20,7 +22,7 @@ import math
 logger = logging.getLogger(__name__)
 
 
-class HighPrecisionANCOVAView(APIView):
+class HighPrecisionANCOVAView(guardian_scope.NotAssessedByGuardianMixin, APIView):
     """
     High-precision ANCOVA (Analysis of Covariance) implementation.
 
@@ -31,6 +33,8 @@ class HighPrecisionANCOVAView(APIView):
     - Homogeneity of regression slopes testing
     - Post-hoc tests with covariate adjustment
     """
+
+    guardian_analysis = "ancova"
 
     permission_classes = [AllowAny]  # Allow public access for statistical calculations
 
@@ -146,7 +150,11 @@ class HighPrecisionANCOVAView(APIView):
                 "post_hoc_results": None,
                 "effect_sizes": None,
                 "visualization_data": None,
-                "metadata": {"precision": 50, "algorithm": "high_precision_ancova", "version": "1.0.0"},
+                "metadata": {
+                    "precision": precision_of_an_answer.DOUBLE,
+                    "algorithm": "high_precision_ancova",
+                    "version": "1.0.0",
+                },
             }
 
             # Report sample sizes
@@ -270,7 +278,7 @@ class HighPrecisionANCOVAView(APIView):
             recommendations = self._generate_recommendations(response_data)
             response_data["recommendations"] = recommendations
 
-            logger.info("Successfully calculated ANCOVA with 50 decimal precision")
+            logger.info("ANCOVA calculated")
             return Response(response_data, status=status.HTTP_200_OK)
 
         except Exception as e:

@@ -25,11 +25,6 @@ const handleResponse = async (response) => {
   }
   const data = await response.json();
 
-  // Verify we have high precision data
-  if (data.precision && data.precision !== '50') {
-    console.warn(`Expected 50-decimal precision, got ${data.precision}`);
-  }
-
   return data;
 };
 

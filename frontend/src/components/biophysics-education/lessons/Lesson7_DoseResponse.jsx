@@ -37,7 +37,6 @@ import {
   TableRow,
   ToggleButton,
   ToggleButtonGroup,
-  TextField,
   InputAdornment
 } from '@mui/material';
 import {
@@ -48,6 +47,7 @@ import {
   TrendingDown as InhibitionIcon,
   TrendingUp as StimulationIcon
 } from '@mui/icons-material';
+import TypedNumberField from '../../common/TypedNumberField';
 
 const STEPS = [
   'Introduction to Dose-Response',
@@ -345,10 +345,14 @@ const Lesson7_DoseResponse = () => {
   const handleBack = () => setActiveStep(prev => Math.max(prev - 1, 0));
 
   // Cheng-Prusoff calculation
+  // A field that holds no number gives no result: a dash, not a value computed from 0.
   const calculateKi = () => {
     const { IC50, ligandConc, Kd } = chengPrusoffInputs;
+    if (IC50 === null || ligandConc === null || Kd === null) return null;
     return IC50 / (1 + ligandConc / Kd);
   };
+  const shownOr = (value, written) => (value === null || !Number.isFinite(value) ? '—' : written(value));
+  const typedOr = (value) => (value === null ? '—' : value);
 
   const renderStepContent = (step) => {
     switch (step) {
@@ -793,11 +797,10 @@ const Lesson7_DoseResponse = () => {
 
             <Grid container spacing={2} sx={{ mb: 3 }}>
               <Grid item xs={12} md={4}>
-                <TextField
+                <TypedNumberField
                   label="IC50"
-                  type="number"
                   value={chengPrusoffInputs.IC50}
-                  onChange={(e) => setChengPrusoffInputs(p => ({ ...p, IC50: parseFloat(e.target.value) || 0 }))}
+                  onNumber={(number) => setChengPrusoffInputs(p => ({ ...p, IC50: number }))}
                   size="small"
                   fullWidth
                   InputProps={{
@@ -806,11 +809,10 @@ const Lesson7_DoseResponse = () => {
                 />
               </Grid>
               <Grid item xs={12} md={4}>
-                <TextField
+                <TypedNumberField
                   label="[Ligand]"
-                  type="number"
                   value={chengPrusoffInputs.ligandConc}
-                  onChange={(e) => setChengPrusoffInputs(p => ({ ...p, ligandConc: parseFloat(e.target.value) || 0 }))}
+                  onNumber={(number) => setChengPrusoffInputs(p => ({ ...p, ligandConc: number }))}
                   size="small"
                   fullWidth
                   InputProps={{
@@ -819,11 +821,10 @@ const Lesson7_DoseResponse = () => {
                 />
               </Grid>
               <Grid item xs={12} md={4}>
-                <TextField
+                <TypedNumberField
                   label="Kd (or Km)"
-                  type="number"
                   value={chengPrusoffInputs.Kd}
-                  onChange={(e) => setChengPrusoffInputs(p => ({ ...p, Kd: parseFloat(e.target.value) || 0 }))}
+                  onNumber={(number) => setChengPrusoffInputs(p => ({ ...p, Kd: number }))}
                   size="small"
                   fullWidth
                   InputProps={{
@@ -835,12 +836,12 @@ const Lesson7_DoseResponse = () => {
 
             <Paper sx={{ p: 2, bgcolor: (theme) => alpha(theme.palette.success.main, theme.palette.mode === 'dark' ? 0.12 : 0.08) }}>
               <Typography variant="h6">
-                Calculated K<sub>i</sub> = {calculateKi().toFixed(2)} nM
+                Calculated K<sub>i</sub> = {shownOr(calculateKi(), (ki) => ki.toFixed(2))} nM
               </Typography>
               <Typography variant="body2" sx={{ mt: 1, fontFamily: 'monospace' }}>
-                K<sub>i</sub> = {chengPrusoffInputs.IC50} / (1 + {chengPrusoffInputs.ligandConc}/{chengPrusoffInputs.Kd})<br/>
-                K<sub>i</sub> = {chengPrusoffInputs.IC50} / {(1 + chengPrusoffInputs.ligandConc/chengPrusoffInputs.Kd).toFixed(2)}<br/>
-                K<sub>i</sub> = {calculateKi().toFixed(2)} nM
+                K<sub>i</sub> = {typedOr(chengPrusoffInputs.IC50)} / (1 + {typedOr(chengPrusoffInputs.ligandConc)}/{typedOr(chengPrusoffInputs.Kd)})<br/>
+                K<sub>i</sub> = {typedOr(chengPrusoffInputs.IC50)} / {shownOr(chengPrusoffInputs.ligandConc === null || chengPrusoffInputs.Kd === null ? null : 1 + chengPrusoffInputs.ligandConc / chengPrusoffInputs.Kd, (d) => d.toFixed(2))}<br/>
+                K<sub>i</sub> = {shownOr(calculateKi(), (ki) => ki.toFixed(2))} nM
               </Typography>
             </Paper>
 

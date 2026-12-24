@@ -1,457 +1,376 @@
 # Known issues
 
-This file lists what StickForStats shows or does today that a user should know about and that is
-not repaired yet. Each entry says where it is, what happens, and what to do until it is fixed.
+This file lists results that StickForStats can return and that should not be relied on, and pages
+and routes that do not work or do not do what they say. It belongs to version 1.3.0. Each entry says
+where, what happens, and what to do instead. What changed since version 1.2.0 is in
+`docs/RELEASE_NOTES_v1.3.0.md`. "The engine" is the route `POST /api/v1/autonomous/cascade/`.
 
-## The question page (`/smart-analysis`)
+## Limits of the tests
+
+### A Mann-Whitney test of large groups with very few distinct values rejects too often
+
+**Where:** every Mann-Whitney result whose method reads "normal approximation with the correction
+for ties" on data that hold two, three or four distinct values (scores, or counts of 0 and 1).
+**What happens:** the p-value is too small there. With two distinct values and 51 values against 51,
+a test at the 5% level rejects a true null hypothesis in up to 11.8% of samples; with 9 against 51,
+in up to 15.0%. One value that differs from the other 59, and stands in the group of 9, gets p =
+0.020, where the exact value is 0.30. **Instead:** for two distinct values, cross-tabulate the
+groups and the values and use Fisher's exact test. For three or four, do not read a p-value near the
+level as a decision.
+
+### A rank test reads a value as it is written with 12 significant digits
+
+**Where:** the Mann-Whitney, the Kruskal-Wallis and the Friedman test, Spearman's rank correlation
+and Kendall's tau, on their routes and through the engine. **What happens:** values that differ only
+from their 13th digit on are one rank. Times in seconds since 1970 with three decimals have 13
+digits, and three of them that lie one millisecond apart can be one value (1733312345.678, .679 and
+.680 are). Data without two different values in this reading stop the test. Nine values between
+1.000000000001 and 1.000000000004 are written alike with 12 significant digits: a rank test of them
+is answered with status 422 and the sentence "Values that differ only beyond their first 12
+significant digits are one value for a rank test: it reads no more of a value. If those differences
+are real, measure the data from an origin that shows them within 12 digits (times, for instance,
+from the first of them) and request the test again." **Instead:** send such times in whole
+milliseconds, or measured from the first of them.
+
+### The chi-square test of a 2 x 2 table is computed without a continuity correction
+
+**Where:** `POST /api/v1/categorical/chi-square/independence/` and the engine. **What happens:**
+without the correction the test can reject a true null hypothesis more often than its level says.
+Counted over every table of two groups of 10 to 100 subjects with one proportion of 0.1 to 0.5: in
+the 33 designs in which the chi-square test runs for at least half of the samples, a test at the 5%
+level rejects in at most 6.1% of the samples in which it runs. With the correction it rejects in at
+most 4.0% of them. **Instead:** where the corrected value is wanted, send the table to the first
+route with `"yates_correction": true`; the answer names the method.
+
+### Fisher's exact test of a very large table is not computed
+
+**Where:** `POST /api/v1/categorical/fishers/`, and the tab of categorical tests of the analysis
+hub. **What happens:** a table of 50,400 observations ([[8000, 16000], [12000, 14400]]) is counted;
+one of 51,030 ([[8100, 16200], [12150, 14580]]) is answered 422 with a sentence that says how large
+the count would be, and nothing is computed for it. A table with few observations in a row or a
+column is counted whatever its total is. The interval of the odds ratio is a Wald interval at the
+95% level whatever `alpha` is, and none is reported for a table with a cell of zero. **Instead:**
+for a table that is answered 422, use the chi-square test of independence.
+
+### From 10 pairs on, the p-value of a rank correlation can be an approximation
+
+**Where:** Spearman's rho and Kendall's tau, on `POST /api/v1/stats/correlation/` and through the
+engine. **What happens:** every ordering is counted for 3 to 9 pairs. Spearman's p-value from 10
+pairs on without tied values, or with so few of them that the orderings cannot be listed, and
+Kendall's from 50 pairs on, or from 10 pairs on with such tied values, are approximations, and the
+answer names the method (`p_value_method`). For 10 pairs, counted over all 3,628,800 orderings,
+without tied values and for five patterns of tied values, a test at a nominal 5% has a true level
+between 5.35% and 5.73% for Spearman's rho, and between 4.46% and 5.74% for Kendall's tau. Far in
+the tail the t approximation is too small by more than that: 10 pairs without tied values in which
+one neighbouring pair is exchanged get p = 0.00000055, and the count gives 0.0000055. A rank
+correlation of 3 or 4 pairs cannot reach p = 0.05, and nothing says so before the test runs.
+**Instead:** from 10 pairs on, read a p-value of Spearman's rho that lies near the level as an
+approximation.
+
+### The check for a value that lies far from the others looks for one value in each sample
+
+**Where:** Guardian's check for outliers, on the t-tests, the analyses of variance and Pearson's
+correlation. **What happens:** the check looks for one value in each sample, so two far values on
+the same side can hide each other. A sample of fewer than 3 different values is not looked at:
+fourteen values of 0 and one of 500 are answered "only 2 distinct values", and no far value is
+reported. **Instead:** look at a plot of the data beside the answer.
+
+### The comparisons of the Tukey and the Games-Howell test hold no p-value
+
+**Where:** `POST /api/v1/stats/anova/` with `post_hoc`. **What happens:** a comparison of the Tukey
+test holds the statistic q, and one of the Games-Howell test holds t and its degrees of freedom.
+Neither holds a p-value or a decision. The `adjusted_p_value` of a Bonferroni comparison can be
+above 1. The Scheffe test decides at the level 0.05, whatever level the request names. **Instead:**
+the p-value follows from the studentized range distribution: for the Tukey test from q and the
+degrees of freedom within groups, for the Games-Howell test from t times the square root of 2 and
+the degrees of freedom of the comparison (in SciPy, `scipy.stats.studentized_range.sf(q, k, df)`).
+Read an adjusted p-value above 1 as 1.
+
+## Pages
 
 ### The question box answers no question: this version cannot read one
 
-- **Where:** `/smart-analysis` and its route, `POST /api/v1/autonomous/query/`.
-- **What happens:** a question is not read and nothing is analysed. The part of the server that
-  reads a question has never been loaded: it is imported by a path that does not exist, and the
-  failure is caught. Until this version the route went on without it and answered every question
-  with the first test that the profile of the file suggested. Four questions about one file with
-  a column of two groups and two columns of numbers, among them "Is there a relationship between
-  weight and height?" and "banana", were each answered with the same t-test of the two groups,
-  and the answer did not say which question it belonged to. The route now reads no file and runs
-  no test. It answers every request with status 501 and one sentence: "This version cannot read
-  a question, so nothing was analysed. Run the test you want on its own page." The page shows
-  that sentence where the answer would be, and says before a file is uploaded that no question
-  is answered. The upload and the summary of the variables work as before. While a question is
-  typed, the page still shows beside it the kind of question it finds in the words,
-  "Relationship" for example; the page finds that itself and does not send it. The README and
-  the documentation of the Python and R clients still describe a question in plain English as
-  read. Those two clients send the question under the name `question`, which the route never
-  read: they were answered 400, 'A "query" field is required.', and get the sentence now.
-- **Until it is fixed:** run the test you want on its own page, for example in the analysis hub
-  (`/statistical-analysis-tools`), or through the route of that test.
+**Where:** `/smart-analysis` and its route, `POST /api/v1/autonomous/query/`. **What happens:** a
+question is not read and nothing is analysed. The route answers every request with status 501 and
+one sentence: "This version cannot read a question, so nothing was analysed. Run the test you want
+on its own page." The page shows that sentence, and says before a file is uploaded that no question
+is answered. The upload and the summary of the variables work as before. The R client and the Python
+client of PyPI (version 0.4.0) still have a call for a question, and get that sentence. **Instead:**
+run the test you want on its own page, for example in the analysis hub
+(`/statistical-analysis-tools`), or through the route of that test.
 
 ### The Guided Wizard runs no analysis
 
-- **Where:** the tab "Guided Wizard" of `/smart-analysis`.
-- **What happens:** the wizard asks for a goal, a file and the variables, names a test
-  ("Independent Samples t-test" for a comparison of two groups) and says "The Guardian system
-  will validate statistical assumptions before running the analysis." The button "Run Analysis"
-  sends nothing to the server and runs nothing. The next step, "Results", then says "No results
-  yet. Go back to the Analysis step and click "Run Analysis"."
-- **Until it is fixed:** run the test on its own page, for example in the analysis hub
-  (`/statistical-analysis-tools`).
+**Where:** the tab "Guided Wizard" of `/smart-analysis`. **What happens:** the wizard asks for a
+goal, a file and the variables, and names a test. The button "Run Analysis" sends nothing to the
+server and runs nothing. The next step, "Results", then says "No results yet. Go back to the
+Analysis step and click "Run Analysis"." **Instead:** run the test on its own page.
 
-## The t-test page (`/modules/t-test-real`)
+### The manuscript check reads a t-test from the sentence that holds it, and from one form of table
 
-### Mean difference, confidence interval and effect size read "N/A"
+**Where:** `/manuscript-verifier`, `POST /api/v1/verify/analyze/` and `POST /api/v1/verify/bundle/`.
+**What happens:** only the sentence that holds the statistic is read. A test that is named once in
+the Methods section is not read there. When more than one t-test reproduces the statistic, or none,
+the test is "not determined": the claim is VERIFIED or DISCREPANT by its number and names no test
+(`recomputed.determined_by`). The check links a table with one column of values and one column of
+two groups. A table with one column for each occasion is not linked: a paired t-test of such a table
+gets INSUFFICIENT_DATA. **Instead:** for a paired t-test, give the table with one column of values
+and one column of the occasion, with the subjects in the same order in both occasions.
 
-- **Where:** the results of a paired test and of a one-sample test.
-- **What happens:** the three fields show "N/A". For these two tests the server answers with the
-  statistic, the degrees of freedom, the p-value and the standard error, and with no mean
-  difference, no confidence interval and no effect size. For two independent samples all three
-  are shown.
-- **Until it is fixed:** the answer of `POST /api/v1/stats/ttest/` holds the mean of the differences
-  of a paired test as `high_precision_result.mean`, next to its standard error (`se`).
+### The report of the manuscript check does not say that rows were left out
 
-### Normality is checked on the two samples, not on their differences
-
-- **Where:** "Assumptions" under the result of a paired test.
-- **What happens:** the page reports a normality check for sample 1 and one for sample 2. A paired
-  t-test assumes that the differences are normally distributed; that is not checked here.
-- **Until it is fixed:** check the differences yourself, or run the paired test in the analysis
-  hub (`/statistical-analysis-tools`), where Guardian checks the differences.
-
-## The non-parametric tests page (`/modules/nonparametric-real`)
-
-### The Friedman test leaves out a subject who has a value of 0
-
-- **Where:** the Friedman test of `/modules/nonparametric-real`, with values typed into its fields.
-- **What happens:** the page builds one row for each subject from the values under the conditions,
-  and it reads a value of 0 as a missing value. A subject with a 0 under any condition is left out
-  of the request, the test is computed on the other subjects, and no message says so. Eight
-  subjects under three conditions, the second with a 0 under the first condition, were sent as
-  seven rows: the answer is the test of the seven, p = 0.00091, where the test of all eight gives
-  p = 0.00034. Confirmed by a test that types these values into the page and reads the request it
-  makes (`frontend/src/modules/__tests__/NonParametricFriedman.aValueOfZero.test.jsx`); not seen in
-  a browser. The Friedman test on the Statistical Tests page of the hub reads its columns another
-  way and keeps a 0.
-- **Until it is fixed:** for data that hold a 0, run the Friedman test on the Statistical Tests
-  page of the hub (`/statistical-analysis-tools`), or send one row for each subject to
-  `POST /api/v1/nonparametric/friedman/`.
-
-## The analysis hub (`/statistical-analysis-tools`)
-
-### The guidelines tell the reader to choose a test from a normality test
-
-- **Where:** "Guidelines for Statistical Testing" on the Statistical Tests page, before a category
-  of tests is chosen; and the answers of `POST /api/v1/stats/ttest/`, `POST /api/v1/stats/anova/`
-  and `POST /api/guardian/validate/normality/`.
-- **What happens:** the text says "Use normality tests before parametric tests" and "Parametric
-  tests for normal data, non-parametric for others". The three routes give the same advice when
-  their own normality check rejects: the field `recommendations` of the first two says "Data may
-  not be normally distributed. Consider the Mann-Whitney U test." or "Normality assumption
-  violated. Consider the Kruskal-Wallis test.", and `details.recommendation` of the third says
-  "Consider transformation (log, sqrt) or use non-parametric tests". Choosing between a test and its rank
-  counterpart from a normality test on the same data changes the error rate of the test that is
-  then run.
-- **Until it is fixed:** choose the test from the design of the study and the kind of outcome, and
-  read the assumption checks as a report on that test.
-
-### The paired t-test shows no mean difference
-
-- **Where:** "Paired Samples t-test Results" on the Parametric Tests tab.
-- **What happens:** the row "Mean Difference" shows a dash. The standard error, the t-statistic, the
-  degrees of freedom and the p-value are shown. The server sends the mean of the differences under
-  one name and the tab looks for it under another.
-- **Until it is fixed:** the mean difference is the t-statistic times the standard error, both of
-  which the table shows.
-
-### The debugger of a paired test says that it has no numeric data
-
-- **Where:** "Debug Analysis" under the result of a paired t-test, of a Wilcoxon signed-rank test
-  and of a Friedman test.
-- **What happens:** the panel is marked "CRITICAL", shows "Data Quality POOR" and "n = N/A", and
-  lists the issue "No numeric data available for analysis". It is handed the columns in a form it
-  does not read. The word under "Effect Size" is chosen without regard to the sign: a negative
-  effect size reads "Small" whatever its size, so a signed-rank result with r = -1.000, the
-  largest there is, reads "Small".
-- **Until it is fixed:** disregard the "CRITICAL" mark, the data-quality line and the word under the
-  effect size of this panel for these tests.
-
-### The result of every rank test is labelled "Normal approximation"
-
-- **Where:** the Non-Parametric Tests tab: the label under the name of the test, and the row
-  "p-value (normal approximation)" of the results.
-- **What happens:** both read the same for every result, because the page looks for a field that
-  the server never sends. The server reads the p-value of a Mann-Whitney test from the exact
-  distribution when both groups have fewer than 20 values and no value occurs twice, and the
-  p-value of a signed-rank test from the exact distribution of untied ranks when fewer than 25
-  pairs differ. The Kruskal-Wallis and the Friedman test use a chi-square approximation.
-- **Until it is fixed:** disregard the label. The sizes above say which method the server used.
-
-### A signed-rank result changes with the unit in which the data are typed
-
-- **Where:** the Wilcoxon signed-rank test of the Non-Parametric Tests tab, and
-  `POST /api/v1/nonparametric/wilcoxon/`.
-- **What happens:** differences that are equal on paper are not always equal in the machine: 5.4
-  minus 5.1 and 6.3 minus 6.0 differ in their last binary digit, and they then get different
-  ranks. For seven pairs in which five values rise by 0.3 and two fall by 0.3 the route returns
-  p = 0.156 for the data as typed and p = 0.375 for the same data in tenths. When differences are
-  tied, the p-value is still read from the distribution of untied ranks: the exact value for
-  these seven tied differences is 58/128 = 0.453.
-- **Until it is fixed:** enter the data as whole numbers (in tenths for one decimal), so that the
-  result does not depend on the unit, and read the p-value of tied differences as approximate.
-
-### Of the four rank tests, Guardian is asked about the Mann-Whitney test only
-
-- **Where:** the Non-Parametric Tests tab.
-- **What happens:** a Guardian check is requested for the Mann-Whitney test. For the
-  Kruskal-Wallis, the Wilcoxon signed-rank and the Friedman test none is requested: no Guardian
-  panel appears, and the debugger under the result lists "No assumption checks were performed".
-- **Until it is fixed:** for these three tests the absence of a Guardian panel says nothing about
-  their assumptions. Check them yourself.
-
-### The regression module ends every run with "performLinearRegression is not a function"
-
-- **Where:** Module 7, "Advanced Regression Analysis".
-- **What happens:** "Perform Regression" shows "Error" and a message that ends
-  "performLinearRegression is not a function", and nothing is sent to the server. The module calls
-  methods that its service does not have, for each of its eight regression types and for a
-  prediction; the service has them under other names. The request the service would send is
-  refused by the server as well, because it lacks the field `type`. Before that, "Parse Data"
-  shows a Guardian panel for the typed rows ("All assumptions satisfied. Safe to proceed with
-  analysis." for eight rows of two columns), although no regression follows.
-- **Until it is fixed:** ask the server directly. `POST /api/v1/regression/` with
-  `{"type": "simple_linear", "X": [...], "y": [...]}` answers with the coefficients.
-
-### A file of 150,000 rows replaces the Data Profiling module with the error screen
-
-- **Where:** Module 1, "Data Profiling", after a file is chosen.
-- **What happens:** a file of 100,000 rows is profiled. A file of 150,000 rows or more replaces
-  the whole page with "Something went wrong", "Application Error", "RangeError: Maximum call
-  stack size exceeded". Tried in Chrome with files of two columns, a group and a number: 100,000
-  rows (1.05 MB) were profiled; 150,000 rows (1.27 MB), 200,000 rows (1.7 MB) and 1,000,000 rows
-  (8.5 MB) gave the error screen. The note under the button says "Max File Size: 10MB
-  (recommended for browser performance)". The reason: for the histogram of a numeric column the
-  page takes the smallest and the largest value with `Math.min(...data)` and `Math.max(...data)`,
-  which hand every value of the column to one call, and a browser accepts only so many; where
-  the limit lies differs from browser to browser.
-- **Until it is fixed:** profile a file of at most 100,000 rows, or a sample of the rows. After
-  the error screen, open the hub again; the file has to be chosen again.
-
-### A perfect rank correlation gets a p-value of 0, and the engine answers with the other rank correlation
-
-- **Where:** Spearman's correlation on the Correlation tab of the hub, which asks
-  `POST /api/v1/stats/correlation/`; and `POST /api/v1/autonomous/cascade/` with the test
-  `spearman` or `kendall`.
-- **What happens:** when the second column rises with the first in every row, the first route
-  answers Spearman's correlation with a coefficient of 1 and a p-value of 0, and the tab prints a
-  p-value of 0 as "< 2.2e-16". The exact p-value of five such rows is 0.0167, and of eight
-  0.0000496; Kendall's test on the same route gives these two values. The second route does not
-  answer with the test it was asked for: for five such rows a request for `spearman` came back
-  with Kendall's test (`final_test` "kendall", p = 0.0167), and a request for `kendall` with
-  Spearman's (p = 1.4e-24).
-- **Until it is fixed:** for a rank correlation of 1, do not report the p-value of Spearman's
-  correlation. Take Kendall's from the first route, and read `final_test` in an answer of the
-  second.
-
-## Statistical quality control (`/sqc-analysis`)
-
-### The "Measurement Column" menu of a control chart is empty
-
-- **Where:** step 2, "Configure Chart Parameters", after a file was uploaded or the example data
-  were loaded.
-- **What happens:** the menu offers no column, so no control chart can be asked for on this page.
-  The upload step records each column as numeric or categorical in one form, and the chart step
-  reads another.
-- **Until it is fixed:** ask for the chart through the API
-  (`POST /api/v1/sqc-analysis/quick-control-chart/`).
-
-## The quality-control lessons (`/sqc-learn`)
-
-### In three lessons the button that asks the server ends in "is not a function"
-
-- **Where:** lesson 2, "Variables Control Charts", and lesson 3, "Attributes Control Charts", the
-  button "Perform Statistical Analysis"; lesson 6, "Acceptance Sampling", the button "Generate
-  Optimal Plan with Backend API".
-- **What happens:** a red box appears under the button: "Backend Error: ie is not a function" in
-  lessons 2 and 3, "H is not a function" in lesson 6. The letters before "is not a function" are
-  the short names of one build and can differ in the next. No request is sent. The lesson stays
-  on the page, with the chart and the numbers that the browser computes. The reason: the three
-  lessons take `quickControlChart` and `quickAcceptanceSampling` from a helper
-  (`useSQCAnalysisAPI.js`) that has no function of either name.
-- **Until it is fixed:** go on with the lesson without that button.
-
-## Confidence intervals (`/confidence-intervals/calculators`)
-
-### Every calculator asks for a project, and none can be made
-
-- **Where:** the Calculators tab.
-- **What happens:** each calculator shows "Please select or create a project to start
-  calculations." The Project menu is disabled, and the page has no way to create a project. The
-  "Differences" calculator would send its request to an address that the server does not have.
-- **Until it is fixed:** use the API: `POST /api/v1/confidence-intervals/calculate/mean/`,
-  `.../calculate/proportion/`, `.../calculate/compare/` or `.../calculate/bootstrap/`.
-
-## The genomics analysis (`/genomics-analysis`)
-
-### A gene with the same value in every sample is listed as "NS"
-
-- **Where:** the table and the volcano plot of a result.
-- **What happens:** no test can be computed for such a gene. The server sends it under the name
-  of a t-test, without a statistic and without a p-value, and does not say that the test failed.
-  The page shows a dash for the adjusted p-value and the chip "NS", and draws the gene at the
-  bottom of the volcano plot, where p = 1 lies. The summary does not count such genes.
-- **Until it is fixed:** read "NS" in a row whose adjusted p-value is a dash as "not tested", or
-  remove the genes that do not vary before the upload.
-
-### A file with an empty cell is refused with "could not convert string to float"
-
-- **Where:** "Run Differential Expression", for a file in which one value is missing.
-- **What happens:** the analysis stops with the message "could not convert string to float: ''".
-  It does not say which gene or which sample has the empty cell, and no gene is analysed.
-- **Until it is fixed:** remove the rows that have an empty cell before the upload.
-
-## The causal-inference page (`/modules/causal-inference`)
-
-### Analysing a graph replaces the page with the error screen, and two boxes of a result stay empty
-
-- **Where:** the page has no entry in the navigation; it answers at its address. Tab "DAG
-  Builder", and the result of the tab "Diff-in-Diff".
-- **What happens:** when a graph is analysed, the whole page is replaced by "Something went
-  wrong", with a message that ends "adjustment_sets.map is not a function": the page reads the
-  adjustment sets as a list, and the server sends an object. On the tab "Diff-in-Diff" the
-  estimate, its interval and its p-value are shown, and the boxes "Std. Error" and "t-statistic"
-  stay empty: the page looks for `se` and `t_stat`, and the server sends `std_error` and
-  `t_statistic`.
-- **Until it is fixed:** ask the server directly: `POST /api/v1/core/causal/dag/analyze/` for a
-  graph (the sets are under `results.adjustment_sets.valid_adjustment_sets`), and
-  `POST /api/v1/core/causal/did/` for the two missing numbers (`results.std_error`,
-  `results.t_statistic`).
-
-## The AI advisor (the button at the lower right of every page)
-
-### The advisor answers from fixed templates, and a key does not turn it on
-
-- **Where:** the panel "StickAI", and the routes under `/api/v1/ai-advisor/`.
-- **What happens:** no language model is connected. The server answers a question with status
-  503, and the panel then shows a text of its own under the line "AI service unavailable —
-  showing offline template responses based on Guardian context." The text is chosen by words of
-  the question and is not an answer to it: "How do I compare means between two groups?" got a
-  list of what the advisor can assist with. The same line tells the reader to set
-  `ANTHROPIC_API_KEY` and to restart the server. That does not turn the advisor on: the request
-  the server then makes is refused by the installed SDK before it is sent (`temperature` is not an
-  argument of `messages.create` in anthropic 2.3.0), and it names the model
-  `claude-sonnet-4-20250514`, which was retired on 15 June 2026. The routes `quick-recommend/`,
-  `interpret/`, `methods-section/` and `assumption-guidance/` answer with status 500 and the
-  sentence "AI Advisor is not available."; the tab "Methods Writer" then writes its text from a
-  template of its own.
-- **Until it is fixed:** read a text of the panel as a general note. It was not written for your
-  question or for your data.
-
-## The manuscript check (`/manuscript-verifier`)
-
-### The report does not say that rows were left out
-
-- **Where:** the table of claims, for a test that was re-run on a data file with missing values.
-- **What happens:** the server re-runs the test on the complete rows and adds a note to the claim,
-  such as "2 of 40 rows have a missing value ... and were left out of both columns". The page
-  shows a claim's notes only when they report a conflict, so this note is not shown.
-- **Until it is fixed:** read the notes of each claim in the answer of the API (`claims[].notes`).
-
-### A reported "p < .001" is printed as "0.0010"
-
-- **Where:** the column "Reported p" of the table of claims.
-- **What happens:** the page prints the bound of an inequality as if it were the reported value,
-  with four decimals. A p-value of exactly 0 is printed as "0".
-- **Until it is fixed:** read the reported p-value in the manuscript itself.
+**Where:** the table of claims, for a test that was re-run on a data file with missing values.
+**What happens:** the server re-runs the test on the complete rows and adds a note to the claim. The
+page shows a claim's notes only when they report a conflict, so this note is not shown. In the
+column "Reported p", a reported "p < .001" is printed as "0.0010". **Instead:** read the notes of
+each claim in the answer of the API (`claims[].notes`), and the reported p-value in the manuscript.
 
 ### A figure image or a scanned PDF is not read
 
-- **Where:** a bundle that holds a figure as an image (PNG, JPEG, TIFF and the like), or a
-  manuscript that is a scan without a text layer.
-- **What happens:** the page asks for "figure images" and names "PNG / JPEG / TIFF". The server
-  image holds no program that reads text from a picture, so no picture is read. With a figure
-  among the files, the report is made from the other files. The line "Ingestion report" counts
-  "0 image", and the table under it, which is closed until it is clicked, lists the figure as
-  "skipped", with "no statistic could be extracted from the figure" and "OCR unavailable: the
-  tesseract binary / pytesseract is not installed." A statistic that is printed only in a figure
-  is therefore not among the claims of the report. A scanned PDF as the only manuscript is
-  refused with "No manuscript text could be extracted from the bundle (no readable manuscript or
-  OCR'able figure was found)."
-- **Until it is fixed:** give the manuscript as a file with a text layer (a PDF with text, DOCX,
-  LaTeX or JATS-XML), and check by hand the statistics that stand only in a figure.
+**Where:** a bundle of the manuscript check that holds a figure as an image, or a manuscript that is
+a scan without a text layer. **What happens:** the page asks for "figure images" and names "PNG /
+JPEG / TIFF", and no picture is read: the report is made from the other files. A statistic that is
+printed only in a figure is not among the claims of the report. A scanned PDF as the only manuscript
+is refused. **Instead:** give the manuscript as a file with a text layer (a PDF with text, DOCX,
+LaTeX or JATS-XML), and check by hand the statistics that stand only in a figure.
 
-### A t-test is recomputed as Student's when its degrees of freedom are printed whole, whatever the sentence says
+### A paired or a one-sample t-test shows no mean difference
 
-- **Where:** the report of the manuscript check, for a sentence with a t statistic.
-- **What happens:** the check takes the kind of t-test from the degrees of freedom in the brackets
-  and not from the words beside them. With a decimal point they are recomputed as Welch's t-test;
-  whole, as Student's t-test of two independent groups, also where the sentence says "Welch's
-  t-test" or "a paired t-test". For two groups of 8 and 20 values, "Welch's t-test, t(21) =
-  -0.65, p = 0.522" was recomputed as Student's t-test, p = 0.679. For 12 pairs, "a paired
-  t-test, t(11) = -4.41, p = 0.001" was recomputed as Student's t-test of two groups, p = 0.485,
-  from a table with a column of groups, and was not recomputed from a table with one column for
-  each occasion ("INSUFFICIENT_DATA"). The verdict on assumptions is about the test that was
-  recomputed. It also counts unequal variances against Welch's t-test, which does not assume
-  equal variances: the same two groups with "t(21.38)" were recomputed as Welch's t-test and got
-  the verdict "ASSUMPTION_VIOLATED" for "Variance homogeneity violated".
-- **Until it is fixed:** for a Welch's or a paired t-test, do not read the recomputed p-value or
-  the verdict as a check of the reported test. Recompute such a result yourself.
+**Where:** `/modules/t-test-real`, and "Paired Samples t-test Results" on the Parametric Tests tab
+of the analysis hub. **What happens:** on the first page the mean difference, the confidence
+interval and the effect size of a paired test and of a one-sample test show a dash. In the hub the
+row "Mean Difference" shows a dash too. The standard error, the t-statistic, the degrees of freedom and
+the p-value are shown. **Instead:** the mean difference is the t-statistic times the standard error.
 
-## The API
+### The debugger of a paired test says that it has no numeric data
 
-### A Mann-Whitney test with one very small group is exact up to 1,000 values in the other group, and approximate above
+**Where:** "Debug Analysis" under the result of a paired t-test, of a Wilcoxon signed-rank test and
+of a Friedman test, in the analysis hub. **What happens:** the panel is marked "CRITICAL", shows
+"Data Quality POOR" and lists the issue "No numeric data available for analysis". A negative effect
+size reads "Small" whatever its size. **Instead:** disregard the "CRITICAL" mark, the data-quality
+line and the word under the effect size of this panel for these tests.
 
-- **Where:** `POST /api/v1/autonomous/cascade/` with the test `mann_whitney_u`, and a gene that
-  the genomics analysis sends to the rank test, when one group has at most eight values and no
-  value occurs twice.
-- **What happens:** for such data SciPy counts the exact distribution whatever the size of the
-  other group, and the count took 33 seconds for 100,000 values. The server asks for the normal
-  approximation when the larger group has more than 1,000 values and leaves the choice to SciPy
-  otherwise; the answer does not say which was used. Eight values against 1,000 got the exact
-  p-value, 0.0109, in one example; with one value more in the large group the answer was the
-  approximation, 0.0128, where the exact value is 0.0108. Far in the tail the two differ more:
-  0.00086 against an exact 0.00036 in another example. The tab of the analysis hub
-  (`POST /api/v1/nonparametric/mann-whitney/`) has a rule of its own, the approximation as soon as
-  one group has 20 values or more, so the same data can get two p-values on two pages.
-  What is left of the waiting: at 1,000 values one test took 0.01 seconds, and a genomics request
-  of 8 samples against 1,000 with 1,000 genes took 0.9 seconds, with SciPy 1.17.1, the version in
-  the image. With SciPy 1.11.3, the version that `backend/requirements-pinned.txt` names, one test
-  of 8 values against 1,000 took 15 seconds.
-- **Until it is fixed:** where a p-value near a threshold matters and one group is very small,
-  compute the exact one yourself, for example with SciPy's `mannwhitneyu(x, y, method="exact")`.
+### Of the four rank tests, Guardian is asked about the Mann-Whitney test only
 
-### The signed-rank route with `zero_method` "pratt" or "zsplit"
+**Where:** the Non-Parametric Tests tab of the analysis hub. **What happens:** for the
+Kruskal-Wallis, the Wilcoxon signed-rank and the Friedman test no Guardian check is requested: no
+Guardian panel appears. **Instead:** the absence of a Guardian panel says nothing about the
+assumptions of these three tests. Check them yourself.
 
-- **Where:** `POST /api/v1/nonparametric/wilcoxon/`, when the request names one of these two
-  methods for the pairs that do not differ. No page sends them.
-- **What happens:** the p-value is taken from the distribution for as many ranks as there are
-  pairs, the pairs that do not differ included. For nine pairs that do not differ and five that
-  rise the route returns 0.000122 with "pratt" and 0.0419 with "zsplit"; the five pairs that
-  differ cannot give less than 0.0625.
-- **Until it is fixed:** send no `zero_method`. The test is then computed on the pairs that
-  differ, and the route returns 0.0625 for these data.
+### The regression module ends every run with "performLinearRegression is not a function"
 
-### The genomics routes report fold changes in the wrong direction when the two groups are not named
+**Where:** Module 7, "Advanced Regression Analysis", of the analysis hub. **What happens:** "Perform
+Regression" shows "Error", and nothing is sent to the server. Before that, "Parse Data" shows a
+Guardian panel for the typed rows, although no regression follows. **Instead:** ask the server
+directly. `POST /api/v1/regression/` with `{"type": "simple_linear", "X": [...], "y": [...]}`
+answers with the coefficients.
 
-- **Where:** `POST /api/v1/genomics/differential-expression/` and
-  `POST /api/v1/genomics/volcano-plot/`, called directly. The page of the genomics analysis names
-  the two groups in every request and labels the samples "control" and "treatment"; the first
-  point does not reach it.
-- **What happens:** without `group1_name` and `group2_name` the route takes the labels of the
-  samples in alphabetical order and makes the first one the reference. For samples labelled
-  "treated" and "untreated" the treated samples become the reference: a gene that is about twice
-  as high in the treated samples is reported with a log2 fold change of -1.02, and the summary
-  calls the two groups "control" and "treatment". With both groups named the same request gives
-  +1.02. Further: a missing value (`null`) in the matrix, one gene sent as a plain list of
-  numbers, and a matrix without `sample_groups` are each answered with status 500. `alpha` is not
-  checked (5 is accepted), and the summary reports 0.05 whatever was sent. Three groups of samples
-  are compared by an analysis of variance and reported under the sizes of two groups. The volcano
-  route reports a fold-change threshold of 1.0 and does not apply it (a gene with a log2 fold
-  change of 0.09 is marked significant), and it answers one group of samples with status 500
-  where the other route answers 400.
-- **Until it is fixed:** name both groups in every request (`group1_name` is the reference), send
-  complete matrices of two groups, and apply the fold-change threshold to the answer of the
-  volcano route yourself.
+### A file of 150,000 rows replaces the Data Profiling module with the error screen
 
-### The F test of a regression: a p-value of 0, and F = 0 with p = 1 for an exact fit
+**Where:** Module 1, "Data Profiling", of the analysis hub. **What happens:** a file of 100,000 rows
+is profiled. A file of 150,000 rows or more replaces the whole page with "Something went wrong",
+"RangeError: Maximum call stack size exceeded". Where the limit lies differs from browser to
+browser. **Instead:** profile a file of at most 100,000 rows, or a sample of the rows.
 
-- **Where:** `POST /api/v1/regression/`, the routes under it and `POST /api/v1/stats/regression/`,
-  for ordinary least squares (`"type": "simple_linear"` or `"multiple_linear"`); and the tab
-  "Regression" of `/modules/correlation-regression`.
-- **What happens:** the answer reports the F test of the whole model under `statistics`. Its
-  p-value, `f_p_value`, is computed as one minus the distribution function, in double precision.
-  A p-value below about 1e-16 is reported as 0: for x = 1, 2, ..., 12 and y = 2.1, 3.9, 6.2, 7.8,
-  10.1, 12.2, 13.8, 16.1, 18.0, 20.2, 22.1, 23.9 the answer gives F = 23212.0 with `f_p_value` 0,
-  where the p-value is 3.6e-18. Between about 1e-16 and 1e-10 it loses digits, the more the
-  smaller it is: 2.23265900e-10 was reported for 2.23265894e-10 in one example. The p-values of
-  the coefficients, under `p_values`, are computed another way and are right; with one predictor
-  the p-value of the slope is the p-value of the F test. When the response is an exact function
-  of two or more predictors, the answer depends on how the arithmetic rounds. For a = 1, 2, ...,
-  6, b = 2, 1, 5, 3, 8, 2 and y = 1 + 2a - b the answer says `f_statistic` 0 and `f_p_value` 1,
-  with an R squared of 1; with b = 2, 1, 4, 3, 6, 2 the same request is answered with status 500
-  and an empty message. An exact line with one predictor, a response that does not vary and a
-  request of two rows are answered with status 500 and an empty message. The page does not show
-  the F test. For an exact line it shows "Request failed with status code 500". For an exact fit
-  with two predictors it shows the same message in the second example, and standard errors of
-  0.00000 and an AIC of -1339.50 in the first. It shows a dash for
-  the standard error and the p-value of the intercept, which the server sends.
-- **Until it is fixed:** with one predictor, read the p-value of the slope (`p_values.X1`) for the
-  test of the whole model. With several, compute the p-value from `f_statistic` and its degrees of
-  freedom, the number of predictors and the number of rows less that number less one. Do not read
-  a `f_p_value` of 0, or an F of 0 beside an R squared of 1, as a result.
+### No control chart can be asked for on the quality-control page
 
-### A chi-square test of a 2 x 2 table gets two p-values on two routes
+**Where:** `/sqc-analysis`, step 2, "Configure Chart Parameters"; and three lessons of `/sqc-learn`.
+**What happens:** the "Measurement Column" menu offers no column. In lessons 2, 3 and 6 the button
+that asks the server shows a red box that ends "is not a function", and no request is sent; the
+lesson goes on with the numbers that the browser computes. **Instead:** ask for the chart through
+the API (`POST /api/v1/sqc-analysis/quick-control-chart/`).
 
-- **Where:** `POST /api/v1/categorical/chi-square/independence/`, which the Categorical Tests tab
-  of the hub asks, and `POST /api/v1/autonomous/cascade/` with the test `chi_square_independence`.
-- **What happens:** the first route computes the test without the continuity correction unless
-  the request holds `"yates_correction": true`, and its answer says which under
-  `yates_correction`. The second applies the correction to every 2 x 2 table, and no word of its
-  answer says so. For the table 12, 9 / 7, 15 the first answers p = 0.0946 and the second p =
-  0.1724. The tab sends no `yates_correction`, shows the first value, and does not say that it
-  is the uncorrected one.
-- **Until it is fixed:** for a 2 x 2 table, say which of the two you report. The first route
-  computes either one on request; the second computes the corrected one only.
+### Every calculator of confidence intervals asks for a project, and none can be made
 
-### The Friedman route reads `groups` as one list for each subject
+**Where:** the Calculators tab of `/confidence-intervals/calculators`. **What happens:** each
+calculator shows "Please select or create a project to start calculations." The Project menu is
+disabled, and the page has no way to create a project. **Instead:** use the API:
+`POST /api/v1/confidence-intervals/calculate/mean/`, `.../calculate/proportion/`,
+`.../calculate/compare/` or `.../calculate/bootstrap/`.
 
-- **Where:** `POST /api/v1/nonparametric/friedman/`, called with the data under `groups`.
-- **What happens:** the route reads `measurements`, one row for each subject. It reads `groups`
-  the same way, where the Kruskal-Wallis route reads `groups` as one list for each group. A caller
-  who sends one list for each condition gets another test: three conditions measured on six
-  subjects were answered with p = 0.0121 and `sample_sizes` [3, 6], where the test of the three
-  conditions gives p = 0.0025 and `sample_sizes` [6, 3]. The two pages that run the test send
-  `measurements` with one row for each subject.
-- **Until it is fixed:** send `measurements` with one row for each subject, and read
-  `sample_sizes` in the answer: the first number is the number of subjects.
+### Analysing a causal graph replaces the page with the error screen
 
-## Closing an account
+**Where:** `/modules/causal-inference`, tab "DAG Builder", and the result of the tab "Diff-in-Diff".
+The page has no entry in the navigation. **What happens:** when a graph is analysed, the whole page
+is replaced by "Something went wrong". On the tab "Diff-in-Diff" the boxes "Std. Error" and
+"t-statistic" stay empty. **Instead:** ask the server directly:
+`POST /api/v1/core/causal/dag/analyze/` for a graph, and `POST /api/v1/core/causal/did/` for the two
+missing numbers (`results.std_error`, `results.t_statistic`).
 
-### The e-mail address, the saved projects and the receipts are kept
+### The AI advisor answers from fixed templates
 
-- **Where:** "Close my account" on `/privacy-settings`.
-- **What happens:** the account is closed and its data are deleted or anonymised as the dialog
-  lists. Two things are kept, and the dialog and the Privacy & data page say so: the e-mail
-  address stays in the database, because it is also the username, and saved projects and receipts
-  are not deleted and stay linked to the deactivated account.
-- **Until it is fixed:** the software has no tool that removes the address, the projects or the
-  receipts. One is planned for after version 1.3.0.
+**Where:** the panel "StickAI" (the button at the lower right of every page), and the routes under
+`/api/v1/ai-advisor/`. **What happens:** no language model is connected. The server answers a
+question with status 503, and the panel then shows a text of its own. The text is chosen by words of
+the question and is not an answer to it. The tab "Methods Writer" writes its text from a template of
+its own. **Instead:** read a text of the panel as a general note. It was not written for your
+question or for your data.
+
+### The test runner of a development build puts generated values to Guardian
+
+**Where:** `/test-runner`, a page that only a development build of the client has (`npm start`);
+the built client and the site do not have it, and no menu leads to it. **What happens:** at its step
+"Guardian's Assumption Checks" the page puts two groups of 30 generated values to Guardian, not a
+visitor's data. What Guardian's panel says at that step is said of the generated values.
+**Instead:** use the page of the test (`/modules/t-test`, or the analysis hub), where Guardian is
+asked about the data that were entered.
+
+## Routes and clients
+
+### Routes that compute a procedure of the registry and do not ask Guardian themselves
+
+- **Where:** 13 routes: `POST /api/v1/anova/repeated-measures/`,
+  `POST /api/v1/categorical/chi-square/independence/`, `POST /api/v1/regression/`,
+  `POST /api/v1/regression/lasso/`, `POST /api/v1/regression/linear/`,
+  `POST /api/v1/regression/logistic/`, `POST /api/v1/regression/multiple/`,
+  `POST /api/v1/regression/polynomial/`, `POST /api/v1/regression/ridge/`,
+  `POST /api/v1/stats/anova/`, `POST /api/v1/stats/correlation/`, `POST /api/v1/stats/regression/`,
+  `POST /api/v1/stats/ttest/`.
+- **What happens:** each computes one of Guardian's procedures and returns the result without the
+  decision of Guardian. `POST /api/v1/stats/correlation/` puts its two columns to Guardian and
+  computes nothing where a variable takes a single value (status 422), but it reads no identifiers
+  (`unit_ids`) and no declarations (`matched`, `declared_independent`). A request that sends them
+  gets the answer of its two columns, also where Guardian's check of the same request would stop it
+  (a subject that contributes more than one row, identifiers that do not line up row by row).
+  Four of the routes report checks of the assumptions in their own answer: under the option
+  `check_assumptions` the routes of the t-test, of the one-way ANOVA and of the correlation, and at
+  every request the route of the regression by least squares, report each check of the registry as
+  Guardian's engine decides it, with its severity. They stop no test and make no report of Guardian.
+- **What to do:** send the same data and the name of the test to `POST /api/guardian/check/`, and
+  read its answer beside the result.
+
+### Identifiers are compared as written
+
+**Where:** `unit_ids`, in a request to `POST /api/guardian/check/`, to
+`POST /api/v1/autonomous/cascade/` and to `POST /api/v1/nonparametric/friedman/`. **What happens:**
+two observations belong to one subject when their identifiers are equal as they were written. "s1"
+and "S1" are two subjects, and so are "01" and "1". A request in which one subject is written in two
+such ways is read as an independent design, and a test that assumes independence runs. **Instead:**
+write every subject in one spelling and one case before sending.
+
+### The Friedman call of the Python client is refused
+
+**Where:** the Python client (0.4.0 of PyPI, and 1.3.0 of this repository). **What happens:** the
+client sends `data`, and `POST /api/v1/nonparametric/friedman/` answers such a request with status 400.
+**Instead:** call the route directly, with `measurements` (one row per subject) or `groups` (one
+list per condition).
+
+### A regression with an exact fit is answered with status 500 and an empty message, or without an F test
+
+**Where:** `POST /api/v1/regression/`, the routes under it and `POST /api/v1/stats/regression/`, for
+ordinary least squares; and the tab "Regression" of `/modules/correlation-regression`. **What
+happens:** an exact line with one predictor, a response that does not vary and a request of two rows
+are answered with status 500 and an empty message. When the response is an exact function of two or
+more predictors, the answer has an R squared of 1 and no F test, or status 500, as the arithmetic
+rounds. Status 500, with an empty message or one of the arithmetic, also answers a regression that
+has few rows for its predictors: up to 4 rows with one or two predictors, and up to 9 rows with three (the route fits the
+model again on parts of the rows, and a part can have as many rows as coefficients). **Instead:**
+look at the data for an exact fit, a response that does not vary or few rows before sending the
+request again.
+
+### Nine routes outside Guardian's procedures answer with status 500
+
+**Where and what happens:** no request was found that these nine routes answer; each fails inside
+the route, on a request of the form that it asks for, and none computes a procedure of Guardian's
+registry.
+
+- `POST /api/power/calculate/`: the route takes seven names of a test and knows none of them when it
+  computes. Use the routes under `/api/v1/power/`.
+- `POST /api/causal/mediation/causal/`: the route hands its service an argument that the service
+  does not take.
+- `POST /api/mixed/icc/` and `POST /api/mixed/lmm/fit/`: each imports two names that its package
+  does not export. Use `POST /api/v1/core/mixed/icc/` and `POST /api/v1/core/mixed/lmm/fit/`.
+- `POST /api/mixed/lmm/compare/` and `POST /api/mixed/lmm/diagnostics/`: the answer holds the AIC
+  and the BIC of a fit by restricted maximum likelihood, which are not numbers, and cannot be
+  written.
+- `POST /api/v1/survival/tutorial/`: the answer holds a number that is not finite and cannot be
+  written.
+- `POST /api/v1/factor/determine/` and `POST /api/v1/factor/efa/`: no factor model can be fitted
+  with the installed libraries.
+
+**Until it is fixed:** these routes give no result. A test holds each of them to status 500, so that
+a route which begins to answer is seen.
+
+## What Guardian assesses, and what it does not
+
+Guardian has rules for 18 procedures: Welch's t-test; Student's t-test (equal variances);
+Mann-Whitney U test; Paired t-test; Wilcoxon signed-rank test; Sign test; One-sample t-test; Welch's
+ANOVA; One-way ANOVA (equal variances); Kruskal-Wallis test; Friedman test; Repeated-measures ANOVA
+(Greenhouse-Geisser corrected); Pearson correlation; Spearman rank correlation; Kendall's tau;
+Chi-square test of independence; Fisher's exact test; Ordinary least squares.
+
+**No analysis named below is one of them. Each entry below is marked "not assessed by Guardian": no
+assumption behind the result is checked by Guardian, and no Guardian score, badge or verdict applies
+to it.**
+
+**What counts as an analysis:** a result that a reader could report in a paper, as a finding or as a
+planning number, and that rests on assumptions about data. Every route that answers with an analysis
+that is not one of the procedures above says so in every result it returns:
+
+```json
+"guardian": {"assessed": false, "status": "not assessed by Guardian"}
+```
+
+The statement stands on the answers of mixed models and the intraclass correlation, Bayesian tests,
+the p-curve, causal inference, survival analysis, meta-analysis, the handling of missing data, the
+normality tests on request, the interval calculators, power and sample-size calculations,
+corrections for multiple testing, factor analysis, principal components, the fit of a distribution,
+process capability, analysis of covariance, and four routes of quality control (a control chart,
+process capability, a measurement-system analysis, an acceptance-sampling plan). It stands on the
+tests on ranks and on categories that are not among the procedures above: the binomial, multinomial,
+goodness-of-fit, G, McNemar and Cochran's Q tests; Mood's median test, the Jonckheere-Terpstra and
+Page trend tests, the post-hoc comparisons on ranks; and the effect sizes of both families.
+`POST /api/v1/stats/anova/` answers a two-way design and a MANOVA with the statement, and a one-way
+or a repeated-measures ANOVA without it. The regression routes answer ordinary least squares without
+it, and a polynomial, logistic, ridge, lasso, robust, quantile or stepwise regression with it.
+`POST /api/guardian/check/` answers the name of such an analysis with the same statement and nothing
+else: no list of checks, no finding and no score.
+
+### The "estimated p-value" of a suggested transformation is not computed from a transformation (not assessed by Guardian)
+
+**Where:** `POST /api/guardian/transformation/suggest/`, fields `estimated_p_value` and
+`expected_improvement`; and the dialog that the "Fix Data" button of a Guardian warning opens, which
+shows them as "Estimated p-value" and "Expected Improvement". **What happens:** no transformation is
+run for either number. For a right-skewed column of 24 values (p = 0.00000023) the estimate was
+0.0000047, and the column after the recommended Box-Cox transformation has p = 0.21. **Instead:**
+disregard both numbers. `POST /api/guardian/transformation/validate/` reports the p-value of a
+column that was transformed.
+
+### Mixed models: which of two models is "preferred" (not assessed by Guardian)
+
+**Where:** `POST /api/v1/core/mixed/lmm/compare/`, fields `preferred_model`, `preference_criterion`
+and `interpretation`. **What happens:** the models are fitted by REML, and the AIC and BIC of a REML
+fit are not numbers: the route names the second model, with the criterion "Lower AIC (Δ = nan)".
+**Instead:** do not use these fields. The log-likelihoods and the test statistic are reported as
+computed.
+
+### Mixed models: diagnostics, shrinkage factors and two older routes (not assessed by Guardian)
+
+- `POST /api/v1/core/mixed/lmm/diagnostics/`: the summary "Model diagnostics look good - assumptions
+  appear satisfied" is printed when no problem was recorded, including when a check did not run.
+  Read the individual fields.
+- `POST /api/v1/core/mixed/lmm/random-effects/`, field `shrinkage_factors`: every group gets the
+  same factor, computed with a group size of 10 whatever the sizes of the groups are. Do not use
+  this field.
+- `POST /api/mixed/icc/` fails on every request: it imports two names that the package does not
+  export. Use `POST /api/v1/core/mixed/icc/`.
+- `POST /api/mixed/lmm/fit/` fails on every request for the same reason (two other names). Use
+  `POST /api/v1/core/mixed/lmm/fit/`.
+
+### An ICC when a variance component is estimated as negative (not assessed by Guardian)
+
+**Where:** `POST /api/v1/core/mixed/icc/`, field `icc_value`. **What happens:** an estimate of a
+variance component that comes out negative is set to zero. The coefficient is therefore never
+negative, and `ICC(2,1)` and `ICC(2,k)` equal `ICC(3,1)` and `ICC(3,k)` whenever the raters' means
+differ by less than chance would make them. The formulas of Shrout and Fleiss (1979) do not do this.
+**Instead:** when comparing with other software, check whether a component was negative (the F
+statistic is below 1, or the rater mean square is below the error mean square).
+
+### Missing data: the mechanism label and the two imputation routes (not assessed by Guardian)
+
+- `POST /api/v1/missing-data/detect/`, fields `pattern` and `pattern_confidence`: the label MCAR,
+  MAR or MNAR comes from a rule of thumb and no test. Do not report the label as a finding.
+- `POST /api/v1/missing-data/multiple-imputation/`: the imputations it returns are one imputation
+  repeated, and the route returns no pooled estimate. Do not use it for multiple imputation.
+- `POST /api/v1/missing-data/em/` runs chained equations and labels the result "EM Algorithm".
+  `converged` is true for every request; nothing checks it.

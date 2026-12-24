@@ -251,7 +251,7 @@ class NavigationController:
         elif step_type == StepType.TEST_SELECTION:
             actions.extend(
                 [
-                    {"id": "auto_select", "label": "Auto-Select Test", "icon": "auto", "type": "primary"},
+                    {"id": "auto_select", "label": "Name a Test That Fits", "icon": "auto", "type": "primary"},
                     {"id": "manual_select", "label": "Manual Selection", "icon": "manual", "type": "secondary"},
                     {"id": "compare_tests", "label": "Compare Tests", "icon": "compare", "type": "info"},
                 ]

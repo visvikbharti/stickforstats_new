@@ -1367,8 +1367,7 @@ const PharmaceuticalTabletCase = ({ onComplete }) => {
       {/* Client-Side Visualization Alternative */}
       <Alert severity="info">
         <Typography variant="body2">
-          <strong>Note:</strong> The backend integration provides production-grade statistical analysis
-          using SciPy/NumPy. All calculations follow NIST guidelines and pharmaceutical industry standards (FDA 21 CFR Part 211).
+          <strong>Note:</strong> The backend computes the control chart statistics with SciPy/NumPy.
         </Typography>
       </Alert>
     </Box>

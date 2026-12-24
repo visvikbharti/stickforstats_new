@@ -785,9 +785,10 @@ const MultiplicityCorrectionPanel = () => {
                     <li key={result.id}>
                       <strong>{result.id}:</strong> {result.description}
                       <br />
-                      Original {formatPClause(result.pValue)}, 
+                      Original {formatPClause(result.pValue)},{' '}
                       {formatPClause(result.adjustedP, 'Adjusted p')}
-                      {result.effectSize && `, Effect size = ${result.effectSize.toFixed(3)}`}
+                      {/* An effect size of 0 is an effect size. A test by truth printed the number 0 behind the p-value. */}
+                      {Number.isFinite(result.effectSize) && `, Effect size = ${result.effectSize.toFixed(3)}`}
                     </li>
                   ))}
               </ol>

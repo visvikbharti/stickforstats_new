@@ -58,7 +58,7 @@ import CloseIcon from '@mui/icons-material/Close';
 import InfoIcon from '@mui/icons-material/Info';
 
 import TransformationService from '../../services/TransformationService';
-import { formatPValue, formatPClause } from '../../utils/formatStats';
+import { formatPValue, formatPValueOrBound, formatPClauseOrBound } from '../../utils/formatStats';
 
 /**
  * Transformation Wizard Component
@@ -469,7 +469,7 @@ const TransformationWizard = ({
                 sx={{ mr: 1 }}
               />
               <Chip
-                label={`Current p-value: ${formatPValue(suggestion.current_p_value)}`}
+                label={`Current p-value: ${formatPValueOrBound(suggestion.current_p_value, suggestion.current_p_value_is_upper_bound)}`}
                 color="warning"
                 sx={{ mr: 1 }}
               />
@@ -603,7 +603,8 @@ const TransformationWizard = ({
                 </ScatterChart>
               </ResponsiveContainer>
               <Typography variant="caption" sx={{ display: 'block', mt: 1 }}>
-                Shapiro-Wilk {formatPClause(validation.original_p_value)}
+                {validation.normality_test_before || 'Normality test'}{' '}
+                {formatPClauseOrBound(validation.original_p_value, validation.original_p_value_is_upper_bound)}
               </Typography>
             </Paper>
           </Grid>
@@ -630,7 +631,8 @@ const TransformationWizard = ({
                 </ScatterChart>
               </ResponsiveContainer>
               <Typography variant="caption" sx={{ display: 'block', mt: 1 }}>
-                Shapiro-Wilk {formatPClause(validation.transformed_p_value)}
+                {validation.normality_test_after || 'Normality test'}{' '}
+                {formatPClauseOrBound(validation.transformed_p_value, validation.transformed_p_value_is_upper_bound)}
               </Typography>
             </Paper>
           </Grid>
@@ -648,9 +650,13 @@ const TransformationWizard = ({
                 </TableHead>
                 <TableBody>
                   <TableRow>
-                    <TableCell>Shapiro-Wilk p-value</TableCell>
-                    <TableCell align="right">{formatPValue(validation.original_p_value)}</TableCell>
-                    <TableCell align="right">{formatPValue(validation.transformed_p_value)}</TableCell>
+                    <TableCell>Normality test p-value</TableCell>
+                    <TableCell align="right">
+                      {formatPValueOrBound(validation.original_p_value, validation.original_p_value_is_upper_bound)}
+                    </TableCell>
+                    <TableCell align="right">
+                      {formatPValueOrBound(validation.transformed_p_value, validation.transformed_p_value_is_upper_bound)}
+                    </TableCell>
                     <TableCell align="right" sx={{ color: validation.improvement ? 'green' : 'orange' }}>
                       {validation.improvement ? '✓ Improved' : '⚠ Check'}
                     </TableCell>
@@ -680,7 +686,7 @@ const TransformationWizard = ({
             <Grid item xs={12}>
               <Alert severity="warning">
                 <Typography variant="body2">
-                  <strong>Note:</strong> While the transformation improved normality, the Shapiro-Wilk test still indicates
+                  <strong>Note:</strong> While the transformation improved normality, the {validation.normality_test_after || 'normality'} test still indicates
                   some deviation (p &lt; 0.05). Consider using robust/non-parametric methods, or try a different transformation.
                 </Typography>
               </Alert>
