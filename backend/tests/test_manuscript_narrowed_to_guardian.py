@@ -120,7 +120,7 @@ class TheOtherPartsOfThePlatform(Narrowed):
         parts = re.findall(r"(?m)^### (S1\.2\.\d) (.+)$", self.supplement)
         self.assertEqual(parts, [("S1.2.1", "Installation"), ("S1.2.2", "Guardian's answer over the API"),
                                  ("S1.2.3", "A rank test, beside R's"),
-                                 ("S1.2.4", "The calls of the client, and the client that is on PyPI"),
+                                 ("S1.2.4", "The calls of the client, and the earlier client of PyPI"),
                                  ("S1.2.5", "The unit of analysis over the API: the request of Case Study 1")])
         for gone in ("Command-line manuscript checking", "High-precision descriptive statistics", "Supplementary Case Study 2", "Fig. S1", "magnesium",
                      "Egger", "Viechtbauer"):

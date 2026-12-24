@@ -260,12 +260,12 @@ The field `precision` held one text in every answer of the categorical, non-para
 
 ### The Python client
 
-Version 0.4.0 of the Python client, the one on PyPI, reads `passed` and `confidence` from what an
+Version 0.4.0 of the Python client, the one that was on PyPI before this release, reads `passed` and `confidence` from what an
 answer holds under `guardian` or `guardian_report`. No version of the server sent them, so that
 client showed a passed check and a confidence of 1.0 whatever Guardian had found. The answers hold
 both now: `passed` is `true` only where the requested test runs, every one of its assumptions was
 assessed and none was violated; `confidence` is `confidence_score` where the answer has a score.
 `status`, `assumptions_satisfied` and `confidence_score` remain the fields to read. The Python
 client of this repository (`sdk/python`) is version 1.3.0 and reads them alone; its call of a
-question in plain English has left it. It goes to PyPI after the release of version 1.3.0; until it
-is there, it is installed from a copy of the repository.
+question in plain English has left it. It is on PyPI since 24 December 2026
+(`pip install stickforstats`).

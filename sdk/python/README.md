@@ -15,21 +15,21 @@ REST API; it does not perform the statistics locally.
 
 ## Installation
 
-This is version 1.3.0 of the client, for a server of version 1.3.0. It is not on PyPI; install
-it from a copy of the repository, from the root of that copy:
+This is version 1.3.0 of the client, for a server of version 1.3.0. It is on PyPI:
 
 ```bash
-pip install ./sdk/python
+pip install stickforstats
 ```
 
 With CLI support (adds the `sfs` command):
 
 ```bash
-pip install "./sdk/python[cli]"
+pip install "stickforstats[cli]"
 ```
 
-Version 0.4.0 is on PyPI (`pip install stickforstats`). It was written for an earlier version of
-the server.
+From a copy of the repository it is installed with `pip install "./sdk/python[cli]"`, from the root
+of that copy. Version 0.4.0, the earlier one on PyPI (`pip install stickforstats==0.4.0`), was written
+for an earlier version of the server.
 
 ## Configuration
 

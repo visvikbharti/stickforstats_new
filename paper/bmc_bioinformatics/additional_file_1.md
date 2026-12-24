@@ -222,9 +222,9 @@ ask the server. The transcript of part S1.2.5 was captured in the same way on 23
 ### S1.2.1 Installation
 
 The Python client and its `sfs` command-line entry point are in the repository (`sdk/python`), in
-version 1.3.0. It is installed from a copy of the repository, in the folder of that copy; it goes to
-PyPI with the release of version 1.3.0, and what is on PyPI until then is version 0.4.0 (part
-S1.2.4):
+version 1.3.0, and that version is on PyPI since 24 December 2026 (`pip install "stickforstats[cli]"`).
+The transcript below installed it from a copy of the repository, in the folder of that copy; the
+earlier client of PyPI, version 0.4.0, is the subject of part S1.2.4:
 
 ```
 $ python -m venv venv && ./venv/bin/pip install "./sdk/python[cli]"
@@ -344,7 +344,7 @@ print("sample_sizes :", hp["sample_sizes"])
 print("ties_present :", hp["ties_present"])
 ```
 
-Output, from a local server of version 1.3.0 (the same with the client of PyPI and with the client of the
+Output, from a local server of version 1.3.0 (the same with version 0.4.0 of the client and with the client of the
 repository):
 
 ```
@@ -362,7 +362,7 @@ methodology"). R 4.4.1, `wilcox.test(len ~ supp, data = ToothGrowth)`, returns t
 with the warning "cannot compute exact p-value with ties". Version 1.2.0 of the platform returned
 `0.0644906721338357`, which was that approximation.
 
-### S1.2.4 The calls of the client, and the client that is on PyPI
+### S1.2.4 The calls of the client, and the earlier client of PyPI
 
 The calls of the client were each tried once against a server of version 1.3.0, by
 `paper/replication/python_client/scope_of_the_client.py`, and the two subcommands of the command
@@ -398,7 +398,7 @@ the answer itself     : status = caveats | assumptions_satisfied = False | confi
 the typed summary     : passed = False | confidence = None | status = caveats
 ```
 
-The client that is on PyPI, version 0.4.0, was written for version 1.2.0 of the server: against a
+The earlier client of PyPI, version 0.4.0, was written for version 1.2.0 of the server: against a
 server of version 1.3.0 eight of the thirteen calls of the table, and `sfs analyze`, are refused,
 because it sends what the routes do not read, and its typed summary of Guardian's answer shows `passed = False` wherever
 a check found something or an assumption was not assessed, and a confidence of 1.0 where the answer
